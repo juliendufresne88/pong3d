@@ -90,3 +90,8 @@ ui-render-*
 *.exe
 *.dll
 *.so
+
+# Sorties de build (2026-12-02). .gitignore, .github et .swiftpm restent suivis.
+dist/
+.swiftpm/build/
+.swiftpm/xcode/
