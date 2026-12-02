@@ -1,0 +1,23 @@
+A1-histoires livré (30 nov. 2026).
+
+Bible loufoque de la Ligue : 109 CNO (Québec inclus) × 3, 27 arènes × 3,
+30 joueurs (bio, manie, citation + 2 lignes), situations et news.
+Français québécois clair et soigné, lié au jeu, sans stéréotype blessant.
+Aucune source principale modifiée. stories.json est lu tel quel par le
+StoryBook déjà en place (chemin A1 en premier). patch.diff, facultatif,
+ajoute les raccourcis bio/manie/citation et ignore les clés « _ ».
+Tests : bash test/run-test.sh — OK (109 pays, 27 arènes, 30 joueurs, 626 textes).
+
+Correction 30 nov. 2026, 14 h 48 (heure de Toronto, UTC-5) : les textes joueur
+n'utilisent plus que le nom officiel renvoyé par pg_char_name (champ name de
+kChars dans core/src/characters.c), soit le prénom et le nom complets. Copie
+de sauvegarde : stories.json.bak (état d'avant la correction).
+
+Fichiers (SHA256) :
+  stories.json  c129ba2ab8c5b9001df5a6589ddd71fc4b3951e75a7c6acb1b67cb95fbea5e89
+  stories.json.bak  59a38f56d8c6ab31f0e59fc623c50c79e50945b107b0875368a1af5e1b331b09
+  StoryBook.swift  5a3b04fc3db81405a584d220e70f03dd21481e471764e676117dec98165f3a6a
+  README.md  3066567cc02ad4bffcf69bc2714eb144a6de26b89ab3b327891e78640c818582
+  patch.diff  a08f215dafd73b166fbfb91dfdbdb2f4fc531b9159581ed96504157dcffcf8e8
+  test/validate.py  a9f38dc21942c5e05d4c0c9d895de4e1c5049078b0d60a8c46108491bf86fefa
+  test/run-test.sh  733796c7c7041f7e2047064911250a8bba702ab81bf3239621fd369667523d4e

@@ -1,0 +1,64 @@
+# nom  source:id  usage — liste de téléchargement (fetch.py). Sources CC0 uniquement.
+bois-parquet        polyhaven:wood_floor              sols de gymnase
+bois-parquet-use    polyhaven:wood_floor_worn         sols de salle anciens
+bois-vieux          polyhaven:old_wood_floor          gradins de bois, planchers
+bois-planches       polyhaven:brown_planks_03         bancs, caisses
+bois-peint-noir     polyhaven:black_painted_planks    décor
+bois-peint-bleu     polyhaven:blue_painted_planks     décor côtier
+bois-raquette       polyhaven:wood_table_001          manches, raquettes de plage
+beton               polyhaven:concrete                sols, murs
+beton-brosse        polyhaven:brushed_concrete        gradins
+beton-ebreche       polyhaven:chipped_concrete        murs usés
+beton-bloc          polyhaven:concrete_block_wall     murs de gymnase
+beton-peint         polyhaven:painted_concrete        murs
+beton-sol-peint     polyhaven:concrete_floor_painted  sols de salle
+beton-dalles        polyhaven:concrete_tiles_02       trottoirs, toits
+metal-plaque        polyhaven:metal_plate             structures
+metal-plaque-2      polyhaven:metal_plate_02          structures
+metal-bleu          polyhaven:blue_metal_plate        panneaux
+metal-tole          polyhaven:box_profile_metal_sheet bardage
+metal-rouille       polyhaven:rusty_metal             décor industriel
+metal-grille        polyhaven:metal_grate_rusty       passerelles
+metal-volet         polyhaven:painted_metal_shutter   commerces
+tole-ondulee        polyhaven:corrugated_iron         hangars
+conteneur           polyhaven:container_side          décor portuaire
+mur-usine           polyhaven:factory_wall            gratte-ciel (triplanaire)
+facade-carreaux     polyhaven:rectangular_facade_tiles gratte-ciel (triplanaire)
+facade-carreaux-2   polyhaven:rectangular_facade_tiles_02 gratte-ciel
+brique              polyhaven:brick_wall_001          murs
+brique-rouge        polyhaven:red_brick               murs
+brique-peinte       polyhaven:painted_brick           murs
+platre              polyhaven:grey_plaster            murs intérieurs
+platre-bleu         polyhaven:blue_plaster_wall       murs
+platre-abime        polyhaven:damaged_plaster         murs
+argile-adobe        polyhaven:clay_plaster            Arizona, Oaxaca
+marbre              polyhaven:marble_01               palais (Saint-Pétersbourg)
+terrazzo            polyhaven:terrazzo_tiles          halls
+carrelage-terracotta polyhaven:terracotta_floor_tiles haciendas
+carrelage-damier    polyhaven:checkered_pavement_tiles rétro
+toit-tuiles         polyhaven:clay_roof_tiles         toits
+asphalte            polyhaven:asphalt_02              rues
+pave                polyhaven:cobblestone_01          rues anciennes
+sable               polyhaven:coast_sand_01           plage
+sable-humide        polyhaven:damp_beach_sand         plage
+herbe               polyhaven:leafy_grass             extérieurs
+gravier             polyhaven:gravel                  extérieurs
+neige               polyhaven:snow_02                 Sibérie, Terre-Neuve
+pierre              polyhaven:rustic_stone_wall       murs anciens
+bambou              polyhaven:bamboo_wall             décor
+moquette            polyhaven:dirty_carpet            loges
+caoutchouc-dalles   polyhaven:rubber_tiles            sols sportifs
+piste-caoutchouc    polyhaven:rubberized_track        sols sportifs
+tissu-denim         polyhaven:denim_fabric            vêtements
+tissu-jersey        polyhaven:cotton_jersey           maillots
+tissu-molleton      polyhaven:jogging_melange         survêtements
+tissu-laine         polyhaven:knitted_fleece          tuques, foulards
+tissu-lin           polyhaven:rough_linen             vêtements
+cuir-brun           polyhaven:brown_leather           chaussures, grips
+cuir-rouge          polyhaven:leather_red_02          sièges
+cuir-blanc          polyhaven:leather_white           grips
+liege               ambientcg:Cork001                 raquettes (manche)
+plastique           ambientcg:Plastic010              objets, sièges
+filet               ambientcg:Net002A                 filet de table (opacité)
+tissu-carbone       ambientcg:Fabric004               raquettes (aspect carbone)
+facade-verre        ambientcg:Facade001               gratte-ciel (triplanaire)

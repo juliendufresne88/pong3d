@@ -1,0 +1,380 @@
+--- a/macos/Sources/Pong3D/SectionVille.swift
++++ b/macos/Sources/Pong3D/SectionVille.swift
+@@ -3,9 +3,17 @@
+ import Metal
+ import simd
+ 
+-// Section 05-ville, version 2 (alpha 1.0, mission A2-ville-aretes) —
+-// Madame Proprette Kosinski. Remplace la v1 (contrib/sections-20261130/05-ville).
++// Section 05-ville, version 3 (alpha 1.0, A2-ville-aretes/v3-textures) —
++// Madame Proprette Kosinski. Remplace la v2 (A2) : mêmes silhouettes, arêtes et
++// densité, plus de VRAIES TEXTURES sur les gratte-ciel (verre, béton, métal,
++// façades, asphalte) prises dans TextureLibrary (assets/textures-cc0, CC0
++// Poly Haven / ambientCG), regroupées en deux texture2d_array mipmappées
++// (albédo 1K, normales 512) : 1 seul draw, 2 échantillonnages par pixel.
++// Si la bibliothèque ou un matériau manque : couche procédurale de repli.
++// Les textures MODULENT le quasi-noir (#0b0f18 / #10141c) sans l'éclaircir
++// au-delà de #1d2330 : le liseré #2a3a5c reste lisible.
+ //
++// Historique v2 :
+ // Nouveautés v2 :
+ //  (a) Silhouettes des gratte-ciel : faces et côtés presque noirs
+ //      (#0b0f18 côtés à l'ombre, #10141c faces éclairées / toits) + liseré
+@@ -32,6 +40,19 @@
+     static let sideHex = "#0b0f18", litHex = "#10141c", rimHex = "#2a3a5c"
+ }
+ 
++/// Matériaux des tours : couche du tableau de textures, nom dans TextureLibrary,
++/// taille d'une tuile (unités du monde) et force de la modulation.
++enum VilleMat {
++    static let verre = 0, beton = 1, metal = 2, facade = 3, facade2 = 4, asphalte = 5, grille = 6
++    static let count = 7
++    /// Noms demandés à TextureLibrary.material(_:) (dossiers de assets/textures-cc0).
++    static let names = ["facade-verre", "beton-brosse", "metal-plaque", "facade-carreaux", "facade-carreaux-2", "asphalte", "metal-grille"]
++    static let labels = ["verre", "béton", "métal", "façade", "façade 2", "asphalte", "grille"]
++    static let tile: [Float] = [6, 4, 3, 8, 8, 10, 2.5]
++    /// Résolutions du tableau (albédo, normales).
++    static let albedoSize = 1024, normalSize = 512
++}
++
+ /// Couche de rendu d'une instance du lot commun.
+ enum VilleLayer: UInt8 { case opaque = 0, trans = 1, glow = 2 }
+ 
+@@ -51,6 +72,7 @@
+     var size: SIMD3<Float>
+     var rotY: Float
+     var tint: Float = 1        // multiplie #0b0f18 / #10141c (équipements un peu plus clairs/sombres)
++    var mat: Int = VilleMat.metal // couche du tableau de textures (VilleMat)
+     var rim: Float = 1         // intensité du liseré (0 = aucun)
+     var seed: Float = 0        // graine des fenêtres (0...1)
+     var floorH: Float = 0      // hauteur d'étage ; 0 = pas de fenêtres
+@@ -62,7 +84,7 @@
+ struct VilleTowerGPU {
+     var model: float4x4
+     var size: SIMD4<Float>   // xyz dimensions
+-    var face: SIMD4<Float>   // x teinte, w liseré
++    var face: SIMD4<Float>   // x teinte, y couche de matériau, z taille de tuile (unités), w liseré
+     var win: SIMD4<Float>    // x graine, y hauteur d'étage, z part allumée, w largeur de cellule
+ }
+ 
+@@ -215,22 +237,27 @@
+ 
+     private mutating func buildGeometry(_ r: inout VilleRng) {
+         let det = p.detail
++        var bodyMat = VilleMat.verre
+         func tower(_ b: VilleBuilding, _ lx: Float, _ lz: Float, _ y0: Float, _ w: Float, _ h: Float, _ d: Float,
+-                   floor: Float, cell: Float, lit: Float, seedK: UInt32) -> VilleBox {
++                   floor: Float, cell: Float, lit: Float, seedK: UInt32, mat: Int = -1) -> VilleBox {
+             let (x, z) = local(b, lx, lz)
+-            return VilleBox(pos: SIMD3(x, y0 + h * 0.5, z), size: SIMD3(w, h, d), rotY: b.rotY, tint: 1, rim: 1,
++            return VilleBox(pos: SIMD3(x, y0 + h * 0.5, z), size: SIMD3(w, h, d), rotY: b.rotY, tint: 1,
++                            mat: mat >= 0 ? mat : bodyMat, rim: 1,
+                             seed: villeUnit(villeHash(b.winSeed ^ seedK)), floorH: floor, cellW: cell, litRatio: lit)
+         }
+         func plain(_ b: VilleBuilding, _ lx: Float, _ lz: Float, _ y0: Float, _ w: Float, _ h: Float, _ d: Float,
+-                   tint: Float = 1.15, rim: Float = 0.8) -> VilleBox {
++                   tint: Float = 1.15, rim: Float = 0.8, mat: Int = VilleMat.metal) -> VilleBox {
+             let (x, z) = local(b, lx, lz)
+-            return VilleBox(pos: SIMD3(x, y0 + h * 0.5, z), size: SIMD3(w, h, d), rotY: b.rotY, tint: tint, rim: rim)
++            return VilleBox(pos: SIMD3(x, y0 + h * 0.5, z), size: SIMD3(w, h, d), rotY: b.rotY, tint: tint, mat: mat, rim: rim)
+         }
+         /* Sol de la ville (sous le plancher de la salle). */
+         let side = 2 * VilleGen.rMax + 24
+-        boxes.append(VilleBox(pos: SIMD3(0, -1.2, 0), size: SIMD3(side, 0.2, side), rotY: 0, tint: 0.55, rim: 0))
++        boxes.append(VilleBox(pos: SIMD3(0, -1.2, 0), size: SIMD3(side, 0.2, side), rotY: 0, tint: 0.55, mat: VilleMat.asphalte, rim: 0))
+         for i in 0..<buildings.count {
+             var b = buildings[i]
++            /* Matériau du corps : verre 40 %, façade 25 %, façade 2 15 %, béton 20 %. */
++            let mh = villeUnit(villeHash(b.winSeed ^ 0x3A7E))
++            bodyMat = mh < 0.40 ? VilleMat.verre : (mh < 0.65 ? VilleMat.facade : (mh < 0.80 ? VilleMat.facade2 : VilleMat.beton))
+             let floorH = r.range(0.85, 1.25)
+             let cell = r.range(0.95, 1.4)
+             let lit = r.range(0.30, 0.62)
+@@ -254,11 +281,11 @@
+                 boxes.append(tower(b, -off, 0, 0, tw, b.h, b.d, floor: floorH, cell: cell, lit: lit, seedK: 1))
+                 boxes.append(tower(b, off, 0, 0, tw, h2, b.d * 0.9, floor: floorH, cell: cell, lit: lit, seedK: 2))
+                 let by = min(b.h, h2) * 0.62
+-                boxes.append(tower(b, 0, 0, by, off * 2 - tw, 2.2, b.d * 0.4, floor: 1.1, cell: 0.8, lit: 0.85, seedK: 3))
+-                if det >= 1 { boxes.append(tower(b, 0, 0, by * 0.55, off * 2 - tw, 1.6, b.d * 0.35, floor: 0.8, cell: 0.8, lit: 0.7, seedK: 4)) }
++                boxes.append(tower(b, 0, 0, by, off * 2 - tw, 2.2, b.d * 0.4, floor: 1.1, cell: 0.8, lit: 0.85, seedK: 3, mat: VilleMat.verre))
++                if det >= 1 { boxes.append(tower(b, 0, 0, by * 0.55, off * 2 - tw, 1.6, b.d * 0.35, floor: 0.8, cell: 0.8, lit: 0.7, seedK: 4, mat: VilleMat.verre)) }
+             case 4: /* socle large + tour plus fine */
+                 let ph = max(3, b.h * 0.16)
+-                boxes.append(tower(b, 0, 0, 0, b.w * 1.25, ph, b.d * 1.15, floor: floorH * 1.4, cell: cell * 1.5, lit: lit + 0.15, seedK: 1))
++                boxes.append(tower(b, 0, 0, 0, b.w * 1.25, ph, b.d * 1.15, floor: floorH * 1.4, cell: cell * 1.5, lit: lit + 0.15, seedK: 1, mat: VilleMat.beton))
+                 boxes.append(tower(b, 0, 0, ph, b.w * 0.72, b.h - ph, b.d * 0.72, floor: floorH, cell: cell, lit: lit, seedK: 2))
+             default:
+                 boxes.append(tower(b, 0, 0, 0, b.w, b.h, b.d, floor: floorH, cell: cell, lit: lit, seedK: 1))
+@@ -273,7 +300,7 @@
+                 for e in 0..<nEq {
+                     let ew = roofW * r.range(0.18, 0.34), ed = roofD * r.range(0.18, 0.34), eh = r.range(0.6, 1.6)
+                     let ex = lxOff + r.range(-0.5, 0.5) * (roofW - ew), ez = r.range(-0.5, 0.5) * (roofD - ed)
+-                    boxes.append(plain(b, ex, ez, roofY, ew, eh, ed, tint: e == 0 ? 1.25 : 1.05, rim: 0.6))
++                    boxes.append(plain(b, ex, ez, roofY, ew, eh, ed, tint: e == 0 ? 1.25 : 1.05, rim: 0.6, mat: e == 1 ? VilleMat.grille : VilleMat.metal))
+                 }
+             }
+             /* Mâts d'antenne : 1 à 3 selon la hauteur et le détail. */
+@@ -303,10 +330,10 @@
+             for i in 0..<segs {
+                 let a = (Float(i) + 0.5) * VilleGen.tau / Float(segs)
+                 boxes.append(VilleBox(pos: SIMD3(cos(a) * mr, my, sin(a) * mr), size: SIMD3(0.7, 0.4, VilleGen.tau * mr / Float(segs) * 1.02),
+-                                      rotY: atan2(-sin(a), cos(a)), tint: 1.3, rim: 0.9))
++                                      rotY: atan2(-sin(a), cos(a)), tint: 1.3, mat: VilleMat.grille, rim: 0.9))
+                 if i % 4 == 0 {
+                     boxes.append(VilleBox(pos: SIMD3(cos(a) * mr, my * 0.5 - 0.6, sin(a) * mr), size: SIMD3(0.45, my, 0.45),
+-                                          rotY: atan2(-sin(a), cos(a)), tint: 1.2, rim: 0.8))
++                                          rotY: atan2(-sin(a), cos(a)), tint: 1.2, mat: VilleMat.beton, rim: 0.8))
+                 }
+             }
+         }
+@@ -453,7 +480,7 @@
+ 
+     static func gpu(_ b: VilleBox) -> VilleTowerGPU {
+         VilleTowerGPU(model: model(b.pos, b.size, b.rotY), size: SIMD4(b.size, 0),
+-                      face: SIMD4(b.tint, 0, 0, b.rim), win: SIMD4(b.seed, b.floorH, b.litRatio, b.cellW))
++                      face: SIMD4(b.tint, Float(b.mat), VilleMat.tile[max(0, min(b.mat, VilleMat.count - 1))], b.rim), win: SIMD4(b.seed, b.floorH, b.litRatio, b.cellW))
+     }
+ }
+ 
+@@ -484,8 +511,14 @@
+         return o;
+     }
+     static float vh(float2 p, float s) { return fract(sin(dot(p, float2(127.1, 311.7)) + s * 74.7) * 43758.5453); }
++    /* Force de la modulation par matériau : verre, béton, métal, façade, façade 2, asphalte, grille. */
++    constant float MSTR[7] = {0.55, 0.80, 0.70, 0.85, 0.85, 0.60, 0.75};
+ 
+-    fragment float4 villeTowerPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
++    fragment float4 villeTowerPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
++                                 texture2d_array<float> albA [[texture(0)]],
++                                 texture2d_array<float> nrmA [[texture(1)]]) {
++        constexpr sampler ts(coord::normalized, address::repeat, filter::linear, mip_filter::linear, max_anisotropy(8));
++        const float3 MAXF = float3(29.0, 35.0, 48.0) / 255.0;  // plafond des faces : #1d2330
+         const float3 SIDE = float3(11.0, 15.0, 24.0) / 255.0;   // #0b0f18
+         const float3 LIT  = float3(16.0, 20.0, 28.0) / 255.0;   // #10141c
+         const float3 RIM  = float3(42.0, 58.0, 92.0) / 255.0;   // #2a3a5c
+@@ -502,8 +535,24 @@
+         float3 v = normalize(u.camera.xyz - i.world);
+         float3 l = normalize(u.light.xyz);
+         float tint = i.face.x;
+-        /* Faces presque noires : #0b0f18 à l'ombre, #10141c côté lumière et sur les toits. */
++        /* Faces presque noires : #0b0f18 à l'ombre, #10141c côté lumière et sur les toits... */
+         float3 col = (vert ? mix(SIDE, LIT, saturate(dot(n, l) * 0.5 + 0.5)) : LIT) * tint;
++        /* ... modulées par la texture du matériau (tableau mipmappé, tuile en unités du monde). */
++        uint layer = min(uint(i.face.y + 0.5), 6u);
++        float2 uv = fc / max(i.face.z, 0.5);
++        uv.y = -uv.y;
++        float3 tex = albA.sample(ts, uv, layer).rgb;
++        float3 tn = nrmA.sample(ts, uv, layer).xyz * 2.0 - 1.0;
++        float L = dot(tex, float3(0.299, 0.587, 0.114));
++        float bump = 1.0 + 0.6 * (tn.x * 0.4 + tn.y * 0.6);
++        float3 chroma = tex / max(L, 0.04);
++        col *= mix(float3(1.0), (0.30 + 1.5 * L) * mix(float3(1.0), chroma, 0.30) * bump, MSTR[layer]);
++        if (layer == 0u) {
++            /* Verre : reflet discret du ciel, plus fort en incidence rasante. */
++            float fr = pow(1.0 - saturate(abs(dot(n, v))), 3.0);
++            col += u.bgTop.rgb * (0.10 + 0.5 * fr) * 0.35 + u.accent2.rgb * 0.015 * L;
++        }
++        col = min(col, MAXF);
+         float emis = 0.0;
+ 
+         /* Fenêtres procédurales (façades verticales seulement). */
+@@ -578,9 +627,135 @@
+     }
+ }
+ 
++/// Construit les deux tableaux de textures des tours (albédo 1K, normales 512, mipmaps)
++/// à partir des textures de TextureLibrary (n'importe quelle taille / format) ; une
++/// couche sans source reçoit un matériau procédural de repli (motif adapté).
++enum VilleTextureArray {
++    static let copySrc = """
++    #include <metal_stdlib>
++    using namespace metal;
++    struct CO { float4 pos [[position]]; float2 uv; };
++    vertex CO villeCopyVS(uint vid [[vertex_id]]) {
++        float2 p = float2(float((vid << 1) & 2), float(vid & 2));
++        CO o; o.pos = float4(p * 2.0 - 1.0, 0.0, 1.0); o.uv = float2(p.x, 1.0 - p.y); return o;
++    }
++    struct CP { int mode; int layer; int normal; int pad; };
++    static float h21(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
++    static float vn(float2 p) {
++        float2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
++        return mix(mix(h21(i), h21(i + float2(1, 0)), f.x), mix(h21(i + float2(0, 1)), h21(i + float2(1, 1)), f.x), f.y);
++    }
++    /* Seams : 1 dans les joints, 0 ailleurs (motif périodique sur la tuile). */
++    static float seam(float2 uv, float2 cells, float w) {
++        float2 g = fract(uv * cells);
++        float2 d = min(g, 1.0 - g) / cells;
++        return 1.0 - smoothstep(w * 0.5, w, min(d.x, d.y));
++    }
++    static float hgt(float2 uv, int L) {
++        float n = vn(uv * 64.0) * 0.5 + vn(uv * 16.0) * 0.3 + vn(uv * 4.0) * 0.2;
++        switch (L) {
++            case 0: return 1.0 - seam(uv, float2(4, 6), 0.012) + 0.02 * n;                 // verre : meneaux
++            case 1: return 0.6 + 0.25 * n - 0.5 * seam(uv, float2(2, 4), 0.006);           // béton : joints de coffrage
++            case 2: return 0.8 + 0.1 * vn(float2(uv.x * 4.0, uv.y * 256.0)) - 0.6 * seam(uv, float2(2, 2), 0.008); // métal brossé
++            case 3: return 0.7 + 0.15 * n - 0.6 * seam(uv, float2(8, 12), 0.004);          // façade : carreaux
++            case 4: return 0.7 + 0.15 * n - 0.6 * seam(uv, float2(6, 6), 0.006);           // façade 2
++            case 5: return 0.5 + 0.4 * vn(uv * 180.0) * n;                                  // asphalte
++            default: return 1.0 - seam(uv, float2(16, 16), 0.02);                          // grille
++        }
++    }
++    static float3 alb(float2 uv, int L) {
++        float n = vn(uv * 64.0) * 0.5 + vn(uv * 16.0) * 0.3 + vn(uv * 4.0) * 0.2;
++        float h = hgt(uv, L);
++        switch (L) {
++            case 0: { float2 c = floor(uv * float2(4, 6)); float k = 0.8 + 0.4 * h21(c);
++                      return mix(float3(0.18, 0.2, 0.22), float3(0.32, 0.4, 0.5) * k, smoothstep(0.5, 0.9, h)); }
++            case 1: return float3(0.52, 0.51, 0.49) * (0.75 + 0.35 * n) * (0.6 + 0.4 * h);
++            case 2: return float3(0.56, 0.58, 0.6) * (0.8 + 0.25 * h);
++            case 3: { float2 c = floor(uv * float2(8, 12)); return float3(0.62, 0.58, 0.52) * (0.8 + 0.25 * h21(c)) * (0.5 + 0.5 * h); }
++            case 4: { float2 c = floor(uv * float2(6, 6)); return float3(0.42, 0.44, 0.47) * (0.8 + 0.3 * h21(c)) * (0.5 + 0.5 * h); }
++            case 5: return float3(0.22, 0.22, 0.23) * (0.7 + 0.6 * n);
++            default: return float3(0.5, 0.5, 0.52) * (0.25 + 0.75 * h);
++        }
++    }
++    fragment float4 villeCopyPS(CO in [[stage_in]], texture2d<float> src [[texture(0)]], constant CP &c [[buffer(0)]]) {
++        constexpr sampler s(filter::linear, mip_filter::linear, address::repeat);
++        if (c.mode == 1) return float4(src.sample(s, in.uv).rgb, 1.0);      // texture de la bibliothèque
++        if (c.mode == 2) return float4(0.5, 0.5, 1.0, 1.0);                 // normale plate
++        if (c.normal == 0) return float4(alb(in.uv, c.layer), 1.0);          // repli procédural
++        float e = 1.0 / 512.0;
++        float hx = hgt(in.uv + float2(e, 0), c.layer) - hgt(in.uv - float2(e, 0), c.layer);
++        float hy = hgt(in.uv + float2(0, e), c.layer) - hgt(in.uv - float2(0, e), c.layer);
++        float3 nn = normalize(float3(-hx * 6.0, hy * 6.0, 1.0));
++        return float4(nn * 0.5 + 0.5, 1.0);
++    }
++    """
++
++    /// Mode par couche : 1 texture fournie, 0 procédural ; normales : 1 fournie, 2 plate, 0 procédurale.
++    static func build(device: MTLDevice, queue: MTLCommandQueue, albedo: [MTLTexture?], normal: [MTLTexture?],
++                      normalMissingIsFlat: [Bool]) throws -> (MTLTexture, MTLTexture) {
++        let lib = try device.makeLibrary(source: copySrc, options: MTLCompileOptions())
++        guard let vs = lib.makeFunction(name: "villeCopyVS"), let fs = lib.makeFunction(name: "villeCopyPS") else {
++            throw NSError(domain: "Ville", code: 3, userInfo: [NSLocalizedDescriptionKey: "copie : fonction manquante"])
++        }
++        let pd = MTLRenderPipelineDescriptor()
++        pd.label = "VilleCopieTextures"
++        pd.vertexFunction = vs; pd.fragmentFunction = fs
++        pd.colorAttachments[0].pixelFormat = .rgba8Unorm
++        let pso = try device.makeRenderPipelineState(descriptor: pd)
++        func arr(_ size: Int) -> MTLTexture? {
++            let d = MTLTextureDescriptor()
++            d.textureType = .type2DArray; d.pixelFormat = .rgba8Unorm
++            d.width = size; d.height = size; d.arrayLength = VilleMat.count
++            d.mipmapLevelCount = Int(log2(Double(size))) + 1
++            d.usage = [.renderTarget, .shaderRead]; d.storageMode = .private
++            return device.makeTexture(descriptor: d)
++        }
++        let dd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false)
++        guard let A = arr(VilleMat.albedoSize), let N = arr(VilleMat.normalSize), let dummy = device.makeTexture(descriptor: dd),
++              let cb = queue.makeCommandBuffer() else {
++            throw NSError(domain: "Ville", code: 4, userInfo: [NSLocalizedDescriptionKey: "allocation des tableaux"])
++        }
++        A.label = "VilleAlbedoArray"; N.label = "VilleNormalArray"
++        for (isN, tex) in [(0, A), (1, N)] {
++            for L in 0..<VilleMat.count {
++                let rp = MTLRenderPassDescriptor()
++                rp.colorAttachments[0].texture = tex
++                rp.colorAttachments[0].slice = L
++                rp.colorAttachments[0].loadAction = .dontCare
++                rp.colorAttachments[0].storeAction = .store
++                guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { continue }
++                let src = isN == 1 ? (L < normal.count ? normal[L] : nil) : (L < albedo.count ? albedo[L] : nil)
++                var mode: Int32 = src != nil ? 1 : 0
++                if isN == 1 && src == nil && L < normalMissingIsFlat.count && normalMissingIsFlat[L] { mode = 2 }
++                var cp: (Int32, Int32, Int32, Int32) = (mode, Int32(L), Int32(isN), 0)
++                enc.setRenderPipelineState(pso)
++                enc.setFragmentTexture(src ?? dummy, index: 0)
++                enc.setFragmentBytes(&cp, length: 16, index: 0)
++                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
++                enc.endEncoding()
++            }
++        }
++        if let blit = cb.makeBlitCommandEncoder() {
++            blit.generateMipmaps(for: A)
++            blit.generateMipmaps(for: N)
++            blit.endEncoding()
++        }
++        cb.commit()
++        cb.waitUntilCompleted()
++        if let e = cb.error { throw e }
++        return (A, N)
++    }
++
++    /// Mémoire GPU des deux tableaux (octets, mipmaps comprises).
++    static var bytes: Int {
++        let a = VilleMat.albedoSize * VilleMat.albedoSize * 4, n = VilleMat.normalSize * VilleMat.normalSize * 4
++        return (a + n) * VilleMat.count * 4 / 3
++    }
++}
++
+ // <<< VILLE-GEN
+ 
+-/// Section 05-ville v2 : remplace la cité fil de fer (appendWireCity).
++/// Section 05-ville v3 (textures) : remplace la cité fil de fer (appendWireCity).
+ final class SectionVille: PongSection {
+     let id = "05-ville"
+     var replaces: Set<String> { ["wirecity"] }
+@@ -602,7 +777,32 @@
+     private var towerBufs: [MTLBuffer] = []
+     private var towerBufIndex = 0
+     private var towerCount = 0
++    /* Tableaux de textures (albédo 1K, normales 512, mipmaps), construits une fois. */
++    private var albArr: MTLTexture?
++    private var nrmArr: MTLTexture?
++    /// Matériau réellement servi pour chaque couche (« procédural » si absent de la bibliothèque).
++    private(set) var materialReport: [String] = []
+ 
++    /// Demande chaque matériau à TextureLibrary ; nil => couche procédurale.
++    private func loadMaterials(_ k: SectionKit) -> ([MTLTexture?], [MTLTexture?], [Bool]) {
++        TextureLibrary.configure(device: k.device)   // sans effet si le Renderer l'a déjà fait
++        var alb: [MTLTexture?] = [], nrm: [MTLTexture?] = [], flat: [Bool] = []
++        materialReport = []
++        for (i, name) in VilleMat.names.enumerated() {
++            let m = TextureLibrary.material(name)
++            if m.source == "procédural" || m.name == "repli" {
++                alb.append(nil); nrm.append(nil); flat.append(false)
++                materialReport.append("\(VilleMat.labels[i]) : \(name) absent -> procédural")
++            } else {
++                /* Normale absente : la bibliothèque rend une texture 4x4 ; on la remplace par une normale plate. */
++                let realN = m.normal.width > 4
++                alb.append(m.albedo); nrm.append(realN ? m.normal : nil); flat.append(!realN)
++                materialReport.append("\(VilleMat.labels[i]) : \(m.name)\(m.isFallback ? " (repli de \(name))" : "")")
++            }
++        }
++        return (alb, nrm, flat)
++    }
++
+     func setup(_ k: SectionKit) -> Bool {
+         do {
+             pipeline = try VilleTowerPass.makePipeline(device: k.device, color: k.colorFormat, depth: k.depthFormat)
+@@ -617,6 +817,17 @@
+         if towerBufs.count < 3 { pipeline = nil }
+         cube = k.cube
+         cubeCount = k.cubeCount
++        if pipeline != nil {
++            let (alb, nrm, flat) = loadMaterials(k)
++            do {
++                (albArr, nrmArr) = try VilleTextureArray.build(device: k.device, queue: k.queue, albedo: alb, normal: nrm,
++                                                               normalMissingIsFlat: flat)
++            } catch {
++                fputs("Section 05-ville : tableaux de textures indisponibles (\(error)) ; repli sur le lot commun\n", stderr)
++                pipeline = nil
++            }
++            fputs("Section 05-ville : " + materialReport.joined(separator: " ; ") + "\n", stderr)
++        }
+         return true
+     }
+ 
+@@ -672,8 +883,10 @@
+     }
+ 
+     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
+-        guard let pipeline, let cube, towerCount > 0, towerBufIndex < towerBufs.count else { return }
++        guard let pipeline, let cube, let albArr, let nrmArr, towerCount > 0, towerBufIndex < towerBufs.count else { return }
+         enc.setRenderPipelineState(pipeline)
++        enc.setFragmentTexture(albArr, index: 0)
++        enc.setFragmentTexture(nrmArr, index: 1)
+         enc.setVertexBuffer(cube, offset: 0, index: 0)
+         enc.setVertexBuffer(c.uniforms, offset: 0, index: 1)
+         enc.setVertexBuffer(towerBufs[towerBufIndex], offset: 0, index: 2)

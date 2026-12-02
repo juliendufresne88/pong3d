@@ -1,0 +1,143 @@
+/* Intégration / cœur : Master-Bait */
+#ifndef PONG3D_INTERNAL_H
+#define PONG3D_INTERNAL_H
+
+#define PG_GAME_FULL 1
+#include "pong3d.h"
+
+#include <stdatomic.h>
+#include <stdint.h>
+
+#define PG_EV_CAP 16
+#define PG_RING_FRAMES 8192u
+#define PG_RING_MASK (PG_RING_FRAMES - 1u)
+
+#define PG_VOICES 8
+#define PG_MVOICES 28
+#define PG_MENU_MAX 32
+
+/* Une voix de synthèse (blips procéduraux, aucun fichier). */
+typedef struct PgVoice {
+    int on;
+    int env;      /* 0 percussif, 1 nappe, 2 pincé */
+    float attack;
+    uint32_t ns;  /* bruit */
+    float lp;
+    int wave; /* 0 sinus, 1 carré, 2 triangle, 3 dent de scie */
+    float f0, f1;
+    float dur, age;
+    float gain, pan; /* pan -1 gauche .. +1 droite */
+    double phase;
+} PgVoice;
+
+typedef struct PgEvent {
+    int type;
+    int a, b;
+} PgEvent;
+
+struct PgGame {
+    uint32_t rng;
+    int phase;
+    int score_l;
+    int score_r;
+    int best;
+    double time_sec;
+
+    float court_len, court_wid, court_ht;
+    float light_dir[3];
+    float light_color[3];
+    float light_ambient;
+
+    float paddle_l[3];
+    float paddle_r[3];
+    float paddle_size[3];
+    float paddle_vel_l[2];
+    float paddle_vel_r[2];
+
+    float ball[3];
+    float ball_vel[3];
+    float ball_radius;
+
+    int intro_line;
+    int intro_ms;
+    int intro_done;
+
+    uint32_t keys_prev;
+
+    /* Adversaire ordinateur */
+    int players;      /* 1 ou 2 */
+    int ai_ms;        /* temps depuis le dernier échantillonnage (délai de réaction) */
+    int ai_toward;    /* la balle venait vers l'ordinateur au dernier échantillon */
+    float ai_tx, ai_ty;   /* cible courante de la raquette droite */
+    float ai_ex, ai_ey;   /* erreur de visée tirée à chaque nouvel aller */
+
+    /* v2 : options, règles, série, touches, stats, menus */
+    int opt[PG_OPT_COUNT];
+    int games_l, games_r, series_done;
+    int rally;
+    float ball_spin[2];
+    uint16_t bind[PG_ACT_COUNT][PG_BIND_SLOTS];
+    int bind_capture;
+    int ptr_on;          /* souris : cible active */
+    float ptr_x, ptr_y;
+    int stats[PG_STAT_COUNT];
+    int prefs_dirty;
+    int menu_page, menu_cursor;
+    int pause_cursor;    /* menu de pause : 0 Reprendre, 1 Menu principal, 2 Quitter le jeu */
+    int tournament_request; /* 1 : le client doit ouvrir l'écran du Tournoi (comme la touche T) */
+    int quit_request;    /* 1 : le client doit ouvrir « Êtes-vous sûr de vouloir quitter ? » */
+    char menu_txt[PG_MENU_MAX][64];
+
+    /* musique */
+    PgVoice mvoice[PG_MVOICES];
+    double mus_clock, mus_next;
+    int mus_step;
+    int mus_world;
+    int mus_sr;
+
+    PgEvent ev[PG_EV_CAP];
+    int ev_h;
+    int ev_n;
+    int cur_valid;
+    PgEvent cur;
+
+    PgVoice voice[PG_VOICES];
+
+    float ring[PG_RING_FRAMES * 2u];
+    _Alignas(8) atomic_uint audio_wr;
+    _Alignas(8) atomic_uint audio_rd;
+
+    /* Personnages, réseau */
+    int char_id[2];
+    int char_cursor, char_pick;
+    float char_hit[2];
+    int net_role, net_ping_ms, net_peer_ok, net_port, net_tick;
+    uint32_t net_in_seq, net_remote_keys;
+    float net_remote_x, net_remote_y;
+    int net_remote_ptr, net_event_flags, net_action;
+    int net_lan_n;
+    char net_ip[64], net_code[24], net_join[64];
+    char net_lan_name[8][48];
+    char net_lan_addr[8][64];
+    int player_elo, player_points, player_elo_delta, opp_elo_delta;
+    int char_elo[PG_CHAR_COUNT];
+    int char_points[PG_CHAR_COUNT];
+    int rank_order[31]; /* 0..29 persos, 30 = joueur, trié par Elo */
+    int rank_sort; /* 0 rang, 1 elo, 2 points, 3 nom */
+    int arena_sel; /* -1 auto, 0..26 forcé */
+    int arena_cursor, brief_page, brief_ms, transit_ms;
+    int serve_ms;     /* > 0 : balle immobile au centre */
+    int serve_toward; /* camp vers lequel partira le service */
+};
+
+
+uint32_t pg_rng(PgGame *g);
+void pg_emit_event(PgGame *g, int type, int a, int b);
+/* Déclenche le son associé à un évènement (appelé par pg_emit_event). */
+void pg_audio_trigger(PgGame *g, int type, int a, int b);
+void pg_settings_init(PgGame *g);
+void pg_series_game_over(PgGame *g, int winner);
+void pg_rally_point(PgGame *g);
+void pg_menu_to_main(PgGame *g);
+
+#endif

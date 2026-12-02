@@ -1,0 +1,60 @@
+# Briefing pré-match — Pong 3D
+# Français du Québec, clair et soigné.
+# Sections : 1 monde, 2 salles, 3 ligue, 4 règlements, 5 match du jour (généré).
+# Les lignes commençant par # sont des commentaires.
+# --- est un saut de page.
+
+@monde
+En l'an 2682
+
+La Terre n'est plus le centre de rien. Elle n'est qu'une adresse parmi d'autres, un quai dans un réseau de portails qui relie des univers entiers. Au milieu de ce réseau s'élève la Cité cybernétique : capitale interstellaire, et surtout capitale multiverselle, du ping-pong cosmique.
+
+On y vient pour jouer. On y vient aussi pour regarder jouer. Les tours de verre et de néon, les voies rapides où glissent les voitures-lumières, les enseignes holographiques qui crient des noms de clubs lointains : tout ça n'existe que pour une table, un filet, une balle, et deux personnes capables de se renvoyer le monde.
+
+La Cité n'appartient à personne et accueille tout le monde. C'est un carrefour. Un immense tableau d'affichage vivant. Un lieu où le score d'un match peut se lire à des années-lumière, et où un échange bien senti fait taire, le temps d'un point, la tempête d'une planète hostile juste à côté.
+
+---
+
+@salles
+Les salles de ligue
+
+Les salles officielles n'ont pas été bâties ici. Elles ont été téléportées, telles quelles, depuis leurs univers d'origine, par un saut quantique que les ingénieurs de la Cité appellent encore, sans rire, « le grand service ».
+
+Chaque pièce garde son plan, ses matériaux, ses défauts, son odeur, et surtout son public. Les partisans arrivent avec la salle. Les uns sautent, agitent des drapeaux, brandissent des affiches. Les autres somnolent déjà, la tête qui penche, comme s'ils avaient fait le voyage en avion plutôt qu'en portail.
+
+D'un côté, un mur plein : gradins, bannières, détails locaux, tout ce qui fait que Québec n'est pas le Yucatán, et que la Sibérie n'est pas un toit de Manhattan. De l'autre, la salle s'ouvre sur le vide. Derrière le filet d'énergie du portail, on voit l'atmosphère d'une planète cybernétique peu hospitalière : brume toxique, orages, éclairs, structures trop grandes pour avoir un nom honnête.
+
+La Cité, elle, défile à toute vitesse tout autour, dessinée comme un hologramme de fils de fer. Les salles flottent là-dedans, intactes, un peu miraculeuses, un peu dérangées. On n'a pas voulu les refaire. On a voulu les garder.
+
+---
+
+@ligue
+La Ligue et le classement mondial
+
+Les trente personnages que vous allez choisir ne sont pas des figurants. Ce sont les trente meilleures raquettes du classement mondial, chacune avec son rang, son Elo, et ses points. Ils ont un nom, une région, un pays, une façon de marcher, un coup signature, et une couleur de raquette qu'on reconnaît de loin.
+
+Vous, vous entrez dans ce tableau à 1500 Elo, loin derrière le top 30, quelque part dans les rangs mondiaux au-delà de la 31e place. Ce n'est pas une insulte. C'est le point de départ. Chaque match contre un pro fait bouger les deux cotes : la vôtre avec un facteur K de 32, la leur avec un K de 16. Assez pour monter, assez pour les faire descendre. Assez, un jour, pour entrer dans le top 30 et pousser quelqu'un dehors.
+
+Le tableau se réécrit après chaque rencontre. On peut le consulter dans le menu Classement mondial, le trier par rang, par Elo, par points ou par nom. Sur la table, les deux cotes s'affichent. À la fin, on voit ce que le match a changé. Rien n'est figé, pas même un numéro un.
+
+---
+
+@regles
+Règlements officiels
+
+Le match se joue selon des règles claires, affichées ici pour qu'on n'ait pas à les chercher au moment du service.
+
+• On joue au premier qui atteint 11 points.
+• Il faut gagner par 2 points. À 10-10, on continue jusqu'à un écart de deux.
+• Le service change de côté, et c'est l'arbitre Ozzy qui met la balle en jeu, à sa manière, au bord du filet.
+• Une série peut se jouer en une, trois ou cinq manches, selon le réglage choisi avant le match.
+• L'effet est permis : le frotté, le coupé, le lift. La raquette transmet le spin. Un coup brossé n'est pas le même qu'un coup plat.
+• L'aide de visée, si elle est allumée, dessine la trajectoire probable après votre coup. C'est une aide, pas une promesse.
+• Ozzy est l'arbitre. Il a le dernier mot sur le point. Le reste, c'est vous, la table, et la balle.
+
+On peut tout ça le régler dans les menus. Une fois la transition commencée, c'est le match qui parle.
+
+---
+
+@match
+Le match du jour

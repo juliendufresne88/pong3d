@@ -1,0 +1,92 @@
+# Depot Git leger pour les sources canoniques Mac.
+# Exclut artefacts de compilation, sauvegardes, journaux, captures,
+# bundles .app, caches temporaires et archives (souvent >= 50 Mo).
+# Inclut les sources (.swift, .c, .h, scripts, docs, configs) et les assets raisonnables.
+
+# Systeme
+.DS_Store
+.AppleDouble
+.LSOverride
+*.user
+Thumbs.db
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+CMakeUserPresets.json
+
+# Compilations Swift / C / Windows
+.build/
+**/build/
+*.o
+*.d
+*.pcm
+*.dia
+*.dSYM/
+*.swiftdeps
+*.swiftmodule
+*.swiftsourceinfo
+*.swiftdoc
+DerivedData/
+core/build/
+core/backup/
+windows/build/
+windows/out/
+
+# Applications compilees et historiques de bundles
+*.app/
+.precedents/
+.previous/
+.v2-staging/
+macos/staging*/
+macos/staging-*/
+
+# Sauvegardes locales (ignorees, jamais supprimees du disque)
+_backup*/
+_avant-*/
+*.bak
+*~
+
+# Journaux et captures
+logs/
+logs-*/
+**/logs/
+captures/
+captures-*/
+**/captures/
+**/captures-essai-*/
+*.log
+*.pid
+
+# Arbres de travail temporaires et caches
+**/_tmp/
+_tmp*/
+contrib/interface/work/
+steam-prep-20261130/tmp/raw-captures/
+steam-prep-20261130/tmp/process/
+steam-prep-20261130/tmp/thumbs/
+
+# Archives et images disque
+*.tgz
+*.tar.gz
+*.tar
+*.zip
+*.dmg
+*.7z
+*.part-aa
+*.part-ab
+*.part-*
+
+# Copies obsoletes
+**/*stale*
+
+# Binaires et sorties de compilation
+**/_harness/out/
+**/builds/
+**/patches/travail/
+ui-render
+ui-render-*
+*.dylib
+*.exe
+*.dll
+*.so

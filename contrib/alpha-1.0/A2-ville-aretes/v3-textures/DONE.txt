@@ -1,0 +1,17 @@
+A2-ville-aretes/v3-textures — FAIT (Madame Proprette Kosinski), 2026-11-30 14:23 EST
+Section 05-ville v3 : vraies textures CC0 (TextureLibrary.material) sur les tours : verre facade-verre (ambientCG Facade001), béton beton-brosse, métal metal-plaque, façades facade-carreaux / facade-carreaux-2, asphalte, grille metal-grille (Poly Haven) — CC0 1.0. Repli procédural par couche si absent.
+2 texture2d_array mipmappées (albédo 7x1024², normales 7x512², 48,9 Mo), 1 draw, faces plafonnées à #1d2330, liseré #2a3a5c inchangé.
+Rien téléchargé, rien écrit dans assets/textures-cc0 ni LICENSES.md. Souhaits : ../textures-wishlist.txt (nouveau).
+GPU passe tours 0,18-0,23 ms médiane (1600x900) ; lot commun 716/2 500 ; 837 boîtes passe propre.
+Vérifs (copie /tmp/pong3d-a2v3-check-20261130-142125, patch appliqué) : make -C core test vert (574 720) ; swift build -c release --product Pong3D complet ; test-ville-v3.sh OK (183).
+
+SHA-256 :
+d987697b2c54e5054c041e8a1ab9c078a05d36688dd96266b31174c631f5512e  README.md
+63ade40bb75fc53ee7957b6a8e3c71d07ab1d78cdabeca15acc0dace6b4e10c5  SectionVille.swift
+4aadfddafcec2855b963ec5610b25c38203fe6114925f852003e647b7fd783e8  TestVilleV3.swift
+e487b92ae2b0b31d0f57d0af31886028aa7fba48c7d7fa1e80072913f61766ca  test-ville-v3.sh
+405c929dfda1419c62cf0adfd392aff120813e60b22af93d839a82bd8c8fd44f  patch.diff
+f76b0ce3a7cd29e6f353f0cbfc0781d714f575121358c18903be371494434a2a  ../textures-wishlist.txt
+506e15f51ab8c84836d7b65f474e9558ed02994ecf04fd1469f0332eea147efb  ../../../../captures/ameliorations-20261130/A2-v3-textures-large-v2.png
+ca1eede37b3a9acf5d38fd8ffd30c5a5e39d32ab5fe832d86fbe6aa528f7a20b  ../../../../captures/ameliorations-20261130/A2-v3-textures-gros-plan-v2.png
+dd08f41fc83d0a6d80ee30e47370117ddf0fb86014333b01f1ec75c1edb135b7  ../../../../captures/ameliorations-20261130/A2-v3-textures-gros-plan-procedural-v2.png

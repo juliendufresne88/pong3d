@@ -1,0 +1,54 @@
+cmake_minimum_required(VERSION 3.24)
+project(Pong3D LANGUAGES C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(PG_CORE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/game.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/scene.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/paddles.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/ball.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/intro.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/physics.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/ai.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/menu.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/font.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/math3d.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/mesh.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/audio.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/settings.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/world.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/pad.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/characters.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/net.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/ranking.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/arenas.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/briefing.c)
+
+add_executable(Pong3D WIN32
+    src/main.cpp
+    src/renderer_d3d11.cpp
+    src/audio_xaudio.cpp
+    ${PG_CORE})
+
+target_include_directories(Pong3D PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+if (MSVC)
+    target_compile_options(Pong3D PRIVATE /W3 /utf-8 /DUNICODE /D_UNICODE)
+    target_compile_definitions(Pong3D PRIVATE _CRT_SECURE_NO_WARNINGS)
+else()
+    target_compile_options(Pong3D PRIVATE -Wall -Wextra)
+endif()
+
+target_link_libraries(Pong3D PRIVATE d3d11 dxgi d3dcompiler xaudio2 ole32 uuid)
+
+set_target_properties(Pong3D PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+message(STATUS "Pong 3D (squelette Windows) : client D3D11 encore en TODO")

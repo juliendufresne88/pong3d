@@ -1,0 +1,14 @@
+=== llvmpipe 8 fils, 1280x720, sans vsync ===
+GL_RENDERER=llvmpipe (LLVM 19.1.7, 256 bits)
+BENCH qualite=low duree_s=20 images=4891 fps_moy=244.5 fps_median=252.8 fps_1pct_bas=154.0 image_max_ms=28.9 rendu3d=960x540 fenetre=1280x720 msaa=0 instances=67
+BENCH qualite=medium duree_s=20 images=916 fps_moy=45.7 fps_median=46.7 fps_1pct_bas=33.1 image_max_ms=52.6 rendu3d=1280x720 fenetre=1280x720 msaa=2 instances=953
+BENCH qualite=high duree_s=20 images=573 fps_moy=28.6 fps_median=29.7 fps_1pct_bas=16.0 image_max_ms=64.5 rendu3d=1280x720 fenetre=1280x720 msaa=4 instances=4754
+=== llvmpipe 2 fils (CPU modeste simulé), 1280x720 ===
+BENCH qualite=low duree_s=20 images=1834 fps_moy=91.6 fps_median=94.7 fps_1pct_bas=67.7 image_max_ms=30.9 rendu3d=960x540 fenetre=1280x720 msaa=0 instances=67
+BENCH qualite=medium duree_s=20 images=355 fps_moy=17.7 fps_median=18.3 fps_1pct_bas=13.2 image_max_ms=105.0 rendu3d=1280x720 fenetre=1280x720 msaa=2 instances=989
+BENCH qualite=high duree_s=20 images=255 fps_moy=12.7 fps_median=13.0 fps_1pct_bas=9.0 image_max_ms=120.6 rendu3d=1280x720 fenetre=1280x720 msaa=4 instances=4735
+=== llvmpipe 8 fils, 1920x1080 Basse ===
+BENCH qualite=low duree_s=20 images=2779 fps_moy=138.9 fps_median=142.2 fps_1pct_bas=99.5 image_max_ms=33.1 rendu3d=1440x810 fenetre=1920x1080 msaa=0 instances=67
+=== llvmpipe 8 fils, 1280x720 Basse, vsync/limiteur 60 ===
+BENCH qualite=low duree_s=20 images=1190 fps_moy=59.4 fps_median=60.0 fps_1pct_bas=54.5 image_max_ms=66.2 rendu3d=960x540 fenetre=1280x720 msaa=0 instances=67
+RSS Linux (llvmpipe compris) : Haute VmHWM 165704 kB ; Basse (limiteur 60) VmHWM 119624 kB, CPU 135 % (llvmpipe)

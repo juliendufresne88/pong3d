@@ -1,0 +1,371 @@
+/* Module réservé : Priorités du jour — collisions et pointage.
+ *
+ * Modèle (unités du terrain, secondes) :
+ *   Axes : z = longueur (raquette gauche à z<0, droite à z>0), x = largeur,
+ *          y = hauteur (sol y=0, plafond y=court_ht).
+ *   La balle est une sphère (rayon g->ball_radius). Le temps est découpé en
+ *   sous-pas d'au plus 4 ms : à la vitesse max (24 u/s) la balle avance de
+ *   moins de 0,1 u par sous-pas, donc pas de traversée de raquette (0,28).
+ *
+ *   Murs : les côtés x = ±wid/2, le sol et le plafond sont des rebonds
+ *   parfaitement élastiques (la composante normale est inversée, la balle
+ *   est replacée au contact). Les bouts du terrain (z = ±len/2) sont les buts.
+ *
+ *   Raquettes : boîte (size[0] × size[1] × size[2]) centrée sur la pose.
+ *   Test sphère contre boîte ; touche seulement si la balle se dirige vers
+ *   le but de la raquette et que son centre n'a pas dépassé le plan central
+ *   de la raquette (pas de rebond par derrière). Au rebond :
+ *     - la balle repart vers l'autre camp, replacée sur la face avant ;
+ *     - vitesse totale x1,06 (plafond 24) ;
+ *     - effet : le décalage du point d'impact par rapport au centre de la
+ *       raquette dévie la balle en x et en y, et 25 % de la vitesse de la
+ *       raquette s'y ajoute. La déviation latérale est plafonnée à 80 % de
+ *       la vitesse, la vitesse totale est conservée.
+ *
+ *   But : centre de la balle au-delà de z = ±len/2. Le camp opposé marque.
+ *   La balle est remise au centre, immobile, pendant PG_SERVE_HOLD_MS.
+ *   Au bout du délai elle est servie vers le joueur qui a encaissé,
+ *   avec une légère dérive latérale tirée de pg_rng (déterministe par graine).
+ *   La pause gèle ce délai, parce que pg_game_tick n'appelle pas la physique.
+ *   Premier à N points (pg_rules_is_win) : phase PG_PHASE_OVER, sans attente.
+ *   Le client réseau ne sert pas lui-même : il tient la balle tant que
+ *   l'hôte lui envoie un délai (octet déjà réservé du snapshot).
+ *
+ * Évènements :
+ *   PG_EVT_HIT      a = côté de la raquette touchée (PG_SIDE_*),
+ *                   a = 2 pour un mur / sol / plafond ; b = 0.
+ *                   (au plus un évènement mur par tick)
+ *   PG_EVT_SCORE    a = côté qui marque, b = son nouveau score.
+ *   PG_EVT_GAMEOVER a = côté gagnant, b = son score final.
+ * v2 (intégration) :
+ *   - vitesses de service / max / accélération par coup selon la règle
+ *     « Vitesse de la balle » (pg_rules_*) ; par défaut 8 / 24 / x1,06 comme avant ;
+ *   - effet (spin, option « Effets ») : au rebond, la vitesse de la raquette donne
+ *     à la balle une accélération latérale (courbe) qui s'amortit en vol ;
+ *   - angle : l'effet d'impact croît un peu plus vite près des bords (réponse
+ *     plus franche) ;
+ *   - anti-traversée : le sous-pas est réduit pour que la balle n'avance jamais de
+ *     plus de 0,08 u par sous-pas, quelle que soit sa vitesse ;
+ *   - victoire : pg_rules_is_win (points 5/7/11/21, écart de 2 en option).
+ * Garde-fous : dt_ms <= 0 : no-op ; dt_ms plafonné à 5000 ; état non fini
+ * (NaN/inf) ou balle quasi immobile en z : remise en service.
+ */
+#include "internal.h"
+
+#include <math.h>
+#include <stddef.h>
+
+enum {
+    PG_PHYS_DT_CAP_MS = 5000,
+    PG_PHYS_WALL = 2
+};
+
+static const float PG_PHYS_SUBSTEP_S = 0.004f;
+static const float PG_PHYS_MAX_STEP_DIST = 0.08f; /* anti-traversée */
+static const float PG_PHYS_SPIN_K = 0.75f;        /* u/s² par u/s de raquette */
+static const float PG_PHYS_SPIN_MAX = 9.0f;
+static const float PG_PHYS_SPIN_DECAY = 1.4f;     /* par seconde */
+static const float PG_PHYS_MAX_LATERAL = 0.80f;   /* part de la vitesse */
+static const float PG_PHYS_AIM = 0.65f;           /* effet d'impact */
+static const float PG_PHYS_KEEP_LATERAL = 0.30f;  /* vitesse latérale gardée */
+static const float PG_PHYS_PADDLE_DRAG = 0.25f;   /* vitesse raquette ajoutée */
+static const float PG_PHYS_MIN_VZ = 1.0f;
+static const float PG_PHYS_SERVE_DRIFT_X = 2.0f;
+static const float PG_PHYS_SERVE_DRIFT_Y = 1.0f;
+
+static float pg_phys_clampf(float x, float lo, float hi) {
+    if (x < lo) return lo;
+    if (x > hi) return hi;
+    return x;
+}
+
+static int pg_phys_finite3(const float v[3]) {
+    return isfinite(v[0]) && isfinite(v[1]) && isfinite(v[2]);
+}
+
+/* Valeur aléatoire déterministe dans [-1, 1]. */
+static float pg_phys_rand_pm1(PgGame *g) {
+    return (float)(pg_rng(g) % 2001u) / 1000.0f - 1.0f;
+}
+
+/* Pose la balle au centre, vitesse nulle, et arme le compte à rebours. */
+static void pg_phys_arm_serve(PgGame *g, int toward_side) {
+    pg_ball_reset(g, toward_side);
+    g->ball_vel[0] = g->ball_vel[1] = g->ball_vel[2] = 0.0f;
+    g->ball_spin[0] = g->ball_spin[1] = 0.0f;
+    g->serve_toward = (toward_side == PG_SIDE_LEFT) ? PG_SIDE_LEFT : PG_SIDE_RIGHT;
+    g->serve_ms = PG_SERVE_HOLD_MS;
+}
+
+/* Remise en service vers toward_side, avec une petite dérive. */
+static void pg_phys_serve(PgGame *g, int toward_side) {
+    float pos[3], vel[3], rad;
+    pg_ball_reset(g, toward_side);
+    pg_ball_get(g, pos, vel, &rad);
+    vel[0] = pg_phys_rand_pm1(g) * PG_PHYS_SERVE_DRIFT_X;
+    vel[1] = pg_phys_rand_pm1(g) * PG_PHYS_SERVE_DRIFT_Y;
+    vel[2] = (toward_side == PG_SIDE_LEFT) ? -pg_rules_serve_speed(g) : pg_rules_serve_speed(g);
+    pg_ball_set(g, pos, vel);
+    g->ball_spin[0] = g->ball_spin[1] = 0.0f;
+}
+
+/* Rebond sur une raquette. Renvoie 1 s'il y a eu contact. */
+static int pg_phys_paddle_hit(const PgGame *g, int side, float pos[3], float vel[3], float rad) {
+    float pp[3], ps[3];
+    float hx, hy, hz, cx, cy, cz, dx, dy, dz;
+    float speed, nx, ny, lx, ly, lat, lat_max, vz2, pvx, pvy;
+    int toward_left = (side == PG_SIDE_LEFT);
+
+    if (toward_left ? !(vel[2] < 0.0f) : !(vel[2] > 0.0f)) return 0;
+    pg_paddle_get(g, side, pp, ps);
+    if (toward_left ? (pos[2] < pp[2]) : (pos[2] > pp[2])) return 0;
+
+    hx = ps[0] * 0.5f;
+    hy = ps[1] * 0.5f;
+    hz = ps[2] * 0.5f;
+    cx = pg_phys_clampf(pos[0], pp[0] - hx, pp[0] + hx);
+    cy = pg_phys_clampf(pos[1], pp[1] - hy, pp[1] + hy);
+    cz = pg_phys_clampf(pos[2], pp[2] - hz, pp[2] + hz);
+    dx = pos[0] - cx;
+    dy = pos[1] - cy;
+    dz = pos[2] - cz;
+    if (dx * dx + dy * dy + dz * dz > rad * rad) return 0;
+
+    /* Replacer la balle sur la face avant. */
+    pos[2] = toward_left ? (pp[2] + hz + rad) : (pp[2] - hz - rad);
+
+    speed = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
+    if (speed < pg_rules_serve_speed(g)) speed = pg_rules_serve_speed(g);
+    speed *= pg_rules_speedup(g);
+    if (speed > pg_rules_max_speed(g)) speed = pg_rules_max_speed(g);
+
+    nx = (hx + rad > 0.0f) ? pg_phys_clampf((pos[0] - pp[0]) / (hx + rad), -1.0f, 1.0f) : 0.0f;
+    ny = (hy + rad > 0.0f) ? pg_phys_clampf((pos[1] - pp[1]) / (hy + rad), -1.0f, 1.0f) : 0.0f;
+    /* Réponse d'angle : un peu plus franche vers les bords (|n|^0.85). */
+    nx = (nx < 0.0f ? -1.0f : 1.0f) * powf(fabsf(nx), 0.85f);
+    ny = (ny < 0.0f ? -1.0f : 1.0f) * powf(fabsf(ny), 0.85f);
+    pvx = toward_left ? g->paddle_vel_l[0] : g->paddle_vel_r[0];
+    pvy = toward_left ? g->paddle_vel_l[1] : g->paddle_vel_r[1];
+
+    lx = vel[0] * PG_PHYS_KEEP_LATERAL + nx * PG_PHYS_AIM * speed + pvx * PG_PHYS_PADDLE_DRAG;
+    ly = vel[1] * PG_PHYS_KEEP_LATERAL + ny * PG_PHYS_AIM * speed + pvy * PG_PHYS_PADDLE_DRAG;
+    lat = sqrtf(lx * lx + ly * ly);
+    lat_max = PG_PHYS_MAX_LATERAL * speed;
+    if (lat > lat_max && lat > 0.0f) {
+        lx *= lat_max / lat;
+        ly *= lat_max / lat;
+        lat = lat_max;
+    }
+    vz2 = speed * speed - lat * lat;
+    if (vz2 < 0.0f) vz2 = 0.0f;
+    vel[0] = lx;
+    vel[1] = ly;
+    vel[2] = sqrtf(vz2) * (toward_left ? 1.0f : -1.0f);
+    return 1;
+}
+
+/* Sous-pas partagé par le tick et l'aide de visée (même physique, état local). */
+static float pg_phys_dt_for(const float vel[3]) {
+    float step_s = PG_PHYS_SUBSTEP_S;
+    float spd = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
+    if (spd * step_s > PG_PHYS_MAX_STEP_DIST && spd > 0.0f) step_s = PG_PHYS_MAX_STEP_DIST / spd;
+    return step_s;
+}
+
+static void pg_phys_spin_step(float vel[3], float spin[2], float dt) {
+    if (spin[0] == 0.0f && spin[1] == 0.0f) return;
+    {
+        float k = 1.0f - PG_PHYS_SPIN_DECAY * dt;
+        if (k < 0.0f) k = 0.0f;
+        vel[0] += spin[0] * dt;
+        vel[1] += spin[1] * dt;
+        spin[0] *= k;
+        spin[1] *= k;
+    }
+}
+
+static void pg_phys_limit_vel(const PgGame *g, float vel[3]) {
+    float sp;
+    if (fabsf(vel[2]) < PG_PHYS_MIN_VZ)
+        vel[2] = (vel[2] < 0.0f ? -1.0f : 1.0f) * pg_rules_serve_speed(g);
+    sp = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
+    if (sp > pg_rules_max_speed(g)) {
+        float k = pg_rules_max_speed(g) / sp;
+        vel[0] *= k;
+        vel[1] *= k;
+        vel[2] *= k;
+    }
+}
+
+/* Rebonds élastiques murs / sol / plafond. Renvoie 1 s'il y a eu contact. */
+static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad) {
+    float hw = g->court_wid * 0.5f, ht = g->court_ht;
+    int bounced = 0;
+    if (pos[0] < -hw + rad) { pos[0] = -hw + rad; if (vel[0] < 0.0f) vel[0] = -vel[0]; bounced = 1; }
+    else if (pos[0] > hw - rad) { pos[0] = hw - rad; if (vel[0] > 0.0f) vel[0] = -vel[0]; bounced = 1; }
+    if (pos[1] < rad) { pos[1] = rad; if (vel[1] < 0.0f) vel[1] = -vel[1]; bounced = 1; }
+    else if (pos[1] > ht - rad) { pos[1] = ht - rad; if (vel[1] > 0.0f) vel[1] = -vel[1]; bounced = 1; }
+    return bounced;
+}
+
+static void pg_phys_spin_from_paddle(const PgGame *g, int hit, float spin[2]) {
+    const float *pv = hit == PG_SIDE_LEFT ? g->paddle_vel_l : g->paddle_vel_r;
+    if (pg_opt_get(g, PG_OPT_SPIN)) {
+        spin[0] = pg_phys_clampf(pv[0] * PG_PHYS_SPIN_K, -PG_PHYS_SPIN_MAX, PG_PHYS_SPIN_MAX);
+        spin[1] = pg_phys_clampf(pv[1] * PG_PHYS_SPIN_K, -PG_PHYS_SPIN_MAX, PG_PHYS_SPIN_MAX);
+    } else {
+        spin[0] = spin[1] = 0.0f;
+    }
+}
+
+/* Un sous-pas sur des copies locales. *paddle = côté ou -1, *scorer = côté ou -1, renvoie 1 si mur. */
+static int pg_phys_substep(const PgGame *g, float pos[3], float vel[3], float spin[2],
+                          float rad, float dt, int *paddle, int *scorer) {
+    int wall, hit = -1;
+    float hl = g->court_len * 0.5f;
+    pg_phys_spin_step(vel, spin, dt);
+    pg_phys_limit_vel(g, vel);
+    pos[0] += vel[0] * dt;
+    pos[1] += vel[1] * dt;
+    pos[2] += vel[2] * dt;
+    wall = pg_phys_walls(g, pos, vel, rad);
+    if (pg_phys_paddle_hit(g, PG_SIDE_LEFT, pos, vel, rad)) hit = PG_SIDE_LEFT;
+    else if (pg_phys_paddle_hit(g, PG_SIDE_RIGHT, pos, vel, rad)) hit = PG_SIDE_RIGHT;
+    if (hit >= 0) pg_phys_spin_from_paddle(g, hit, spin);
+    if (paddle) *paddle = hit;
+    if (scorer) {
+        if (pos[2] < -hl) *scorer = PG_SIDE_RIGHT;
+        else if (pos[2] > hl) *scorer = PG_SIDE_LEFT;
+        else *scorer = -1;
+    }
+    return wall;
+}
+
+void pg_physics_init(PgGame *g) {
+    (void)g;
+    /* Aucun état propre : les constantes sont statiques et le pointage vit
+     * dans PgGame (score_l, score_r, best). */
+}
+
+void pg_physics_tick(PgGame *g, int dt_ms) {
+    float pos[3], vel[3], rad;
+    float remain_s;
+    int wall_event = 0;
+
+    if (!g || dt_ms <= 0) return;
+    if (dt_ms > PG_PHYS_DT_CAP_MS) dt_ms = PG_PHYS_DT_CAP_MS;
+
+    /* Compte à rebours : on ne simule pas la balle. Le pas qui tombe à 0
+     * la lance, sans la déplacer (le mouvement commence au pas suivant).
+     * Le client attend la vitesse de l'hôte au lieu de tirer sa propre dérive. */
+    if (g->serve_ms > 0) {
+        g->serve_ms -= dt_ms;
+        if (g->serve_ms > 0) return;
+        g->serve_ms = 0;
+        if (g->net_role == PG_NET_CLIENT) return;
+        pg_phys_serve(g, g->serve_toward);
+        return;
+    }
+
+    pg_ball_get(g, pos, vel, &rad);
+    if (!(rad > 0.0f) || !(g->court_wid * 0.5f > rad) || !(g->court_ht > 2.0f * rad) || !(g->court_len * 0.5f > 0.0f)) return;
+
+    if (!pg_phys_finite3(pos) || !pg_phys_finite3(vel)) {
+        g->serve_ms = 0;
+        pg_phys_serve(g, PG_SIDE_RIGHT);
+        return;
+    }
+
+    remain_s = (float)dt_ms / 1000.0f;
+    while (remain_s > 0.0f) {
+        int paddle = -1, scorer = -1, wall;
+        float dt = remain_s < pg_phys_dt_for(vel) ? remain_s : pg_phys_dt_for(vel);
+        remain_s -= dt;
+        wall = pg_phys_substep(g, pos, vel, g->ball_spin, rad, dt, &paddle, &scorer);
+        if (wall && !wall_event) {
+            pg_emit_event(g, PG_EVT_HIT, PG_PHYS_WALL, 0);
+            wall_event = 1;
+        }
+        if (paddle >= 0) pg_emit_event(g, PG_EVT_HIT, paddle, 0);
+        if (scorer >= 0) {
+            int score;
+            if (scorer == PG_SIDE_LEFT) score = ++g->score_l;
+            else score = ++g->score_r;
+            if (score > g->best) g->best = score;
+            pg_emit_event(g, PG_EVT_SCORE, scorer, score);
+            if (pg_rules_is_win(g, score, scorer == PG_SIDE_LEFT ? g->score_r : g->score_l)) {
+                pg_emit_event(g, PG_EVT_GAMEOVER, scorer, score);
+                g->phase = PG_PHASE_OVER;
+                g->serve_ms = 0;
+                pg_phys_serve(g, scorer == PG_SIDE_LEFT ? PG_SIDE_RIGHT : PG_SIDE_LEFT);
+            } else {
+                pg_phys_arm_serve(g, scorer == PG_SIDE_LEFT ? PG_SIDE_RIGHT : PG_SIDE_LEFT);
+            }
+            return;
+        }
+    }
+    pg_ball_set(g, pos, vel);
+}
+
+/* Aide de visée : simule le coup puis la trajectoire (murs, raquette adverse), sans toucher à l'état. */
+int pg_aim_path(const PgGame *g, float out[][3], int cap) {
+    float pos[3], vel[3], spin[2], rad, dist, last[3], t, max_dist;
+    int human, other, n, walls, hit_ok, i;
+    if (!g || !out || cap <= 0) return 0;
+    if (g->phase != PG_PHASE_PLAY) return 0;
+    if (!pg_opt_get(g, PG_OPT_AIM)) return 0;
+    human = pg_human_side(g);
+    other = human == PG_SIDE_LEFT ? PG_SIDE_RIGHT : PG_SIDE_LEFT;
+    pg_ball_get(g, pos, vel, &rad);
+    if (!pg_phys_finite3(pos) || !pg_phys_finite3(vel) || !(rad > 0.0f)) return 0;
+    if (human == PG_SIDE_LEFT ? !(vel[2] < -0.4f) : !(vel[2] > 0.4f)) return 0;
+    spin[0] = g->ball_spin[0];
+    spin[1] = g->ball_spin[1];
+    /* Jusqu'au coup du joueur (ou échec). */
+    hit_ok = 0;
+    for (t = 0.0f; t < 5.0f; ) {
+        int paddle = -1, scorer = -1;
+        float dt = pg_phys_dt_for(vel);
+        if (t + dt > 5.0f) dt = 5.0f - t;
+        t += dt;
+        (void)pg_phys_substep(g, pos, vel, spin, rad, dt, &paddle, &scorer);
+        if (paddle == human) { hit_ok = 1; break; }
+        if (paddle == other || scorer >= 0) return 0;
+    }
+    if (!hit_ok) return 0;
+    n = 0;
+    if (n < cap) { out[n][0] = pos[0]; out[n][1] = pos[1]; out[n][2] = pos[2]; n++; }
+    for (i = 0; i < 3; i++) last[i] = pos[i];
+    dist = 0.0f;
+    walls = 0;
+    max_dist = g->court_len * 1.35f;
+    {
+        float acc = 0.0f;
+        for (t = 0.0f; t < 4.0f && n < cap && n < PG_AIM_MAX && dist < max_dist; ) {
+            int paddle = -1, scorer = -1, wall;
+            float dt = pg_phys_dt_for(vel), step;
+            if (t + dt > 4.0f) dt = 4.0f - t;
+            t += dt;
+            wall = pg_phys_substep(g, pos, vel, spin, rad, dt, &paddle, &scorer);
+            step = sqrtf((pos[0] - last[0]) * (pos[0] - last[0]) + (pos[1] - last[1]) * (pos[1] - last[1]) + (pos[2] - last[2]) * (pos[2] - last[2]));
+            dist += step;
+            acc += step;
+            if (scorer >= 0) break; /* indice : on s'arrête avant le but */
+            if (paddle == other) {
+                if (n < cap) { out[n][0] = pos[0]; out[n][1] = pos[1]; out[n][2] = pos[2]; n++; }
+                break;
+            }
+            if (paddle == human) break;
+            if (wall || acc >= 0.45f) {
+                if (n < cap) { out[n][0] = pos[0]; out[n][1] = pos[1]; out[n][2] = pos[2]; n++; }
+                last[0] = pos[0]; last[1] = pos[1]; last[2] = pos[2];
+                acc = 0.0f;
+                if (wall) {
+                    walls++;
+                    if (walls >= 2) break;
+                }
+            }
+        }
+    }
+    return n;
+}

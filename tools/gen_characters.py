@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+# Génère core/src/characters.c à partir de design/characters/characters.json
+import json, pathlib, sys, datetime
+root = pathlib.Path(__file__).resolve().parents[1]
+src_v2 = root / "design/characters/v2/characters.json"
+src = src_v2 if src_v2.exists() else root / "design/characters/characters.json"
+out = root / "core/src/characters.c"
+print("source", src)
+d = json.loads(src.read_text(encoding="utf-8"))
+ORIGIN_MAP = {
+    "Western US": ("Ouest", "États-Unis", "US"),
+    "Eastern US": ("Est", "États-Unis", "US"),
+    "Mexican": ("Mexique", "Mexique", "MX"),
+    "Russian": ("Russie", "Russie", "RU"),
+    "Canadian": ("Canada", "Canada", "CA"),
+    "Québécois": ("Québec", "Canada", "CA"),
+    "Western Canadian": ("Ouest canadien", "Canada", "CA"),
+}
+# portraits on disk (accents often stripped in filenames)
+preview_dir = root / "design/characters"
+pngs = {f.name: f.name for f in preview_dir.glob("*.png")} if preview_dir.exists() else {}
+def portrait_for(c):
+    if c.get("portrait"):
+        return c["portrait"]
+    cid=int(c["id"])
+    # prefer exact numbered file
+    hits=sorted(preview_dir.glob(f"{cid:02d}-*.png")) if preview_dir.exists() else []
+    return hits[0].name if hits else f"{cid:02d}-{c['first']}-{c['last']}.png".replace("é","e").replace("É","E").replace("á","a")
+chars = d["characters"]
+assert len(chars) == 30
+
+def cstr(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+def hexu(h):
+    h = h.strip().lstrip("#")
+    return "0x" + h.upper()
+
+lines = []
+a = lines.append
+a("/* Généré par tools/gen_characters.py — ne pas éditer à la main.")
+a(" * Source : design/characters/characters.json (30 personnages).")
+a(" * Personnages fictifs ; traits visuels indépendants de l'origine du nom. */")
+a('#include "internal.h"')
+a("#include <stdio.h>")
+a("#include <string.h>")
+a("")
+a("static const PgCharInfo kChars[PG_CHAR_COUNT] = {")
+for c in chars:
+    q = c["quirks"]
+    b = c["body"]
+    name = f"{c['first']} {c['last']}"
+    region, country, flag = ORIGIN_MAP.get(c.get("origin",""), (c.get("origin") or "", c.get("origin") or "", "XX"))
+    region = c.get("region") or region
+    country = c.get("country") or country
+    flag = c.get("flag") or flag
+    portrait = portrait_for(c)
+    a("    {")
+    a(f"        {c['id']}, {cstr(name)}, {cstr(c['first'])}, {cstr(c['last'])}, {cstr(c['origin'])},")
+    a(f"        {cstr(c['gait'])}, {cstr(c['expression'])}, {cstr(c['move'])}, {cstr(c['outfit'])},")
+    a(f"        {cstr(region)}, {cstr(country)}, {cstr(flag)}, {cstr(portrait)},")
+    a(f"        {{ {b['height']:.3f}f, {b['leg_ratio']:.3f}f, {b['torso']:.3f}f, {b['shoulder']:.3f}f, {b['head']:.3f}f, {b['bulk']:.3f}f }},")
+    a(f"        {cstr(q['hat'])}, {cstr(q['hair'])}, {cstr(q['glasses'])}, {cstr(q['beard'])}, {1 if q['scarf'] else 0},")
+    a(f"        {1 if c['left_handed'] else 0}, {c['view_yaw']:.3f}f,")
+    a(f"        {hexu(c['neon'])}, {hexu(c['accent'])}, {hexu(c['paddle_hex'])}")
+    a("    },")
+a("};")
+a("")
+a("int pg_char_count(void) { return PG_CHAR_COUNT; }")
+a("")
+a("const PgCharInfo *pg_char_get(int index) {")
+a("    if (index < 0 || index >= PG_CHAR_COUNT) return NULL;")
+a("    return &kChars[index];")
+a("}")
+a("")
+a("const char *pg_char_name(int index) {")
+a("    const PgCharInfo *c = pg_char_get(index);")
+a("    return c ? c->name : \"\";")
+a("}")
+a("")
+a("void pg_char_rgb(unsigned hex, float out[3]) {")
+a("    if (!out) return;")
+a("    out[0] = ((hex >> 16) & 0xFFu) / 255.0f;")
+a("    out[1] = ((hex >> 8) & 0xFFu) / 255.0f;")
+a("    out[2] = (hex & 0xFFu) / 255.0f;")
+a("}")
+a("")
+a("int pg_char_id(const PgGame *g, int side) {")
+a("    if (!g) return 0;")
+a("    if (side == PG_SIDE_RIGHT) return g->char_id[1];")
+a("    return g->char_id[0];")
+a("}")
+a("")
+a("int pg_char_cursor(const PgGame *g) { return g ? g->char_cursor : 0; }")
+a("")
+a("int pg_char_set_cursor(PgGame *g, int i) {")
+a("    if (!g) return 0;")
+a("    if (i < 0) i = 0;")
+a("    if (i > PG_CHAR_RANDOM) i = PG_CHAR_RANDOM;")
+a("    g->char_cursor = i;")
+a("    return 1;")
+a("}")
+a("")
+a("void pg_char_set(PgGame *g, int side, int index) {")
+a("    int s;")
+a("    if (!g) return;")
+a("    if (index < 0) index = 0;")
+a("    if (index >= PG_CHAR_COUNT) index = index % PG_CHAR_COUNT;")
+a("    s = (side == PG_SIDE_RIGHT) ? 1 : 0;")
+a("    g->char_id[s] = index;")
+a("    g->prefs_dirty = 1;")
+a("}")
+a("")
+a("static int pg_char_roll(PgGame *g, int avoid) {")
+a("    int i, n = PG_CHAR_COUNT;")
+a("    uint32_t r = pg_rng(g) % (uint32_t)n;")
+a("    i = (int)r;")
+a("    if (avoid >= 0 && n > 1 && i == avoid) i = (i + 1) % n;")
+a("    return i;")
+a("}")
+a("")
+a("void pg_char_begin_select(PgGame *g) {")
+a("    if (!g) return;")
+a("    g->phase = PG_PHASE_SELECT;")
+a("    g->char_pick = 0;")
+a("    g->char_cursor = g->char_id[0];")
+a("    if (g->char_cursor < 0 || g->char_cursor >= PG_CHAR_COUNT) g->char_cursor = 0;")
+a("}")
+a("")
+a("static void pg_char_start_match(PgGame *g) {")
+a("    if (g->players == 1) {")
+a("        int ai = (pg_opt_get(g, PG_OPT_SIDE) == PG_SIDE_LEFT) ? 1 : 0;")
+a("        int hum = 1 - ai;")
+a("        g->char_id[ai] = pg_char_roll(g, g->char_id[hum]);")
+a("    }")
+a("    pg_match_start(g, 1);")
+a("}")
+a("")
+a("int pg_char_confirm(PgGame *g) {")
+a("    int pick, id;")
+a("    if (!g || g->phase != PG_PHASE_SELECT) return 0;")
+a("    pick = g->char_pick;")
+a("    if (pick < 0) pick = 0;")
+a("    if (pick > 1) pick = 1;")
+a("    if (g->char_cursor == PG_CHAR_RANDOM) id = pg_char_roll(g, -1);")
+a("    else id = g->char_cursor;")
+a("    if (id < 0 || id >= PG_CHAR_COUNT) id = 0;")
+a("    g->char_id[pick] = id;")
+a("    g->prefs_dirty = 1;")
+a("    if (g->players == 2 && pick == 0) {")
+a("        g->char_pick = 1;")
+a("        g->char_cursor = g->char_id[1];")
+a("        if (g->char_cursor < 0 || g->char_cursor >= PG_CHAR_COUNT) g->char_cursor = 0;")
+a("        return 1;")
+a("    }")
+a("    pg_char_start_match(g);")
+a("    return 2;")
+a("}")
+a("")
+a("int pg_char_handle(PgGame *g, uint32_t edges) {")
+a("    int cols = 6, max = PG_CHAR_RANDOM, c;")
+a("    if (!g || g->phase != PG_PHASE_SELECT || edges == 0) return 0;")
+a("    if (edges & PG_KEY_BACK) {")
+a("        g->phase = PG_PHASE_TITLE;")
+a("        g->menu_page = PG_PAGE_MAIN;")
+a("        g->menu_cursor = 0;")
+a("        return 1;")
+a("    }")
+a("    c = g->char_cursor;")
+a("    if (edges & (PG_KEY_P1_LEFT | PG_KEY_P2_LEFT)) c = (c == 0) ? max : c - 1;")
+a("    if (edges & (PG_KEY_P1_RIGHT | PG_KEY_P2_RIGHT)) c = (c == max) ? 0 : c + 1;")
+a("    if (edges & (PG_KEY_P1_UP | PG_KEY_P2_UP)) {")
+a("        if (c >= cols) c -= cols;")
+a("        else if (c == max) c = 24; /* dernière rangée */")
+a("    }")
+a("    if (edges & (PG_KEY_P1_DOWN | PG_KEY_P2_DOWN)) {")
+a("        if (c == max) c = 0;")
+a("        else if (c + cols <= max) c += cols;")
+a("        else c = max;")
+a("    }")
+a("    if (c < 0) c = 0;")
+a("    if (c > max) c = max;")
+a("    g->char_cursor = c;")
+a("    if (edges & PG_KEY_OK) return pg_char_confirm(g);")
+a("    return 1;")
+a("}")
+a("")
+a("int pg_debug_cycle_chars(PgGame *g, int *unique_names, int *unique_colors) {")
+a("    int i, j, un = 0, uc = 0;")
+a("    unsigned seen_col[PG_CHAR_COUNT];")
+a("    const char *seen_nm[PG_CHAR_COUNT];")
+a("    if (unique_names) *unique_names = 0;")
+a("    if (unique_colors) *unique_colors = 0;")
+a("    if (!g) return 0;")
+a("    for (i = 0; i < PG_CHAR_COUNT; i++) {")
+a("        const PgCharInfo *c = pg_char_get(i);")
+a("        int ok_n = 1, ok_c = 1;")
+a("        if (!c || c->id != i + 1 || !c->name || !c->name[0]) return i;")
+a("        pg_char_set(g, PG_SIDE_LEFT, i);")
+a("        if (pg_char_id(g, PG_SIDE_LEFT) != i) return i;")
+a("        for (j = 0; j < un; j++) if (strcmp(seen_nm[j], c->name) == 0) ok_n = 0;")
+a("        for (j = 0; j < uc; j++) if (seen_col[j] == c->paddle_hex) ok_c = 0;")
+a("        if (ok_n) seen_nm[un++] = c->name;")
+a("        if (ok_c) seen_col[uc++] = c->paddle_hex;")
+a("    }")
+a("    if (unique_names) *unique_names = un;")
+a("    if (unique_colors) *unique_colors = uc;")
+a("    return PG_CHAR_COUNT;")
+a("}")
+a("")
+
+out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+print("wrote", out, "chars", len(chars), "bytes", out.stat().st_size)

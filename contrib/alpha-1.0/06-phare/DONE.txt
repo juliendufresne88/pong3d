@@ -1,0 +1,18 @@
+06-phare (textures) livré (30 nov. 2026).
+
+Tour habillée via TextureLibrary.material("nom") (hook optionnel) avec
+repli procédural si le nom manque ou si TextureLibrary n'est pas dans la cible.
+SectionPhare.swift et PhareTextures.swift compilent sans ce type.
+Rien téléchargé, rien écrit dans assets/textures-cc0/ ni LICENCES.md.
+Livraison d'origine contrib/sections-20261130/06-phare non modifiée (pas de .bak).
+Tests : bash test/run-test.sh — OK (6 aliases, garde TextureLibrary respectée).
+
+Fichiers (SHA256) :
+  SectionPhare.swift  07c372bdffc532dba07c91cfdbdd0aee913faf81e2e81701057833eeec2a9ebc
+  PhareTextures.swift  4961acf7fd46e56c705a9c8c99b434a1a8f11416e1e5238aae34740c15b20384
+  PhareTextureHook.swift  c4289555cf148edd0f61abbf979ba885054283cf08ad73f9926db4d8b214e4f9
+  textures-wishlist.txt  9d334816e4a6dbd6833b00e264eec1e29cc742dadd4ea9c5c1b7097b93fb2db6
+  README.md  17b50fee8c1adcc38a3e202963241a5faf47efe731e12607dabcd1dc217da2f6
+  patch.diff  5b6930785ff33e592e2e4d987a4772d5c878df2b4637a8990875e3270dd45667
+  test/validate.py  fc47b708fc2d4ffd18d4062416ac019858b45934f6c432027fee1520e0ad74fe
+  test/run-test.sh  733796c7c7041f7e2047064911250a8bba702ab81bf3239621fd369667523d4e

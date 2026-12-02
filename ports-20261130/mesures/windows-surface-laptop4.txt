@@ -1,0 +1,24 @@
+Bébé Bouton — Microsoft Surface Laptop 4 — 11th Gen Intel Core i5-1145G7 @ 2.60GHz (4 cœurs / 8 fils) — 15,8 Go
+GPU : Intel(R) Iris(R) Xe Graphics, pilote 32.0.101.7085 (2026-03-02) — écran 2256x1504 à 59 Hz
+Windows 11 Professionnel 10.0.26300 — sur batterie, 33 %, plan « Utilisation normale »
+(lu par WMI, lecture seule)
+
+--- v1, fenêtre 1280x720, --no-vsync, 20 s par niveau (14 h 34) ---
+GL_VENDOR=Intel
+GL_RENDERER=Intel(R) Iris(R) Xe Graphics
+GL_VERSION=3.3.0 - Build 32.0.101.7085
+SDL=2.30.9 plateforme=Windows vsync=0
+BENCH qualite=low duree_s=20 images=43033 fps_moy=2150.5 fps_median=3015.7 fps_1pct_bas=674.7 image_max_ms=20.1 rendu3d=960x540 fenetre=1280x720 msaa=0 instances=67
+BENCH qualite=medium duree_s=20 images=17396 fps_moy=868.2 fps_median=1582.5 fps_1pct_bas=25.6 image_max_ms=43.2 rendu3d=1280x720 fenetre=1280x720 msaa=2 instances=964
+BENCH qualite=high duree_s=20 images=10950 fps_moy=547.4 fps_median=1170.3 fps_1pct_bas=16.2 image_max_ms=74.7 rendu3d=1280x720 fenetre=1280x720 msaa=4 instances=4759
+
+--- v2, plein écran natif, vsync, 20 s par niveau ---
+SDL=2.30.9 plateforme=Windows vsync=1
+BENCH qualite=low duree_s=20 images=644 fps_moy=32.2 fps_median=32.2 fps_1pct_bas=30.7 image_max_ms=60.0 rendu3d=846x564 fenetre=1128x752 msaa=0 instances=67
+BENCH qualite=medium duree_s=20 images=645 fps_moy=32.2 fps_median=32.2 fps_1pct_bas=31.0 image_max_ms=33.2 rendu3d=1128x752 fenetre=1128x752 msaa=2 instances=953
+BENCH qualite=high duree_s=20 images=644 fps_moy=32.1 fps_median=32.2 fps_1pct_bas=30.7 image_max_ms=49.8 rendu3d=1128x752 fenetre=1128x752 msaa=4 instances=4727
+
+--- v2, fenêtre 1280x720, vsync, Basse 10 s ---
+BENCH qualite=low duree_s=10 images=323 fps_moy=32.2 fps_median=32.2 fps_1pct_bas=30.6 image_max_ms=35.6 rendu3d=960x540 fenetre=1280x720 msaa=0 instances=67
+
+--- v4 (limiteur automatique) : NON MESURÉE, Surface hors ligne le 30/11 à 14 h 58 (HNE) au moment du rapport. Exe final pas encore copié dans C:\Jeux\Pong3D-test. ---

@@ -1,0 +1,91 @@
+/* Module réservé : La Tannante — terrain 3D, caméra, éclairage. */
+#include "internal.h"
+
+#include <math.h>
+
+void pg_scene_init(PgGame *g) {
+    if (!g) return;
+    g->court_len = PG_COURT_LEN;
+    g->court_wid = PG_COURT_WID;
+    g->court_ht = PG_COURT_HT;
+    g->light_dir[0] = 0.35f;
+    g->light_dir[1] = 0.85f;
+    g->light_dir[2] = 0.40f;
+    g->light_color[0] = 1.00f;
+    g->light_color[1] = 0.95f;
+    g->light_color[2] = 0.88f;
+    g->light_ambient = 0.18f;
+    /* TODO(La Tannante) : cadre décoratif, bandes du terrain, variantes d'ambiance. */
+}
+
+void pg_scene_court(const PgGame *g, float *length, float *width, float *height) {
+    float len = PG_COURT_LEN, wid = PG_COURT_WID, ht = PG_COURT_HT;
+    if (g) {
+        len = g->court_len;
+        wid = g->court_wid;
+        ht = g->court_ht;
+    }
+    if (length) *length = len;
+    if (width) *width = wid;
+    if (height) *height = ht;
+}
+
+void pg_scene_light(const PgGame *g, float dir[3], float color[3], float *ambient) {
+    float d[3] = {0.35f, 0.85f, 0.40f};
+    float c[3] = {1.00f, 0.95f, 0.88f};
+    float amb = 0.18f;
+    if (g) {
+        d[0] = g->light_dir[0];
+        d[1] = g->light_dir[1];
+        d[2] = g->light_dir[2];
+        c[0] = g->light_color[0];
+        c[1] = g->light_color[1];
+        c[2] = g->light_color[2];
+        amb = g->light_ambient;
+    }
+    if (dir) {
+        dir[0] = d[0];
+        dir[1] = d[1];
+        dir[2] = d[2];
+    }
+    if (color) {
+        color[0] = c[0];
+        color[1] = c[1];
+        color[2] = c[2];
+    }
+    if (ambient) *ambient = amb;
+}
+
+void pg_scene_camera(const PgGame *g, float eye[3], float target[3], float up[3], float *fov_deg) {
+    /* Vue de trois-quarts au-dessus du terrain. L'intro rapproche et tourne. */
+    float zoom = 1.0f;
+    float spin = 0.0f;
+    if (g && g->phase == PG_PHASE_INTRO) {
+        zoom = pg_intro_zoom(g);
+        if (zoom < 0.15f) zoom = 0.15f;
+        spin = pg_intro_spin(g);
+    }
+    float dist = 16.0f / zoom;
+    float height = 8.0f / zoom;
+    float cs = cosf(spin);
+    float sn = sinf(spin);
+    float ex = sn * dist * 0.35f;
+    float ez = cs * dist;
+    if (eye) {
+        eye[0] = ex;
+        eye[1] = height;
+        eye[2] = ez;
+    }
+    if (target) {
+        target[0] = 0.0f;
+        target[1] = 1.2f;
+        target[2] = 0.0f;
+    }
+    if (up) {
+        up[0] = 0.0f;
+        up[1] = 1.0f;
+        up[2] = 0.0f;
+    }
+    if (fov_deg) *fov_deg = 50.0f;
+    (void)g;
+}

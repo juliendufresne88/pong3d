@@ -1,0 +1,63 @@
+# DONE — section 03-foule (Mousse de nombril)
+30 nov. 2026, 13 h 33, heure de Toronto (UTC-5)
+
+## Résumé
+
+Foule détaillée des gradins, livrée uniquement dans
+~/Pong3D/contrib/sections-20261130/03-foule/ (0700).
+Les sources principales n'ont pas été modifiées. Jeu non lancé.
+~/Pong3D/_tmp-mousse non touché. macos/build.sh non exécuté.
+Aucun contenu que procédural (pas d'asset, rien à ajouter aux licences).
+
+Classe `SectionFoule` (`id` = "03-foule", `replaces` = ["crowd"]) :
+silhouettes variées (8 types), vêtements colorés, animation (respiration,
+ola, beat), réactions aux points (lecture de c.bv.score_l / score_r et
+PG_PHASE_OVER, sans nouveau champ de contexte). Budget dur 2500 instances.
+Les bancs restent ceux de appendArenaRoom (mêmes X/Y, hall 32×36, 5 rangées).
+
+Activation : copier SectionFoule.swift dans macos/Sources/Pong3D/ et ajouter
+`s.append(SectionFoule())` dans PongSectionRegistry.make() (voir README.md
+et patch.diff).
+
+## Fichiers livrables
+
+| Fichier | Taille | SHA-256 |
+|---|---|---|
+| SectionFoule.swift | 15425 | 309b16cf591dd948797308b09b6be0cdb8c0f8ab17f6567a423317d6b932e3cf |
+| README.md | 4356 | e4fa373cbe0bd4696161349ad14e6d7f208199a9056df41fccb7b7f9add50ab0 |
+| patch.diff | 16521 | f5438fd5bbd54735d62242df907f6e0f4902cbb0393af8cbdf921d94db8cd249 |
+
+Aussi présents (travail, pas requis par le contrat) :
+SectionFoule.swift.avant-int32, SectionFoule.swift.int32, patch.diff.avant-int32,
+gen-patch/ (copies pour générer le diff), copie-test/ (arbre isolé de compilation),
+run-isolated.sh, run-fix.sh, phase1.log, phase2.log, phase3.log.
+ready.txt est écrit en dernier, juste après ce fichier.
+
+## Patch
+
+Généré via copies sous 03-foule/gen-patch/ (jamais en éditant les originaux).
+Ajoute macos/Sources/Pong3D/SectionFoule.swift et une ligne dans
+PongSectionRegistry.make().
+
+- git apply --check patch.diff : OK (exit 0), depuis ~/Pong3D, aucune écriture
+- patch --dry-run -p1 : OK (exit 0), fichiers PongSections.swift et SectionFoule.swift
+- Le correctif Int32 a été fait avant la livraison finale ; l'ancien patch
+  est conservé dans patch.diff.avant-int32
+
+## Tests (copie isolée 03-foule/copie-test/, arbre principal intact)
+
+Copie par rsync en excluant .build, _tmp-mousse, macos/wip, la démo v1
+(macos/Pong 3D.app), captures, contrib. Patch appliqué seulement sur cette copie.
+
+- make -C core test : OK, exit 0, « tous les tests Pong 3D sont verts (466217 verifications) »
+- swift build -c release --product Pong3D : OK, exit 0, « Build of product 'Pong3D' complete! (14.40s) »
+  après le correctif Int32 (score_l / score_r). Avertissements de dépréciation dans
+  Netplay.swift (pas notre fichier), aucune erreur.
+
+## Écarts
+
+- makeSectionContext est appelé par Renderer.swift ; dans la copie du 13 h 31 il était
+  déjà défini dans QuitMenu.swift. Aucun stub ajouté (STUB_ADDED=0).
+- Le contrat rend patch.diff facultatif (l'intégrateur peut copier le fichier et
+  inscrire la section à la main). Le patch est fourni quand même, à sa demande.
+- Une seule arène à la fois via SectionContext pendant le feuilletage.

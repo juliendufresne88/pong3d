@@ -1,0 +1,12 @@
+core/build/
+.build/
+*.o
+*.dSYM/
+windows/build/
+windows/out/
+macos/*.app
+.DS_Store
+*.user
+CMakeUserPresets.json
+*.bak
+core/backup/

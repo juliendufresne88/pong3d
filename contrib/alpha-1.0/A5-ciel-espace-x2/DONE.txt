@@ -1,0 +1,8 @@
+Livraison A5-ciel-espace-x2 prête (15:24, America/Toronto).
+Fichiers : SectionCielEspace.swift, README.md, LICENSES.md, patch.diff, ready.txt,
+textures/terre-2048.jpg, textures/lumieres-nuit-2048.jpg.
+Capture : contrib/alpha-1.0/A5-ciel-espace-x2/A5-ciel-espace-espace.png
+Compilation de la copie /tmp/pong-mardamanger-a5 : succès
+(swift build -c release --product Pong3D, 48,56 s). stderr :
+« Section A5-ciel-espace branchée (terre=oui, lumières=oui) ».
+Sources principales de ~/Pong3D, assets/ et assets/textures-cc0/LICENSES.md non modifiés.

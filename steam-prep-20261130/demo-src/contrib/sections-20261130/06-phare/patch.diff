@@ -1,0 +1,11 @@
+diff --git a/macos/Sources/Pong3D/PongSections.swift b/macos/Sources/Pong3D/PongSections.swift
+--- a/macos/Sources/Pong3D/PongSections.swift
++++ b/macos/Sources/Pong3D/PongSections.swift
+@@ -113,6 +113,7 @@
+         s.append(SectionFoule())   // 03-foule (Mousse de nombril)
+         // [04-etoiles]
+         s.append(SectionVille())   // 05-ville (Madame Proprette Kosinski)
+         // [06-phare]
++        s.append(SectionPhare())
+         return s
+     }

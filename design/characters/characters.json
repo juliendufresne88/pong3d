@@ -1,0 +1,905 @@
+{
+ "note": "Fictional characters; visual traits deliberately independent of name origin.",
+ "characters": [
+  {
+   "id": 1,
+   "first": "Wyatt",
+   "last": "Calloway",
+   "origin": "Western US",
+   "body": {
+    "height": 1.01,
+    "leg_ratio": 0.51,
+    "torso": 0.3,
+    "shoulder": 0.108,
+    "head": 0.079,
+    "bulk": 1.33
+   },
+   "gait": "stiff robotic",
+   "expression": "gritted strain",
+   "move": "turnaround backhand",
+   "outfit": "cardigan & scarf",
+   "quirks": {
+    "hat": "fedora",
+    "hair": "long",
+    "glasses": "round",
+    "beard": "full",
+    "scarf": true
+   },
+   "left_handed": true,
+   "view_yaw": -0.6,
+   "neon": "#9D7BFF",
+   "accent": "#00F0FF",
+   "paddle_hex": "#860AD8"
+  },
+  {
+   "id": 2,
+   "first": "Jolene",
+   "last": "Brightwater",
+   "origin": "Western US",
+   "body": {
+    "height": 0.97,
+    "leg_ratio": 0.44,
+    "torso": 0.26,
+    "shoulder": 0.113,
+    "head": 0.079,
+    "bulk": 0.85
+   },
+   "gait": "wide-legged rolling",
+   "expression": "worried wince",
+   "move": "sidestep shuffle",
+   "outfit": "cardigan & scarf",
+   "quirks": {
+    "hat": "bowler",
+    "hair": "long",
+    "glasses": "shades",
+    "beard": "none",
+    "scarf": true
+   },
+   "left_handed": false,
+   "view_yaw": 0.55,
+   "neon": "#FF5E5E",
+   "accent": "#00F0FF",
+   "paddle_hex": "#DB4CFF"
+  },
+  {
+   "id": 3,
+   "first": "Tanner",
+   "last": "Quill",
+   "origin": "Western US",
+   "body": {
+    "height": 0.9,
+    "leg_ratio": 0.5,
+    "torso": 0.3,
+    "shoulder": 0.127,
+    "head": 0.077,
+    "bulk": 1.18
+   },
+   "gait": "shuffling quick-feet",
+   "expression": "serene calm",
+   "move": "forward block",
+   "outfit": "tuxedo & bow tie",
+   "quirks": {
+    "hat": "none",
+    "hair": "bun",
+    "glasses": "square",
+    "beard": "goatee",
+    "scarf": true
+   },
+   "left_handed": false,
+   "view_yaw": 0.2,
+   "neon": "#B6FF00",
+   "accent": "#00F0FF",
+   "paddle_hex": "#0CFF0C"
+  },
+  {
+   "id": 4,
+   "first": "Sierra",
+   "last": "Maddox",
+   "origin": "Western US",
+   "body": {
+    "height": 1.03,
+    "leg_ratio": 0.52,
+    "torso": 0.28,
+    "shoulder": 0.106,
+    "head": 0.076,
+    "bulk": 1.09
+   },
+   "gait": "wide-legged rolling",
+   "expression": "proud chin-up",
+   "move": "overhead smash",
+   "outfit": "track jacket",
+   "quirks": {
+    "hat": "flat cap",
+    "hair": "short",
+    "glasses": "none",
+    "beard": "full",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": 0.54,
+   "neon": "#00F0FF",
+   "accent": "#FF2BD6",
+   "paddle_hex": "#D89C41"
+  },
+  {
+   "id": 5,
+   "first": "Prescott",
+   "last": "Delaney",
+   "origin": "Eastern US",
+   "body": {
+    "height": 0.98,
+    "leg_ratio": 0.47,
+    "torso": 0.28,
+    "shoulder": 0.103,
+    "head": 0.061,
+    "bulk": 1.32
+   },
+   "gait": "pigeon-toed scurry",
+   "expression": "suspicious squint",
+   "move": "ready crouch",
+   "outfit": "tuxedo & bow tie",
+   "quirks": {
+    "hat": "none",
+    "hair": "bald",
+    "glasses": "none",
+    "beard": "goatee",
+    "scarf": false
+   },
+   "left_handed": false,
+   "view_yaw": 0.43,
+   "neon": "#FFB000",
+   "accent": "#B388FF",
+   "paddle_hex": "#FFFF0C"
+  },
+  {
+   "id": 6,
+   "first": "Lorraine",
+   "last": "Fitzgerald-Pike",
+   "origin": "Eastern US",
+   "body": {
+    "height": 1.01,
+    "leg_ratio": 0.49,
+    "torso": 0.26,
+    "shoulder": 0.116,
+    "head": 0.062,
+    "bulk": 1.16
+   },
+   "gait": "bouncy on toes",
+   "expression": "serene calm",
+   "move": "serve toss",
+   "outfit": "vest & suspenders",
+   "quirks": {
+    "hat": "fedora",
+    "hair": "short",
+    "glasses": "square",
+    "beard": "mustache",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": -0.62,
+   "neon": "#B6FF00",
+   "accent": "#00F0FF",
+   "paddle_hex": "#FF934C"
+  },
+  {
+   "id": 7,
+   "first": "Winston",
+   "last": "Abernathy",
+   "origin": "Eastern US",
+   "body": {
+    "height": 1.01,
+    "leg_ratio": 0.46,
+    "torso": 0.28,
+    "shoulder": 0.111,
+    "head": 0.077,
+    "bulk": 1.01
+   },
+   "gait": "shuffling quick-feet",
+   "expression": "shocked O",
+   "move": "forward block",
+   "outfit": "bomber jacket",
+   "quirks": {
+    "hat": "headband",
+    "hair": "bald",
+    "glasses": "round",
+    "beard": "full",
+    "scarf": false
+   },
+   "left_handed": false,
+   "view_yaw": 0.32,
+   "neon": "#B6FF00",
+   "accent": "#FFE600",
+   "paddle_hex": "#D80A5D"
+  },
+  {
+   "id": 8,
+   "first": "Dominic",
+   "last": "Kowalczyk",
+   "origin": "Eastern US",
+   "body": {
+    "height": 0.98,
+    "leg_ratio": 0.48,
+    "torso": 0.3,
+    "shoulder": 0.111,
+    "head": 0.064,
+    "bulk": 0.85
+   },
+   "gait": "wide-legged rolling",
+   "expression": "goofy laugh",
+   "move": "sidestep shuffle",
+   "outfit": "suit with vest",
+   "quirks": {
+    "hat": "bowler",
+    "hair": "short",
+    "glasses": "none",
+    "beard": "full",
+    "scarf": false
+   },
+   "left_handed": false,
+   "view_yaw": -0.73,
+   "neon": "#FF5E5E",
+   "accent": "#FF6B9A",
+   "paddle_hex": "#FF4CFF"
+  },
+  {
+   "id": 9,
+   "first": "Itzel",
+   "last": "Montoya",
+   "origin": "Mexican",
+   "body": {
+    "height": 0.93,
+    "leg_ratio": 0.49,
+    "torso": 0.3,
+    "shoulder": 0.112,
+    "head": 0.06,
+    "bulk": 1.19
+   },
+   "gait": "springy knees",
+   "expression": "goofy laugh",
+   "move": "crosscourt drive",
+   "outfit": "double-breasted suit",
+   "quirks": {
+    "hat": "none",
+    "hair": "bun",
+    "glasses": "shades",
+    "beard": "none",
+    "scarf": false
+   },
+   "left_handed": false,
+   "view_yaw": -0.21,
+   "neon": "#7DF9FF",
+   "accent": "#FF2BD6",
+   "paddle_hex": "#6D0CFF"
+  },
+  {
+   "id": 10,
+   "first": "Rodrigo",
+   "last": "Valdivia",
+   "origin": "Mexican",
+   "body": {
+    "height": 1.05,
+    "leg_ratio": 0.46,
+    "torso": 0.31,
+    "shoulder": 0.12,
+    "head": 0.074,
+    "bulk": 0.9
+   },
+   "gait": "long loping stride",
+   "expression": "gritted strain",
+   "move": "lob scoop",
+   "outfit": "suit with vest",
+   "quirks": {
+    "hat": "cap",
+    "hair": "short",
+    "glasses": "round",
+    "beard": "goatee",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": 0.25,
+   "neon": "#7DF9FF",
+   "accent": "#FF2BD6",
+   "paddle_hex": "#5F41D8"
+  },
+  {
+   "id": 11,
+   "first": "Ximena",
+   "last": "Carrillo",
+   "origin": "Mexican",
+   "body": {
+    "height": 0.9,
+    "leg_ratio": 0.52,
+    "torso": 0.32,
+    "shoulder": 0.1,
+    "head": 0.079,
+    "bulk": 0.83
+   },
+   "gait": "wide-legged rolling",
+   "expression": "beaming grin",
+   "move": "ready crouch",
+   "outfit": "long coat",
+   "quirks": {
+    "hat": "none",
+    "hair": "spiky",
+    "glasses": "none",
+    "beard": "none",
+    "scarf": false
+   },
+   "left_handed": false,
+   "view_yaw": 0.34,
+   "neon": "#2BFFA0",
+   "accent": "#6DFFB0",
+   "paddle_hex": "#0CFF6D"
+  },
+  {
+   "id": 12,
+   "first": "Emiliano",
+   "last": "Barragán",
+   "origin": "Mexican",
+   "body": {
+    "height": 1.0,
+    "leg_ratio": 0.5,
+    "torso": 0.26,
+    "shoulder": 0.106,
+    "head": 0.071,
+    "bulk": 1.13
+   },
+   "gait": "tiptoe glide",
+   "expression": "playful wink",
+   "move": "backhand flick",
+   "outfit": "business suit",
+   "quirks": {
+    "hat": "cap",
+    "hair": "short",
+    "glasses": "shades",
+    "beard": "mustache",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": 0.72,
+   "neon": "#FF5E5E",
+   "accent": "#FF2BD6",
+   "paddle_hex": "#4C93FF"
+  },
+  {
+   "id": 13,
+   "first": "Citlali",
+   "last": "Ibarra",
+   "origin": "Mexican",
+   "body": {
+    "height": 1.02,
+    "leg_ratio": 0.48,
+    "torso": 0.26,
+    "shoulder": 0.118,
+    "head": 0.064,
+    "bulk": 1.33
+   },
+   "gait": "stalking low",
+   "expression": "cheeky pout",
+   "move": "topspin brush",
+   "outfit": "tuxedo & bow tie",
+   "quirks": {
+    "hat": "visor",
+    "hair": "ponytail",
+    "glasses": "round",
+    "beard": "goatee",
+    "scarf": false
+   },
+   "left_handed": false,
+   "view_yaw": 0.27,
+   "neon": "#00F0FF",
+   "accent": "#B388FF",
+   "paddle_hex": "#0AD886"
+  },
+  {
+   "id": 14,
+   "first": "Yelena",
+   "last": "Voronova",
+   "origin": "Russian",
+   "body": {
+    "height": 1.06,
+    "leg_ratio": 0.45,
+    "torso": 0.27,
+    "shoulder": 0.091,
+    "head": 0.069,
+    "bulk": 1.13
+   },
+   "gait": "long loping stride",
+   "expression": "stoic determination",
+   "move": "forehand loop",
+   "outfit": "business suit",
+   "quirks": {
+    "hat": "visor",
+    "hair": "short",
+    "glasses": "square",
+    "beard": "goatee",
+    "scarf": true
+   },
+   "left_handed": false,
+   "view_yaw": 0.29,
+   "neon": "#9D7BFF",
+   "accent": "#B388FF",
+   "paddle_hex": "#B7FF4C"
+  },
+  {
+   "id": 15,
+   "first": "Dmitri",
+   "last": "Kovalev",
+   "origin": "Russian",
+   "body": {
+    "height": 0.94,
+    "leg_ratio": 0.45,
+    "torso": 0.3,
+    "shoulder": 0.116,
+    "head": 0.079,
+    "bulk": 1.18
+   },
+   "gait": "tiptoe glide",
+   "expression": "cocked brow",
+   "move": "topspin brush",
+   "outfit": "long coat",
+   "quirks": {
+    "hat": "visor",
+    "hair": "bald",
+    "glasses": "none",
+    "beard": "none",
+    "scarf": true
+   },
+   "left_handed": false,
+   "view_yaw": 0.31,
+   "neon": "#FF5E5E",
+   "accent": "#00F0FF",
+   "paddle_hex": "#0C9EFF"
+  },
+  {
+   "id": 16,
+   "first": "Tatyana",
+   "last": "Belova",
+   "origin": "Russian",
+   "body": {
+    "height": 1.05,
+    "leg_ratio": 0.49,
+    "torso": 0.32,
+    "shoulder": 0.112,
+    "head": 0.072,
+    "bulk": 1.33
+   },
+   "gait": "springy knees",
+   "expression": "sly smirk",
+   "move": "fishing return",
+   "outfit": "vest & suspenders",
+   "quirks": {
+    "hat": "visor",
+    "hair": "short",
+    "glasses": "shades",
+    "beard": "mustache",
+    "scarf": false
+   },
+   "left_handed": false,
+   "view_yaw": -0.53,
+   "neon": "#FFB000",
+   "accent": "#FF8A00",
+   "paddle_hex": "#D8419C"
+  },
+  {
+   "id": 17,
+   "first": "Anatoly",
+   "last": "Sokolov",
+   "origin": "Russian",
+   "body": {
+    "height": 0.91,
+    "leg_ratio": 0.46,
+    "torso": 0.3,
+    "shoulder": 0.096,
+    "head": 0.074,
+    "bulk": 1.28
+   },
+   "gait": "stiff robotic",
+   "expression": "icy sneer",
+   "move": "forehand loop",
+   "outfit": "hoodie",
+   "quirks": {
+    "hat": "headband",
+    "hair": "short",
+    "glasses": "shades",
+    "beard": "none",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": 0.43,
+   "neon": "#2BFFA0",
+   "accent": "#6DFFB0",
+   "paddle_hex": "#FF0C3D"
+  },
+  {
+   "id": 18,
+   "first": "Mirra",
+   "last": "Zhdanova",
+   "origin": "Russian",
+   "body": {
+    "height": 1.03,
+    "leg_ratio": 0.52,
+    "torso": 0.31,
+    "shoulder": 0.102,
+    "head": 0.061,
+    "bulk": 1.03
+   },
+   "gait": "heavy marching",
+   "expression": "beaming grin",
+   "move": "jump smash",
+   "outfit": "track jacket",
+   "quirks": {
+    "hat": "none",
+    "hair": "short",
+    "glasses": "shades",
+    "beard": "mustache",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": -0.2,
+   "neon": "#FF5E5E",
+   "accent": "#6DFFB0",
+   "paddle_hex": "#4CFF70"
+  },
+  {
+   "id": 19,
+   "first": "Hartley",
+   "last": "Pemberton",
+   "origin": "Canadian",
+   "body": {
+    "height": 1.02,
+    "leg_ratio": 0.45,
+    "torso": 0.31,
+    "shoulder": 0.13,
+    "head": 0.058,
+    "bulk": 0.92
+   },
+   "gait": "stiff robotic",
+   "expression": "deadpan",
+   "move": "chop backspin",
+   "outfit": "hoodie",
+   "quirks": {
+    "hat": "none",
+    "hair": "spiky",
+    "glasses": "shades",
+    "beard": "none",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": -0.73,
+   "neon": "#FF2BD6",
+   "accent": "#FFE600",
+   "paddle_hex": "#0AD8D8"
+  },
+  {
+   "id": 20,
+   "first": "Aisling",
+   "last": "Bannerman",
+   "origin": "Canadian",
+   "body": {
+    "height": 0.92,
+    "leg_ratio": 0.48,
+    "torso": 0.3,
+    "shoulder": 0.102,
+    "head": 0.074,
+    "bulk": 1.16
+   },
+   "gait": "wide-legged rolling",
+   "expression": "stoic determination",
+   "move": "crosscourt drive",
+   "outfit": "bomber jacket",
+   "quirks": {
+    "hat": "beanie",
+    "hair": "short",
+    "glasses": "round",
+    "beard": "goatee",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": 0.26,
+   "neon": "#00F0FF",
+   "accent": "#FF6B9A",
+   "paddle_hex": "#4CDBFF"
+  },
+  {
+   "id": 21,
+   "first": "Lachlan",
+   "last": "Whitcombe",
+   "origin": "Canadian",
+   "body": {
+    "height": 1.0,
+    "leg_ratio": 0.48,
+    "torso": 0.29,
+    "shoulder": 0.122,
+    "head": 0.078,
+    "bulk": 1.34
+   },
+   "gait": "springy knees",
+   "expression": "fierce glare",
+   "move": "overhead smash",
+   "outfit": "hoodie",
+   "quirks": {
+    "hat": "beanie",
+    "hair": "short",
+    "glasses": "none",
+    "beard": "none",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": -0.46,
+   "neon": "#00F0FF",
+   "accent": "#FF6B9A",
+   "paddle_hex": "#0CFFCE"
+  },
+  {
+   "id": 22,
+   "first": "Priya",
+   "last": "Sandhu-Whitlock",
+   "origin": "Canadian",
+   "body": {
+    "height": 0.96,
+    "leg_ratio": 0.47,
+    "torso": 0.28,
+    "shoulder": 0.096,
+    "head": 0.071,
+    "bulk": 0.87
+   },
+   "gait": "slouched & loose",
+   "expression": "deadpan",
+   "move": "lunge reach",
+   "outfit": "double-breasted suit",
+   "quirks": {
+    "hat": "fedora",
+    "hair": "long",
+    "glasses": "none",
+    "beard": "full",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": -0.36,
+   "neon": "#2BFFA0",
+   "accent": "#FF2BD6",
+   "paddle_hex": "#415FD8"
+  },
+  {
+   "id": 23,
+   "first": "Étienne",
+   "last": "Lavoie",
+   "origin": "Québécois",
+   "body": {
+    "height": 0.99,
+    "leg_ratio": 0.46,
+    "torso": 0.29,
+    "shoulder": 0.123,
+    "head": 0.078,
+    "bulk": 0.99
+   },
+   "gait": "stalking low",
+   "expression": "wide-eyed delight",
+   "move": "lob scoop",
+   "outfit": "suit with vest",
+   "quirks": {
+    "hat": "cap",
+    "hair": "long",
+    "glasses": "round",
+    "beard": "none",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": 0.41,
+   "neon": "#FF5E5E",
+   "accent": "#FFE600",
+   "paddle_hex": "#0C0CFF"
+  },
+  {
+   "id": 24,
+   "first": "Mélodie",
+   "last": "Bouchard",
+   "origin": "Québécois",
+   "body": {
+    "height": 1.05,
+    "leg_ratio": 0.51,
+    "torso": 0.32,
+    "shoulder": 0.106,
+    "head": 0.062,
+    "bulk": 1.24
+   },
+   "gait": "wide-legged rolling",
+   "expression": "sly smirk",
+   "move": "lunge reach",
+   "outfit": "long coat",
+   "quirks": {
+    "hat": "headband",
+    "hair": "short",
+    "glasses": "square",
+    "beard": "goatee",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": -0.41,
+   "neon": "#FF5E5E",
+   "accent": "#FF6B9A",
+   "paddle_hex": "#FFDB4C"
+  },
+  {
+   "id": 25,
+   "first": "Gaëlle",
+   "last": "Desrosiers",
+   "origin": "Québécois",
+   "body": {
+    "height": 0.92,
+    "leg_ratio": 0.46,
+    "torso": 0.32,
+    "shoulder": 0.101,
+    "head": 0.07,
+    "bulk": 0.95
+   },
+   "gait": "slouched & loose",
+   "expression": "wide-eyed delight",
+   "move": "fishing return",
+   "outfit": "vest & suspenders",
+   "quirks": {
+    "hat": "beanie",
+    "hair": "long",
+    "glasses": "round",
+    "beard": "none",
+    "scarf": false
+   },
+   "left_handed": false,
+   "view_yaw": 0.16,
+   "neon": "#FF5E5E",
+   "accent": "#B388FF",
+   "paddle_hex": "#D8340A"
+  },
+  {
+   "id": 26,
+   "first": "Thibault",
+   "last": "Fortin",
+   "origin": "Québécois",
+   "body": {
+    "height": 0.97,
+    "leg_ratio": 0.45,
+    "torso": 0.31,
+    "shoulder": 0.11,
+    "head": 0.073,
+    "bulk": 1.15
+   },
+   "gait": "long loping stride",
+   "expression": "cheeky pout",
+   "move": "serve toss",
+   "outfit": "double-breasted suit",
+   "quirks": {
+    "hat": "none",
+    "hair": "bun",
+    "glasses": "square",
+    "beard": "none",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": 0.58,
+   "neon": "#00F0FF",
+   "accent": "#FFE600",
+   "paddle_hex": "#FF4C4C"
+  },
+  {
+   "id": 27,
+   "first": "Brynn",
+   "last": "Kowalchuk",
+   "origin": "Western Canadian",
+   "body": {
+    "height": 0.99,
+    "leg_ratio": 0.46,
+    "torso": 0.28,
+    "shoulder": 0.116,
+    "head": 0.067,
+    "bulk": 1.23
+   },
+   "gait": "heavy marching",
+   "expression": "tongue-out focus",
+   "move": "turnaround backhand",
+   "outfit": "business suit",
+   "quirks": {
+    "hat": "fedora",
+    "hair": "short",
+    "glasses": "none",
+    "beard": "none",
+    "scarf": false
+   },
+   "left_handed": false,
+   "view_yaw": 0.35,
+   "neon": "#FFB000",
+   "accent": "#FF6B9A",
+   "paddle_hex": "#6DFF0C"
+  },
+  {
+   "id": 28,
+   "first": "Callum",
+   "last": "Ashdown",
+   "origin": "Western Canadian",
+   "body": {
+    "height": 0.97,
+    "leg_ratio": 0.46,
+    "torso": 0.3,
+    "shoulder": 0.093,
+    "head": 0.073,
+    "bulk": 1.1
+   },
+   "gait": "bouncy on toes",
+   "expression": "dreamy half-smile",
+   "move": "backhand flick",
+   "outfit": "track jacket",
+   "quirks": {
+    "hat": "cap",
+    "hair": "bald",
+    "glasses": "round",
+    "beard": "none",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": -0.57,
+   "neon": "#FF2BD6",
+   "accent": "#6DFFB0",
+   "paddle_hex": "#D841BA"
+  },
+  {
+   "id": 29,
+   "first": "Tamsin",
+   "last": "Redfern",
+   "origin": "Western Canadian",
+   "body": {
+    "height": 0.97,
+    "leg_ratio": 0.49,
+    "torso": 0.3,
+    "shoulder": 0.095,
+    "head": 0.059,
+    "bulk": 1.32
+   },
+   "gait": "bouncy on toes",
+   "expression": "dreamy half-smile",
+   "move": "jump smash",
+   "outfit": "bomber jacket",
+   "quirks": {
+    "hat": "beanie",
+    "hair": "short",
+    "glasses": "square",
+    "beard": "mustache",
+    "scarf": false
+   },
+   "left_handed": true,
+   "view_yaw": 0.51,
+   "neon": "#7DF9FF",
+   "accent": "#FF8A00",
+   "paddle_hex": "#3DFF0C"
+  },
+  {
+   "id": 30,
+   "first": "Marguerite",
+   "last": "Strand",
+   "origin": "Western Canadian",
+   "body": {
+    "height": 1.04,
+    "leg_ratio": 0.52,
+    "torso": 0.26,
+    "shoulder": 0.11,
+    "head": 0.058,
+    "bulk": 1.24
+   },
+   "gait": "ramrod upright",
+   "expression": "battle yell",
+   "move": "chop backspin",
+   "outfit": "cardigan & scarf",
+   "quirks": {
+    "hat": "fedora",
+    "hair": "short",
+    "glasses": "round",
+    "beard": "none",
+    "scarf": true
+   },
+   "left_handed": false,
+   "view_yaw": 0.33,
+   "neon": "#00F0FF",
+   "accent": "#FF6B9A",
+   "paddle_hex": "#DBFF4C"
+  }
+ ]
+}

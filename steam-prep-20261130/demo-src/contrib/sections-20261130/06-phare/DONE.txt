@@ -1,0 +1,18 @@
+Section 06-phare livrée (30 nov. 2026).
+
+Faisceau volumétrique tournant (marche de 22 pas, Henyey-Greenstein, poussière
+procédurale) et bloom additif beaucoup plus fort (cœur, couronne, brume, stries
+anamorphiques, éblouissement si le faisceau vise la caméra). Aligné sur les
+phares déjà présents aux arènes 23, 24 et 26 ; petite tour ajoutée ailleurs.
+
+Fichiers : SectionPhare.swift, README.md, patch.diff, DONE.txt, ready.txt.
+Aucune source principale modifiée. Rustine : s.append(SectionPhare()) dans
+PongSectionRegistry.make(), après le commentaire // [06-phare]. Pas de changement
+d'interface C.
+
+Vérifications sur /tmp/pong-bonheur-06-phare :
+- patch --dry-run et apply OK sur la copie
+- swift build -c release --product Pong3D : succès
+- make -C core test : 466 217 vérifications, toutes vertes
+- nuanceurs : makeLibrary OK (phareBeamVS/PS, phareBloomVS/PS). xcrun metal
+  absent (Command Line Tools seulement, pas Xcode complet).

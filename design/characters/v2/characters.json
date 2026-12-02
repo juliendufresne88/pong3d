@@ -1,0 +1,2727 @@
+{
+ "version": 2,
+ "note": "Regional everyday outfits; skin tones varied within each region; secondary-physics params for hair chains, cloth flaps, belly.",
+ "characters": [
+  {
+   "id": 1,
+   "first": "Wyatt",
+   "last": "Calloway",
+   "name": "Wyatt Calloway",
+   "region": "Wyoming",
+   "country": "États-Unis",
+   "flag": "🇺🇸",
+   "display": "Wyatt Calloway, Wyoming, États-Unis 🇺🇸",
+   "origin_tradition": "Western US",
+   "move": "turnaround backhand",
+   "expression": "gritted strain",
+   "paddle_hex": "#860AD8",
+   "left_handed": true,
+   "view_yaw": -0.6,
+   "body": {
+    "height": 0.99,
+    "leg_ratio": 0.51,
+    "torso": 0.3,
+    "shoulder": 0.108,
+    "head": 0.079,
+    "bulk": 1.3,
+    "age": 58,
+    "build": "heavy"
+   },
+   "outfit": {
+    "summary": "Wyoming rancher: snap western shirt, denim vest, jeans, boots, cowboy hat, belt buckle",
+    "top": {
+     "style": "western_shirt",
+     "color": "#6FA8FF",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "jeans",
+     "color": "#3F66C8"
+    },
+    "headwear": {
+     "type": "cowboy",
+     "color": "#D9B77A"
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#B8743A"
+    },
+    "accessories": [
+     "denim_vest",
+     "belt_buckle"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "short",
+    "color": "#C9C9D6",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "mustache",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#E1B796",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.6,
+     "freckles": 0.1,
+     "wrinkles": 0.75,
+     "stubble": 0.0
+    },
+    "roughness": 0.6,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "shirt_hem",
+      "stiffness": 0.31
+     }
+    ],
+    "belly_jiggle": 0.7,
+    "wristwatch": true
+   },
+   "gait": "stiff robotic",
+   "neon": "#9D7BFF",
+   "accent": "#00F0FF"
+  },
+  {
+   "id": 2,
+   "first": "Jolene",
+   "last": "Brightwater",
+   "name": "Jolene Brightwater",
+   "region": "Oregon",
+   "country": "États-Unis",
+   "flag": "🇺🇸",
+   "display": "Jolene Brightwater, Oregon, États-Unis 🇺🇸",
+   "origin_tradition": "Western US",
+   "move": "sidestep shuffle",
+   "expression": "worried wince",
+   "paddle_hex": "#DB4CFF",
+   "left_handed": false,
+   "view_yaw": 0.55,
+   "body": {
+    "height": 0.94,
+    "leg_ratio": 0.44,
+    "torso": 0.26,
+    "shoulder": 0.113,
+    "head": 0.079,
+    "bulk": 0.95,
+    "age": 38,
+    "build": "average"
+   },
+   "outfit": {
+    "summary": "Oregon: green fleece, hiking pants, trail boots, wool beanie, long brown hair",
+    "top": {
+     "style": "fleece",
+     "color": "#4CD69A",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "hiking",
+     "color": "#2B3F6B"
+    },
+    "headwear": {
+     "type": "tuque",
+     "color": "#FF8A5C"
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#8F6B3A"
+    },
+    "accessories": [
+     "scarf"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "long",
+    "color": "#8A4B2A",
+    "length": 0.2,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#F0CDB6",
+    "undertone": "neutral",
+    "texture": {
+     "pores": 0.4,
+     "freckles": 0.4,
+     "wrinkles": 0.25,
+     "stubble": 0.0
+    },
+    "roughness": 0.4,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.2,
+     "segments": 8,
+     "stiffness": 0.35
+    },
+    "cloth_flaps": [
+     {
+      "name": "scarf_tail",
+      "stiffness": 0.47
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": false
+   },
+   "gait": "wide-legged rolling",
+   "neon": "#FF5E5E",
+   "accent": "#00F0FF"
+  },
+  {
+   "id": 3,
+   "first": "Tanner",
+   "last": "Quill",
+   "name": "Tanner Quill",
+   "region": "Montana",
+   "country": "États-Unis",
+   "flag": "🇺🇸",
+   "display": "Tanner Quill, Montana, États-Unis 🇺🇸",
+   "origin_tradition": "Western US",
+   "move": "forward block",
+   "expression": "serene calm",
+   "paddle_hex": "#0CFF0C",
+   "left_handed": false,
+   "view_yaw": 0.2,
+   "body": {
+    "height": 1.03,
+    "leg_ratio": 0.5,
+    "torso": 0.3,
+    "shoulder": 0.127,
+    "head": 0.077,
+    "bulk": 0.82,
+    "age": 28,
+    "build": "lanky"
+   },
+   "outfit": {
+    "summary": "Montana: puffer vest-jacket, jeans, work boots, flat cap, stubble",
+    "top": {
+     "style": "puffer",
+     "color": "#8FD3FF",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "jeans",
+     "color": "#4A5568"
+    },
+    "headwear": {
+     "type": "cap",
+     "color": "#C0C6D6"
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#A67C52"
+    },
+    "accessories": [
+     "belt_buckle"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "short",
+    "color": "#4A3426",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#E6BCA0",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.5,
+     "freckles": 0.2,
+     "wrinkles": 0,
+     "stubble": 0.6
+    },
+    "roughness": 0.5,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.16
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": false
+   },
+   "gait": "shuffling quick-feet",
+   "neon": "#B6FF00",
+   "accent": "#00F0FF"
+  },
+  {
+   "id": 4,
+   "first": "Sierra",
+   "last": "Maddox",
+   "name": "Sierra Maddox",
+   "region": "Arizona",
+   "country": "États-Unis",
+   "flag": "🇺🇸",
+   "display": "Sierra Maddox, Arizona, États-Unis 🇺🇸",
+   "origin_tradition": "Western US",
+   "move": "overhead smash",
+   "expression": "proud chin-up",
+   "paddle_hex": "#D89C41",
+   "left_handed": true,
+   "view_yaw": 0.54,
+   "body": {
+    "height": 0.95,
+    "leg_ratio": 0.52,
+    "torso": 0.28,
+    "shoulder": 0.106,
+    "head": 0.076,
+    "bulk": 0.92,
+    "age": 31,
+    "build": "athletic"
+   },
+   "outfit": {
+    "summary": "Arizona desert hiker: sleeveless trail shirt, shorts, boots, sun hat, shades, backpack, watch",
+    "top": {
+     "style": "hiking_shirt",
+     "color": "#FFD36E",
+     "sleeves": "sleeveless"
+    },
+    "bottom": {
+     "style": "shorts",
+     "color": "#C9A66B"
+    },
+    "headwear": {
+     "type": "bucket",
+     "color": "#E8D9A8"
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#7A6A4A"
+    },
+    "accessories": [
+     "backpack",
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "ponytail",
+    "color": "#2E1B12",
+    "length": 0.2,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "shades"
+   },
+   "skin": {
+    "tone": "#B9845F",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.5,
+     "freckles": 0.35,
+     "wrinkles": 0.07,
+     "stubble": 0.0
+    },
+    "roughness": 0.55,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.2,
+     "segments": 8,
+     "stiffness": 0.3
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.44
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": true
+   },
+   "gait": "wide-legged rolling",
+   "neon": "#00F0FF",
+   "accent": "#FF2BD6"
+  },
+  {
+   "id": 5,
+   "first": "Prescott",
+   "last": "Delaney",
+   "name": "Prescott Delaney",
+   "region": "Massachusetts",
+   "country": "États-Unis",
+   "flag": "🇺🇸",
+   "display": "Prescott Delaney, Massachusetts, États-Unis 🇺🇸",
+   "origin_tradition": "Eastern US",
+   "move": "ready crouch",
+   "expression": "suspicious squint",
+   "paddle_hex": "#FFFF0C",
+   "left_handed": false,
+   "view_yaw": 0.43,
+   "body": {
+    "height": 0.97,
+    "leg_ratio": 0.47,
+    "torso": 0.28,
+    "shoulder": 0.103,
+    "head": 0.061,
+    "bulk": 1.12,
+    "age": 45,
+    "build": "average"
+   },
+   "outfit": {
+    "summary": "Massachusetts preppy: pink polo, sweater over shoulders, chinos, loafers, round glasses, watch",
+    "top": {
+     "style": "polo_sweater",
+     "color": "#FF9EB5",
+     "sleeves": "short"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#E8DCC0"
+    },
+    "headwear": {
+     "type": "none",
+     "color": null
+    },
+    "footwear": {
+     "type": "shoes",
+     "color": "#8B5A2B"
+    },
+    "accessories": [
+     "sweater_shoulders",
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "short",
+    "color": "#6B5A48",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "round"
+   },
+   "skin": {
+    "tone": "#F1D3BF",
+    "undertone": "cool",
+    "texture": {
+     "pores": 0.3,
+     "freckles": 0.1,
+     "wrinkles": 0.42,
+     "stubble": 0.0
+    },
+    "roughness": 0.3,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "sweater_sleeves",
+      "stiffness": 0.37
+     }
+    ],
+    "belly_jiggle": 0.35,
+    "wristwatch": true
+   },
+   "gait": "pigeon-toed scurry",
+   "neon": "#FFB000",
+   "accent": "#B388FF"
+  },
+  {
+   "id": 6,
+   "first": "Lorraine",
+   "last": "Fitzgerald-Pike",
+   "name": "Lorraine Fitzgerald-Pike",
+   "region": "New York",
+   "country": "États-Unis",
+   "flag": "🇺🇸",
+   "display": "Lorraine Fitzgerald-Pike, New York, États-Unis 🇺🇸",
+   "origin_tradition": "Eastern US",
+   "move": "serve toss",
+   "expression": "serene calm",
+   "paddle_hex": "#FF934C",
+   "left_handed": true,
+   "view_yaw": -0.62,
+   "body": {
+    "height": 0.94,
+    "leg_ratio": 0.49,
+    "torso": 0.26,
+    "shoulder": 0.116,
+    "head": 0.062,
+    "bulk": 1.0,
+    "age": 34,
+    "build": "average"
+   },
+   "outfit": {
+    "summary": "NYC streetwear: hoodie, joggers, sneakers, snapback cap, braided hair, watch",
+    "top": {
+     "style": "hoodie",
+     "color": "#B388FF",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "joggers",
+     "color": "#1E2A44"
+    },
+    "headwear": {
+     "type": "cap",
+     "color": "#FF2BD6"
+    },
+    "footwear": {
+     "type": "sneakers",
+     "color": "#FFFFFF"
+    },
+    "accessories": [
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "long",
+    "color": "#1A100C",
+    "length": 0.22,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#8E5B3D",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.4,
+     "freckles": 0.0,
+     "wrinkles": 0.15,
+     "stubble": 0.0
+    },
+    "roughness": 0.5,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.22,
+     "segments": 8,
+     "stiffness": 0.55
+    },
+    "cloth_flaps": [
+     {
+      "name": "hood",
+      "stiffness": 0.55
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": true
+   },
+   "gait": "bouncy on toes",
+   "neon": "#B6FF00",
+   "accent": "#00F0FF"
+  },
+  {
+   "id": 7,
+   "first": "Winston",
+   "last": "Abernathy",
+   "name": "Winston Abernathy",
+   "region": "Virginie",
+   "country": "États-Unis",
+   "flag": "🇺🇸",
+   "display": "Winston Abernathy, Virginie, États-Unis 🇺🇸",
+   "origin_tradition": "Eastern US",
+   "move": "forward block",
+   "expression": "shocked O",
+   "paddle_hex": "#D80A5D",
+   "left_handed": false,
+   "view_yaw": 0.32,
+   "body": {
+    "height": 0.95,
+    "leg_ratio": 0.46,
+    "torso": 0.28,
+    "shoulder": 0.111,
+    "head": 0.077,
+    "bulk": 1.2,
+    "age": 62,
+    "build": "heavy"
+   },
+   "outfit": {
+    "summary": "Virginia gentleman: tweed blazer, tie, trousers, brogues, flat cap, older, watch",
+    "top": {
+     "style": "suit_jacket",
+     "color": "#C5A06B",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#5A5A6E"
+    },
+    "headwear": {
+     "type": "flat cap",
+     "color": "#8E7B5A"
+    },
+    "footwear": {
+     "type": "shoes",
+     "color": "#3B2A1E"
+    },
+    "accessories": [
+     "tie",
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "short",
+    "color": "#D8D8E0",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "square"
+   },
+   "skin": {
+    "tone": "#70452E",
+    "undertone": "neutral",
+    "texture": {
+     "pores": 0.6,
+     "freckles": 0.0,
+     "wrinkles": 0.85,
+     "stubble": 0.1
+    },
+    "roughness": 0.55,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.25
+     }
+    ],
+    "belly_jiggle": 0.6,
+    "wristwatch": true
+   },
+   "gait": "shuffling quick-feet",
+   "neon": "#B6FF00",
+   "accent": "#FFE600"
+  },
+  {
+   "id": 8,
+   "first": "Dominic",
+   "last": "Kowalczyk",
+   "name": "Dominic Kowalczyk",
+   "region": "Pennsylvanie",
+   "country": "États-Unis",
+   "flag": "🇺🇸",
+   "display": "Dominic Kowalczyk, Pennsylvanie, États-Unis 🇺🇸",
+   "origin_tradition": "Eastern US",
+   "move": "sidestep shuffle",
+   "expression": "goofy laugh",
+   "paddle_hex": "#FF4CFF",
+   "left_handed": false,
+   "view_yaw": -0.73,
+   "body": {
+    "height": 0.97,
+    "leg_ratio": 0.48,
+    "torso": 0.3,
+    "shoulder": 0.111,
+    "head": 0.064,
+    "bulk": 1.42,
+    "age": 40,
+    "build": "heavy"
+   },
+   "outfit": {
+    "summary": "Pennsylvania: buffalo-plaid jacket, jeans, work boots, knit hat, full beard",
+    "top": {
+     "style": "plaid_jacket",
+     "color": "#FF5E5E",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "jeans",
+     "color": "#2D3A52"
+    },
+    "headwear": {
+     "type": "tuque",
+     "color": "#3FA36B"
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#6B4A2B"
+    },
+    "accessories": [
+     "belt_buckle"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "short",
+    "color": "#5A3A28",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "full",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#D6AA88",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.7,
+     "freckles": 0.05,
+     "wrinkles": 0.3,
+     "stubble": 0.5
+    },
+    "roughness": 0.7,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.18
+     }
+    ],
+    "belly_jiggle": 0.9,
+    "wristwatch": false
+   },
+   "gait": "wide-legged rolling",
+   "neon": "#FF5E5E",
+   "accent": "#FF6B9A"
+  },
+  {
+   "id": 9,
+   "first": "Itzel",
+   "last": "Montoya",
+   "name": "Itzel Montoya",
+   "region": "Oaxaca",
+   "country": "Mexique",
+   "flag": "🇲🇽",
+   "display": "Itzel Montoya, Oaxaca, Mexique 🇲🇽",
+   "origin_tradition": "Mexican",
+   "move": "crosscourt drive",
+   "expression": "goofy laugh",
+   "paddle_hex": "#6D0CFF",
+   "left_handed": false,
+   "view_yaw": -0.21,
+   "body": {
+    "height": 0.91,
+    "leg_ratio": 0.49,
+    "torso": 0.3,
+    "shoulder": 0.112,
+    "head": 0.06,
+    "bulk": 0.95,
+    "age": 29,
+    "build": "average"
+   },
+   "outfit": {
+    "summary": "Oaxaca: white embroidered blouse, long skirt, huaraches, long braids",
+    "top": {
+     "style": "blouse_embroidered",
+     "color": "#FFFFFF",
+     "sleeves": "short"
+    },
+    "bottom": {
+     "style": "long_skirt",
+     "color": "#2E2A55"
+    },
+    "headwear": {
+     "type": "none",
+     "color": null
+    },
+    "footwear": {
+     "type": "sandals",
+     "color": "#B07A4A"
+    },
+    "accessories": [],
+    "watch": false
+   },
+   "hair": {
+    "style": "braid",
+    "color": "#120A08",
+    "length": 0.3,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#94684A",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.4,
+     "freckles": 0.0,
+     "wrinkles": 0,
+     "stubble": 0.0
+    },
+    "roughness": 0.45,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.3,
+     "segments": 8,
+     "stiffness": 0.5
+    },
+    "cloth_flaps": [
+     {
+      "name": "skirt_hem",
+      "stiffness": 0.18
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": false
+   },
+   "gait": "springy knees",
+   "neon": "#7DF9FF",
+   "accent": "#FF2BD6"
+  },
+  {
+   "id": 10,
+   "first": "Rodrigo",
+   "last": "Valdivia",
+   "name": "Rodrigo Valdivia",
+   "region": "Jalisco",
+   "country": "Mexique",
+   "flag": "🇲🇽",
+   "display": "Rodrigo Valdivia, Jalisco, Mexique 🇲🇽",
+   "origin_tradition": "Mexican",
+   "move": "lob scoop",
+   "expression": "gritted strain",
+   "paddle_hex": "#5F41D8",
+   "left_handed": true,
+   "view_yaw": 0.25,
+   "body": {
+    "height": 0.97,
+    "leg_ratio": 0.46,
+    "torso": 0.31,
+    "shoulder": 0.12,
+    "head": 0.074,
+    "bulk": 1.05,
+    "age": 36,
+    "build": "average"
+   },
+   "outfit": {
+    "summary": "Jalisco agave farmer: work shirt with rolled sleeves, jeans, boots, straw hat, bandana",
+    "top": {
+     "style": "western_shirt",
+     "color": "#7DB3FF",
+     "sleeves": "rolled"
+    },
+    "bottom": {
+     "style": "jeans",
+     "color": "#3A4F7A"
+    },
+    "headwear": {
+     "type": "straw",
+     "color": "#E8CF8E"
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#7A4A2A"
+    },
+    "accessories": [
+     "bandana",
+     "belt_buckle"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "short",
+    "color": "#1E140E",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "mustache",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#C69770",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.5,
+     "freckles": 0.0,
+     "wrinkles": 0.2,
+     "stubble": 0.3
+    },
+    "roughness": 0.5,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "bandana_tail",
+      "stiffness": 0.22
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": false
+   },
+   "gait": "long loping stride",
+   "neon": "#7DF9FF",
+   "accent": "#FF2BD6"
+  },
+  {
+   "id": 11,
+   "first": "Ximena",
+   "last": "Carrillo",
+   "name": "Ximena Carrillo",
+   "region": "Nuevo León",
+   "country": "Mexique",
+   "flag": "🇲🇽",
+   "display": "Ximena Carrillo, Nuevo León, Mexique 🇲🇽",
+   "origin_tradition": "Mexican",
+   "move": "ready crouch",
+   "expression": "beaming grin",
+   "paddle_hex": "#0CFF6D",
+   "left_handed": false,
+   "view_yaw": 0.34,
+   "body": {
+    "height": 0.95,
+    "leg_ratio": 0.52,
+    "torso": 0.32,
+    "shoulder": 0.1,
+    "head": 0.079,
+    "bulk": 0.92,
+    "age": 33,
+    "build": "athletic"
+   },
+   "outfit": {
+    "summary": "Monterrey professional: tailored blazer, trousers, heels, shoulder hair, watch",
+    "top": {
+     "style": "suit_jacket",
+     "color": "#FFD6A5",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#2B2F4A"
+    },
+    "headwear": {
+     "type": "none",
+     "color": null
+    },
+    "footwear": {
+     "type": "shoes",
+     "color": "#1A1A24"
+    },
+    "accessories": [
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "long",
+    "color": "#3A2418",
+    "length": 0.16,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#D8AD8B",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.3,
+     "freckles": 0.05,
+     "wrinkles": 0.12,
+     "stubble": 0.0
+    },
+    "roughness": 0.35,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.16,
+     "segments": 8,
+     "stiffness": 0.6
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.22
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": true
+   },
+   "gait": "wide-legged rolling",
+   "neon": "#2BFFA0",
+   "accent": "#6DFFB0"
+  },
+  {
+   "id": 12,
+   "first": "Emiliano",
+   "last": "Barragán",
+   "name": "Emiliano Barragán",
+   "region": "Michoacán",
+   "country": "Mexique",
+   "flag": "🇲🇽",
+   "display": "Emiliano Barragán, Michoacán, Mexique 🇲🇽",
+   "origin_tradition": "Mexican",
+   "move": "backhand flick",
+   "expression": "playful wink",
+   "paddle_hex": "#4C93FF",
+   "left_handed": true,
+   "view_yaw": 0.72,
+   "body": {
+    "height": 0.94,
+    "leg_ratio": 0.5,
+    "torso": 0.26,
+    "shoulder": 0.106,
+    "head": 0.071,
+    "bulk": 1.22,
+    "age": 52,
+    "build": "heavy"
+   },
+   "outfit": {
+    "summary": "Michoacán orchard worker: wool cardigan, work trousers, boots, flat cap, mustache",
+    "top": {
+     "style": "cardigan",
+     "color": "#8FD0A8",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#4B4B52"
+    },
+    "headwear": {
+     "type": "flat cap",
+     "color": "#B89A6A"
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#6B4A2B"
+    },
+    "accessories": [
+     "belt_buckle"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "short",
+    "color": "#2A1C14",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "mustache",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#A8734E",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.6,
+     "freckles": 0.0,
+     "wrinkles": 0.6,
+     "stubble": 0.2
+    },
+    "roughness": 0.6,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.4
+     }
+    ],
+    "belly_jiggle": 0.6,
+    "wristwatch": false
+   },
+   "gait": "tiptoe glide",
+   "neon": "#FF5E5E",
+   "accent": "#FF2BD6"
+  },
+  {
+   "id": 13,
+   "first": "Citlali",
+   "last": "Ibarra",
+   "name": "Citlali Ibarra",
+   "region": "Yucatán",
+   "country": "Mexique",
+   "flag": "🇲🇽",
+   "display": "Citlali Ibarra, Yucatán, Mexique 🇲🇽",
+   "origin_tradition": "Mexican",
+   "move": "topspin brush",
+   "expression": "cheeky pout",
+   "paddle_hex": "#0AD886",
+   "left_handed": false,
+   "view_yaw": 0.27,
+   "body": {
+    "height": 0.93,
+    "leg_ratio": 0.48,
+    "torso": 0.26,
+    "shoulder": 0.118,
+    "head": 0.064,
+    "bulk": 0.86,
+    "age": 26,
+    "build": "slim"
+   },
+   "outfit": {
+    "summary": "Yucatán: white guayabera with pleats and pockets, linen trousers, panama hat, sandals",
+    "top": {
+     "style": "guayabera",
+     "color": "#FFFFFF",
+     "sleeves": "short"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#F0E6D2"
+    },
+    "headwear": {
+     "type": "straw",
+     "color": "#F5EBC8"
+    },
+    "footwear": {
+     "type": "sandals",
+     "color": "#8A5A3A"
+    },
+    "accessories": [],
+    "watch": false
+   },
+   "hair": {
+    "style": "ponytail",
+    "color": "#1E120C",
+    "length": 0.22,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#B27F59",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.35,
+     "freckles": 0.15,
+     "wrinkles": 0,
+     "stubble": 0.0
+    },
+    "roughness": 0.4,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.22,
+     "segments": 8,
+     "stiffness": 0.3
+    },
+    "cloth_flaps": [
+     {
+      "name": "shirt_hem",
+      "stiffness": 0.22
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": false
+   },
+   "gait": "stalking low",
+   "neon": "#00F0FF",
+   "accent": "#B388FF"
+  },
+  {
+   "id": 14,
+   "first": "Yelena",
+   "last": "Voronova",
+   "name": "Yelena Voronova",
+   "region": "Oblast de Moscou",
+   "country": "Russie",
+   "flag": "🇷🇺",
+   "display": "Yelena Voronova, Oblast de Moscou, Russie 🇷🇺",
+   "origin_tradition": "Russian",
+   "move": "forehand loop",
+   "expression": "stoic determination",
+   "paddle_hex": "#B7FF4C",
+   "left_handed": false,
+   "view_yaw": 0.29,
+   "body": {
+    "height": 0.96,
+    "leg_ratio": 0.45,
+    "torso": 0.27,
+    "shoulder": 0.091,
+    "head": 0.069,
+    "bulk": 0.9,
+    "age": 41,
+    "build": "slim"
+   },
+   "outfit": {
+    "summary": "Moscow oblast city look: camel coat, scarf, tall boots, hair bun, watch",
+    "top": {
+     "style": "trench",
+     "color": "#E8C27A",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#2A2A36"
+    },
+    "headwear": {
+     "type": "none",
+     "color": null
+    },
+    "footwear": {
+     "type": "tall_boots",
+     "color": "#1A1A20"
+    },
+    "accessories": [
+     "scarf",
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "bun",
+    "color": "#6B4A32",
+    "length": 0.04,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#F0D6C4",
+    "undertone": "cool",
+    "texture": {
+     "pores": 0.3,
+     "freckles": 0.1,
+     "wrinkles": 0.33,
+     "stubble": 0.0
+    },
+    "roughness": 0.3,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.04,
+     "segments": 8,
+     "stiffness": 0.8
+    },
+    "cloth_flaps": [
+     {
+      "name": "coat_tails",
+      "stiffness": 0.21
+     },
+     {
+      "name": "scarf_tail",
+      "stiffness": 0.21
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": true
+   },
+   "gait": "long loping stride",
+   "neon": "#9D7BFF",
+   "accent": "#B388FF"
+  },
+  {
+   "id": 15,
+   "first": "Dmitri",
+   "last": "Kovalev",
+   "name": "Dmitri Kovalev",
+   "region": "Oblast de Léningrad",
+   "country": "Russie",
+   "flag": "🇷🇺",
+   "display": "Dmitri Kovalev, Oblast de Léningrad, Russie 🇷🇺",
+   "origin_tradition": "Russian",
+   "move": "topspin brush",
+   "expression": "cocked brow",
+   "paddle_hex": "#0C9EFF",
+   "left_handed": false,
+   "view_yaw": 0.31,
+   "body": {
+    "height": 0.99,
+    "leg_ratio": 0.45,
+    "torso": 0.3,
+    "shoulder": 0.116,
+    "head": 0.079,
+    "bulk": 1.05,
+    "age": 35,
+    "build": "average"
+   },
+   "outfit": {
+    "summary": "Leningrad oblast: dark city suit, tie, wool flat cap, goatee, watch",
+    "top": {
+     "style": "suit_jacket",
+     "color": "#C9C9E8",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#3A3A50"
+    },
+    "headwear": {
+     "type": "flat cap",
+     "color": "#6B7280"
+    },
+    "footwear": {
+     "type": "shoes",
+     "color": "#1A1A1A"
+    },
+    "accessories": [
+     "tie",
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "short",
+    "color": "#7A6A52",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "goatee",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#F2D9C9",
+    "undertone": "cool",
+    "texture": {
+     "pores": 0.3,
+     "freckles": 0.1,
+     "wrinkles": 0.17,
+     "stubble": 0.0
+    },
+    "roughness": 0.3,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.55
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": true
+   },
+   "gait": "tiptoe glide",
+   "neon": "#FF5E5E",
+   "accent": "#00F0FF"
+  },
+  {
+   "id": 16,
+   "first": "Tatyana",
+   "last": "Belova",
+   "name": "Tatyana Belova",
+   "region": "Kraï de Krasnoïarsk",
+   "country": "Russie",
+   "flag": "🇷🇺",
+   "display": "Tatyana Belova, Kraï de Krasnoïarsk, Russie 🇷🇺",
+   "origin_tradition": "Russian",
+   "move": "fishing return",
+   "expression": "sly smirk",
+   "paddle_hex": "#D8419C",
+   "left_handed": false,
+   "view_yaw": -0.53,
+   "body": {
+    "height": 0.93,
+    "leg_ratio": 0.49,
+    "torso": 0.32,
+    "shoulder": 0.112,
+    "head": 0.072,
+    "bulk": 1.25,
+    "age": 47,
+    "build": "heavy"
+   },
+   "outfit": {
+    "summary": "Krasnoyarsk: heavy fur-trimmed winter coat, ushanka, felt boots, scarf",
+    "top": {
+     "style": "parka",
+     "color": "#B8B8C8",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#3A3A44"
+    },
+    "headwear": {
+     "type": "ushanka",
+     "color": "#C8B8A0"
+    },
+    "footwear": {
+     "type": "felt_boots",
+     "color": "#8A7A68"
+    },
+    "accessories": [
+     "scarf"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "short",
+    "color": "#5A4030",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#E8C4A8",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.5,
+     "freckles": 0.05,
+     "wrinkles": 0.47,
+     "stubble": 0.0
+    },
+    "roughness": 0.5,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "coat_tails",
+      "stiffness": 0.38
+     },
+     {
+      "name": "scarf_tail",
+      "stiffness": 0.38
+     }
+    ],
+    "belly_jiggle": 0.6,
+    "wristwatch": false
+   },
+   "gait": "springy knees",
+   "neon": "#FFB000",
+   "accent": "#FF8A00"
+  },
+  {
+   "id": 17,
+   "first": "Anatoly",
+   "last": "Sokolov",
+   "name": "Anatoly Sokolov",
+   "region": "Oblast de Novossibirsk",
+   "country": "Russie",
+   "flag": "🇷🇺",
+   "display": "Anatoly Sokolov, Oblast de Novossibirsk, Russie 🇷🇺",
+   "origin_tradition": "Russian",
+   "move": "forehand loop",
+   "expression": "icy sneer",
+   "paddle_hex": "#FF0C3D",
+   "left_handed": true,
+   "view_yaw": 0.43,
+   "body": {
+    "height": 0.97,
+    "leg_ratio": 0.46,
+    "torso": 0.3,
+    "shoulder": 0.096,
+    "head": 0.074,
+    "bulk": 1.32,
+    "age": 57,
+    "build": "heavy"
+   },
+   "outfit": {
+    "summary": "Novosibirsk: padded winter jacket, fur cap, insulated boots, full grey beard, watch",
+    "top": {
+     "style": "puffer",
+     "color": "#7FA0C8",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#303038"
+    },
+    "headwear": {
+     "type": "ushanka",
+     "color": "#8A8A92"
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#2A2A2A"
+    },
+    "accessories": [
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "short",
+    "color": "#B8B8C0",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "full",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#DDB596",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.65,
+     "freckles": 0.0,
+     "wrinkles": 0.72,
+     "stubble": 0.2
+    },
+    "roughness": 0.6,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.41
+     }
+    ],
+    "belly_jiggle": 0.8,
+    "wristwatch": true
+   },
+   "gait": "stiff robotic",
+   "neon": "#2BFFA0",
+   "accent": "#6DFFB0"
+  },
+  {
+   "id": 18,
+   "first": "Mirra",
+   "last": "Zhdanova",
+   "name": "Mirra Zhdanova",
+   "region": "Oblast de Sverdlovsk",
+   "country": "Russie",
+   "flag": "🇷🇺",
+   "display": "Mirra Zhdanova, Oblast de Sverdlovsk, Russie 🇷🇺",
+   "origin_tradition": "Russian",
+   "move": "jump smash",
+   "expression": "beaming grin",
+   "paddle_hex": "#4CFF70",
+   "left_handed": true,
+   "view_yaw": -0.2,
+   "body": {
+    "height": 1.01,
+    "leg_ratio": 0.52,
+    "torso": 0.31,
+    "shoulder": 0.102,
+    "head": 0.061,
+    "bulk": 0.78,
+    "age": 22,
+    "build": "lanky"
+   },
+   "outfit": {
+    "summary": "Urals (Sverdlovsk): pink padded jacket, jeans, boots, knit hat with pompom, scarf, long blonde hair",
+    "top": {
+     "style": "puffer",
+     "color": "#FF7AA8",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "jeans",
+     "color": "#1E2A44"
+    },
+    "headwear": {
+     "type": "tuque",
+     "color": "#FFD36E"
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#4A3A30"
+    },
+    "accessories": [
+     "scarf"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "long",
+    "color": "#C9A66B",
+    "length": 0.26,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#F3D8C6",
+    "undertone": "cool",
+    "texture": {
+     "pores": 0.25,
+     "freckles": 0.3,
+     "wrinkles": 0,
+     "stubble": 0.0
+    },
+    "roughness": 0.3,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.26,
+     "segments": 8,
+     "stiffness": 0.3
+    },
+    "cloth_flaps": [
+     {
+      "name": "scarf_tail",
+      "stiffness": 0.41
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": false
+   },
+   "gait": "heavy marching",
+   "neon": "#FF5E5E",
+   "accent": "#6DFFB0"
+  },
+  {
+   "id": 19,
+   "first": "Hartley",
+   "last": "Pemberton",
+   "name": "Hartley Pemberton",
+   "region": "Terre-Neuve-et-Labrador",
+   "country": "Canada",
+   "flag": "🇨🇦",
+   "display": "Hartley Pemberton, Terre-Neuve-et-Labrador, Canada 🇨🇦",
+   "origin_tradition": "Canadian",
+   "move": "chop backspin",
+   "expression": "deadpan",
+   "paddle_hex": "#0AD8D8",
+   "left_handed": true,
+   "view_yaw": -0.73,
+   "body": {
+    "height": 0.94,
+    "leg_ratio": 0.45,
+    "torso": 0.31,
+    "shoulder": 0.13,
+    "head": 0.058,
+    "bulk": 1.32,
+    "age": 60,
+    "build": "heavy"
+   },
+   "outfit": {
+    "summary": "Newfoundland fisherman: yellow oilskin slicker, sou'wester hat, rubber boots, white beard, watch",
+    "top": {
+     "style": "slicker",
+     "color": "#FFE04C",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#D8B800"
+    },
+    "headwear": {
+     "type": "souwester",
+     "color": "#FFE04C"
+    },
+    "footwear": {
+     "type": "rubber_boots",
+     "color": "#FFE04C"
+    },
+    "accessories": [
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "short",
+    "color": "#E8E8EE",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "full",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#EBCBB5",
+    "undertone": "cool",
+    "texture": {
+     "pores": 0.6,
+     "freckles": 0.25,
+     "wrinkles": 0.8,
+     "stubble": 0.0
+    },
+    "roughness": 0.6,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "slicker_hem",
+      "stiffness": 0.35
+     }
+    ],
+    "belly_jiggle": 0.7,
+    "wristwatch": true
+   },
+   "gait": "stiff robotic",
+   "neon": "#FF2BD6",
+   "accent": "#FFE600"
+  },
+  {
+   "id": 20,
+   "first": "Aisling",
+   "last": "Bannerman",
+   "name": "Aisling Bannerman",
+   "region": "Nouvelle-Écosse",
+   "country": "Canada",
+   "flag": "🇨🇦",
+   "display": "Aisling Bannerman, Nouvelle-Écosse, Canada 🇨🇦",
+   "origin_tradition": "Canadian",
+   "move": "crosscourt drive",
+   "expression": "stoic determination",
+   "paddle_hex": "#4CDBFF",
+   "left_handed": true,
+   "view_yaw": 0.26,
+   "body": {
+    "height": 0.94,
+    "leg_ratio": 0.48,
+    "torso": 0.3,
+    "shoulder": 0.102,
+    "head": 0.074,
+    "bulk": 0.95,
+    "age": 30,
+    "build": "average"
+   },
+   "outfit": {
+    "summary": "Nova Scotia: cream cable-knit fisherman sweater, jeans, boots, tartan scarf, long red hair",
+    "top": {
+     "style": "knit_cable",
+     "color": "#F2EBDD",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "jeans",
+     "color": "#3A4A6B"
+    },
+    "headwear": {
+     "type": "none",
+     "color": null
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#6B4A2B"
+    },
+    "accessories": [
+     "scarf"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "long",
+    "color": "#B8442A",
+    "length": 0.24,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#F1D2BD",
+    "undertone": "cool",
+    "texture": {
+     "pores": 0.35,
+     "freckles": 0.75,
+     "wrinkles": 0.05,
+     "stubble": 0.0
+    },
+    "roughness": 0.35,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.24,
+     "segments": 8,
+     "stiffness": 0.35
+    },
+    "cloth_flaps": [
+     {
+      "name": "scarf_tail",
+      "stiffness": 0.52
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": false
+   },
+   "gait": "wide-legged rolling",
+   "neon": "#00F0FF",
+   "accent": "#FF6B9A"
+  },
+  {
+   "id": 21,
+   "first": "Lachlan",
+   "last": "Whitcombe",
+   "name": "Lachlan Whitcombe",
+   "region": "Nouveau-Brunswick",
+   "country": "Canada",
+   "flag": "🇨🇦",
+   "display": "Lachlan Whitcombe, Nouveau-Brunswick, Canada 🇨🇦",
+   "origin_tradition": "Canadian",
+   "move": "overhead smash",
+   "expression": "fierce glare",
+   "paddle_hex": "#0CFFCE",
+   "left_handed": true,
+   "view_yaw": -0.46,
+   "body": {
+    "height": 0.99,
+    "leg_ratio": 0.48,
+    "torso": 0.29,
+    "shoulder": 0.122,
+    "head": 0.078,
+    "bulk": 1.15,
+    "age": 44,
+    "build": "heavy"
+   },
+   "outfit": {
+    "summary": "New Brunswick woodsman: red plaid jacket, jeans, work boots, toque, beard",
+    "top": {
+     "style": "plaid_jacket",
+     "color": "#E85C5C",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "jeans",
+     "color": "#3A4A5A"
+    },
+    "headwear": {
+     "type": "tuque",
+     "color": "#E8E8E8"
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#5A3A22"
+    },
+    "accessories": [
+     "belt_buckle"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "short",
+    "color": "#6A4A30",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "full",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#E6C1A3",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.5,
+     "freckles": 0.15,
+     "wrinkles": 0.4,
+     "stubble": 0.4
+    },
+    "roughness": 0.5,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.43
+     }
+    ],
+    "belly_jiggle": 0.4,
+    "wristwatch": false
+   },
+   "gait": "springy knees",
+   "neon": "#00F0FF",
+   "accent": "#FF6B9A"
+  },
+  {
+   "id": 22,
+   "first": "Priya",
+   "last": "Sandhu-Whitlock",
+   "name": "Priya Sandhu-Whitlock",
+   "region": "Ontario",
+   "country": "Canada",
+   "flag": "🇨🇦",
+   "display": "Priya Sandhu-Whitlock, Ontario, Canada 🇨🇦",
+   "origin_tradition": "Canadian",
+   "move": "lunge reach",
+   "expression": "deadpan",
+   "paddle_hex": "#415FD8",
+   "left_handed": true,
+   "view_yaw": -0.36,
+   "body": {
+    "height": 0.94,
+    "leg_ratio": 0.47,
+    "torso": 0.28,
+    "shoulder": 0.096,
+    "head": 0.071,
+    "bulk": 0.93,
+    "age": 33,
+    "build": "average"
+   },
+   "outfit": {
+    "summary": "Ontario (Toronto office): blazer, tailored trousers, sneakers, long ponytail, watch",
+    "top": {
+     "style": "suit_jacket",
+     "color": "#9DD8C8",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#2A3B4A"
+    },
+    "headwear": {
+     "type": "none",
+     "color": null
+    },
+    "footwear": {
+     "type": "sneakers",
+     "color": "#FFFFFF"
+    },
+    "accessories": [
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "ponytail",
+    "color": "#140C0A",
+    "length": 0.24,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#B47F5B",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.35,
+     "freckles": 0.0,
+     "wrinkles": 0.12,
+     "stubble": 0.0
+    },
+    "roughness": 0.4,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.24,
+     "segments": 8,
+     "stiffness": 0.35
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.19
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": true
+   },
+   "gait": "slouched & loose",
+   "neon": "#2BFFA0",
+   "accent": "#FF2BD6"
+  },
+  {
+   "id": 23,
+   "first": "Étienne",
+   "last": "Lavoie",
+   "name": "Étienne Lavoie",
+   "region": "Québec",
+   "country": "Canada",
+   "flag": "🇨🇦",
+   "display": "Étienne Lavoie, Québec, Canada 🇨🇦",
+   "origin_tradition": "Québécois",
+   "move": "lob scoop",
+   "expression": "wide-eyed delight",
+   "paddle_hex": "#0C0CFF",
+   "left_handed": true,
+   "view_yaw": 0.41,
+   "body": {
+    "height": 0.97,
+    "leg_ratio": 0.46,
+    "torso": 0.29,
+    "shoulder": 0.123,
+    "head": 0.078,
+    "bulk": 1.0,
+    "age": 27,
+    "build": "average"
+   },
+   "outfit": {
+    "summary": "Québec: red plaid jacket, tuque, ceinture fléchée sash, jeans, boots",
+    "top": {
+     "style": "plaid_jacket",
+     "color": "#E85C5C",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "jeans",
+     "color": "#2B3F6B"
+    },
+    "headwear": {
+     "type": "tuque",
+     "color": "#2B6BD8"
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#5A3A22"
+    },
+    "accessories": [
+     "sash"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "short",
+    "color": "#7A5A3A",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "mustache",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#F0D0B8",
+    "undertone": "neutral",
+    "texture": {
+     "pores": 0.35,
+     "freckles": 0.2,
+     "wrinkles": 0,
+     "stubble": 0.3
+    },
+    "roughness": 0.4,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "sash_ends",
+      "stiffness": 0.5
+     },
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.5
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": false
+   },
+   "gait": "stalking low",
+   "neon": "#FF5E5E",
+   "accent": "#FFE600"
+  },
+  {
+   "id": 24,
+   "first": "Mélodie",
+   "last": "Bouchard",
+   "name": "Mélodie Bouchard",
+   "region": "Québec",
+   "country": "Canada",
+   "flag": "🇨🇦",
+   "display": "Mélodie Bouchard, Québec, Canada 🇨🇦",
+   "origin_tradition": "Québécois",
+   "move": "lunge reach",
+   "expression": "sly smirk",
+   "paddle_hex": "#FFDB4C",
+   "left_handed": true,
+   "view_yaw": -0.41,
+   "body": {
+    "height": 0.93,
+    "leg_ratio": 0.51,
+    "torso": 0.32,
+    "shoulder": 0.106,
+    "head": 0.062,
+    "bulk": 0.88,
+    "age": 24,
+    "build": "slim"
+   },
+   "outfit": {
+    "summary": "Québec winter: long white parka-puffer, pompom tuque, scarf, winter boots, long hair",
+    "top": {
+     "style": "puffer",
+     "color": "#FFFFFF",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "jeans",
+     "color": "#2A2A36"
+    },
+    "headwear": {
+     "type": "tuque",
+     "color": "#FF4C6A"
+    },
+    "footwear": {
+     "type": "tall_boots",
+     "color": "#3A2A22"
+    },
+    "accessories": [
+     "scarf"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "long",
+    "color": "#2A1A12",
+    "length": 0.24,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#D9AE8C",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.3,
+     "freckles": 0.05,
+     "wrinkles": 0,
+     "stubble": 0.0
+    },
+    "roughness": 0.35,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.24,
+     "segments": 8,
+     "stiffness": 0.4
+    },
+    "cloth_flaps": [
+     {
+      "name": "scarf_tail",
+      "stiffness": 0.58
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": false
+   },
+   "gait": "wide-legged rolling",
+   "neon": "#FF5E5E",
+   "accent": "#FF6B9A"
+  },
+  {
+   "id": 25,
+   "first": "Gaëlle",
+   "last": "Desrosiers",
+   "name": "Gaëlle Desrosiers",
+   "region": "Québec",
+   "country": "Canada",
+   "flag": "🇨🇦",
+   "display": "Gaëlle Desrosiers, Québec, Canada 🇨🇦",
+   "origin_tradition": "Québécois",
+   "move": "fishing return",
+   "expression": "wide-eyed delight",
+   "paddle_hex": "#D8340A",
+   "left_handed": false,
+   "view_yaw": 0.16,
+   "body": {
+    "height": 0.92,
+    "leg_ratio": 0.46,
+    "torso": 0.32,
+    "shoulder": 0.101,
+    "head": 0.07,
+    "bulk": 1.05,
+    "age": 52,
+    "build": "average"
+   },
+   "outfit": {
+    "summary": "Québec: lilac wool cardigan, scarf, trousers, boots, round glasses, grey bun, watch",
+    "top": {
+     "style": "cardigan",
+     "color": "#C58AFF",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#3A3A4A"
+    },
+    "headwear": {
+     "type": "none",
+     "color": null
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#5A4A3A"
+    },
+    "accessories": [
+     "scarf",
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "bun",
+    "color": "#C9C9D6",
+    "length": 0.05,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "round"
+   },
+   "skin": {
+    "tone": "#F4D9C6",
+    "undertone": "cool",
+    "texture": {
+     "pores": 0.5,
+     "freckles": 0.1,
+     "wrinkles": 0.6,
+     "stubble": 0.0
+    },
+    "roughness": 0.45,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.05,
+     "segments": 8,
+     "stiffness": 0.8
+    },
+    "cloth_flaps": [
+     {
+      "name": "scarf_tail",
+      "stiffness": 0.56
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": true
+   },
+   "gait": "slouched & loose",
+   "neon": "#FF5E5E",
+   "accent": "#B388FF"
+  },
+  {
+   "id": 26,
+   "first": "Thibault",
+   "last": "Fortin",
+   "name": "Thibault Fortin",
+   "region": "Québec",
+   "country": "Canada",
+   "flag": "🇨🇦",
+   "display": "Thibault Fortin, Québec, Canada 🇨🇦",
+   "origin_tradition": "Québécois",
+   "move": "serve toss",
+   "expression": "cheeky pout",
+   "paddle_hex": "#FF4C4C",
+   "left_handed": true,
+   "view_yaw": 0.58,
+   "body": {
+    "height": 1.04,
+    "leg_ratio": 0.45,
+    "torso": 0.31,
+    "shoulder": 0.11,
+    "head": 0.073,
+    "bulk": 0.78,
+    "age": 19,
+    "build": "lanky"
+   },
+   "outfit": {
+    "summary": "Québec teen: hoodie, ball cap, ceinture fléchée accent, jeans, sneakers",
+    "top": {
+     "style": "hoodie",
+     "color": "#7DF9FF",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "jeans",
+     "color": "#2A3A5A"
+    },
+    "headwear": {
+     "type": "cap",
+     "color": "#E85C5C"
+    },
+    "footwear": {
+     "type": "sneakers",
+     "color": "#FFFFFF"
+    },
+    "accessories": [
+     "sash"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "short",
+    "color": "#1A100C",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#C99A78",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.3,
+     "freckles": 0.0,
+     "wrinkles": 0,
+     "stubble": 0.1
+    },
+    "roughness": 0.35,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "hood",
+      "stiffness": 0.3
+     },
+     {
+      "name": "sash_ends",
+      "stiffness": 0.49
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": false
+   },
+   "gait": "long loping stride",
+   "neon": "#00F0FF",
+   "accent": "#FFE600"
+  },
+  {
+   "id": 27,
+   "first": "Brynn",
+   "last": "Kowalchuk",
+   "name": "Brynn Kowalchuk",
+   "region": "Manitoba",
+   "country": "Canada",
+   "flag": "🇨🇦",
+   "display": "Brynn Kowalchuk, Manitoba, Canada 🇨🇦",
+   "origin_tradition": "Western Canadian",
+   "move": "turnaround backhand",
+   "expression": "tongue-out focus",
+   "paddle_hex": "#6DFF0C",
+   "left_handed": false,
+   "view_yaw": 0.35,
+   "body": {
+    "height": 0.95,
+    "leg_ratio": 0.46,
+    "torso": 0.28,
+    "shoulder": 0.116,
+    "head": 0.067,
+    "bulk": 1.0,
+    "age": 36,
+    "build": "average"
+   },
+   "outfit": {
+    "summary": "Manitoba winter: blue puffer jacket, toque, scarf, jeans, tall boots",
+    "top": {
+     "style": "puffer",
+     "color": "#8FD0FF",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "jeans",
+     "color": "#2A3A4A"
+    },
+    "headwear": {
+     "type": "tuque",
+     "color": "#FF8A00"
+    },
+    "footwear": {
+     "type": "tall_boots",
+     "color": "#3A2A22"
+    },
+    "accessories": [
+     "scarf"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "long",
+    "color": "#A8704A",
+    "length": 0.2,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#E7C3A6",
+    "undertone": "neutral",
+    "texture": {
+     "pores": 0.4,
+     "freckles": 0.2,
+     "wrinkles": 0.2,
+     "stubble": 0.0
+    },
+    "roughness": 0.4,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.2,
+     "segments": 8,
+     "stiffness": 0.4
+    },
+    "cloth_flaps": [
+     {
+      "name": "scarf_tail",
+      "stiffness": 0.3
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": false
+   },
+   "gait": "heavy marching",
+   "neon": "#FFB000",
+   "accent": "#FF6B9A"
+  },
+  {
+   "id": 28,
+   "first": "Callum",
+   "last": "Ashdown",
+   "name": "Callum Ashdown",
+   "region": "Colombie-Britannique",
+   "country": "Canada",
+   "flag": "🇨🇦",
+   "display": "Callum Ashdown, Colombie-Britannique, Canada 🇨🇦",
+   "origin_tradition": "Western Canadian",
+   "move": "backhand flick",
+   "expression": "dreamy half-smile",
+   "paddle_hex": "#D841BA",
+   "left_handed": true,
+   "view_yaw": -0.57,
+   "body": {
+    "height": 0.99,
+    "leg_ratio": 0.46,
+    "torso": 0.3,
+    "shoulder": 0.093,
+    "head": 0.073,
+    "bulk": 0.95,
+    "age": 29,
+    "build": "athletic"
+   },
+   "outfit": {
+    "summary": "British Columbia outdoorsy: green fleece, hiking trousers, trail shoes, beanie, backpack, watch",
+    "top": {
+     "style": "fleece",
+     "color": "#66FF99",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "hiking",
+     "color": "#3A3A44"
+    },
+    "headwear": {
+     "type": "beanie",
+     "color": "#FF5E5E"
+    },
+    "footwear": {
+     "type": "sneakers",
+     "color": "#FF8A00"
+    },
+    "accessories": [
+     "backpack",
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "short",
+    "color": "#3A2A1E",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "goatee",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#C79B76",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.35,
+     "freckles": 0.05,
+     "wrinkles": 0,
+     "stubble": 0.4
+    },
+    "roughness": 0.45,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.15
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": true
+   },
+   "gait": "bouncy on toes",
+   "neon": "#FF2BD6",
+   "accent": "#6DFFB0"
+  },
+  {
+   "id": 29,
+   "first": "Tamsin",
+   "last": "Redfern",
+   "name": "Tamsin Redfern",
+   "region": "Alberta",
+   "country": "Canada",
+   "flag": "🇨🇦",
+   "display": "Tamsin Redfern, Alberta, Canada 🇨🇦",
+   "origin_tradition": "Western Canadian",
+   "move": "jump smash",
+   "expression": "dreamy half-smile",
+   "paddle_hex": "#3DFF0C",
+   "left_handed": true,
+   "view_yaw": 0.51,
+   "body": {
+    "height": 0.96,
+    "leg_ratio": 0.49,
+    "torso": 0.3,
+    "shoulder": 0.095,
+    "head": 0.059,
+    "bulk": 1.0,
+    "age": 41,
+    "build": "average"
+   },
+   "outfit": {
+    "summary": "Alberta ranch wear: canvas coat, jeans, boots, cowboy hat, braided ponytail, belt buckle",
+    "top": {
+     "style": "bomber",
+     "color": "#D9A066",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "jeans",
+     "color": "#3F66C8"
+    },
+    "headwear": {
+     "type": "cowboy",
+     "color": "#8A6A40"
+    },
+    "footwear": {
+     "type": "boots",
+     "color": "#7A4A2A"
+    },
+    "accessories": [
+     "belt_buckle"
+    ],
+    "watch": false
+   },
+   "hair": {
+    "style": "ponytail",
+    "color": "#8A5A2A",
+    "length": 0.22,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "none"
+   },
+   "skin": {
+    "tone": "#EDC9AC",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.4,
+     "freckles": 0.2,
+     "wrinkles": 0.33,
+     "stubble": 0.0
+    },
+    "roughness": 0.4,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.22,
+     "segments": 8,
+     "stiffness": 0.3
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.22
+     }
+    ],
+    "belly_jiggle": 0,
+    "wristwatch": false
+   },
+   "gait": "bouncy on toes",
+   "neon": "#7DF9FF",
+   "accent": "#FF8A00"
+  },
+  {
+   "id": 30,
+   "first": "Marguerite",
+   "last": "Strand",
+   "name": "Marguerite Strand",
+   "region": "Saskatchewan",
+   "country": "Canada",
+   "flag": "🇨🇦",
+   "display": "Marguerite Strand, Saskatchewan, Canada 🇨🇦",
+   "origin_tradition": "Western Canadian",
+   "move": "chop backspin",
+   "expression": "battle yell",
+   "paddle_hex": "#DBFF4C",
+   "left_handed": false,
+   "view_yaw": 0.33,
+   "body": {
+    "height": 0.9,
+    "leg_ratio": 0.52,
+    "torso": 0.26,
+    "shoulder": 0.11,
+    "head": 0.058,
+    "bulk": 1.2,
+    "age": 63,
+    "build": "heavy"
+   },
+   "outfit": {
+    "summary": "Saskatchewan farmer: plaid work jacket, trousers, rubber boots, seed cap, round glasses, watch",
+    "top": {
+     "style": "plaid_jacket",
+     "color": "#E8A06B",
+     "sleeves": "long"
+    },
+    "bottom": {
+     "style": "trousers",
+     "color": "#4A5A6B"
+    },
+    "headwear": {
+     "type": "cap",
+     "color": "#7FB26B"
+    },
+    "footwear": {
+     "type": "rubber_boots",
+     "color": "#3A3A3A"
+    },
+    "accessories": [
+     "watch"
+    ],
+    "watch": true
+   },
+   "hair": {
+    "style": "short",
+    "color": "#D0D0D8",
+    "length": 0.03,
+    "length_m": null
+   },
+   "face": {
+    "beard": "none",
+    "glasses": "round"
+   },
+   "skin": {
+    "tone": "#E2B792",
+    "undertone": "warm",
+    "texture": {
+     "pores": 0.6,
+     "freckles": 0.15,
+     "wrinkles": 0.88,
+     "stubble": 0.0
+    },
+    "roughness": 0.6,
+    "shading": "soft"
+   },
+   "physics": {
+    "hair_chain": {
+     "length": 0.03,
+     "segments": 8,
+     "stiffness": 0.9
+    },
+    "cloth_flaps": [
+     {
+      "name": "jacket_hem",
+      "stiffness": 0.49
+     }
+    ],
+    "belly_jiggle": 0.5,
+    "wristwatch": true
+   },
+   "gait": "ramrod upright",
+   "neon": "#00F0FF",
+   "accent": "#FF6B9A"
+  }
+ ]
+}

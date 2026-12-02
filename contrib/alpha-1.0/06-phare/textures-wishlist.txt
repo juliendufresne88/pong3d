@@ -1,0 +1,25 @@
+# 06-phare — Matériaux de la tour (Monsieur Bonheur, 30 nov. 2026, alpha 1.0)
+# Sources autorisées : Poly Haven et ambientCG, CC0 uniquement. Rien n'a été téléchargé ici.
+# Format lu par TextureLibrary.loadAliases : « souhait -> matériau »
+#   (matériau = dossier de assets/textures-cc0).
+# Le phare demande d'abord le nom de gauche via TextureLibrary.material("nom")
+# (si PhareTextureHook.swift est compilé). Si le dossier manque, la bibliothèque
+# tente un alias ou un mot-clé, puis le phare bascule sur son repli procédural
+# (pierre claire, brique de bande, verre chaud, métal strié, bois de porte).
+#
+# Usage : tour ajoutée par 06-phare dans les arènes qui n'ont pas déjà un phare
+# de RegionScenery (donc pas Nouvelle-Écosse 23, Nouveau-Brunswick 24, Terre-Neuve 26).
+# Les phares du décor existant ne sont pas retouchés (hors module).
+
+phare_pierre     -> pierre            # fût et bande blanche : pierre rustique claire, un peu usée, repeinte
+phare_bande      -> brique-rouge      # ceinture peinte (la teinte d'arène est multipliée par-dessus)
+phare_lanterne   -> facade-verre      # verre de la chambre de lampe, un peu chaud, reflets
+phare_metal      -> metal-plaque      # galerie / passerelle, ferrures sombres légèrement usées
+phare_toit       -> metal-tole        # chapeau de la lanterne (tôle, éventuellement un peu rouillée)
+phare_porte      -> bois-vieux        # petite porte au pied, planches foncées
+
+# Souhaits pour une prochaine passe (à récupérer par fetch.py si l'intégrateur le décide) :
+# pierre peinte blanche   polyhaven:painted_plaster ou ambientCG:Plaster002   (fût typique de phare)
+# verre dépoli chaud      polyhaven:frosted_glass                             (chambre de lampe)
+# cuivre verdigris        ambientCG:Metal032                                  (couronne, galerie de certains phares)
+# clins peints blancs     ambientCG:WoodSiding008                             (tours de bois, côte atlantique)

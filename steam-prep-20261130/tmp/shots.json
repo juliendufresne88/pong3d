@@ -1,0 +1,62 @@
+[
+  {
+    "file": "/Users/juliendufresne/Pong3D/steam-prep-20261130/tmp/raw-captures/01-menu.png",
+    "name": "01-menu",
+    "caption": "Menu titre",
+    "ok": true
+  },
+  {
+    "file": "/Users/juliendufresne/Pong3D/steam-prep-20261130/tmp/raw-captures/02-quebec.png",
+    "name": "02-quebec",
+    "caption": "Arène Québec, match",
+    "ok": true
+  },
+  {
+    "file": "/Users/juliendufresne/Pong3D/steam-prep-20261130/tmp/raw-captures/03-quebec-point.png",
+    "name": "03-quebec-point",
+    "caption": "Québec, échange / point",
+    "ok": true
+  },
+  {
+    "file": "/Users/juliendufresne/Pong3D/steam-prep-20261130/tmp/raw-captures/04-yucatan.png",
+    "name": "04-yucatan",
+    "caption": "Arène Yucatán",
+    "ok": true
+  },
+  {
+    "file": "/Users/juliendufresne/Pong3D/steam-prep-20261130/tmp/raw-captures/05-novascotia.png",
+    "name": "05-novascotia",
+    "caption": "Arène Nouvelle-Écosse (phare)",
+    "ok": true
+  },
+  {
+    "file": "/Users/juliendufresne/Pong3D/steam-prep-20261130/tmp/raw-captures/06-planete.png",
+    "name": "06-planete",
+    "caption": "Transition vers la planète",
+    "ok": true
+  },
+  {
+    "file": "/Users/juliendufresne/Pong3D/steam-prep-20261130/tmp/raw-captures/07-voyage.png",
+    "name": "07-voyage",
+    "caption": "Voyage planète vers Québec",
+    "ok": true
+  },
+  {
+    "file": "/Users/juliendufresne/Pong3D/steam-prep-20261130/tmp/raw-captures/08-tournoi.png",
+    "name": "08-tournoi",
+    "caption": "Tournoi des nations",
+    "ok": true
+  },
+  {
+    "file": "/Users/juliendufresne/Pong3D/steam-prep-20261130/tmp/raw-captures/09-coupe-feux.png",
+    "name": "09-coupe-feux",
+    "caption": "Coupe et feux d'artifice",
+    "ok": true
+  },
+  {
+    "file": "/Users/juliendufresne/Pong3D/steam-prep-20261130/tmp/raw-captures/10-fin-wishlist.png",
+    "name": "10-fin-wishlist",
+    "caption": "Fin de démo, liste de souhaits",
+    "ok": true
+  }
+]

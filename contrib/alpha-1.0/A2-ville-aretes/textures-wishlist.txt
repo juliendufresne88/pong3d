@@ -1,0 +1,15 @@
+# Liste de souhaits — section 05-ville v3 (A2-ville-aretes/v3-textures), Madame Proprette Kosinski.
+# Format lu par assets/textures-cc0/fetch.py : « nom  source:id  usage ». Le texte après # est ignoré.
+# Licence exigée : CC0 1.0 uniquement (Poly Haven ou ambientCG ; rien de Textures.com).
+# Résolution : 1K JPG (fetch.py RES=1k). Le code les regroupe en tableaux mipmappés
+# (albédo 1024, normales 512) ; cartes utilisées : albedo + normal (rough / ao ignorées).
+# Tous les noms ci-dessous figurent déjà dans materiaux.txt : fetch.py ne les retélécharge pas.
+#
+# nom                 source:id                            usage                                   # type, résolution
+facade-verre          ambientcg:Facade001                  verre des gratte-ciel (couche 0)        # mur-rideau vitré, 1K, tuile 6 u
+beton-brosse          polyhaven:brushed_concrete           socles, pylônes du monorail (couche 1)  # béton, 1K, tuile 4 u
+metal-plaque          polyhaven:metal_plate                équipements de toit, mâts (couche 2)    # métal, 1K, tuile 3 u
+facade-carreaux       polyhaven:rectangular_facade_tiles   façades de bureaux (couche 3)           # façade, 1K, tuile 8 u
+facade-carreaux-2     polyhaven:rectangular_facade_tiles_02 façades de bureaux, variante (couche 4) # façade, 1K, tuile 8 u
+asphalte              polyhaven:asphalt_02                 sol de la ville (couche 5)              # asphalte, 1K, tuile 10 u
+metal-grille          polyhaven:metal_grate_rusty          rails du monorail, climatiseurs (couche 6) # grille, 1K, tuile 2,5 u

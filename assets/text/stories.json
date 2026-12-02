@@ -1,0 +1,27 @@
+{
+  "_note": { "*": ["Fichier PROVISOIRE minimal (intégrateur). La bible complète vient de Monsieur Bonheur : contrib/alpha-1.0/A1-histoires/stories.json."] },
+  "pays": {
+    "QUE": ["Au Québec, on sert en disant « tiens, mange ça », pis l'arbitre fait semblant de rien entendre.", "La fédération québécoise a homologué la balle de match servie en mitaines."],
+    "CAN": ["Au Canada, on s'excuse avant chaque smash. Deux fois si c'est un let."],
+    "*": ["Une délégation est arrivée avec trois raquettes et un seul lacet. Personne n'ose demander.", "La rumeur dit que leur entraîneur parle aux filets."]
+  },
+  "arene": {
+    "18": ["Au gymnase de Québec, la buvette vend de la poutine tiède et des espoirs chauds."],
+    "*": ["Le concierge jure que la table a déjà gagné un match toute seule.", "Ce soir, l'éclairage a été réglé par un chat. On voit ce qu'on peut."]
+  },
+  "joueur": {
+    "*": ["Il garde une balle porte-bonheur dans sa chaussette gauche. Elle a son propre agent.", "Elle s'échauffe en récitant les règles officielles à l'envers."]
+  },
+  "situation": {
+    "avant-match": ["Les deux camps se toisent. Quelqu'un a oublié d'éteindre la sécheuse à linge dans les vestiaires.", "Poignée de main ferme, regard flou : c'est parti."],
+    "balle-de-match": ["Balle de match ! Même le popcorn retient son souffle.", "Balle de match. La mascotte a arrêté de danser, c'est sérieux."],
+    "remontee": ["Remontée en cours ! La foule recommence à croire aux miracles et aux taxes raisonnables."],
+    "defaite": ["Défaite honorable. Les analystes parlent déjà d'un « grand potentiel de remontée l'an prochain »."],
+    "victoire": ["Victoire ! Le commentateur a perdu sa voix et retrouvé sa jeunesse."],
+    "coupe": ["La Coupe ! Elle sera promenée en autobus scolaire dans toute la région."],
+    "planete": ["Direction la prochaine salle. Attachez vos raquettes.", "Vue d'en haut, la ligue a l'air presque organisée."]
+  },
+  "news": {
+    "*": ["LIGUE : la balle officielle sera désormais livrée avec une notice de 40 pages.", "TRANSFERT : un pongiste de l'Oural échangé contre deux filets et un futur choix de repêchage.", "MÉTÉO : brume toxique légère sur la ville, risque de smash élevé en soirée."]
+  }
+}

@@ -1,0 +1,11 @@
+--- a/macos/Sources/Pong3D/PongSections.swift
++++ b/macos/Sources/Pong3D/PongSections.swift
+@@ -108,7 +108,7 @@
+     static func make() -> [PongSection] {
+         var s: [PongSection] = []
+         // INTEGRATION: ajouter les sections ici (ordre du contrat).
+-        // [02-arenes] [08-tables]
++        s.append(SectionArenes()); s.append(SectionTables())
+         s.append(SectionFoule())   // 03-foule (Mousse de nombril)
+         s.append(SectionEtoiles()) // 04-etoiles (Mardàmanger)
+         s.append(SectionVille())   // 05-ville (Madame Proprette Kosinski)

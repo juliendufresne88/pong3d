@@ -1,0 +1,12 @@
+MacBook Pro, Apple M5 Max, 128 Go, macOS 27.2.1 — build de validation (Homebrew SDL2), 10 s par niveau
+GL_VENDOR=Apple
+GL_RENDERER=Apple M5 Max
+GL_VERSION=4.1 Metal - 91.7
+--- vsync ---
+BENCH qualite=low duree_s=10 images=1201 fps_moy=120.0 fps_median=120.1 fps_1pct_bas=103.6 image_max_ms=11.6 rendu3d=1920x1080 fenetre=2560x1440 msaa=0 instances=67
+BENCH qualite=medium duree_s=10 images=1202 fps_moy=120.0 fps_median=120.1 fps_1pct_bas=102.4 image_max_ms=10.7 rendu3d=2560x1440 fenetre=2560x1440 msaa=2 instances=985
+BENCH qualite=high duree_s=10 images=1201 fps_moy=120.0 fps_median=120.1 fps_1pct_bas=102.4 image_max_ms=10.7 rendu3d=2560x1440 fenetre=2560x1440 msaa=4 instances=4760
+--- sans vsync ---
+BENCH qualite=low duree_s=10 images=21077 fps_moy=2107.6 fps_median=2900.0 fps_1pct_bas=370.9 image_max_ms=4.1 rendu3d=1920x1080 fenetre=2560x1440 msaa=0 instances=67
+BENCH qualite=medium duree_s=10 images=15867 fps_moy=1586.3 fps_median=2087.3 fps_1pct_bas=351.2 image_max_ms=8.5 rendu3d=2560x1440 fenetre=2560x1440 msaa=2 instances=953
+BENCH qualite=high duree_s=10 images=10371 fps_moy=1037.0 fps_median=1270.7 fps_1pct_bas=358.8 image_max_ms=8.8 rendu3d=2560x1440 fenetre=2560x1440 msaa=4 instances=4755

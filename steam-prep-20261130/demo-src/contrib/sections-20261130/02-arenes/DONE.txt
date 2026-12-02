@@ -1,0 +1,2 @@
+DONE 13:48 — La Tannante
+Fichiers : voir README.md. Test isolé : test/run-test.sh (RÉUSSI). Build complet d'une copie /tmp : OK.

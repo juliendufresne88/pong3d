@@ -1,0 +1,15 @@
+A2-ville-aretes — FAIT (Madame Proprette Kosinski), 2026-11-30 14:14 EST
+Section 05-ville v2 : remplace macos/Sources/Pong3D/SectionVille.swift (patch.diff, même classe, registre inchangé).
+(a) Tours : côtés #0b0f18, faces éclairées/toits #10141c, liseré d'arêtes #2a3a5c (≥ 1 px, Fresnel), passe propre drawOpaque (1 draw).
+(b) Densité v1 -> v2 : tours 48 -> 96 ; boîtes 174 -> 837 ; fenêtres 1 501 segments -> 79 592 (nuanceur, LOD par pixel) ; antennes 22 -> 212 ; autos 24 -> 48.
+Budget : lot commun 716 max/image (contrat 2 500 ; v1 : 1 601) + passe tours 837 boîtes dans un tampon propre ; GPU 0,17 ms médiane (1600x900, hors écran).
+Vérifs (copie /tmp/pong3d-a2-check-20261130-141259, patch appliqué) : make -C core test vert (574 720) ; swift build -c release --product Pong3D complet (0 avertissement SectionVille) ; test-ville-v2.sh OK (170).
+Capture hors écran : captures/ameliorations-20261130/A2-ville-aretes-hors-ecran-v1.png
+
+SHA-256 :
+920cf07fbd0f91de8d2fc3a75f347c8a5c66d1d588860bf8ac893cd42b642117  README.md
+79943186fb29af8a08e44b7204974970d15dee45156fc29fa023347974b31d46  SectionVille.swift
+e0a1544fda0f366a6277095b192ffa1e9542e11eb60a1d3942fea8e784c1638b  TestVilleV2.swift
+cc87dfd21bf2c0ef63586a9e13fa13daae09c24ff9c0cdfcc12c0db915248e53  test-ville-v2.sh
+80435256267108956ea59989c982a37c564c83b314332ff70b690c81b7c72fba  patch.diff
+64e1aa8b3a59ed37048229fab5c56e2ed1397013fe2ee11dc7f78f061a56f4d6  ../../../captures/ameliorations-20261130/A2-ville-aretes-hors-ecran-v1.png

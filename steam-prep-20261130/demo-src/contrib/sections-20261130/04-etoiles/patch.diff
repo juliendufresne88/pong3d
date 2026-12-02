@@ -1,0 +1,11 @@
+--- macos/Sources/Pong3D/PongSections.swift	2026-11-30 13:37:38
++++ macos/Sources/Pong3D/PongSections.swift	2026-11-30 13:37:38
+@@ -110,7 +110,7 @@
+         // INTEGRATION: ajouter les sections ici (ordre du contrat).
+         // [02-arenes] [08-tables]
+         s.append(SectionFoule())   // 03-foule (Mousse de nombril)
+-        // [04-etoiles]
++        s.append(SectionEtoiles()) // 04-etoiles
+         s.append(SectionVille())   // 05-ville (Madame Proprette Kosinski)
+         // [06-phare]
+         return s

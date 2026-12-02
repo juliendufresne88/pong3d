@@ -1,0 +1,75 @@
+# Pong 3D
+
+Squelette d’un Pong en 3D, même cadre que Bloc-Fugeur 3D : cœur C portable, client macOS Swift + Metal, client Windows (ébauche C++ / D3D11), paquet Swift 6.
+
+Ce dépôt est **nouveau** et indépendant. Il ne remplace pas et ne modifie pas Bloc-Fugeur 3D.
+
+Le nom d’entreprise affiché à l’intro est **Crackhead Productions**. Le titre est **Pong 3D**.
+
+Deux clients partagent le même cœur :
+
+| | macOS | Windows |
+|---|---|---|
+| Langage | Swift | C++ (ébauche) |
+| Image | Metal, MetalKit, `MTKView` | Direct3D 11 (ébauche) |
+| Son | `AudioQueue` + anneau C (silence pour l’instant) | XAudio (ébauche) |
+
+## Dépôt
+
+```
+core/                 cœur C portable (états, scène, raquettes, balle, intro, physique, menu)
+  include/pong3d.h
+  src/
+  tests/test_core.c
+  Makefile
+macos/                client Swift + Metal
+  build.sh
+  Info.plist
+  Sources/Pong3D/
+windows/              client C++ / D3D11 (squelette seulement)
+  CMakeLists.txt
+  src/
+assets/placeholders/  références, pas de gros fichiers média
+Package.swift         paquet Swift qui compile le cœur et l’app Mac
+PLAN-EQUIPE.md        propriétaire de chaque module
+```
+
+## Contrôles (prévus)
+
+| Touche | Action |
+|---|---|
+| W / S | raquette gauche (haut / bas) |
+| A / D | raquette gauche (gauche / droite, axe X) |
+| Flèches | raquette droite |
+| Entrée ou Espace | menu, sauter l’intro, recommencer |
+| P ou Échap | pause |
+| Q (en pause) | retour au menu |
+
+La logique de jeu (rebonds, pointage, IA) n’est **pas** implantée : voir les `TODO` dans chaque module.
+
+## Compiler et lancer sur Mac
+
+Outils : macOS 13 ou plus, Apple Silicon, Xcode Command Line Tools, Swift 6.
+
+```bash
+# tests du cœur
+make -C core test
+
+# binaire Swift (sans lancer le jeu)
+swift build -c release --product Pong3D
+
+# paquet .app (sans l’ouvrir)
+bash macos/build.sh
+```
+
+Ne pas lancer le jeu tant que les modules n’ont pas été remplis par l’équipe.
+
+## v2 (en cours)
+
+- Menus à pages : Jouer, Mode de jeu, Règles, Monde, Contrôles, Options, Statistiques.
+- 5 mondes (Néon, Espace, Plage tropicale, Rétro arcade, Disco) : couleurs, décor animé et musique originale synthétisée.
+- Adversaire : Facile, Normal, Difficile, Expert ; séries en 1, 3 ou 5 manches ; statistiques sauvegardées.
+- Votre raquette est par défaut la plus proche de la caméra (option « Votre raquette »).
+- Entrées actives ensemble : clavier (touches réassignables), manette (DualSense ou autre), souris ou trackpad.
+- Version de travail séparée : `bash macos/build-wip.sh` → `macos/wip/Pong 3D WIP.app` (ne touche pas à `macos/Pong 3D.app`).
+- Licences des polices et de la musique : voir `LICENCES.md`.

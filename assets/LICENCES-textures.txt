@@ -1,0 +1,28 @@
+Pong 3D — Licences des textures (raquettes et balle) — 30 novembre 2026
+=========================================================================
+
+Toutes les textures des raquettes et de la balle sont GÉNÉRÉES PROCÉDURALEMENT par le code du jeu
+(macos/Sources/Pong3D/ProcTextures.swift) au lancement : aucun fichier image externe, aucune
+photo, aucune texture téléchargée. Elles sont donc l'œuvre de Crackhead Productions, sans
+restriction de licence (aucune attribution requise).
+
+Résolution : 1024 x 1024 par texture, tuilables, avec mipmaps et filtrage anisotrope x8.
+Chaque matériau a un albédo (couleur + alpha de découpe), une normal map et une rugosité.
+
+Matériaux (tranche du tableau de textures) :
+  0  Bois (cernes + fibres + pores)               — procédural, bruit de valeur fractal
+  1  Caoutchouc à picots (ping-pong)              — procédural, pavage hexagonal de dômes
+  2  Cordage tissé (tennis, badminton)            — procédural, fils croisés dessus/dessous, alpha découpé
+  3  Grip enroulé (ruban hélicoïdal perforé)      — procédural
+  4  Métal brossé                                 — procédural, stries anisotropes
+  5  Fibre de carbone sergé 2x2                   — procédural
+  6  Mousse EVA perforée (padel)                  — procédural, trous hexagonaux, grain sablé
+  7  Liège                                        — procédural
+  8  Balle en celluloïd (couture, logo)           — procédural
+
+Sources externes envisagées (non utilisées) : ambientCG (https://ambientcg.com, licence CC0 1.0) et
+Poly Haven (https://polyhaven.com, licence CC0 1.0). Aucune n'a été téléchargée ni incluse ; si l'une
+d'elles est ajoutée plus tard, la lister ici avec l'URL exacte de l'asset et la mention « CC0 1.0 ».
+
+Pour inspecter les textures générées : lancer l'app avec la variable d'environnement
+PONG3D_DUMP_TEX=<dossier existant> ; les PNG albédo / normale y sont écrits (captures/raquettes-textures-dump/).

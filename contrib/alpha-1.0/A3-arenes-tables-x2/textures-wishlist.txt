@@ -1,0 +1,30 @@
+# A3 — Matériaux des arènes (02) et des tables (08), Pong 3D alpha 1.0 — 30 nov. 2026 (La Tannante)
+# Sources autorisées : Poly Haven et ambientCG, CC0 uniquement. Pas de Textures.com. A3 n'a RIEN téléchargé.
+# Format lu par TextureLibrary.loadAliases : « souhait -> matériau » (matériau = dossier de assets/textures-cc0).
+# A3 demande d'abord la clé logique (colonne de gauche) ; si le dossier manque, il essaie les noms suivants, puis
+# son repli procédural (A3Textures.swift). Seul l'albédo est utilisé (détail multiplicatif, moyenne conservée).
+
+wood_floor   -> bois-parquet           # sols parquet/planches : NY, Chicago, Boston, Venice, Canada, Baïkal
+concrete     -> beton                  # sols Monterrey, Iekaterinbourg
+bleachers    -> bois-vieux             # dessus des 5 marches de gradins
+seat_fabric  -> tissu-laine            # assises des 3 premiers rangs
+table_felt   -> tissu-laine            # plateau de table, force 22 % seulement (lisibilité de la balle)
+brick        -> brique-rouge           # murs NY, Chicago, Boston, Moscou, Gastown, Winnipeg, Iekaterinbourg
+stone_blocks -> pierre                 # Chichén Itzá, CDMX, Monterrey, St-Pétersbourg, Kazan, Québec, Ottawa, Peggy's Cove
+tile         -> carrelage-terracotta   # sols San Antonio, Guadalajara, Oaxaca
+terrazzo     -> terrazzo               # sols Miami, CDMX
+plaster      -> platre                 # murs stuc : Venice/SF, Miami, St-Pétersbourg, Kazan, St. John's
+adobe        -> argile-adobe           # murs adobe : Arizona, San Antonio, Guadalajara, Oaxaca
+metal_plate  -> metal-plaque           # dessous du plafond
+cobblestone  -> pave                   # sols Place Rouge, Vieux-Québec, Gastown
+wood_logs    -> bois-planches          # murs isba/rondins (Baïkal, Calgary, NB, Saskatchewan), vigas de San Antonio
+sandstone    -> pierre                 # sols/murs Grand Canyon, Red Rocks, Hopewell
+
+# Souhaits pour une prochaine passe (absents de la bibliothèque au 30 nov., à récupérer par fetch.py) :
+# rondins réels       ambientCG:Wood066 ou polyhaven:bark_willow          (isbas, silo de la Saskatchewan)
+# grès stratifié      polyhaven:rock_wall_08 ou ambientCG:Rock030         (Grand Canyon, Red Rocks, Hopewell)
+# glace de patinoire  ambientCG:Ice002                                   (Canada, Manitoba)
+# tezontle            ambientCG:Rock044                                  (CDMX)
+# talavera            ambientCG:Tiles101                                 (Guadalajara, Puebla)
+# clins peints        ambientCG:WoodSiding008                            (St. John's, Lunenburg)
+# feutrine fine       ambientCG:Fabric030                                (table)

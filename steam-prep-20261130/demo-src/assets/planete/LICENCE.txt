@@ -1,0 +1,4 @@
+terre-3840.jpg — « Whole world - land and oceans » (NASA Visible Earth / Blue Marble, Earth Observatory).
+Source : https://commons.wikimedia.org/wiki/File:Whole_world_-_land_and_oceans_12000.jpg
+Licence : domaine public (œuvre de la NASA). Téléchargé le 30 nov. 2026, vignette 3840 px de Wikimedia Commons.
+Nuages, atmosphère, lumières et marqueurs : procéduraux (shader PlanetTravel.swift).

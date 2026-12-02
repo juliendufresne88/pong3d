@@ -1,0 +1,11 @@
+05-ville — FAIT (Madame Proprette Kosinski), 2026-11-30 13:33 EST
+Résumé : ville futuriste procédurale (48 tours, fenêtres éclairées animées, néons, balises, 24 autos volantes, monorail, hologrammes, projecteurs). replaces = ["wirecity"]. 1 601 instances max/image au détail 2 (budget 2 500).
+Intégration : copier SectionVille.swift dans macos/Sources/Pong3D/ + s.append(SectionVille()) dans PongSectionRegistry.make() (= patch.diff).
+Tests : bash test-ville.sh -> OK (162 vérifications). Copie /tmp : make -C core test vert (466 217), swift build -c release --product Pong3D complet, 0 avertissement SectionVille.
+
+SHA-256 :
+193e680ed3ca7a60ea5d176da051ac168812adf308df20478488b07b7bb744c2  README.md
+8a6f1ce6858f682724a2dddc58d02186a4ab651b25e550ea41a613247c6f5775  SectionVille.swift
+5a2699c6747c8f1270bc9e73ae66c97214aacb5e780635b6a6872119b323c8d0  TestVille.swift
+a9c1dec5d589628d2d1e5ebe5f4b6f2b847ac1ee4d6176e4b1135f2f496ac1c4  test-ville.sh
+a797e9862f5e2835b2c75709f3482409192502cfddfb9072c85fa68929ec7b82  patch.diff

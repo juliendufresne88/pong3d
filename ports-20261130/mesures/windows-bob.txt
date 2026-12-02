@@ -1,0 +1,13 @@
+BOB — Windows — (seule la sortie du jeu a été lue, rien d'autre sur BOB)
+--- v3, plein écran natif, vsync + repli auto, 20 s par niveau ---
+GL_VENDOR=NVIDIA Corporation
+GL_RENDERER=NVIDIA GeForce RTX 3070 Laptop GPU/PCIe/SSE2
+GL_VERSION=3.3.0 NVIDIA 617.42
+SDL=2.30.9 plateforme=Windows vsync=1
+BENCH qualite=low duree_s=20 images=3281 fps_moy=164.0 fps_median=165.0 fps_1pct_bas=147.0 image_max_ms=25.5 rendu3d=1097x685 fenetre=1463x914 msaa=0 instances=67
+BENCH qualite=medium duree_s=20 images=3271 fps_moy=163.5 fps_median=165.0 fps_1pct_bas=151.5 image_max_ms=135.6 rendu3d=1463x914 fenetre=1463x914 msaa=2 instances=976
+BENCH qualite=high duree_s=20 images=3301 fps_moy=165.0 fps_median=165.0 fps_1pct_bas=158.6 image_max_ms=7.0 rendu3d=1463x914 fenetre=1463x914 msaa=4 instances=4743
+--- v3, fenêtre 1280x720, sans vsync, 20 s par niveau ---
+BENCH qualite=low duree_s=20 images=132666 fps_moy=6633.3 fps_median=7764.0 fps_1pct_bas=2281.5 image_max_ms=2.7 rendu3d=960x540 fenetre=1280x720 msaa=0 instances=91
+BENCH qualite=medium duree_s=20 images=94734 fps_moy=4736.6 fps_median=5592.8 fps_1pct_bas=1233.7 image_max_ms=2.5 rendu3d=1280x720 fenetre=1280x720 msaa=2 instances=977
+BENCH qualite=high duree_s=20 images=45641 fps_moy=2282.0 fps_median=2645.5 fps_1pct_bas=867.8 image_max_ms=2.5 rendu3d=1280x720 fenetre=1280x720 msaa=4 instances=4738

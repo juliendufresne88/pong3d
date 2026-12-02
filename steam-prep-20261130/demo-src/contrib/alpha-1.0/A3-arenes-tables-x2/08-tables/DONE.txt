@@ -1,0 +1,1 @@
+DONE 2026-11-30 14:23 — A3 arènes+tables x2 + textures CC0 (alpha 1.0). Tests 02/08/textures RÉUSSIS, nuanceur OK, build /tmp OK. Arènes 449–547 (moy 488), tables 10–81 inst. ; 15 matériaux CC0 via TextureLibrary (repli procédural).

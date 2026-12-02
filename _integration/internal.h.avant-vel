@@ -1,0 +1,61 @@
+/* Intégration / cœur : Master-Bait */
+#ifndef PONG3D_INTERNAL_H
+#define PONG3D_INTERNAL_H
+
+#define PG_GAME_FULL 1
+#include "pong3d.h"
+
+#include <stdatomic.h>
+#include <stdint.h>
+
+#define PG_EV_CAP 16
+#define PG_RING_FRAMES 8192u
+#define PG_RING_MASK (PG_RING_FRAMES - 1u)
+
+typedef struct PgEvent {
+    int type;
+    int a, b;
+} PgEvent;
+
+struct PgGame {
+    uint32_t rng;
+    int phase;
+    int score_l;
+    int score_r;
+    int best;
+    double time_sec;
+
+    float court_len, court_wid, court_ht;
+    float light_dir[3];
+    float light_color[3];
+    float light_ambient;
+
+    float paddle_l[3];
+    float paddle_r[3];
+    float paddle_size[3];
+
+    float ball[3];
+    float ball_vel[3];
+    float ball_radius;
+
+    int intro_line;
+    int intro_ms;
+    int intro_done;
+
+    uint32_t keys_prev;
+
+    PgEvent ev[PG_EV_CAP];
+    int ev_h;
+    int ev_n;
+    int cur_valid;
+    PgEvent cur;
+
+    float ring[PG_RING_FRAMES * 2u];
+    _Alignas(8) atomic_uint audio_wr;
+    _Alignas(8) atomic_uint audio_rd;
+};
+
+uint32_t pg_rng(PgGame *g);
+void pg_emit_event(PgGame *g, int type, int a, int b);
+
+#endif

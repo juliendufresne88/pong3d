@@ -1,0 +1,14 @@
+Sauvegarde pre-A5-20261130 créée 2026-11-30 16:13:36 EST
+Fichiers existants sauvegardés :
+  macos/Sources/Pong3D/PongSections.swift
+  assets/planete/LICENCE.txt
+Fichiers qui seront ajoutés (absents avant intégration) :
+  macos/Sources/Pong3D/SectionCielEspace.swift
+  assets/planete/terre-2048.jpg
+  assets/planete/lumieres-nuit-2048.jpg
+total 40
+drwxr-xr-x@ 5 juliendufresne  staff    160 Nov 30 16:13 .
+drwxr-xr-x@ 8 juliendufresne  staff    256 Nov 30 16:13 ..
+-rw-r--r--@ 1 juliendufresne  staff    343 Nov 30 16:13 INVENTAIRE.txt
+-rw-r--r--@ 1 juliendufresne  staff    403 Nov 30 14:09 LICENCE.txt
+-rw-r--r--@ 1 juliendufresne  staff  10538 Nov 30 14:05 PongSections.swift

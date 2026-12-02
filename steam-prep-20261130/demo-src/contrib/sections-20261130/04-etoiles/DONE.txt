@@ -1,0 +1,5 @@
+Livraison 04-etoiles prête (13:37, America/Toronto).
+Fichiers : SectionEtoiles.swift, README.md, patch.diff, ready.txt.
+Capture : ~/Pong3D/captures/ameliorations-20261130/04-etoiles-espace.png
+Compilation de la copie /tmp/pong-mardamanger : succès (swift build -c release --product Pong3D).
+Sources principales de ~/Pong3D non modifiées.
