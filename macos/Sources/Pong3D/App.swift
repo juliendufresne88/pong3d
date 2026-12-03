@@ -317,6 +317,12 @@ final class GameView: MTKView {
         let dirs = UInt32(PG_KEY_P1_LEFT | PG_KEY_P1_RIGHT | PG_KEY_P1_UP | PG_KEY_P1_DOWN |
                           PG_KEY_P2_LEFT | PG_KEY_P2_RIGHT | PG_KEY_P2_UP | PG_KEY_P2_DOWN)
         if keyboardOrPad & dirs != 0 { mouseMovedAt = 0 } /* le clavier / la manette reprend la main */
+        if krackheadHoverIgnored(duringBlack) {
+            renderer.hotRow = -1
+            pendingClick = false
+            mouseFresh = false
+            return m
+        }
         if isArenaBrowse() {
             /* Boutons de page (1000 préc., 1001 suiv.) ou confirmation (1002). */
             if pendingClick, !capturing, let row = menuRow(at: mousePix) {
