@@ -1958,6 +1958,9 @@ final class MetalRenderer {
             if bv.phase == PG_PHASE_PAUSE {
                 let veil = krackheadPauseDim(true)
                 panel(&ui, 0, 0, W, H, SIMD4<Float>(0, 0, 0, veil))
+                let word = krackheadPauseWord()
+                let at = krackheadPauseWordCenter(width: W, height: H)
+                textC(&ui, at.x, at.y, 64 * u, word, SIMD4<Float>(1, 1, 1, 1), .title)
                 if krackheadPauseLabel(true) {
                     let gfxRow = Int(pg_opt_get(game, Int32(PG_OPT_GFX)))
                     let corner = krackheadHudCorner(width: W, height: H)
