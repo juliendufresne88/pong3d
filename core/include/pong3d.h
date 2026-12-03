@@ -445,6 +445,8 @@ const char *pg_build_id(void);
 
 /* Crochets de test. Les clients n'ont pas à s'en servir. */
 void pg_debug_begin_play(PgGame *g);
+/* Arme le compte à rebours de service (comme après un point). Crochet de test. */
+void pg_debug_arm_serve(PgGame *g, int toward);
 void pg_debug_set_phase(PgGame *g, int phase);
 int pg_debug_check(const PgGame *g);
 void pg_debug_force_score(PgGame *g, int side);

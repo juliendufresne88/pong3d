@@ -179,6 +179,21 @@ void pg_audio_ui(PgGame *g, int kind) {
     }
 }
 
+/* Paliers du compte à rebours pour un hold de 2000 ms.
+ * L'armement (pg_phys_arm_serve) joue le 3. Ici : 2, 1, et GO.
+ * Un pas qui tombe directement à 0 ne joue que GO. */
+void pg_audio_serve_tick(PgGame *g, int prev_ms, int new_ms) {
+    if (!g || prev_ms <= new_ms) return;
+    if (new_ms <= 0) {
+        pg_audio_ui(g, PG_AUD_SERVE_GO);
+        return;
+    }
+    if (prev_ms > 1000 && new_ms <= 1000)
+        pg_audio_ui(g, PG_AUD_SERVE_1);
+    else if (prev_ms > 1500 && new_ms <= 1500)
+        pg_audio_ui(g, PG_AUD_SERVE_2);
+}
+
 static float pg_wave(PgVoice *vo) {
     float x = (float)(vo->phase - floor(vo->phase));
     switch (vo->wave) {

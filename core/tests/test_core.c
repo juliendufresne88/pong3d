@@ -3340,6 +3340,88 @@ static void test_audio_ui_menu(void) {
     pg_game_destroy(g);
 }
 
+static void silence_voices(PgGame *g) {
+    float pl, pr;
+    int k;
+    for (k = 0; k < 8; k++) render_peak(g, 4000, &pl, &pr);
+    render_peak(g, 1000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+}
+
+static float peak_of(float pl, float pr) { return pl > pr ? pl : pr; }
+
+static void test_audio_serve_count(void) {
+    float pl, pr, pos[3], vel[3], peak;
+    int guard;
+    PgGame *g = new_game(13);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    pg_opt_set(g, PG_OPT_SFX_VOL, 10);
+    pg_debug_begin_play(g);
+    /* Le premier service d'une manche n'arme pas le délai : pas de 3-2-1. */
+    CHECK(g->serve_ms == 0);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+
+    drain_events(g);
+    put_ball(g, 4.0f, 3.0f, PG_COURT_LEN * 0.5f - 0.05f, 0.0f, 0.0f, 8.0f);
+    pg_physics_tick(g, 50);
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS && g->score_l == 1);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(peak_of(pl, pr) > 0.03f); /* but + « 3 » */
+    silence_voices(g);
+
+    guard = 0;
+    while (g->serve_ms > 1500 && guard++ < 400) pg_physics_tick(g, 16);
+    CHECK(g->serve_ms <= 1500 && g->serve_ms > 1000);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(peak_of(pl, pr) > 0.03f); /* « 2 » */
+    silence_voices(g);
+
+    guard = 0;
+    while (g->serve_ms > 1000 && guard++ < 400) pg_physics_tick(g, 16);
+    CHECK(g->serve_ms <= 1000 && g->serve_ms > 0);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(peak_of(pl, pr) > 0.03f); /* « 1 » */
+    silence_voices(g);
+
+    guard = 0;
+    while (g->serve_ms > 0 && guard++ < 400) pg_physics_tick(g, 16);
+    CHECK(g->serve_ms == 0);
+    pg_ball_get(g, pos, vel, NULL);
+    CHECK(vel[2] != 0.0f);
+    render_peak(g, 3000, &pl, &pr);
+    peak = peak_of(pl, pr);
+    CHECK(peak > 0.03f && peak <= 1.0f); /* GO */
+    silence_voices(g);
+
+    /* Un seul gros pas une fois armé : « 3 » déjà posé, puis seulement GO. */
+    pg_debug_arm_serve(g, PG_SIDE_RIGHT);
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS);
+    pg_physics_tick(g, PG_SERVE_HOLD_MS);
+    CHECK(g->serve_ms == 0);
+    pg_ball_get(g, pos, vel, NULL);
+    CHECK(vel[2] > 0.0f);
+    render_peak(g, 4000, &pl, &pr);
+    peak = peak_of(pl, pr);
+    CHECK(peak > 0.05f && peak <= 1.0f);
+    /* 3 (0,16) + GO (0,28) restent sous 0,55. Quatre notes alignées iraient vers 0,7. */
+    CHECK(peak < 0.55f);
+    silence_voices(g);
+
+    /* Le client réseau ne lance pas la balle et ne joue pas GO. */
+    pg_debug_arm_serve(g, PG_SIDE_RIGHT);
+    silence_voices(g);
+    pg_net_set_role(g, PG_NET_CLIENT);
+    pg_physics_tick(g, PG_SERVE_HOLD_MS);
+    CHECK(g->serve_ms == 0);
+    pg_ball_get(g, pos, vel, NULL);
+    CHECK(vel[2] == 0.0f);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_debug_arm_serve(NULL, PG_SIDE_LEFT);
+    pg_game_destroy(g);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -3378,6 +3460,7 @@ int main(void) {
     test_scene_boxes();
     test_audio_blips();
     test_audio_ui_menu();
+    test_audio_serve_count();
     test_ai_basics();
     test_ai_menu_toggle();
     test_v2_options();

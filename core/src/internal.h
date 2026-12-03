@@ -135,6 +135,8 @@ uint32_t pg_rng(PgGame *g);
 void pg_emit_event(PgGame *g, int type, int a, int b);
 /* Déclenche le son associé à un évènement (appelé par pg_emit_event). */
 void pg_audio_trigger(PgGame *g, int type, int a, int b);
+/* Franchissements du délai de service : 1500 ms, 1000 ms, et 0 (GO). */
+void pg_audio_serve_tick(PgGame *g, int prev_ms, int new_ms);
 void pg_settings_init(PgGame *g);
 void pg_series_game_over(PgGame *g, int winner);
 void pg_rally_point(PgGame *g);
