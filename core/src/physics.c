@@ -95,6 +95,14 @@ static void pg_phys_arm_serve(PgGame *g, int toward_side) {
     g->ball_spin[0] = g->ball_spin[1] = 0.0f;
     g->serve_toward = (toward_side == PG_SIDE_LEFT) ? PG_SIDE_LEFT : PG_SIDE_RIGHT;
     g->serve_ms = PG_SERVE_HOLD_MS;
+    /* « 3 » à l'armement. On ne rallonge pas PG_SERVE_HOLD_MS. */
+    pg_audio_ui(g, PG_AUD_SERVE_3);
+}
+
+void pg_debug_arm_serve(PgGame *g, int toward) {
+    if (!g) return;
+    if (g->phase != PG_PHASE_PLAY) pg_debug_begin_play(g);
+    pg_phys_arm_serve(g, toward);
 }
 
 /* Remise en service vers toward_side, avec une petite dérive. */
@@ -259,11 +267,17 @@ void pg_physics_tick(PgGame *g, int dt_ms) {
      * la lance, sans la déplacer (le mouvement commence au pas suivant).
      * Le client attend la vitesse de l'hôte au lieu de tirer sa propre dérive. */
     if (g->serve_ms > 0) {
+        int prev_ms = g->serve_ms;
         g->serve_ms -= dt_ms;
-        if (g->serve_ms > 0) return;
+        if (g->serve_ms > 0) {
+            pg_audio_serve_tick(g, prev_ms, g->serve_ms);
+            return;
+        }
         g->serve_ms = 0;
+        /* Le client réseau tient la balle : pas de GO, l'hôte sert. */
         if (g->net_role == PG_NET_CLIENT) return;
         pg_phys_serve(g, g->serve_toward);
+        pg_audio_serve_tick(g, prev_ms, 0);
         return;
     }
 

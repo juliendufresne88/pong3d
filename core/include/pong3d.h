@@ -428,10 +428,25 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames);
 int pg_audio_read(PgGame *g, float *interleaved_stereo, int frames);
 int pg_audio_queued(PgGame *g);
 
+/* Sons d'interface et de service, synthétisés. N'enfile pas pg_poll_event. */
+enum {
+    PG_AUD_MENU_MOVE = 0, /* navigation d'un curseur */
+    PG_AUD_MENU_OK   = 1, /* validation */
+    PG_AUD_MENU_BACK = 2, /* retour / annulation */
+    PG_AUD_SERVE_3   = 3,
+    PG_AUD_SERVE_2   = 4,
+    PG_AUD_SERVE_1   = 5,
+    PG_AUD_SERVE_GO  = 6,
+    PG_AUD_BRIEF     = 7  /* page de briefing, feuilletage d'arène */
+};
+void pg_audio_ui(PgGame *g, int kind);
+
 const char *pg_build_id(void);
 
 /* Crochets de test. Les clients n'ont pas à s'en servir. */
 void pg_debug_begin_play(PgGame *g);
+/* Arme le compte à rebours de service (comme après un point). Crochet de test. */
+void pg_debug_arm_serve(PgGame *g, int toward);
 void pg_debug_set_phase(PgGame *g, int phase);
 int pg_debug_check(const PgGame *g);
 void pg_debug_force_score(PgGame *g, int side);
@@ -647,6 +662,10 @@ float pg_crowd_affinity(int host, int arena);
 const char *pg_arena_country_code(int arena);         /* « US », « MX », « RU », « CA » ; "" si inconnue */
 float pg_crowd_host_popularity(int arena, int disc);  /* 75 % région + 25 % pays hôte */
 void pg_crowd_compute(const PgCrowdIn *in, PgCrowdOut *out);
+/* Facultatif : le client pousse le PgCrowdOut déjà calculé (tournoi).
+ * NULL retire la surcharge : le cœur reprend la branche hors tournoi.
+ * Sans appel, le cœur calcule lui-même (arènes des personnages, série, score). */
+void pg_audio_set_crowd(PgGame *g, const PgCrowdOut *out);
 int pg_crowd_fan_side(unsigned seed, int index, float base_l);
 int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
 

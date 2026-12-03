@@ -128,6 +128,14 @@ struct PgGame {
     int arena_cursor, brief_page, brief_ms, transit_ms;
     int serve_ms;     /* > 0 : balle immobile au centre */
     int serve_toward; /* camp vers lequel partira le service */
+
+    /* Lit de foule : bruit filtré, hors banque de voix (un HIT ne le coupe pas). */
+    uint32_t crowd_ns;
+    float crowd_lp;     /* passe-bas */
+    float crowd_hp;     /* phase de la modulation lente, 0..1 */
+    float crowd_gain;   /* amplitude lissée */
+    int crowd_have;     /* 1 : crowd_ext est fourni par le client */
+    PgCrowdOut crowd_ext;
 };
 
 
@@ -135,6 +143,8 @@ uint32_t pg_rng(PgGame *g);
 void pg_emit_event(PgGame *g, int type, int a, int b);
 /* Déclenche le son associé à un évènement (appelé par pg_emit_event). */
 void pg_audio_trigger(PgGame *g, int type, int a, int b);
+/* Franchissements du délai de service : 1500 ms, 1000 ms, et 0 (GO). */
+void pg_audio_serve_tick(PgGame *g, int prev_ms, int new_ms);
 void pg_settings_init(PgGame *g);
 void pg_series_game_over(PgGame *g, int winner);
 void pg_rally_point(PgGame *g);

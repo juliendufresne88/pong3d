@@ -371,14 +371,16 @@ int pg_char_confirm(PgGame *g) {
 }
 
 int pg_char_handle(PgGame *g, uint32_t edges) {
-    int cols = 6, max = PG_CHAR_RANDOM, c;
+    int cols = 6, max = PG_CHAR_RANDOM, c, c0;
     if (!g || g->phase != PG_PHASE_SELECT || edges == 0) return 0;
     if (edges & PG_KEY_BACK) {
         g->phase = PG_PHASE_TITLE;
         g->menu_page = PG_PAGE_MAIN;
         g->menu_cursor = 0;
+        pg_audio_ui(g, PG_AUD_MENU_BACK);
         return 1;
     }
+    c0 = g->char_cursor;
     c = g->char_cursor;
     if (edges & (PG_KEY_P1_LEFT | PG_KEY_P2_LEFT)) c = (c == 0) ? max : c - 1;
     if (edges & (PG_KEY_P1_RIGHT | PG_KEY_P2_RIGHT)) c = (c == max) ? 0 : c + 1;
@@ -394,7 +396,12 @@ int pg_char_handle(PgGame *g, uint32_t edges) {
     if (c < 0) c = 0;
     if (c > max) c = max;
     g->char_cursor = c;
-    if (edges & PG_KEY_OK) return pg_char_confirm(g);
+    if (edges & PG_KEY_OK) {
+        int r = pg_char_confirm(g);
+        if (r) pg_audio_ui(g, PG_AUD_MENU_OK);
+        return r;
+    }
+    if (g->char_cursor != c0) pg_audio_ui(g, PG_AUD_MENU_MOVE);
     return 1;
 }
 

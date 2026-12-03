@@ -351,24 +351,40 @@ void pg_menu_open_arena(PgGame *g) {
 
 static int pg_title_handle(PgGame *g, uint32_t edges) {
     const PgItem *it;
-    int n;
+    int n, cur0, arena0;
+    /* Capture de touche : aucun blip, la frappe n'est pas une navigation. */
     if (g->bind_capture >= 0) return 0;
     if (!pg_page_ok(g->menu_page)) pg_menu_to_main(g);
     /* Feuilletage des arènes : une salle à la fois, jamais de liste complète. */
     if (g->menu_page == PG_PAGE_ARENA) {
-        if (edges & PG_EDGE_LEFT) { pg_arena_step(g, -1); return 1; }
-        if (edges & PG_EDGE_RIGHT) { pg_arena_step(g, 1); return 1; }
+        arena0 = g->arena_cursor;
+        if (edges & PG_EDGE_LEFT) {
+            pg_arena_step(g, -1);
+            if (g->arena_cursor != arena0) pg_audio_ui(g, PG_AUD_MENU_MOVE);
+            return 1;
+        }
+        if (edges & PG_EDGE_RIGHT) {
+            pg_arena_step(g, 1);
+            if (g->arena_cursor != arena0) pg_audio_ui(g, PG_AUD_MENU_MOVE);
+            return 1;
+        }
         if (edges & PG_KEY_OK) {
             pg_arena_set_choice(g, g->arena_cursor == 0 ? -1 : g->arena_cursor - 1);
             pg_back_to_main(g);
+            pg_audio_ui(g, PG_AUD_MENU_OK);
             return 1;
         }
-        if (edges & PG_KEY_BACK) { pg_back_to_main(g); return 1; }
+        if (edges & PG_KEY_BACK) {
+            pg_back_to_main(g);
+            pg_audio_ui(g, PG_AUD_MENU_BACK);
+            return 1;
+        }
         return 0;
     }
     n = pg_menu_count(g);
     if (g->menu_cursor < 0) g->menu_cursor = 0;
     if (g->menu_cursor >= n) g->menu_cursor = n - 1;
+    cur0 = g->menu_cursor;
     if ((edges & PG_EDGE_UP) && g->menu_cursor > 0) g->menu_cursor--;
     if ((edges & PG_EDGE_DOWN) && g->menu_cursor < n - 1) g->menu_cursor++;
     it = pg_item(g, g->menu_cursor);
@@ -385,6 +401,7 @@ static int pg_title_handle(PgGame *g, uint32_t edges) {
             /* Ligne sans valeur à régler : Gauche/Droite déplace la sélection (navigation uniforme). */
             int c = g->menu_cursor + dir;
             if (c >= 0 && c < n) g->menu_cursor = c;
+            if (g->menu_cursor != cur0) pg_audio_ui(g, PG_AUD_MENU_MOVE);
             return 0;
         }
     }
@@ -392,6 +409,7 @@ static int pg_title_handle(PgGame *g, uint32_t edges) {
         switch (it->kind) {
         case PG_ITEM_PLAY:
             pg_char_begin_select(g);
+            pg_audio_ui(g, PG_AUD_MENU_OK);
             return 1;
         case PG_ITEM_PAGE: pg_open_page(g, it->arg); break;
         case PG_ITEM_OPTION: pg_opt_step(g, it->arg, 1); break;
@@ -420,9 +438,15 @@ static int pg_title_handle(PgGame *g, uint32_t edges) {
             break;
         default: break;
         }
+        pg_audio_ui(g, PG_AUD_MENU_OK);
         return 0;
     }
-    if ((edges & PG_KEY_BACK) && g->menu_page != PG_PAGE_MAIN) pg_back_to_main(g);
+    if ((edges & PG_KEY_BACK) && g->menu_page != PG_PAGE_MAIN) {
+        pg_back_to_main(g);
+        pg_audio_ui(g, PG_AUD_MENU_BACK);
+        return 0;
+    }
+    if (g->menu_cursor != cur0) pg_audio_ui(g, PG_AUD_MENU_MOVE);
     return 0;
 }
 
@@ -452,25 +476,31 @@ int pg_menu_handle(PgGame *g, uint32_t edges) {
             return 1;
         }
         return 0;
-    case PG_PHASE_PAUSE:
+    case PG_PHASE_PAUSE: {
+        int pause0;
         if (edges & PG_KEY_QUITMENU) {
             pg_menu_to_title(g);
             return 1;
         }
         if (edges & (PG_KEY_PAUSE | PG_KEY_BACK)) {
             g->phase = PG_PHASE_PLAY;
+            pg_audio_ui(g, PG_AUD_MENU_BACK);
             return 1;
         }
         if (g->pause_cursor < 0 || g->pause_cursor >= PG_PAUSE_COUNT) g->pause_cursor = PG_PAUSE_RESUME;
+        pause0 = g->pause_cursor;
         if ((edges & (PG_EDGE_UP | PG_EDGE_LEFT)) && g->pause_cursor > 0) g->pause_cursor--;
         if ((edges & (PG_EDGE_DOWN | PG_EDGE_RIGHT)) && g->pause_cursor < PG_PAUSE_COUNT - 1) g->pause_cursor++;
         if (edges & PG_KEY_OK) {
+            pg_audio_ui(g, PG_AUD_MENU_OK);
             if (g->pause_cursor == PG_PAUSE_MAIN) { pg_menu_to_title(g); return 1; }
             if (g->pause_cursor == PG_PAUSE_QUIT) { g->quit_request = 1; return 0; }
             g->phase = PG_PHASE_PLAY;
             return 1;
         }
+        if (g->pause_cursor != pause0) pg_audio_ui(g, PG_AUD_MENU_MOVE);
         return 0;
+    }
     case PG_PHASE_OVER:
         if ((edges & PG_KEY_OK) && pg_opt_get(g, PG_OPT_SERIES) > 1 && !g->series_done) {
             pg_menu_update_best(g);
