@@ -20,8 +20,8 @@
 const char *pg_ui(int id) {
     switch (id) {
     case PG_UI_TITLE: return "Pong 3D";
-    case PG_UI_COMPANY: return "Crackhead Productions";
-    case PG_UI_START: return "Appuyer sur Entrée pour commencer";
+    case PG_UI_COMPANY: return "Crackheads Productions";
+    case PG_UI_START: return "Appuyez sur Entrée pour jouer";
     case PG_UI_SKIP_HINT: return "Une touche pour passer l'intro";
     case PG_UI_PAUSE: return "Pause";
     case PG_UI_RESUME: return "Échap ou P : reprendre";
@@ -37,9 +37,9 @@ const char *pg_ui(int id) {
     case PG_UI_WIN_CPU: return "L'ordinateur gagne";
     case PG_UI_WIN_P1: return "Joueur 1 gagne";
     case PG_UI_WIN_P2: return "Joueur 2 gagne";
-    case PG_UI_BACK_MENU: return "Entrée pour retourner au menu";
-    case PG_UI_MENU_HINT: return "←→↑↓ Choisir · Entrée Valider · Échap Retour · Souris Survoler/Cliquer";
-    case PG_UI_CAPTURE: return "Appuyez sur la nouvelle touche (Échap : annuler)";
+    case PG_UI_BACK_MENU: return "Appuyez sur Entrée : retour au menu";
+    case PG_UI_MENU_HINT: return "↑↓ Choisir · Entrée OK · Échap Retour";
+    case PG_UI_CAPTURE: return "Appuyez sur la touche · Échap : annuler";
     case PG_UI_WIN_SERIES_YOU: return "Vous gagnez la série !";
     case PG_UI_WIN_SERIES_CPU: return "L'ordinateur gagne la série";
     case PG_UI_WIN_SERIES_P1: return "Joueur 1 gagne la série !";
@@ -48,7 +48,7 @@ const char *pg_ui(int id) {
     case PG_UI_GAME_CPU: return "Manche pour l'ordinateur";
     case PG_UI_GAME_P1: return "Manche pour le joueur 1";
     case PG_UI_GAME_P2: return "Manche pour le joueur 2";
-    case PG_UI_NEXT_GAME: return "Entrée : manche suivante   Échap : menu";
+    case PG_UI_NEXT_GAME: return "Entrée : manche suivante · Échap : menu";
     case PG_UI_RALLY: return "Échange";
     case PG_UI_TARGET: return "Premier à";
     case PG_UI_SERIES: return "Manches";
@@ -126,15 +126,15 @@ static const PgItem kArenaTitle[] = {
 };
 static const PgItem kRanking[] = {
     {PG_ITEM_INFO, 10, "Trier"},
-    {PG_ITEM_INFO, 11, "Le joueur part à 1500 Elo (#31+)."},
+    {PG_ITEM_INFO, 11, "Vous partez à 1500 Elo (31e et plus)."},
     {PG_ITEM_BACK, 0, "Retour"},
 };
 static const PgItem kNetBase[] = {
     {PG_ITEM_NET, PG_NET_ACT_HOST, "Héberger une partie"},
     {PG_ITEM_NET, PG_NET_ACT_LAN, "Rejoindre (réseau local)"},
     {PG_ITEM_NET, PG_NET_ACT_CODE, "Rejoindre par code ou IP"},
-    {PG_ITEM_INFO, 0, "Pas de serveur public de matchmaking."},
-    {PG_ITEM_INFO, 1, "Internet : ouvrir le port UDP (ou Tailscale)."},
+    {PG_ITEM_INFO, 0, "Pas de salle d'attente publique."},
+    {PG_ITEM_INFO, 1, "En ligne : ouvrir le port UDP (ou Tailscale)."},
     {PG_ITEM_BACK, 0, "Retour"},
 };
 static const PgItem kStats[] = {
@@ -188,8 +188,8 @@ static int pg_net_rebuild(const PgGame *g) {
         for (i = 0; i < g->net_lan_n && n < PG_MENU_MAX - 4; i++)
             kNetDyn[n++] = (PgItem){PG_ITEM_NET, PG_NET_ACT_JOIN + i, g->net_lan_name[i]};
         kNetDyn[n++] = (PgItem){PG_ITEM_NET, PG_NET_ACT_CODE, "Rejoindre par code ou IP"};
-        kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 0, "Pas de serveur public de matchmaking."};
-        kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 1, "Internet : ouvrir le port UDP (ou Tailscale)."};
+        kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 0, "Pas de salle d'attente publique."};
+        kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 1, "En ligne : ouvrir le port UDP (ou Tailscale)."};
         kNetDyn[n++] = (PgItem){PG_ITEM_BACK, 0, "Retour"};
     }
     if (n > PG_MENU_MAX) n = PG_MENU_MAX;

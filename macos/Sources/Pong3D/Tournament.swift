@@ -131,7 +131,7 @@ final class TournamentController {
         _ = pg_tour_advance(&tour)
         if Int(tour.champion) == Int(tour.player) { say("LA COUPE EST À VOUS !"); return .cup }
         if won { say("Série gagnée ! Prochaine ronde : \(roundName(Int(tour.round)))"); return .seriesWon }
-        say("Éliminé. Entrée : simuler la suite du tableau.")
+        say("Éliminé. Entrée : voir la suite du tableau.")
         return .seriesLost
     }
 
@@ -141,7 +141,7 @@ final class TournamentController {
         guard pending != nil else { return }
         pending = nil
         PongCrowdSupport.active = false
-        say("Match abandonné : il reste à jouer.")
+        say("Match non compté. Il reste à rejouer.")
     }
 
     /// Rend les réglages Joueurs / Manches du joueur une fois revenu au menu.
@@ -228,7 +228,7 @@ extension MetalRenderer {
                 let mine = played && (Int(s.hi) == Int(t.player) || Int(s.lo) == Int(t.player))
                 frame(&ui, x, y, bw, bh, SIMD4<Float>(mine ? accent * 0.25 : SIMD3<Float>(0.05, 0.06, 0.1), 0.92),
                       SIMD4<Float>(mine ? accent : SIMD3<Float>(0.4, 0.45, 0.55), 1), 2 * u)
-                if !played { textC(&ui, x + bw * 0.5, y + 34 * u, 22 * u, "à déterminer", dim); continue }
+                if !played { textC(&ui, x + bw * 0.5, y + 34 * u, 22 * u, "À déterminer", dim); continue }
                 for (j, seed) in [Int(s.hi), Int(s.lo)].enumerated() {
                     let a = tc.teamArena(seed)
                     let yy = y + 12 * u + Float(j) * 42 * u
@@ -256,7 +256,7 @@ extension MetalRenderer {
         } else {
             textC(&ui, W * 0.5, H - 108 * u, 26 * u, "Entrée : simuler la suite du tableau", soft)
         }
-        textC(&ui, W * 0.5, H - 66 * u, 20 * u, "Échap : retour au menu (le tournoi reste en mémoire)  ·  T au menu principal : rouvrir", dim)
+        textC(&ui, W * 0.5, H - 66 * u, 20 * u, "Échap : menu (tournoi conservé) · T : rouvrir", dim)
         if !tc.message.isEmpty && now - tc.messageAt < 5 {
             textC(&ui, W * 0.5, H - 150 * u, 24 * u, tc.message, SIMD4<Float>(1, 0.95, 0.7, 1))
         }

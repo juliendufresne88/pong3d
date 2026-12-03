@@ -52,7 +52,7 @@ Le match se joue selon des règles claires, affichées ici pour qu'on n'ait pas 
 • L'aide de visée, si elle est allumée, dessine la trajectoire probable après votre coup. C'est une aide, pas une promesse.
 • Ozzy est l'arbitre. Il a le dernier mot sur le point. Le reste, c'est vous, la table, et la balle.
 
-On peut tout ça le régler dans les menus. Une fois la transition commencée, c'est le match qui parle.
+On peut tout régler dans les menus. Une fois la transition commencée, c'est le match qui parle.
 
 ---
 
