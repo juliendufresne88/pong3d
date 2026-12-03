@@ -45,6 +45,10 @@ enum TextureLibrary {
     nonisolated(unsafe) private static var cache: [String: PongMaterial] = [:]
     nonisolated(unsafe) private static var hdriCache: [String: MTLTexture] = [:]
     nonisolated(unsafe) private static var hdriMiss: Set<String> = []
+    nonisolated(unsafe) private static var matPending: Set<String> = []
+    nonisolated(unsafe) private static var hdriPending: Set<String> = []
+    private static let lock = NSLock()
+    private static let loadQueue = DispatchQueue(label: "pong3d.textures", qos: .userInitiated, attributes: .concurrent)
     nonisolated(unsafe) private static var aliases: [String: String] = [:]
     nonisolated(unsafe) private static var flat: (albedo: MTLTexture, normal: MTLTexture, rough: MTLTexture, ao: MTLTexture, metal: MTLTexture)?
     nonisolated(unsafe) static private(set) var sampler: MTLSamplerState?
@@ -68,6 +72,7 @@ enum TextureLibrary {
         flat = (solid(dev, 0xFF9A9A9A), solid(dev, 0xFFFF8080), solid(dev, 0xFFB0B0B0), solid(dev, 0xFFFFFFFF), solid(dev, 0xFF000000))
         neutralEnv = solid(dev, 0xFF3A3A3A)
         loadAliases()
+        for n in ["hdri-lutte", "hdri-cirque", "hdri-stade", "hdri-orlando"] { _ = hdri(n) }
     }
 
     /// Matériaux présents sur le disque (dossiers avec albedo.jpg).
@@ -89,17 +94,27 @@ enum TextureLibrary {
             .filter { fm.fileExists(atPath: hdriRoot + "/" + $0 + "/latlong.jpg") }.sorted()
     }
 
-    /// Équirectangulaire d'intro / de reflet. nil si le fichier manque : l'appelant garde le ciel procédural.
-    static func hdri(_ name: String) -> MTLTexture? {
-        if let t = hdriCache[name] { return t }
-        if hdriMiss.contains(name) || loader == nil || hdriRoot.isEmpty { return nil }
+    /// Équirectangulaire d'intro / de reflet. Chargé hors du fil principal : nil tant que le JPEG n'est pas décodé
+    /// (ou s'il manque), l'appelant garde alors le ciel procédural. `wait: true` bloque (captures de contrôle).
+    static func hdri(_ name: String, wait: Bool = false) -> MTLTexture? {
+        lock.lock()
+        if let t = hdriCache[name] { lock.unlock(); return t }
+        if hdriMiss.contains(name) || loader == nil || hdriRoot.isEmpty { lock.unlock(); return nil }
+        if !wait && hdriPending.contains(name) { lock.unlock(); return nil }
+        hdriPending.insert(name)
+        lock.unlock()
         let path = hdriRoot + "/" + name + "/latlong.jpg"
-        guard FileManager.default.fileExists(atPath: path), let t = loadAbsolute(path, srgb: false) else {
-            hdriMiss.insert(name)
-            return nil
+        func work() -> MTLTexture? {
+            let t = FileManager.default.fileExists(atPath: path) ? loadAbsolute(path, srgb: false) : nil
+            lock.lock()
+            if let t { hdriCache[name] = t } else { hdriMiss.insert(name) }
+            hdriPending.remove(name)
+            lock.unlock()
+            return t
         }
-        hdriCache[name] = t
-        return t
+        if wait { return work() }
+        loadQueue.async { _ = work() }
+        return nil
     }
 
     private static func creditLines(_ path: String) -> [String] {
@@ -112,11 +127,31 @@ enum TextureLibrary {
         }
     }
 
-    static func material(_ requested: String) -> PongMaterial {
-        if let m = cache[requested] { return m }
-        guard let dev = device, let flat else { fatalError("TextureLibrary.configure(device:) non appelé") }
-        let key = resolve(requested)
-        var m: PongMaterial
+    /// Matériau PBR. Le décodage des six JPEG se fait hors du fil principal : tant qu'il n'est pas prêt, renvoie un repli
+    /// neutre (`isFallback`), non mis en cache, et le dessin reste sur les lots plats. `wait: true` bloque jusqu'au chargement.
+    static func material(_ requested: String, wait: Bool = false) -> PongMaterial {
+        guard device != nil, let flat else { fatalError("TextureLibrary.configure(device:) non appelé") }
+        lock.lock()
+        if let m = cache[requested] { lock.unlock(); return m }
+        let busy = matPending.contains(requested)
+        if !wait && busy { lock.unlock(); return placeholder(requested, flat) }
+        matPending.insert(requested)
+        lock.unlock()
+        if wait { return buildMaterial(requested, flat) }
+        loadQueue.async { _ = buildMaterial(requested, flat) }
+        return placeholder(requested, flat)
+    }
+
+    private typealias Flat = (albedo: MTLTexture, normal: MTLTexture, rough: MTLTexture, ao: MTLTexture, metal: MTLTexture)
+
+    private static func placeholder(_ requested: String, _ flat: Flat) -> PongMaterial {
+        PongMaterial(name: "repli", requested: requested, albedo: flat.albedo, normal: flat.normal, rough: flat.rough,
+                     ao: flat.ao, metal: flat.metal, opacity: nil, isFallback: true, source: "procédural")
+    }
+
+    private static func buildMaterial(_ requested: String, _ flat: Flat) -> PongMaterial {
+        lock.lock(); let key = resolve(requested); lock.unlock()
+        let m: PongMaterial
         if let key, let a = load(key + "/albedo.jpg", srgb: false) {
             m = PongMaterial(name: key, requested: requested, albedo: a,
                              normal: load(key + "/normal.jpg", srgb: false) ?? flat.normal,
@@ -126,11 +161,12 @@ enum TextureLibrary {
                              opacity: load(key + "/opacity.jpg", srgb: false),
                              isFallback: key != requested, source: key)
         } else {
-            _ = dev
-            m = PongMaterial(name: "repli", requested: requested, albedo: flat.albedo, normal: flat.normal, rough: flat.rough,
-                             ao: flat.ao, metal: flat.metal, opacity: nil, isFallback: true, source: "procédural")
+            m = placeholder(requested, flat)
         }
+        lock.lock()
         cache[requested] = m
+        matPending.remove(requested)
+        lock.unlock()
         return m
     }
 

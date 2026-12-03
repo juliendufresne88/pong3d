@@ -365,11 +365,11 @@ final class GameView: MTKView {
                 var out = "racine=\(TextureLibrary.root)\n"
                 for nm in TextureLibrary.names + ["gradins-test", "mur-gratte-ciel", "inexistant-zzz",
                                                   "parquet-gymnase", "acier-brosse-argent", "verre-nuit", "onyx"] {
-                    let m = TextureLibrary.material(nm)
+                    let m = TextureLibrary.material(nm, wait: true)
                     out += "\(nm) -> \(m.source) \(m.albedo.width)x\(m.albedo.height) mips=\(m.albedo.mipmapLevelCount) repli=\(m.isFallback)\n"
                 }
                 for nm in TextureLibrary.hdriNames + ["hdri-stade", "hdri-absent"] {
-                    if let h = TextureLibrary.hdri(nm) {
+                    if let h = TextureLibrary.hdri(nm, wait: true) {
                         out += "hdri \(nm) -> \(h.width)x\(h.height)\n"
                     } else {
                         out += "hdri \(nm) -> ABSENT (repli ciel procédural)\n"
