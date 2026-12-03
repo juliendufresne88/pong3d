@@ -109,6 +109,9 @@ final class GameView: MTKView {
     var fx = FeedbackFX()
     var matchHeld: Float = 0
     var rallyHits = 0
+    var aces = 0
+    var aceSet = 0
+    var longest = 0
     /* Souris / trackpad */
     var mousePix = SIMD2<Float>(-1, -1)
     var mouseMovedAt: Double = 0
@@ -757,6 +760,8 @@ final class GameView: MTKView {
                     }
                 }
             } else if type == PG_EVT_SCORE {
+                if rallyHits == 1 { aces = krackheadAceAdd(aces) }
+                longest = krackheadLongestRally(longest, hits: rallyHits)
                 rallyHits = 0
                 fx.flash = 1
                 if wasMatch { matchHeld = 1 }
@@ -780,6 +785,16 @@ final class GameView: MTKView {
         }
         fx.matchHeld = matchHeld
         fx.rallyHits = rallyHits
+        if bv.phase == PG_PHASE_PLAY {
+            let setNow = Int(bv.games_l + bv.games_r)
+            if setNow != aceSet {
+                aceSet = setNow
+                aces = 0
+                longest = 0
+            }
+        }
+        fx.aces = aces
+        fx.longest = longest
         fx.padL = max(0, fx.padL - dt * 5)
         fx.padR = max(0, fx.padR - dt * 5)
         fx.ball = max(0, fx.ball - dt * 6)

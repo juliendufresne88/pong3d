@@ -441,6 +441,8 @@ struct FeedbackFX {
     var dt: Float = 0
     var matchHeld: Float = 0
     var rallyHits: Int = 0
+    var aces: Int = 0
+    var longest: Int = 0
 }
 
 private struct Particle {
@@ -1942,6 +1944,8 @@ final class MetalRenderer {
             if bv.phase == PG_PHASE_PLAY {
                 textR(&ui, W - 26 * u, H - 50 * u, 20 * u, "\(pgActionKeys(game, 9)) : menu   ·   \(pgActionKeys(game, 8)) : pause", dimText)
                 text(&ui, 30 * u, H - 132 * u, 28 * u, krackheadRallyHud(fx.rallyHits), white)
+                text(&ui, 30 * u, H - 166 * u, 22 * u, krackheadAceHud(fx.aces), dimText)
+                text(&ui, 30 * u, H - 192 * u, 22 * u, krackheadLongestHud(fx.longest), dimText)
             }
 
             if bv.phase == PG_PHASE_PAUSE {
