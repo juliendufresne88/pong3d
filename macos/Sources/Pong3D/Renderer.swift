@@ -389,6 +389,17 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
 }
 """
 
+/// Translation / rotation / échelle sans allocation tas : `pg_mat4_trs` écrit 16 flottants colonne par colonne, comme `float4x4`.
+@inline(__always)
+func trsMatrix(_ x: Float, _ y: Float, _ z: Float, _ rx: Float, _ ry: Float, _ rz: Float,
+               _ sx: Float, _ sy: Float, _ sz: Float) -> float4x4 {
+    var m = float4x4()
+    withUnsafeMutablePointer(to: &m) {
+        $0.withMemoryRebound(to: Float.self, capacity: 16) { pg_mat4_trs($0, x, y, z, rx, ry, rz, sx, sy, sz) }
+    }
+    return m
+}
+
 func mat4(_ m: [Float]) -> float4x4 {
     return float4x4(
         SIMD4<Float>(m[0], m[1], m[2], m[3]),
@@ -673,6 +684,7 @@ final class MetalRenderer {
     var navHeaderEnd = -1      /* fin de l'en-tête fixe (titre PONG 3D) dans ui, posé par drawMenu */
     var navLastBody: [UIVert] = []
     var navStaticHeader = false
+    private var navScratch: [UIVert] = []
 
     init?(device: MTLDevice) {
         self.device = device
@@ -955,9 +967,7 @@ final class MetalRenderer {
     }
 
     func trsAxis(_ x: Float, _ y: Float, _ z: Float, _ sx: Float, _ sy: Float, _ sz: Float, rx: Float = 0, ry: Float = 0) -> float4x4 {
-        var m = [Float](repeating: 0, count: 16)
-        m.withUnsafeMutableBufferPointer { pg_mat4_trs($0.baseAddress, x, y, z, rx, ry, 0, sx, sy, sz) }
-        return mat4(m)
+        trsMatrix(x, y, z, rx, ry, 0, sx, sy, sz)
     }
 
     /// Segment lumineux aligné sur a→b (traînée). Le rayon local Z suit le segment.
@@ -1184,6 +1194,7 @@ final class MetalRenderer {
                       _ f: FontKind = .body, shadow: Bool = true) -> Float {
         let k = size / Float(FontAtlas.px)
         if shadow {
+            ui.reserveCapacity(ui.count + s.utf8.count * 12)
             let o = max(1.5, size * 0.05)
             text(&ui, x + o, y + o, size, s, SIMD4<Float>(0, 0, 0, c.w * 0.55), f, shadow: false)
         }
@@ -2053,24 +2064,27 @@ extension MetalRenderer {
             navDepth = depth
             navT0 = now
         }
-        navLastIn = Array(ui[start...])
-        navLastBody = Array(ui[split...])
+        /* Copies dans des tableaux réutilisés : pas d'allocation par image une fois la transition finie. */
+        navLastIn.removeAll(keepingCapacity: true)
+        navLastIn.append(contentsOf: ui[start...])
+        navLastBody.removeAll(keepingCapacity: true)
+        navLastBody.append(contentsOf: ui[split...])
         let animFrom = navStaticHeader ? split : start
-        let fresh = Array(ui[animFrom...])
         var p = min(1, max(0, (now - navT0) / MetalRenderer.navDuration))
         if navHold >= 0 { p = min(1, navHold) }
-        guard p < 1 else { navOut = []; return }
+        guard p < 1 else { if !navOut.isEmpty { navOut = [] }; return }
+        let fresh = ui[animFrom...]
         let t = Float(p)
         let e = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
         let slide = 140 * u
         let inDx = navDir * (1 - e) * slide
         let outDx = -navDir * e * slide
-        var out: [UIVert] = []
-        out.reserveCapacity(navOut.count + fresh.count)
-        for var v in navOut { v.pos.x += outDx; v.col.w *= (1 - e); out.append(v) }
-        for var v in fresh { v.pos.x += inDx; v.col.w *= e; out.append(v) }
+        navScratch.removeAll(keepingCapacity: true)
+        navScratch.reserveCapacity(navOut.count + fresh.count)
+        for var v in navOut { v.pos.x += outDx; v.col.w *= (1 - e); navScratch.append(v) }
+        for var v in fresh { v.pos.x += inDx; v.col.w *= e; navScratch.append(v) }
         ui.removeSubrange(animFrom...)
-        ui.append(contentsOf: out)
+        ui.append(contentsOf: navScratch)
         menuRows = menuRows.map { ($0.0, SIMD4<Float>($0.1.x + inDx, $0.1.y, $0.1.z, $0.1.w)) }
     }
 }

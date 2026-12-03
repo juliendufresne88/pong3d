@@ -37,9 +37,7 @@ struct SceneryBuilder {
 
     private func model(_ x: Float, _ y: Float, _ z: Float, _ w: Float, _ h: Float, _ d: Float,
                        rx: Float, ry: Float, rz: Float) -> float4x4 {
-        var m = [Float](repeating: 0, count: 16)
-        m.withUnsafeMutableBufferPointer { pg_mat4_trs($0.baseAddress, x, y, z, rx, ry, rz, w, h, d) }
-        return mat4(m)
+        trsMatrix(x, y, z, rx, ry, rz, w, h, d)
     }
 
     /// y = bas de la boîte. layer 0 opaque, 1 lumineux, 2 translucide.
