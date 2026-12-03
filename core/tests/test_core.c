@@ -2348,6 +2348,31 @@ static void test_v2_menu_pages(void) {
     pg_game_destroy(g);
 }
 
+/* A1 : une longue pause ne doit pas relâcher une rafale de doubles-croches.
+ * A13 : pg_audio_bpm suit le monde, 120 si le jeu est NULL. */
+static void test_audio_pause_exit(void) {
+    PgGame *g = new_game(77);
+    float pl, pr, peak;
+    int k, w;
+    CHECK(pg_audio_bpm(NULL) == 120.0f);
+    to_title(g);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 10);
+    pg_opt_set(g, PG_OPT_SFX_VOL, 0);
+    for (w = 0; w < PG_WORLD_COUNT; w++) {
+        pg_opt_set(g, PG_OPT_WORLD, w);
+        NEAR(pg_audio_bpm(g), pg_world_bpm(w), 1e-4f);
+    }
+    pg_opt_set(g, PG_OPT_WORLD, PG_WORLD_NEON);
+    for (k = 0; k < 6; k++) render_peak(g, 4000, &pl, &pr);
+    pg_debug_set_phase(g, PG_PHASE_PAUSE);
+    for (k = 0; k < 40; k++) render_peak(g, 4000, &pl, &pr);
+    pg_debug_set_phase(g, PG_PHASE_TITLE);
+    render_peak(g, 64, &pl, &pr);
+    peak = pl > pr ? pl : pr;
+    CHECK(peak < 0.50f);
+    pg_game_destroy(g);
+}
+
 static void test_v2_music(void) {
     PgGame *g = new_game(50);
     float pl, pr, b;
@@ -3689,6 +3714,7 @@ int main(void) {
     test_tournament_menu_full_20261201();
     test_tournament_e2e_20261202();
     test_v2_music();
+    test_audio_pause_exit();
     test_v2_sphere();
     test_pad();
     test_pointer();

@@ -373,6 +373,11 @@ void pg_ai_params(int level, int *react_ms, float *vmax, float *err, int *predic
 /* Musique procédurale (originale, synthétisée) et pulsation pour l'image. */
 float pg_audio_beat(PgGame *g);          /* 0..1, 1 au moment du temps fort */
 int pg_audio_music_on(const PgGame *g);
+/* Tempo du monde courant (A13). 120 si g est NULL. Le cœur ne lit plus pg_world_bpm en dur. */
+float pg_audio_bpm(const PgGame *g);
+/* 1 : le client (AudioDirector macOS) joue la musique. Le cœur garde le tempo pour pg_audio_beat
+ * et n'écrit plus le bus musique (pas de double avec les platines). 0 : musique du cœur. */
+void pg_audio_set_external_music(PgGame *g, int on);
 
 /* ====================== Manette et souris (v2) ====================== */
 /* Manette (DualSense ou autre « extended gamepad ») : état brut -> masque d'actions.

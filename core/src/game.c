@@ -25,6 +25,8 @@ void pg_emit_event(PgGame *g, int type, int a, int b) {
         g->char_hit[a == PG_SIDE_RIGHT ? 1 : 0] = 0.45f;
         g->net_event_flags |= 1u << (a == PG_SIDE_RIGHT ? 1 : 0);
     }
+    /* A10 : pg_rally_point remet g->rally à 0. Le son doit voir l'échange fini. */
+    pg_audio_capture(g, type, a, b);
     if (type == PG_EVT_SCORE) {
         pg_rally_point(g);
         g->net_event_flags |= 4;
@@ -56,6 +58,7 @@ PgGame *pg_game_create(uint32_t seed) {
     pg_ball_init(g);
     pg_physics_init(g);
     g->mus_world = -1;
+    g->deck_world[0] = g->deck_world[1] = -1;
     /* Intro au lancement, même mécanisme de phases que Bloc-Fugeur 3D. */
     pg_intro_start(g);
     return g;
