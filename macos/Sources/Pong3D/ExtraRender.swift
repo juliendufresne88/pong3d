@@ -21,12 +21,12 @@ extension MetalRenderer {
     }
 
     func flagColor(_ code: String) -> SIMD3<Float> {
-        switch code {
+        switch code.uppercased() {
         case "US": return SIMD3<Float>(0.10, 0.22, 0.55)
         case "MX": return SIMD3<Float>(0.10, 0.45, 0.22)
         case "RU": return SIMD3<Float>(0.15, 0.25, 0.70)
         case "CA": return SIMD3<Float>(0.75, 0.12, 0.16)
-        case "QC": return SIMD3<Float>(0.10, 0.28, 0.62)
+        case "QC", "QUE": return SIMD3<Float>(0.10, 0.28, 0.62)
         default: return SIMD3<Float>(0.5, 0.5, 0.55)
         }
     }
@@ -525,14 +525,16 @@ extension MetalRenderer {
                 let move = String(cString: c.pointee.move)
                 let caption = "\(name), \(region), \(country)"
                 let pc = rgbHex(UInt32(c.pointee.paddle_hex))
+                let cardW = cw - 8 * u
                 panel(&ui, x + 8 * u, y + 8 * u, 18 * u, 14 * u, SIMD4<Float>(flagColor(flag), 1))
                 panel(&ui, x + 30 * u, y + 8 * u, 18 * u, 14 * u, SIMD4<Float>(pc, 1))
-                text(&ui, x + 54 * u, y + 6 * u, 13 * u, caption, sel ? white : dim)
-                text(&ui, x + 10 * u, y + 28 * u, 12 * u, move.uppercased(), B4)
+                /* Trois lignes qui sortaient de la carte : nom, coup, classement. */
+                textFit(&ui, x + 54 * u, y + 6 * u, 13 * u, caption, sel ? white : dim, .body, maxWidth: cardW - 60 * u)
+                textFit(&ui, x + 10 * u, y + 28 * u, 12 * u, move.uppercased(), B4, .body, maxWidth: cardW - 18 * u)
                 let rk = Int(pg_rank_of_char(game, Int32(i)))
                 let el = Int(pg_rank_char_elo(game, Int32(i)))
-                text(&ui, x + 10 * u, y + 48 * u, 12 * u, "#\(rk)  Elo \(el)  ·  \(pg_rank_char_points(game, Int32(i))) pts", dim)
-                text(&ui, x + 10 * u, y + 68 * u, 11 * u, "\(flag)", dim)
+                textFit(&ui, x + 10 * u, y + 48 * u, 12 * u, "#\(rk)  Elo \(el)  ·  \(pg_rank_char_points(game, Int32(i))) pts", dim, .body, maxWidth: cardW - 18 * u)
+                text(&ui, x + 10 * u, y + 68 * u, 11 * u, canonicalFlagLabel(flag), dim)
             }
             menuRows.append((i, SIMD4<Float>(x, y, cw - 8 * u, ch - 8 * u)))
         }
@@ -597,9 +599,12 @@ extension MetalRenderer {
             return (title, sub, "\(cursor)/27")
         }
         let (title, sub, page) = pageLabel(cur)
-        text(&ui, bx + 28 * u + slidePx, by + 16 * u, 28 * u, title, SIMD4<Float>(white.x, white.y, white.z, fade), .title)
-        text(&ui, bx + 28 * u + slidePx, by + 50 * u, 16 * u, sub, SIMD4<Float>(dim.x, dim.y, dim.z, fade))
-        text(&ui, bx + 28 * u, by + 78 * u, 18 * u, opponentCaption(game), B4)
+        let pageW = measure(page, 28 * u, .title)
+        let slide = max(0, slidePx)
+        let titleMax = max(80 * u, bw - 64 * u - pageW - slide)
+        textFit(&ui, bx + 28 * u + slidePx, by + 16 * u, 28 * u, title, SIMD4<Float>(white.x, white.y, white.z, fade), .title, maxWidth: titleMax)
+        textFit(&ui, bx + 28 * u + slidePx, by + 50 * u, 16 * u, sub, SIMD4<Float>(dim.x, dim.y, dim.z, fade), .body, maxWidth: max(80 * u, bw - 56 * u - slide))
+        textFit(&ui, bx + 28 * u, by + 78 * u, 18 * u, opponentCaption(game), B4, .body, maxWidth: bw - 56 * u)
         textR(&ui, bx + bw - 28 * u, by + 16 * u, 28 * u, page, B4, .title)
 
         /* Boutons page préc. / suiv. (cliquables). */
@@ -649,21 +654,26 @@ extension MetalRenderer {
         let ax = cx + cos(ang) * (mw * 0.28)
         let ay = cy + sin(ang) * (mh * 0.22)
         panel(&ui, ax - 6 * u, ay - 6 * u, 12 * u, 12 * u, B4)
-        text(&ui, ax + 10 * u, ay - 6 * u, 13 * u, String(cString: pg_arena_name(Int32(ai))), white)
+        let nameMax = max(24 * u, (mx + mw) - (ax + 12 * u) - 8 * u)
+        textFit(&ui, ax + 10 * u, ay - 6 * u, 13 * u, String(cString: pg_arena_name(Int32(ai))), white, .body, maxWidth: nameMax)
 
         let tx = mx + mw + 30 * u, tw = W - tx - 40 * u
         frame(&ui, tx, my, tw, mh, panelFill, A4, 2 * u)
-        glowTitle(&ui, tx + tw * 0.5, my + 16 * u, 32 * u, title, accent, accent2, beat)
+        var titleSize = 32 * u
+        let titleMax = max(80 * u, tw - 28 * u)
+        while titleSize > 16 * u && measure(title, titleSize, .title) > titleMax { titleSize *= 0.9 }
+        glowTitle(&ui, tx + tw * 0.5, my + 16 * u, titleSize, title, accent, accent2, beat)
         let body: String = {
             if page < 4 { return String(cString: pg_briefing_page(Int32(page))) }
             return String(cString: pg_briefing_match_text(game))
         }()
-        /* Corps en Exo 2, découpé en lignes. */
-        let lines = wrapText(body, maxChars: 48)
+        /* Corps en Exo 2, découpé à la largeur réelle du panneau. */
+        let bodyW = max(80 * u, tw - 44 * u)
+        let lines = wrapMeasured(body, maxWidth: bodyW, size: 16 * u, font: .body)
         var ly = my + 70 * u
         for (i, line) in lines.enumerated() {
             if ly > my + mh - 70 * u { break }
-            let isTitleLine = i == 0
+            let isTitleLine = i == 0 && measure(line, 18 * u, .title) <= bodyW
             text(&ui, tx + 22 * u, ly, isTitleLine ? 18 * u : 16 * u, line, isTitleLine ? B4 : dim,
                  isTitleLine ? .title : .body)
             ly += isTitleLine ? 28 * u : 22 * u
@@ -678,12 +688,63 @@ extension MetalRenderer {
         let ms = Int(pg_transit_ms(game))
         let k = min(1, Float(ms) / Float(PG_TRANSIT_DURATION_MS))
         panel(&ui, 0, 0, W, H, SIMD4<Float>(0, 0, 0, 0.25 * (1 - k)))
-        let lore = String(cString: pg_arena_lore(Int32(pg_arena_current(game))))
-        textC(&ui, W * 0.5, 40 * u, 22 * u, String(cString: pg_arena_name(Int32(pg_arena_current(game)))),
-              SIMD4<Float>(accent, 1), .title)
-        textC(&ui, W * 0.5, 74 * u, 16 * u, lore, SIMD4<Float>(0.85, 0.88, 0.95, 1))
-        textC(&ui, W * 0.5, H - 36 * u, 14 * u, "Plongée vers la table  ·  Entrée, X ou clic pour sauter",
-              SIMD4<Float>(0.7, 0.74, 0.82, 1))
+        let ai = Int(pg_arena_current(game))
+        let lore = String(cString: pg_arena_lore(Int32(ai)))
+        let maxW = W * 0.86
+        textCFit(&ui, W * 0.5, 40 * u, 22 * u, String(cString: pg_arena_name(Int32(ai))),
+                 SIMD4<Float>(accent, 1), .title, maxWidth: maxW)
+        textCFit(&ui, W * 0.5, 74 * u, 16 * u, lore, SIMD4<Float>(0.85, 0.88, 0.95, 1), .body, maxWidth: maxW)
+        var extraY = 104 * u
+        let story = arenaStoryLine(ai)
+        if !story.isEmpty {
+            textCFit(&ui, W * 0.5, extraY, 15 * u, story, SIMD4<Float>(0.95, 0.90, 0.72, 1), .body, maxWidth: maxW)
+            extraY += 26 * u
+        }
+        if let fx = CultureBook.arena(ai)?.ballFxName, !fx.isEmpty {
+            textCFit(&ui, W * 0.5, extraY, 14 * u, "Balle · \(fx)", SIMD4<Float>(accent, 0.95), .body, maxWidth: maxW)
+        }
+        textCFit(&ui, W * 0.5, H - 36 * u, 14 * u, "Plongée vers la table  ·  Entrée, X ou clic pour sauter",
+                 SIMD4<Float>(0.7, 0.74, 0.82, 1), .body, maxWidth: maxW)
+    }
+
+    /// QC et QUE s'affichent pareil : le code canonique de la délégation.
+    func canonicalFlagLabel(_ code: String) -> String {
+        let u = code.uppercased()
+        if u == "QC" || u == "QUE" { return "QUE" }
+        return code
+    }
+
+    /// Découpe selon la largeur mesurée, et coupe les mots plus larges que la colonne.
+    func wrapMeasured(_ s: String, maxWidth: Float, size: Float, font: FontKind) -> [String] {
+        guard maxWidth > 8 else { return s.isEmpty ? [] : [s] }
+        var lines: [String] = []
+        for para in s.components(separatedBy: "\n") {
+            if para.isEmpty { lines.append(""); continue }
+            var line = ""
+            for word in para.split(separator: " ", omittingEmptySubsequences: true) {
+                var rest = String(word)
+                while !rest.isEmpty {
+                    let candidate = line.isEmpty ? rest : line + " " + rest
+                    if measure(candidate, size, font) <= maxWidth {
+                        line = candidate
+                        rest = ""
+                        break
+                    }
+                    if !line.isEmpty {
+                        lines.append(line)
+                        line = ""
+                        continue
+                    }
+                    var n = rest.count
+                    while n > 1 && measure(String(rest.prefix(n)), size, font) > maxWidth { n -= 1 }
+                    if n < 1 { n = 1 }
+                    lines.append(String(rest.prefix(n)))
+                    rest = String(rest.dropFirst(n))
+                }
+            }
+            if !line.isEmpty { lines.append(line) }
+        }
+        return lines
     }
 
     func wrapText(_ s: String, maxChars: Int) -> [String] {

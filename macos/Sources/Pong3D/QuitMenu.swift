@@ -235,7 +235,8 @@ extension MetalRenderer {
         /* Petit drapeau sur la poitrine (bandes aux couleurs du pays) + cadre blanc. */
         box(torso * T(SIMD3<Float>(-0.11, 0.38, 0.1265)) * S(SIMD3<Float>(0.12, 0.085, 0.01)), white, 0.3)
         let nb = max(kc.count, 1)
-        if String(cString: pg_noc_code(Int32(quit.noc))) == "QUE" {
+        let nocCode = String(cString: pg_noc_code(Int32(quit.noc)))
+        if nocCode == "QUE" || nocCode == "QC" {
             /* Fleurdelisé : fond bleu, croix blanche, 4 fleurs de lys stylisées (losange + pétales). */
             let qb = SIMD3<Float>(0, 0x3D / 255.0, 0xA5 / 255.0)
             let fx: Float = -0.11, fy: Float = 0.38, z0: Float = 0.1275
