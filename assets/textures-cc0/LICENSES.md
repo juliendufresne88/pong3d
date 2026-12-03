@@ -1,12 +1,16 @@
 # Textures CC0 de Pong 3D
 
 Toutes les textures de ce dossier sont sous **CC0 1.0** (domaine public), sans attribution requise ; on crédite quand même.
-Téléchargées le 2026-11-30 en 1k JPG (albedo, normal OpenGL, roughness, AO si disponible).
+Catalogue au 2026-12-03. Runtime : JPEG 1k (albedo, normal OpenGL, roughness, AO et metal si la source les fournit).
 
 | Matériau | Titre | Source | URL | Auteur(s) | Licence | Maps | Usage |
 |---|---|---|---|---|---|---|---|
+| acier-brosse | Metal 011 | ambientCG | https://ambientcg.com/a/Metal011 | ambientCG (Lennart Demes) | CC0 1.0 | albedo, metal, normal, rough | halles industrielles |
+| acier-brosse-argent | Metal 009 | ambientCG | https://ambientcg.com/a/Metal009 | ambientCG (Lennart Demes) | CC0 1.0 | albedo, metal, normal, rough | structures, poteaux |
+| alu-brosse | Metal 051 A | ambientCG | https://ambientcg.com/a/Metal051A | ambientCG (Lennart Demes) | CC0 1.0 | albedo, metal, normal, rough | plafonds, salles soignées |
 | argile-adobe | Clay Plaster | Poly Haven | https://polyhaven.com/a/clay_plaster | Amal Kumar | CC0 1.0 | albedo, ao, normal, rough | Arizona, Oaxaca |
 | asphalte | Asphalt 02 | Poly Haven | https://polyhaven.com/a/asphalt_02 | Rob Tuytel | CC0 1.0 | albedo, ao, normal, rough | rues |
+| asphalte-piste | Asphalt Track | Poly Haven | https://polyhaven.com/a/asphalt_track | Dimitrios Savva | CC0 1.0 | albedo, ao, normal, rough | sols de piste |
 | bambou | Bamboo Wall | Poly Haven | https://polyhaven.com/a/bamboo_wall | Amal Kumar | CC0 1.0 | albedo, ao, normal, rough | décor |
 | beton | Concrete | Poly Haven | https://polyhaven.com/a/concrete | Rob Tuytel | CC0 1.0 | albedo, ao, normal, rough | sols, murs |
 | beton-bloc | Concrete Block Wall | Poly Haven | https://polyhaven.com/a/concrete_block_wall | Charlotte Baglioni | CC0 1.0 | albedo, ao, normal, rough | murs de gymnase |
@@ -26,6 +30,7 @@ Téléchargées le 2026-11-30 en 1k JPG (albedo, normal OpenGL, roughness, AO si
 | brique-peinte | Painted Brick | Poly Haven | https://polyhaven.com/a/painted_brick | Amal Kumar | CC0 1.0 | albedo, ao, normal, rough | murs |
 | brique-rouge | Red Brick | Poly Haven | https://polyhaven.com/a/red_brick | Rob Tuytel | CC0 1.0 | albedo, ao, normal, rough | murs |
 | caoutchouc-dalles | Rubber Tiles | Poly Haven | https://polyhaven.com/a/rubber_tiles | Amal Kumar | CC0 1.0 | albedo, ao, normal, rough | sols sportifs |
+| caoutchouc-gym | Rubber 001 | ambientCG | https://ambientcg.com/a/Rubber001 | ambientCG (Lennart Demes) | CC0 1.0 | albedo, normal, rough | sol de gym caoutchouc |
 | carrelage-damier | Checkered Pavement Tiles | Poly Haven | https://polyhaven.com/a/checkered_pavement_tiles | Amal Kumar | CC0 1.0 | albedo, ao, normal, rough | rétro |
 | carrelage-terracotta | Terracotta Floor Tiles | Poly Haven | https://polyhaven.com/a/terracotta_floor_tiles | Dimitrios Savva | CC0 1.0 | albedo, ao, normal, rough | haciendas |
 | conteneur | Container Side | Poly Haven | https://polyhaven.com/a/container_side | Dimitrios Savva | CC0 1.0 | albedo, ao, normal, rough | décor portuaire |
@@ -50,8 +55,11 @@ Téléchargées le 2026-11-30 en 1k JPG (albedo, normal OpenGL, roughness, AO si
 | moquette | Dirty Carpet | Poly Haven | https://polyhaven.com/a/dirty_carpet | Rohit Seervi | CC0 1.0 | albedo, ao, normal, rough | loges |
 | mur-usine | Factory Wall | Poly Haven | https://polyhaven.com/a/factory_wall | Rob Tuytel | CC0 1.0 | albedo, ao, normal, rough | gratte-ciel (triplanaire) |
 | neige | Snow 02 | Poly Haven | https://polyhaven.com/a/snow_02 | Rob Tuytel | CC0 1.0 | albedo, ao, normal, rough | Sibérie, Terre-Neuve |
+| onyx | Onyx 006 | ambientCG | https://ambientcg.com/a/Onyx006 | ambientCG (Lennart Demes) | CC0 1.0 | albedo, normal, rough | énergie, verre décoratif |
+| parquet-gymnase | Herringbone Parquet | Poly Haven | https://polyhaven.com/a/herringbone_parquet | Jenelle van Heerden, Sergej Majboroda | CC0 1.0 | albedo, ao, normal, rough | sols de gymnase |
 | pave | Cobblestone 01 | Poly Haven | https://polyhaven.com/a/cobblestone_01 | Rob Tuytel | CC0 1.0 | albedo, normal, rough | rues anciennes |
 | pierre | Rustic Stone Wall | Poly Haven | https://polyhaven.com/a/rustic_stone_wall | Dimitrios Savva | CC0 1.0 | albedo, ao, normal, rough | murs anciens |
+| piste-bleue | Running Track | Poly Haven | https://polyhaven.com/a/running_track | Dimitrios Savva, Rico Cilliers | CC0 1.0 | albedo, ao, normal, rough | piste caoutchouc bleue |
 | piste-caoutchouc | Rubberized Track | Poly Haven | https://polyhaven.com/a/rubberized_track | Charlotte Baglioni | CC0 1.0 | albedo, ao, normal, rough | sols sportifs |
 | plastique | Plastic010 | ambientCG | https://ambientcg.com/view?id=Plastic010 | ambientCG (Lennart Demes) | CC0 1.0 | albedo, normal, rough | objets, sièges |
 | platre | Grey Plaster | Poly Haven | https://polyhaven.com/a/grey_plaster | Rob Tuytel | CC0 1.0 | albedo, ao, normal, rough | murs intérieurs |
@@ -68,5 +76,8 @@ Téléchargées le 2026-11-30 en 1k JPG (albedo, normal OpenGL, roughness, AO si
 | tissu-molleton | Jogging Melange | Poly Haven | https://polyhaven.com/a/jogging_melange | colormass, Rico Cilliers | CC0 1.0 | albedo, ao, normal, rough | survêtements |
 | toit-tuiles | Clay Roof Tiles | Poly Haven | https://polyhaven.com/a/clay_roof_tiles | Amal Kumar | CC0 1.0 | albedo, ao, normal, rough | toits |
 | tole-ondulee | Corrugated Iron | Poly Haven | https://polyhaven.com/a/corrugated_iron | Jenelle van Heerden, Dimitrios Savva | CC0 1.0 | albedo, ao, normal, rough | hangars |
+| verre-nuit | Facade 011 | ambientCG | https://ambientcg.com/a/Facade011 | ambientCG (Lennart Demes) | CC0 1.0 | albedo, metal, normal, rough | portail, verre urbain |
+
+HDRI d'intro : voir `assets/hdri-cc0/` et `LICENSES-CC0.md` à la racine du dépôt.
 
 Globe : assets/planete/terre-3840.jpg — NASA Visible Earth, domaine public (voir assets/planete/LICENCE.txt).

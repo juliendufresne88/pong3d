@@ -352,9 +352,17 @@ final class GameView: MTKView {
             case "planetstop": renderer.planet.cancel()
             case "texcheck":   /* charge chaque matériau et écrit captures/textures-check.txt */
                 var out = "racine=\(TextureLibrary.root)\n"
-                for nm in TextureLibrary.names + ["gradins-test", "mur-gratte-ciel", "inexistant-zzz"] {
+                for nm in TextureLibrary.names + ["gradins-test", "mur-gratte-ciel", "inexistant-zzz",
+                                                  "parquet-gymnase", "acier-brosse-argent", "verre-nuit", "onyx"] {
                     let m = TextureLibrary.material(nm)
                     out += "\(nm) -> \(m.source) \(m.albedo.width)x\(m.albedo.height) mips=\(m.albedo.mipmapLevelCount) repli=\(m.isFallback)\n"
+                }
+                for nm in TextureLibrary.hdriNames + ["hdri-stade", "hdri-absent"] {
+                    if let h = TextureLibrary.hdri(nm) {
+                        out += "hdri \(nm) -> \(h.width)x\(h.height)\n"
+                    } else {
+                        out += "hdri \(nm) -> ABSENT (repli ciel procédural)\n"
+                    }
                 }
                 out += "histoires=\(StoryBook.source) exemple=\(StoryBook.pick(category: "situation", key: "balle-de-match"))\n"
                 try? out.write(toFile: NSHomeDirectory() + "/Pong3D/captures/textures-check.txt", atomically: true, encoding: .utf8)

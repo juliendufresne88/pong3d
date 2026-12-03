@@ -1,0 +1,55 @@
+{
+ "hdri-orlando": {
+  "source": "Poly Haven",
+  "id": "orlando_stadium",
+  "title": "Orlando Stadium",
+  "authors": [
+   "Greg Zaal",
+   "Dimitrios Savva"
+  ],
+  "url": "https://polyhaven.com/a/orlando_stadium",
+  "api": "https://api.polyhaven.com/files/orlando_stadium",
+  "license": "CC0 1.0",
+  "runtime": "JPEG équirectangulaire 1k tonemappé (Reinhard + gamma 2.2) depuis le .hdr 1k ; le .hdr n'est pas commité",
+  "use": "intro et réflexions des salles ouvertes"
+ },
+ "hdri-cirque": {
+  "source": "Poly Haven",
+  "id": "circus_arena",
+  "title": "Circus Arena",
+  "authors": [
+   "Oliksiy Yakovlyev"
+  ],
+  "url": "https://polyhaven.com/a/circus_arena",
+  "api": "https://api.polyhaven.com/files/circus_arena",
+  "license": "CC0 1.0",
+  "runtime": "JPEG équirectangulaire 1k tonemappé (Reinhard + gamma 2.2) depuis le .hdr 1k ; le .hdr n'est pas commité",
+  "use": "intro et réflexions des salles décoratives"
+ },
+ "hdri-lutte": {
+  "source": "Poly Haven",
+  "id": "wrestling_gym",
+  "title": "Wrestling Gym",
+  "authors": [
+   "Sergej Majboroda"
+  ],
+  "url": "https://polyhaven.com/a/wrestling_gym",
+  "api": "https://api.polyhaven.com/files/wrestling_gym",
+  "license": "CC0 1.0",
+  "runtime": "JPEG équirectangulaire 1k tonemappé (Reinhard + gamma 2.2) depuis le .hdr 1k ; le .hdr n'est pas commité",
+  "use": "intro (cartouche) et réflexions des gymnases"
+ },
+ "hdri-stade": {
+  "source": "Poly Haven",
+  "id": "stadium_01",
+  "title": "Stadium 01",
+  "authors": [
+   "Sergej Majboroda"
+  ],
+  "url": "https://polyhaven.com/a/stadium_01",
+  "api": "https://api.polyhaven.com/files/stadium_01",
+  "license": "CC0 1.0",
+  "runtime": "JPEG équirectangulaire 1k tonemappé (Reinhard + gamma 2.2) depuis le .hdr 1k ; le .hdr n'est pas commité",
+  "use": "intro (titre) et réflexions des salles de sport"
+ }
+}

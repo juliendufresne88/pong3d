@@ -1,0 +1,15 @@
+# souhait -> dossier. Lu par TextureLibrary (en plus des listes de souhaits).
+Metal009 -> acier-brosse-argent
+Metal051A -> alu-brosse
+Metal011 -> acier-brosse
+Facade001 -> facade-verre
+Facade011 -> verre-nuit
+Onyx006 -> onyx
+herringbone_parquet -> parquet-gymnase
+asphalt_track -> asphalte-piste
+running_track -> piste-bleue
+Rubber001 -> caoutchouc-gym
+stadium_01 -> hdri-stade
+orlando_stadium -> hdri-orlando
+circus_arena -> hdri-cirque
+wrestling_gym -> hdri-lutte

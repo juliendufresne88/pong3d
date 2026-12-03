@@ -105,7 +105,7 @@ extension MetalRenderer {
     }
 
     func arenaPalette(_ kit: Int) -> (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>) {
-        /* (sol, murs, accent local) — kits procéduraux, pas de textures PBR peintes à la main. */
+        /* (sol, murs, accent local). La teinte reste celle du kit ; un JPEG CC0 peut la moduler. */
         switch kit {
         case 0: return (SIMD3<Float>(0.15, 0.15, 0.18), SIMD3<Float>(0.3, 0.32, 0.4), SIMD3<Float>(0.9, 0.4, 0.2)) /* rooftop */
         case 1: return (SIMD3<Float>(0.45, 0.32, 0.18), SIMD3<Float>(0.55, 0.38, 0.22), SIMD3<Float>(0.8, 0.4, 0.15)) /* adobe */
@@ -194,7 +194,7 @@ extension MetalRenderer {
         let seed = pg_arena_seed(Int32(ai))
         /* Salle flottante : mur gauche plein, droite ouverte sur le vide. */
         let L: Float = 32, H: Float = 14, D: Float = 36
-        cubes.append(inst(trs(0, -0.4, 0, L, 0.3, D), floor, 1, glow: 0.05))
+        cubes.append(inst(trs(0, -0.4, 0, L, 0.3, D), floor, 1, glow: 0.05, role: 1, env: 0.06))
         /* Mur gauche + gradins */
         cubes.append(inst(trs(-L * 0.5, H * 0.4, 0, 0.4, H, D * 0.9), wall, 1, glow: 0.05))
         let builtinCrowd = !sectionsReplace.contains("crowd")
@@ -216,18 +216,18 @@ extension MetalRenderer {
             }
         }
         /* Plafond partiel, poteaux, barrières autour de la table. */
-        cubes.append(inst(trs(-6, H, 0, 18, 0.2, D * 0.8), wall * 0.7, 1))
+        cubes.append(inst(trs(-6, H, 0, 18, 0.2, D * 0.8), wall * 0.7, 1, role: 2, env: 0.20))
         let hx = bv.court_wid * 0.5 + 1.2, hz = bv.court_len * 0.5 + 1.2
         for (x, z) in [(-hx, -hz), (hx, -hz), (-hx, hz), (hx, hz)] as [(Float, Float)] {
-            cubes.append(inst(trs(x, 0.5, z, 0.12, 1.0, 0.12), acc, 1, glow: 0.3))
+            cubes.append(inst(trs(x, 0.5, z, 0.12, 1.0, 0.12), acc, 1, glow: 0.3, role: 2, env: 0.32))
         }
         /* Chaise d'arbitre (côté filet) + tableau */
-        cubes.append(inst(trs(hx + 1.4, 1.4, 0, 0.7, 2.8, 0.7), wall * 0.6, 1))
+        cubes.append(inst(trs(hx + 1.4, 1.4, 0, 0.7, 2.8, 0.7), wall * 0.6, 1, role: 2, env: 0.16))
         glow.append(inst(trs(0, bv.court_ht + 1.6, 0, 3.2, 1.0, 0.12), acc, 0.7, glow: 0.8))
         /* Chatoiement du portail sur le bord droit ouvert */
         let pulse = 0.5 + 0.5 * sin(t * 2)
         trans.append(inst(trs(L * 0.45, H * 0.45, 0, 0.2, H * 0.9, D * 0.85),
-                          accent * pulse + accent2 * (1 - pulse), 0.22, glow: 0.9))
+                          accent * pulse + accent2 * (1 - pulse), 0.22, glow: 0.9, role: 3, env: 0.55))
         /* Sol un peu usé : taches procédurales */
         for k in 0..<6 {
             let fx = Float((Int(seed) &+ k * 19) % 17) - 8
