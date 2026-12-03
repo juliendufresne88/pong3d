@@ -533,8 +533,7 @@ private enum KrackheadMesh {
                                     letter: Float, depth: Float, bevel: Float, step: Float,
                                     verts: inout [KVert], indices: inout [UInt16]) {
         var xf = CGAffineTransform(translationX: pen, y: baseline)
-        let path = CTFontCreatePathForGlyph(face, glyph, &xf)
-        guard !path.isEmpty else { return }
+        guard let path = CTFontCreatePathForGlyph(face, glyph, &xf), !path.isEmpty else { return }
         var sink = PathSink()
         path.applyWithBlock { elem in
             let e = elem.pointee
@@ -903,8 +902,7 @@ final class KrackheadLogo {
                 if vertex { d.vertexDescriptor = vd }
                 d.colorAttachments[0].pixelFormat = .bgra8Unorm
                 d.depthAttachmentPixelFormat = .depth32Float
-                if blend != 0 {
-                    let ca = d.colorAttachments[0]
+                if blend != 0, let ca = d.colorAttachments[0] {
                     ca.isBlendingEnabled = true
                     if blend == 1 {
                         ca.sourceRGBBlendFactor = .one
