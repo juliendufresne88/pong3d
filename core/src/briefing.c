@@ -196,34 +196,50 @@ void pg_briefing_finish(PgGame *g) {
 int pg_briefing_handle(PgGame *g, uint32_t edges) {
     if (!g || edges == 0) return 0;
     if (g->phase == PG_PHASE_ARENA) {
+        int arena0 = g->arena_cursor;
         if (edges & (PG_KEY_P1_LEFT | PG_KEY_P2_LEFT)) {
             pg_arena_step(g, -1);
+            if (g->arena_cursor != arena0) pg_audio_ui(g, PG_AUD_BRIEF);
             return 1;
         }
         if (edges & (PG_KEY_P1_RIGHT | PG_KEY_P2_RIGHT)) {
             pg_arena_step(g, 1);
+            if (g->arena_cursor != arena0) pg_audio_ui(g, PG_AUD_BRIEF);
             return 1;
         }
         if (edges & PG_KEY_BACK) {
             g->phase = PG_PHASE_SELECT;
+            pg_audio_ui(g, PG_AUD_MENU_BACK);
             return 1;
         }
         if (edges & PG_KEY_OK) {
             pg_arena_set_choice(g, g->arena_cursor == 0 ? -1 : g->arena_cursor - 1);
             pg_briefing_begin(g);
+            pg_audio_ui(g, PG_AUD_MENU_OK);
             return 1;
         }
         return 0;
     }
     if (g->phase == PG_PHASE_BRIEFING) {
         if (edges & (PG_KEY_P1_LEFT | PG_KEY_P2_LEFT | PG_KEY_BACK)) {
-            if (g->brief_page > 0) g->brief_page--;
-            else { g->phase = PG_PHASE_ARENA; }
+            if (g->brief_page > 0) {
+                g->brief_page--;
+                /* Retour : annulation. Flèche : feuilletage de page. */
+                pg_audio_ui(g, (edges & PG_KEY_BACK) ? PG_AUD_MENU_BACK : PG_AUD_BRIEF);
+            } else {
+                g->phase = PG_PHASE_ARENA;
+                pg_audio_ui(g, PG_AUD_MENU_BACK);
+            }
             return 1;
         }
         if (edges & (PG_KEY_P1_RIGHT | PG_KEY_P2_RIGHT | PG_KEY_OK)) {
-            if (g->brief_page < PG_BRIEF_PAGES - 1) g->brief_page++;
-            else pg_transit_begin(g);
+            if (g->brief_page < PG_BRIEF_PAGES - 1) {
+                g->brief_page++;
+                pg_audio_ui(g, PG_AUD_BRIEF);
+            } else {
+                pg_transit_begin(g);
+                pg_audio_ui(g, PG_AUD_MENU_OK);
+            }
             return 1;
         }
         return 1;
@@ -231,6 +247,7 @@ int pg_briefing_handle(PgGame *g, uint32_t edges) {
     if (g->phase == PG_PHASE_TRANSIT) {
         if (edges & (PG_KEY_OK | PG_KEY_BACK | PG_KEY_ANY)) {
             pg_briefing_finish(g);
+            pg_audio_ui(g, PG_AUD_MENU_OK);
             return 1;
         }
         return 0;
@@ -242,11 +259,13 @@ void pg_briefing_tick(PgGame *g, int dt_ms) {
     if (!g) return;
     if (dt_ms < 0) dt_ms = 0;
     if (g->phase == PG_PHASE_BRIEFING) {
+        int page0 = g->brief_page;
         g->brief_ms += dt_ms;
         /* Défilement automatique lent : une page toutes les ~8 s, sans forcer la fin. */
         if (g->brief_ms >= 8000 && g->brief_page < PG_BRIEF_PAGES - 1) {
             g->brief_page++;
             g->brief_ms = 0;
+            if (g->brief_page != page0) pg_audio_ui(g, PG_AUD_BRIEF);
         }
     } else if (g->phase == PG_PHASE_TRANSIT) {
         g->transit_ms += dt_ms;

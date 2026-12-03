@@ -428,6 +428,19 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames);
 int pg_audio_read(PgGame *g, float *interleaved_stereo, int frames);
 int pg_audio_queued(PgGame *g);
 
+/* Sons d'interface et de service, synthétisés. N'enfile pas pg_poll_event. */
+enum {
+    PG_AUD_MENU_MOVE = 0, /* navigation d'un curseur */
+    PG_AUD_MENU_OK   = 1, /* validation */
+    PG_AUD_MENU_BACK = 2, /* retour / annulation */
+    PG_AUD_SERVE_3   = 3,
+    PG_AUD_SERVE_2   = 4,
+    PG_AUD_SERVE_1   = 5,
+    PG_AUD_SERVE_GO  = 6,
+    PG_AUD_BRIEF     = 7  /* page de briefing, feuilletage d'arène */
+};
+void pg_audio_ui(PgGame *g, int kind);
+
 const char *pg_build_id(void);
 
 /* Crochets de test. Les clients n'ont pas à s'en servir. */

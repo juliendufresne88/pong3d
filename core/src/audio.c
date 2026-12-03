@@ -15,6 +15,9 @@
  * glissando, caisse claire / charleston = bruit filtré.
  * Musique coupée pendant l'intro, plus douce en pause ; volumes musique et
  * effets (0..10) et sourdine viennent des options.
+ * Sons d'interface (pg_audio_ui) : clics de menu, compte à rebours de service,
+ * feuilletage du briefing. Ils passent par les voix d'effet (donc SFX_VOL
+ * et la sourdine) et n'entrent pas dans la file visuelle.
  * Sans voix active (intro, aucun évènement), le rendu est du silence exact.
  * pg_audio_trigger et pg_audio_render tournent sur le même fil ; seule
  * pg_audio_read peut tourner sur le fil audio. */
@@ -137,6 +140,39 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
     case PG_EVT_GAMEOVER:
         pg_voice_start(g, PG_WAVE_SAW, 330.0f, 80.0f, 0.90f, 0.20f, 0.0f);
         pg_voice_start(g, PG_WAVE_SQUARE, 165.0f, 55.0f, 0.90f, 0.10f, 0.0f);
+        break;
+    default:
+        break;
+    }
+}
+
+void pg_audio_ui(PgGame *g, int kind) {
+    if (!g) return;
+    switch (kind) {
+    case PG_AUD_MENU_MOVE:
+        pg_voice_start(g, PG_WAVE_SINE, 880.0f, 880.0f, 0.040f, 0.10f, 0.0f);
+        break;
+    case PG_AUD_MENU_OK:
+        pg_voice_start(g, PG_WAVE_SQUARE, 660.0f, 880.0f, 0.080f, 0.14f, 0.0f);
+        break;
+    case PG_AUD_MENU_BACK:
+        pg_voice_start(g, PG_WAVE_TRI, 440.0f, 330.0f, 0.080f, 0.12f, 0.0f);
+        break;
+    case PG_AUD_SERVE_3:
+        pg_voice_start(g, PG_WAVE_SINE, 523.25f, 523.25f, 0.12f, 0.16f, 0.0f);
+        break;
+    case PG_AUD_SERVE_2:
+        pg_voice_start(g, PG_WAVE_SINE, 587.33f, 587.33f, 0.12f, 0.16f, 0.0f);
+        break;
+    case PG_AUD_SERVE_1:
+        pg_voice_start(g, PG_WAVE_SINE, 659.25f, 659.25f, 0.12f, 0.16f, 0.0f);
+        break;
+    case PG_AUD_SERVE_GO:
+        pg_voice_start(g, PG_WAVE_SQUARE, 783.99f, 783.99f, 0.22f, 0.18f, 0.0f);
+        pg_voice_start(g, PG_WAVE_SINE, 1046.50f, 1046.50f, 0.22f, 0.10f, 0.0f);
+        break;
+    case PG_AUD_BRIEF:
+        pg_voice_start(g, PG_WAVE_TRI, 700.0f, 700.0f, 0.060f, 0.10f, 0.0f);
         break;
     default:
         break;

@@ -3251,6 +3251,95 @@ static void test_menus_nav_20261130(void) {
     pg_game_destroy(g);
 }
 
+/* Un son d'interface, puis extinction : silence exact (phase intro, pas de musique). */
+static void ui_blip_then_silence(PgGame *g, int kind) {
+    float pl, pr;
+    int k;
+    pg_audio_ui(g, kind);
+    render_peak(g, 800, &pl, &pr);
+    CHECK(pl > 0.03f || pr > 0.03f);
+    for (k = 0; k < 6; k++) render_peak(g, 4000, &pl, &pr);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+}
+
+static void test_audio_ui_menu(void) {
+    static const int kinds[] = {
+        PG_AUD_MENU_MOVE, PG_AUD_MENU_OK, PG_AUD_MENU_BACK,
+        PG_AUD_SERVE_3, PG_AUD_SERVE_2, PG_AUD_SERVE_1, PG_AUD_SERVE_GO,
+        PG_AUD_BRIEF
+    };
+    float pl, pr;
+    int i, cur;
+    PgGame *g = new_game(11);
+    for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); i++)
+        ui_blip_then_silence(g, kinds[i]);
+    pg_audio_ui(NULL, PG_AUD_MENU_OK);
+    pg_audio_ui(g, 99);
+    render_peak(g, 1000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_opt_set(g, PG_OPT_MUTE, 1);
+    pg_audio_ui(g, PG_AUD_MENU_OK);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_opt_set(g, PG_OPT_MUTE, 0);
+    pg_opt_set(g, PG_OPT_SFX_VOL, 0);
+    pg_audio_ui(g, PG_AUD_MENU_MOVE);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_opt_set(g, PG_OPT_SFX_VOL, 8);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    /* La touche qui saute l'intro ne blippe pas. */
+    to_title(g);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    cur = pg_menu_cursor(g);
+    step(g, 0, 16);
+    step(g, PG_KEY_P1_DOWN, 16);
+    CHECK(pg_menu_cursor(g) != cur);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl > 0.03f || pr > 0.03f);
+    for (i = 0; i < 4; i++) render_peak(g, 4000, &pl, &pr);
+    render_peak(g, 1000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    /* Touche tenue : pas de second blip (le front a déjà été consommé). */
+    step(g, PG_KEY_P1_DOWN, 16);
+    render_peak(g, 1000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    step(g, 0, 16);
+    /* Survol souris : seulement si le curseur change. */
+    cur = pg_menu_cursor(g);
+    CHECK(pg_menu_set_cursor(g, cur == 0 ? 2 : 0));
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl > 0.03f || pr > 0.03f);
+    for (i = 0; i < 4; i++) render_peak(g, 4000, &pl, &pr);
+    CHECK(pg_menu_set_cursor(g, pg_menu_cursor(g)));
+    render_peak(g, 1000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    /* Pause : l'entrée est muette, le déplacement du curseur ne l'est pas. */
+    pg_debug_begin_play(g);
+    press(g, PG_KEY_PAUSE);
+    CHECK(phase_of(g) == PG_PHASE_PAUSE);
+    for (i = 0; i < 3; i++) render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    press(g, PG_KEY_P1_DOWN);
+    CHECK(pg_pause_cursor(g) != PG_PAUSE_RESUME);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl > 0.03f || pr > 0.03f);
+    pg_game_destroy(g);
+
+    /* Page de briefing qui avance toute seule. */
+    g = new_game(12);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    pg_briefing_begin(g);
+    CHECK(pg_briefing_page_index(g) == 0);
+    pg_briefing_tick(g, 8000);
+    CHECK(pg_briefing_page_index(g) == 1);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl > 0.03f || pr > 0.03f);
+    pg_game_destroy(g);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -3288,6 +3377,7 @@ int main(void) {
     test_crowd_support();
     test_scene_boxes();
     test_audio_blips();
+    test_audio_ui_menu();
     test_ai_basics();
     test_ai_menu_toggle();
     test_v2_options();

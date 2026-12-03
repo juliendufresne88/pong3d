@@ -46,8 +46,11 @@ void pg_pointer_set(PgGame *g, int on, float x, float y) {
 int pg_pointer_active(const PgGame *g) { return g ? g->ptr_on : 0; }
 
 int pg_menu_set_cursor(PgGame *g, int i) {
+    int prev;
     if (!g || g->phase != PG_PHASE_TITLE || g->bind_capture >= 0) return 0;
     if (i < 0 || i >= pg_menu_count(g)) return 0;
+    prev = g->menu_cursor;
     g->menu_cursor = i;
+    if (i != prev) pg_audio_ui(g, PG_AUD_MENU_MOVE);
     return 1;
 }
