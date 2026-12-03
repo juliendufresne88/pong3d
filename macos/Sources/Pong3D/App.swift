@@ -122,6 +122,7 @@ final class GameView: MTKView {
     var mouseFresh = false
     var mouseInside = false
     var pendingClick = false
+    var duringBlack = false
     /* Captures / tests : actions injectées une par une (une image sur deux, pour de vrais fronts). */
     var debugQueue: [UInt32] = []
     var debugGap = false
@@ -264,8 +265,12 @@ final class GameView: MTKView {
     override func mouseEntered(with event: NSEvent) { trackMouse(event) }
     override func mouseExited(with event: NSEvent) { mouseInside = false }
     override func mouseDown(with event: NSEvent) {
+        if krackheadDropMouseDown(duringBlack) { return }
         trackMouse(event)
         pendingClick = true
+    }
+    override func scrollWheel(with event: NSEvent) {
+        if krackheadDropScroll(duringBlack) { return }
     }
 
     private func menuRow(at p: SIMD2<Float>) -> Int? {
@@ -729,6 +734,7 @@ final class GameView: MTKView {
         let wasMatch = (pg_tension_flags(game) & Int32(PG_TENSION_MATCH_BALL)) != 0
         pg_game_tick(game, kp, Int32(dt * 1000))
         captureView()
+        duringBlack = viewCache.phase == PG_PHASE_OVER && viewCache.series_over != 0
         /* « Quitter » (menu initial) ou « Quitter le jeu » (pause) : confirmation existante, Échap = Non. */
         if pg_pause_take_quit_request(game) != 0 { openQuit(escBack: true) }
         /* « Tournoi des nations » (menu principal) : même écran que la touche T. */
