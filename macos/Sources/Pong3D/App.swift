@@ -278,6 +278,9 @@ final class GameView: MTKView {
     override func rotate(with event: NSEvent) {
         if krackheadDropRotate(duringBlack) { return }
     }
+    override func smartMagnify(with event: NSEvent) {
+        if krackheadDropSmartZoom(duringBlack) { return }
+    }
 
     private func menuRow(at p: SIMD2<Float>) -> Int? {
         for (i, r) in renderer.menuRows where p.x >= r.x && p.x <= r.x + r.z && p.y >= r.y && p.y <= r.y + r.w {
