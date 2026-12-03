@@ -773,10 +773,6 @@ final class GameView: MTKView {
         if msAccum > 50 { msAccum = 50 }
         let stepMs = Int(msAccum)
         msAccum -= Double(stepMs)
-        let gfx = Int(pg_opt_get(game, Int32(PG_OPT_GFX)))
-        renderer.gfx = gfx
-        let wantFPS = gfx == Int(PG_GFX_LIGHT) ? 60 : 120
-        if preferredFramesPerSecond != wantFPS { preferredFramesPerSecond = wantFPS }
         let cpu0 = Bench.enabled ? CACurrentMediaTime() : 0
         renderer.tournament = tourCtl
         let host = window ?? hostWindow
@@ -820,7 +816,7 @@ final class GameView: MTKView {
             tourCtl.screen = tourCtl.started ? .bracket : .setup
             held.removeAll()
         }
-        let hard = gfx >= Int(PG_GFX_HARD)
+        let hard = pg_opt_get(game, Int32(PG_OPT_GFX)) >= Int32(PG_GFX_HARD)
         renderer.particlesOn = hard || pg_opt_get(game, Int32(PG_OPT_PARTICLES)) != 0
         renderer.trailOn = hard || pg_opt_get(game, Int32(PG_OPT_TRAIL)) != 0
         var pal = PgPalette()
@@ -883,7 +879,6 @@ final class GameView: MTKView {
         let sides = PongCrowdSupport.input(game: game, bv: bv, host: hostNow)
         pg_audio_set_crowd_sides(game, sides.host_arena, sides.arena_l, sides.arena_r)
         pg_audio_set_crowd(game, &crowd)
-        AudioDirector.shared.sync(game)
         audio.pump()
         fx.beat = pg_audio_beat(game)
         net?.tick(game: game, dt: dt, keys: quitOwns ? 0 : kp)
@@ -910,7 +905,7 @@ final class GameView: MTKView {
             }
             BenchTelemetry.record(
                 frameSeconds: frameSeconds,
-                phase: bv.phase,
+                phase: Int(bv.phase),
                 instances: renderer.lastInstanceCount,
                 detail: detail,
                 particles: renderer.particlesOn,

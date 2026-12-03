@@ -20,7 +20,7 @@ public enum GameKey {
 
 /// Zone morte radiale. Le DualSense Edge recentre plus serré qu'une DualSense :
 /// une zone axiale de 0,2 mange les diagonales légères et traite le bruit en carré.
-public struct StickProfile: Equatable {
+public struct StickProfile: Equatable, Sendable {
     public var deadzone: Float
     public var outer: Float
     public var name: String
@@ -37,7 +37,7 @@ public struct StickProfile: Equatable {
     }
 }
 
-public struct RadialStick: Equatable {
+public struct RadialStick: Equatable, Sendable {
     public var x: Float
     public var y: Float
 
@@ -69,7 +69,7 @@ public struct RadialStick: Equatable {
     }
 }
 
-public struct PadButtons: OptionSet, Equatable {
+public struct PadButtons: OptionSet, Equatable, Sendable {
     public var rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
 
@@ -87,7 +87,7 @@ public struct PadButtons: OptionSet, Equatable {
     public var faceRaw: UInt32 { rawValue & (16 | 32 | 64) }
 }
 
-public struct PadDeviceSample: Equatable {
+public struct PadDeviceSample: Equatable, Sendable {
     public var vendorName: String
     public var productCategory: String
     public var stick: RadialStick
@@ -107,7 +107,7 @@ public struct PadDeviceSample: Equatable {
     }
 }
 
-public struct PadAction: Equatable {
+public struct PadAction: Equatable, Sendable {
     public var directions: UInt32
     public var face: UInt32
     public var neutral: Bool
@@ -261,7 +261,7 @@ public enum MacPad {
 
 /// padGuard : tant que la manette n'est pas revenue au neutre, ses fronts sont ignorés.
 /// Sert au dialogue Quitter (un stick encore poussé ne doit pas basculer Oui/Non).
-public struct NeutralGuard: Equatable {
+public struct NeutralGuard: Equatable, Sendable {
     public var armed = false
     public init() {}
 
@@ -277,7 +277,7 @@ public struct NeutralGuard: Equatable {
     }
 }
 
-public struct FocusGate: Equatable {
+public struct FocusGate: Equatable, Sendable {
     public var appActive: Bool
     public var windowKey: Bool
 
@@ -310,7 +310,7 @@ public enum StuckKeys {
     }
 }
 
-public struct FullscreenExit: Equatable {
+public struct FullscreenExit: Equatable, Sendable {
     public var optionOn: Bool
     public var busy: Bool
     public var userExit: Bool

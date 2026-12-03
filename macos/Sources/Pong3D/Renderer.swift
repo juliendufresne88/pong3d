@@ -965,6 +965,7 @@ final class MetalRenderer {
     private var navScratch: [UIVert] = []
 
     init?(device: MTLDevice, profile: GfxProfile = GfxProfile.current, queue sharedQueue: MTLCommandQueue? = nil) {
+        let shaderT0 = CACurrentMediaTime()
         self.device = device
         self.profile = profile
         self.cap = profile.instanceCap
@@ -2212,7 +2213,7 @@ final class MetalRenderer {
             guard r.1 > 0 else { return }
             enc.setVertexBuffer(mesh, offset: 0, index: 0)
             enc.setVertexBuffer(uniforms, offset: 0, index: 1)
-            enc.setVertexBuffer(gpuInstances, offset: r.0 * stride, index: 2)
+            enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count, instanceCount: r.1)
         }
@@ -2222,7 +2223,7 @@ final class MetalRenderer {
             enc.setRenderPipelineState(opaque ? pbrOpaquePipeline : pbrPipeline)
             enc.setVertexBuffer(cube, offset: 0, index: 0)
             enc.setVertexBuffer(uniforms, offset: 0, index: 1)
-            enc.setVertexBuffer(gpuInstances, offset: r.0 * stride, index: 2)
+            enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
             enc.setFragmentTexture(mat.albedo, index: 0)
             enc.setFragmentTexture(mat.normal, index: 1)
@@ -2244,7 +2245,6 @@ final class MetalRenderer {
         enc.setCullMode(.none)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
-        drawRange(ranges[0], cube, cubeCount)
         drawRange(rPlayOpaque, cube, cubeCount)
         enc.setRenderPipelineState(crowdPipeline)
         drawRange(rCrowdC, cube, cubeCount)
