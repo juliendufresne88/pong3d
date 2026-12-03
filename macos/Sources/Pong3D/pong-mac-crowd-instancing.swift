@@ -66,10 +66,16 @@ enum CrowdByCountry {
                     let local = localSpike(seat: seat, ball: ball, pulse: scorePulse)
                     let hop = local * (0.06 + 0.20 * Float(near ? 1 : 0)) * abs(sin(t * (8.0 + Float(r & 7) * 0.35) + Float(c) * 0.17))
                     let yaw = side * 0.12
-                    raw[n] = block(x, y + 0.16 + hop, z, SIMD3(0.085, 0.12, 0.055), yaw, nation.cloth, local * 0.4)
+                    let bench = krackheadBenchColor(nation.code)
+                    raw[n] = block(x, y + 0.16 + hop, z, SIMD3(0.085, 0.12, 0.055), yaw, bench, local * 0.4)
                     n += 1
                     raw[n] = block(x, y + 0.32 + hop * 1.2, z, SIMD3(0.042, 0.048, 0.040), yaw, skinTone(c, r), 0)
                     n += 1
+                    if n < cap {
+                        let band = krackheadHeadband(nation.code)
+                        raw[n] = block(x, y + 0.345 + hop * 1.2, z + side * 0.028, SIMD3(0.046, 0.010, 0.006), yaw, band, 0.05)
+                        n += 1
+                    }
                     if parts >= 4 {
                         raw[n] = block(x + 0.055, y + 0.18 + hop + local * 0.12, z, SIMD3(0.02, 0.09, 0.02), yaw + local, nation.trim, 0.2 + local)
                         n += 1
