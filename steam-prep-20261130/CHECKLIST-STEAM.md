@@ -135,7 +135,7 @@ Légende des statuts : **OK** (droit d’usage commercial raisonnablement établ
 
 | Élément | Constat | Statut | Action proposée |
 |---|---|---|---|
-| Textures de raquettes et de balle (`ProcTextures.swift`) | Générées en procédural au lancement, aucun fichier photo. Œuvre de Crackhead Productions d’après `assets/LICENCES-textures.txt`. | OK | Conserver. Garder la notice dans le build. |
+| Textures de raquettes et de balle (`ProcTextures.swift`) | Générées en procédural au lancement, aucun fichier photo. Œuvre de Krackhead Productions d’après `assets/LICENCES-textures.txt`. | OK | Conserver. Garder la notice dans le build. |
 | Globe terrestre `assets/planete/terre-3840.jpg` | NASA Visible Earth / Blue Marble, domaine public. Notice dans `assets/planete/LICENCE.txt`. Téléchargé le 30 nov. 2026 (vignette 3840 px, Wikimedia). | OK | Conserver la notice NASA dans le jeu et sur la page si on veut créditer. |
 | Bibliothèque `assets/textures-cc0/` (63 matériaux, 58 Poly Haven, 5 ambientCG, cartes 1k) | Chaque entrée de `index.json` déclare **CC0 1.0**, avec URL et auteurs. CC0 permet l’usage commercial sans attribution (on crédite quand même). | OK, avec une réserve | **Compléter `LICENSES.md`**, dont le tableau était encore vide le 30 nov. 2026 alors que `index.json` est rempli. Joindre les notices au build. |
 | Script `textures-cc0/fetch.py` | Outil de téléchargement, pas un actif joueur. | OK (hors build) | Ne pas le livrer dans le dépôt Steam (le script de démo l’exclut déjà). |
@@ -292,7 +292,7 @@ Noms d’apparence fictive, origines régionales (Western/Eastern US, Mexican, R
 
 | Élément | Constat | Statut | Action proposée |
 |---|---|---|---|
-| Nom d’entreprise « Crackhead Productions » | Affiché à l’intro. Peut poser problème de lignes directrices Steam (ton offensant) et d’image. | À VÉRIFIER | Julien décide du nom légal (qui doit matcher banque et taxes) et du nom affiché. Un nom de boutique plus sage peut coexister avec le nom interne, si le contrat le permet. |
+| Nom d’entreprise « Krackhead Productions » | Affiché à l’intro. Peut poser problème de lignes directrices Steam (ton offensant) et d’image. | À VÉRIFIER | Julien décide du nom légal (qui doit matcher banque et taxes) et du nom affiché. Un nom de boutique plus sage peut coexister avec le nom interne, si le contrat le permet. |
 | Client Windows | Ébauche seulement. | — | Ne pas le vendre comme disponible. |
 | Réseau | Hébergement / LAN / code, « pas de serveur public de matchmaking ». | — | Ne pas étiqueter le jeu comme online public. |
 | Démo v1 de 17 h 12 et sources de travail | Hors périmètre Steam ; non copiées dans le build de démo. | — | Ne pas les publier. |

@@ -3,7 +3,7 @@ Pong 3D — Licences des textures (raquettes et balle) — 30 novembre 2026
 
 Toutes les textures des raquettes et de la balle sont GÉNÉRÉES PROCÉDURALEMENT par le code du jeu
 (macos/Sources/Pong3D/ProcTextures.swift) au lancement : aucun fichier image externe, aucune
-photo, aucune texture téléchargée. Elles sont donc l'œuvre de Crackhead Productions, sans
+photo, aucune texture téléchargée. Elles sont donc l'œuvre de Krackhead Productions, sans
 restriction de licence (aucune attribution requise).
 
 Résolution : 1024 x 1024 par texture, tuilables, avec mipmaps et filtrage anisotrope x8.

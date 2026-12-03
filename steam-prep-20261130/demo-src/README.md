@@ -4,7 +4,7 @@ Squelette d’un Pong en 3D, même cadre que Bloc-Fugeur 3D : cœur C portable, 
 
 Ce dépôt est **nouveau** et indépendant. Il ne remplace pas et ne modifie pas Bloc-Fugeur 3D.
 
-Le nom d’entreprise affiché à l’intro est **Crackhead Productions**. Le titre est **Pong 3D**.
+Le nom d’entreprise affiché à l’intro est **Krackhead Productions**. Le titre est **Pong 3D**.
 
 Deux clients partagent le même cœur :
 

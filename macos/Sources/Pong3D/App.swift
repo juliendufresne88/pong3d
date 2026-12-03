@@ -137,6 +137,7 @@ final class GameView: MTKView {
     var inputFocused = false
     weak var hostWindow: NSWindow?
     var net: NetPlay?
+    var logoKeysPrev: UInt32 = 0
 
     func boot() {
         var seed = UInt32(Date().timeIntervalSince1970) & 0x7FFFFFFF
@@ -782,7 +783,22 @@ final class GameView: MTKView {
         let msExact = Double(dt) * 1000 + msCarry
         let ms = msExact.rounded(.down)
         msCarry = msExact - ms
-        pg_game_tick(game, quitOwns ? 0 : (kp | inject | mouseMask(keyboardOrPad: kp)), Int32(ms))
+        var tickKeys: UInt32 = quitOwns ? 0 : (kp | inject | mouseMask(keyboardOrPad: kp))
+        if renderer.krackhead.presenting && !quitOwns {
+            let raw = mask() | pad
+            let edges = raw & ~logoKeysPrev
+            logoKeysPrev = raw
+            if edges != 0 || pendingClick {
+                var phaseView = PgView()
+                pg_view(game, &phaseView)
+                renderer.krackhead.dismiss()
+                pendingClick = false
+                tickKeys = phaseView.phase == PG_PHASE_INTRO ? (edges != 0 ? edges : UInt32(PG_KEY_ANY)) : 0
+            } else {
+                tickKeys = 0
+            }
+        }
+        pg_game_tick(game, tickKeys, Int32(ms))
         /* « Quitter » (menu initial) ou « Quitter le jeu » (pause) : confirmation existante, Échap = Non. */
         if pg_pause_take_quit_request(game) != 0 { openQuit(escBack: true) }
         /* « Tournoi des nations » (menu principal) : même écran que la touche T. */
