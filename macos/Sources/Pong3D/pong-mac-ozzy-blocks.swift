@@ -39,6 +39,7 @@ enum OzzyBlocks {
     static func stamp(into buffer: MTLBuffer, cap: Int, origin o: SIMD3<Float>, country: String, time t: Float, swing: Float) -> Int {
         let raw = buffer.contents().bindMemory(to: GPUInstance.self, capacity: cap)
         let d = dye(country)
+        let tint = krackheadBallTint(country)
         var n = 0
         let whipNow = sin(t * 7.5 * whip) * (0.08 + swing * 0.22)
         func box(_ x: Float, _ y: Float, _ z: Float, _ s: SIMD3<Float>, _ yaw: Float, _ rgb: SIMD3<Float>, _ glow: Float, _ kind: Float) {
@@ -79,7 +80,7 @@ enum OzzyBlocks {
         }
         // Balle du pays, devant la raquette.
         let by = 0.36 + 0.04 * sin(t * 5)
-        box(0.35, by, 0.15, SIMD3(0.07, 0.07, 0.07), t * 2, d.ball, 0.45, 3)
+        box(0.35, by, 0.15, SIMD3(0.07, 0.07, 0.07), t * 2, tint, 0.45, 3)
         return n
     }
 
