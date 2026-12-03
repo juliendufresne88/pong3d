@@ -107,6 +107,7 @@ final class GameView: MTKView {
     var fpsT0: Double = 0
     var lastSave = CACurrentMediaTime()
     var fx = FeedbackFX()
+    var matchHeld: Float = 0
     /* Souris / trackpad */
     var mousePix = SIMD2<Float>(-1, -1)
     var mouseMovedAt: Double = 0
@@ -709,6 +710,7 @@ final class GameView: MTKView {
             if debugGap { debugGap = false } else { inject = debugQueue.removeFirst() | UInt32(PG_KEY_ANY); debugGap = true }
         }
         if !quitOwns { kp |= inject | mouseMask(keyboardOrPad: kp) }
+        let wasMatch = (pg_tension_flags(game) & Int32(PG_TENSION_MATCH_BALL)) != 0
         pg_game_tick(game, kp, Int32(dt * 1000))
         captureView()
         /* « Quitter » (menu initial) ou « Quitter le jeu » (pause) : confirmation existante, Échap = Non. */
@@ -753,6 +755,7 @@ final class GameView: MTKView {
                 }
             } else if type == PG_EVT_SCORE {
                 fx.flash = 1
+                if wasMatch { matchHeld = 1 }
                 let c = a == PG_SIDE_LEFT ? cL : cR
                 fx.color = c
                 let z = a == PG_SIDE_LEFT ? bv.court_len * 0.5 : -bv.court_len * 0.5
@@ -767,6 +770,10 @@ final class GameView: MTKView {
             }
         }
         fx.flash = max(0, fx.flash - dt * 2.2)
+        if matchHeld > 0 {
+            matchHeld = krackheadMatchPulse(held: matchHeld, dt: dt)
+        }
+        fx.matchHeld = matchHeld
         fx.padL = max(0, fx.padL - dt * 5)
         fx.padR = max(0, fx.padR - dt * 5)
         fx.ball = max(0, fx.ball - dt * 6)

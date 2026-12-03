@@ -439,6 +439,7 @@ struct FeedbackFX {
     var ball: Float = 0
     var beat: Float = 0
     var dt: Float = 0
+    var matchHeld: Float = 0
 }
 
 private struct Particle {
@@ -1893,7 +1894,8 @@ final class MetalRenderer {
             /* Tableau des scores en haut au centre. */
             let bw = 720 * u, bh = 128 * u
             let bx = (W - bw) * 0.5, by = 18 * u
-            frame(&ui, bx, by, bw, bh, panelFill, SIMD4<Float>(accent, 0.8), 3 * u)
+            let matchRim = SIMD4<Float>(accent, 0.8 + 0.2 * fx.matchHeld)
+            frame(&ui, bx, by, bw, bh, panelFill, matchRim, 3 * u)
             let cl = SIMD4<Float>(v3(pal.paddle_l), 1), cr = SIMD4<Float>(v3(pal.paddle_r), 1)
             var nl = cstr(bv.name_l), nr = cstr(bv.name_r)
             if bv.players == 1 {
@@ -1944,6 +1946,14 @@ final class MetalRenderer {
                 let wc = bv.winner == Int32(PG_SIDE_LEFT) ? v3(pal.paddle_l) : v3(pal.paddle_r)
                 glowTitle(&ui, W * 0.5, py + 28 * u, 58 * u, cstr(bv.result_text), wc, wc, beat)
                 textC(&ui, W * 0.5, py + 120 * u, 48 * u, "\(bv.score_l)  -  \(bv.score_r)", white, .title)
+                let iso = String(cString: pg_arena_country_code(Int32(pg_arena_current(game))))
+                let nationCode = iso == "US" ? "USA" : (iso == "MX" ? "MEX" : "CAN")
+                let banner = krackheadSetBanner(nationCode)
+                textC(&ui, W * 0.5, py + 168 * u, 22 * u, banner, white)
+                if bv.series <= 1 || bv.series_over != 0 {
+                    let won = krackheadMatchWon(nationCode)
+                    textC(&ui, W * 0.5, py + 214 * u, 26 * u, won, white, .title)
+                }
                 let d = Int(pg_rank_player_delta(game))
                 if d != 0 {
                     let s = d > 0 ? "Elo \(d > 0 ? "+" : "")\(d)" : "Elo \(d)"
