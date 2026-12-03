@@ -141,7 +141,7 @@ enum TextureLibrary {
         lock.unlock()
         let path = hdriRoot + "/" + name + "/latlong.jpg"
         func work() -> MTLTexture? {
-            let t = FileManager.default.fileExists(atPath: path) ? loadAbsolute(path, srgb: false) : nil
+            let t = FileManager.default.fileExists(atPath: path) ? loadAbsolute(path, srgb: true) : nil
             lock.lock()
             if let t { hdriCache[name] = t } else { hdriMiss.insert(name) }
             hdriPending.remove(name)

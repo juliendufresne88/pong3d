@@ -280,8 +280,8 @@ fragment float4 cielPS(CielVOut i [[stage_in]], constant CielFrame &u [[buffer(0
 
 final class SectionCielEspace: PongSection {
     var id: String { "A5-ciel-espace" }
-    /// Coupe appendStars. Le fond thématique bgPS des autres mondes reste ;
-    /// en Espace, la passe opaque recouvre entièrement bgPS (planète et étoiles grossières).
+    /// Coupe appendStars. Hors Espace, bgPS est le ciel : la passe additive A5 n'est plus dessinée.
+    /// En Espace, la passe opaque remplace bgPS (le renderer saute bgPS).
     var replaces: Set<String> { ["stars"] }
 
     private var pipeOpaque: MTLRenderPipelineState?
@@ -363,9 +363,8 @@ final class SectionCielEspace: PongSection {
     }
 
     func drawSky(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
-        guard let frameBuf, let sampler else { return }
-        let espace = c.world == 1
-        guard let pipe = espace ? pipeOpaque : pipeAdd else { return }
+        /* Hors Espace, cielPS additif coûte un plein écran par-dessus bgPS pour un voile d'étoiles. */
+        guard c.world == 1, let frameBuf, let sampler, let pipe = pipeOpaque else { return }
 
         let fdir = simd_normalize(c.target - c.eye)
         var right = simd_cross(fdir, SIMD3<Float>(0, 1, 0))

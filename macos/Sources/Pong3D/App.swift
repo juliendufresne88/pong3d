@@ -928,6 +928,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
         }
         let view = GameView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), device: device)
         view.clearColor = MTLClearColor(red: 0.02, green: 0.03, blue: 0.06, alpha: 1)
+        view.framebufferOnly = true
         /* Les préférences (dont le palier Graphismes) sont lues avant de construire le renderer qui en dépend. */
         view.boot()
         if let env = ProcessInfo.processInfo.environment["PONG3D_GFX"] {
@@ -956,6 +957,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.delegate = self
         view.hostWindow = window
+        if let layer = view.layer as? CAMetalLayer {
+            layer.maximumDrawableCount = 3
+            layer.allowsNextDrawableTimeout = true
+        }
         NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak view] _ in
             MainActor.assumeIsolated { view?.screenChanged() }
         }
@@ -1015,7 +1020,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
     func draw(in view: MTKView) {
         (view as? GameView)?.frame()
     }
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        (view as? GameView)?.renderer.resizeTargets(width: Int(size.width), height: Int(size.height))
+    }
 }
 
 @main

@@ -47,6 +47,8 @@ struct SectionContext {
     let accent: SIMD3<Float>
     let accent2: SIMD3<Float>
     let uniforms: MTLBuffer
+    /// Slot du ring-buffer ×3 de cette image (uniforms, instances, ciel, phare).
+    let frameSlot: Int
 
     func trs(_ x: Float, _ y: Float, _ z: Float, _ sx: Float, _ sy: Float, _ sz: Float, ry: Float = 0) -> float4x4 {
         trsMatrix(x, y, z, 0, ry, 0, sx, sy, sz)
