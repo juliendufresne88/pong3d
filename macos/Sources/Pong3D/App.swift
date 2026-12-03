@@ -40,8 +40,7 @@ final class SpeakerAudio: @unchecked Sendable {
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
         AudioQueueNewOutput(&fmt, aqCallback, selfPtr, nil, nil, 0, &queue)
         guard let queue else { return }
-        /* La musique du cœur est coupée : les platines Swift la remplacent. */
-        pg_audio_set_external_music(game, 1)
+        /* Le cœur garde son bus musique. Le directeur Swift n'ajoute que l'intro. */
         let prime = frames * 3
         pg_audio_render(game, 48000, Int32(prime))
         director.render(game: game, rate: rate, frames: prime)
@@ -72,7 +71,6 @@ final class SpeakerAudio: @unchecked Sendable {
     }
 
     func pump() {
-        pg_audio_set_external_music(game, 1)
         let target = rate / 20
         let have = Int(pg_audio_queued(game))
         if have < target {

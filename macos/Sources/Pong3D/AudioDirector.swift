@@ -7,10 +7,9 @@ import Foundation
 ///
 /// 1. SFX — impacts verre / cire. Le cœur C les écrit déjà dans l'anneau
 ///    (gain ~0,45). Un fichier optionnel `sfx-hit` s'ajoute s'il existe.
-/// 2. Musique — MusicDeck A/B, rock original « Rockstar 3D », crossfade
-///    equal-power. Fichiers optionnels `music-a` / `music-b`, sinon les
-///    platines procédurales. Le cœur est mis en `pg_audio_set_external_music`
-///    pour ne pas doubler. Plafond ~0,25.
+/// 2. Musique — le cœur (`audio.c`) : curseur, pause ×0,35, plafond 0,42.
+///    Ce directeur ne la rejoue pas. L'ancien `music_ext` la coupait et la
+///    remplaçait par une esquisse déjà multipliée par 0,25.
 /// 3. Foule — CrowdBed + réaction. Fichier optionnel `crowd-bed`, spatialisé
 ///    par pays (local ×1,35) et plafonné à 0,16. Sans fichier, le lit du cœur
 ///    (mêmes `PgCrowdOut` et `pg_crowd_discipline_for_model`) est le repli.
@@ -82,7 +81,8 @@ final class AudioDirector: @unchecked Sendable {
             resumeKick = true
         }
         paused = nowPaused
-        let musicOn = !muted && pg_audio_music_on(game) != 0 && phase != PG_PHASE_INTRO
+        /* Musique : le cœur. Ici, seulement l'intro (le cœur y est muet). */
+        let musicOn = false && !muted && pg_audio_music_on(game) != 0 && phase != PG_PHASE_INTRO
         let introOn = !muted && phase == PG_PHASE_INTRO
         if musicOn { followWorld(Int(pg_opt_get(game, Int32(PG_OPT_WORLD)))) }
         let bpm = pg_audio_bpm(game)
@@ -210,6 +210,12 @@ final class AudioDirector: @unchecked Sendable {
         if introPhase > 64 { introPhase -= 64 }
         let t = Float(introPhase)
         let tau: Float = 6.2831853
+        func shaped(_ s: Float) -> Float {
+            let v = s * 4
+            if v > 0.32 { return 0.32 }
+            if v < -0.32 { return -0.32 }
+            return v
+        }
         func noise() -> Float {
             introNoise ^= introNoise << 13
             introNoise ^= introNoise >> 17
@@ -224,23 +230,23 @@ final class AudioDirector: @unchecked Sendable {
             if elapsed > 2.1 && elapsed < 8 { s += click * 0.05 }
             if elapsed > 8.05 && elapsed < 8.20 { s += sin(t * 420) * 0.12 }
             if elapsed > 8.55 && elapsed < 8.75 { s += sin(t * 360) * 0.10 }
-            return s
+            return shaped(s)
         case 1...3:
-            return sin(t * 55 * tau) * 0.028 + noise() * 0.008
+            return shaped(sin(t * 55 * tau) * 0.028 + noise() * 0.008)
         case 4...10:
-            return noise() * (0.018 + 0.01 * sin(t * 1.7)) + sin(t * 98 * tau) * 0.012
+            return shaped(noise() * (0.018 + 0.01 * sin(t * 1.7)) + sin(t * 98 * tau) * 0.012)
         case 11...14:
-            return (sin(t * 110 * tau) * 0.03 + sin(t * 165 * tau) * 0.016) * (0.7 + 0.3 * unit)
+            return shaped((sin(t * 110 * tau) * 0.03 + sin(t * 165 * tau) * 0.016) * (0.7 + 0.3 * unit))
         case 15:
             let riff = sin(t * 82 * tau)
-            return riff * riff * riff * 0.045 + noise() * 0.01
+            return shaped(riff * riff * riff * 0.045 + noise() * 0.01)
         case 16, 17:
             let beat = t.truncatingRemainder(dividingBy: 0.48)
-            return sin(beat * 40) * exp(-beat * 10) * 0.07 + noise() * 0.012
+            return shaped(sin(beat * 40) * exp(-beat * 10) * 0.07 + noise() * 0.012)
         case 18:
-            return sin(t * 70 * tau) * exp(-unit * 3.2) * 0.08 + noise() * 0.02 * (1 - unit)
+            return shaped(sin(t * 70 * tau) * exp(-unit * 3.2) * 0.08 + noise() * 0.02 * (1 - unit))
         default:
-            return sin(t * 48 * tau) * (1 - unit) * 0.03
+            return shaped(sin(t * 48 * tau) * (1 - unit) * 0.03)
         }
     }
 

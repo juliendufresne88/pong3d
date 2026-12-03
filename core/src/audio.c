@@ -624,8 +624,8 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
 
     sfx_gain = pg_opt_get(g, PG_OPT_MUTE) ? 0.0f : (float)pg_opt_get(g, PG_OPT_SFX_VOL) / 10.0f;
     on = pg_audio_music_on(g);
-    /* Bus musique plafonné à ~0,25 (A11). La sourdine et music_ext coupent net. */
-    mus_gain = on ? (float)pg_opt_get(g, PG_OPT_MUSIC_VOL) / 10.0f * 0.25f : 0.0f;
+    /* Bus musique : curseur × 0,42. music_ext le coupe (le client ne l'arme plus). */
+    mus_gain = on ? (float)pg_opt_get(g, PG_OPT_MUSIC_VOL) / 10.0f * 0.42f : 0.0f;
     if (g->phase == PG_PHASE_PAUSE) mus_gain *= 0.35f;
     if (g->music_ext) mus_gain = 0.0f;
     paused = (g->phase == PG_PHASE_PAUSE);
@@ -683,10 +683,10 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
             float a1 = pg_eq_gain(g->deck_xf, 1) * g->mus_smooth;
             for (v = 0; v < PG_DECK_N; v++) pg_voice_mix(&g->mvoice[v], inv_sr, a0, &mus_l, &mus_r);
             for (v = 0; v < PG_DECK_N; v++) pg_voice_mix(&g->mvoice[PG_DECK_N + v], inv_sr, a1, &mus_l, &mus_r);
-            if (mus_l > 0.25f) mus_l = 0.25f;
-            if (mus_l < -0.25f) mus_l = -0.25f;
-            if (mus_r > 0.25f) mus_r = 0.25f;
-            if (mus_r < -0.25f) mus_r = -0.25f;
+            if (mus_l > 0.42f) mus_l = 0.42f;
+            if (mus_l < -0.42f) mus_l = -0.42f;
+            if (mus_r > 0.42f) mus_r = 0.42f;
+            if (mus_r < -0.42f) mus_r = -0.42f;
             l += mus_l;
             r += mus_r;
         }
