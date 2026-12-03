@@ -116,6 +116,70 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
     return float4(max(col, float3(0.0)), i.color.a);
 }
 
+/* Nuanceur dédié aux roches de cire blanche concassée (Acte 0 Krackhead Productions) :
+ * micro-grain cristallin triplanaire dès la frame 1, lumière rasante, spéculaire GGX
+ * sur les arêtes de clivage et translucidité cire chaude (subsurface scattering). */
+static float waxHash31(float3 p) {
+    p = fract(p * float3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 19.19);
+    return fract((p.x + p.y) * p.z);
+}
+static float waxNoise3(float3 p) {
+    float3 i = floor(p);
+    float3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float n00 = mix(waxHash31(i + float3(0,0,0)), waxHash31(i + float3(1,0,0)), f.x);
+    float n10 = mix(waxHash31(i + float3(0,1,0)), waxHash31(i + float3(1,1,0)), f.x);
+    float n01 = mix(waxHash31(i + float3(0,0,1)), waxHash31(i + float3(1,0,1)), f.x);
+    float n11 = mix(waxHash31(i + float3(0,1,1)), waxHash31(i + float3(1,1,1)), f.x);
+    return mix(mix(n00, n10, f.y), mix(n01, n11, f.y), f.z);
+}
+fragment float4 waxRockPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
+    float3 n = safeN(i.nrm);
+    float3 v = safeN(u.camera.xyz - i.world);
+    /* Micro-grain cristallin procédural 3D : aucune attente de texture JPEG sur la frame 1. */
+    float g0 = waxNoise3(i.world * 7.5);
+    float g1 = waxNoise3(i.world * 21.0 + float3(3.1, 7.4, 1.7));
+    float grain = g0 * 0.65 + g1 * 0.35;
+    float3 nPert = safeN(n + float3(g0 - 0.5, g1 - 0.5, (g0 - g1) * 0.6) * 0.16);
+
+    /* Lumière rasante qui balaie lentement la sculpture de cire. */
+    float sweep = sin(u.params.y * 0.55) * 0.42;
+    float3 keyDir = safeN(float3(0.82 + sweep * 0.25, 0.38, 0.42 - sweep * 0.30));
+    float3 rimDir = safeN(float3(-0.78, 0.48, -0.40));
+
+    float ndl = dot(nPert, keyDir);
+    float ndv = saturate(dot(nPert, v));
+    float wrap = saturate(ndl * 0.58 + 0.42);
+    float backScatter = pow(saturate(dot(v, -keyDir) * 0.5 + 0.5), 2.6) * (0.35 + 0.65 * (1.0 - ndv));
+
+    /* GGX spéculaire net sur les facettes de cire clivée. */
+    float rough = clamp(0.24 + grain * 0.22, 0.16, 0.50);
+    float3 h = safeN(keyDir + v);
+    float ndh = saturate(dot(nPert, h));
+    float a2 = rough * rough;
+    float den = ndh * ndh * (a2 - 1.0) + 1.0;
+    float D = a2 / max(3.14159265 * den * den, 1e-4);
+    float kk = (rough + 1.0) * (rough + 1.0) * 0.125;
+    float Gv = ndv / max(ndv * (1.0 - kk) + kk, 1e-4);
+    float Gl = saturate(ndl) / max(saturate(ndl) * (1.0 - kk) + kk, 1e-4);
+    float fres = pow(saturate(1.0 - ndv), 5.0);
+    float3 spec = (0.048 + 0.952 * fres) * (D * Gv * Gl * 0.18) * float3(1.0, 0.97, 0.91);
+
+    float3 albedo = i.color.rgb * (0.94 + 0.08 * grain);
+    float3 shadowTint = float3(0.58, 0.63, 0.72);
+    float3 keyCol = float3(1.02, 0.98, 0.92);
+    float3 sssCol = float3(1.00, 0.91, 0.74);
+    float rim = pow(saturate(1.0 - ndv), 2.3) * saturate(dot(nPert, rimDir) * 0.5 + 0.65);
+
+    float3 col = albedo * mix(shadowTint, keyCol, wrap)
+               + albedo * sssCol * backScatter * 0.34
+               + spec
+               + rim * float3(0.58, 0.80, 0.98) * 0.34
+               + i.extra.x * float3(0.45, 0.86, 1.0) * 0.58;
+    return float4(max(col, float3(0.0)), i.color.a);
+}
+
 fragment float4 glowPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
     float3 n = safeN(i.nrm);
     float3 v = safeN(u.camera.xyz - i.world);
@@ -610,6 +674,7 @@ final class MetalRenderer {
     let device: MTLDevice
     let queue: MTLCommandQueue
     let litPipeline: MTLRenderPipelineState
+    let waxRockPipeline: MTLRenderPipelineState
     let glowPipeline: MTLRenderPipelineState
     let bgPipeline: MTLRenderPipelineState
     let introPipeline: MTLRenderPipelineState
@@ -638,6 +703,7 @@ final class MetalRenderer {
     var quit = QuitDialog()
     let fireworks = FireworksShow()
     let planet = PlanetTravel()
+    let introShow: IntroShow?
     weak var tournament: TournamentController?
     var bevelFrames = true
     var depthResetPipeline: MTLRenderPipelineState?
@@ -730,6 +796,12 @@ final class MetalRenderer {
         litDesc.vertexDescriptor = vd
         blended(litDesc, additive: false)
 
+        let waxDesc = MTLRenderPipelineDescriptor()
+        waxDesc.vertexFunction = lib.makeFunction(name: "meshVS")
+        waxDesc.fragmentFunction = lib.makeFunction(name: "waxRockPS")
+        waxDesc.vertexDescriptor = vd
+        blended(waxDesc, additive: false)
+
         let glowDesc = MTLRenderPipelineDescriptor()
         glowDesc.vertexFunction = lib.makeFunction(name: "meshVS")
         glowDesc.fragmentFunction = lib.makeFunction(name: "glowPS")
@@ -780,6 +852,7 @@ final class MetalRenderer {
 
         do {
             litPipeline = try device.makeRenderPipelineState(descriptor: litDesc)
+            waxRockPipeline = try device.makeRenderPipelineState(descriptor: waxDesc)
             glowPipeline = try device.makeRenderPipelineState(descriptor: glowDesc)
             bgPipeline = try device.makeRenderPipelineState(descriptor: bgDesc)
             introPipeline = try device.makeRenderPipelineState(descriptor: introDesc)
@@ -837,6 +910,7 @@ final class MetalRenderer {
          * tant que `rackets?.draw` n'est pas branché, ce qui libère la VRAM et le démarrage (P0-10 / P1-7). */
         fireworks.setup(device: device)
         planet.setup(device: device)
+        introShow = IntroShow(device: device)
         TextureLibrary.configure(device: device)
         let kit = SectionKit(device: device, queue: queue, cube: cube, cubeCount: cubeCount,
                              sphere: sphere, sphereCount: sphereCount, uniforms: uniforms.bufs[0])
@@ -897,8 +971,8 @@ final class MetalRenderer {
     }
 
     /// Anneau d'énergie pendant l'intro seulement. Effacé dès le menu, pour ne pas couvrir l'interface.
-    private func syncIntroSpectacle(phase: Int32, time: Float, accent: SIMD3<Float>, accent2: SIMD3<Float>) {
-        if phase == PG_PHASE_INTRO {
+    private func syncIntroSpectacle(phase: Int32, act: Int32, time: Float, accent: SIMD3<Float>, accent2: SIMD3<Float>) {
+        if phase == PG_PHASE_INTRO && act >= Int32(PG_INTRO_ACT_CITY) {
             sawIntro = true
             guard particlesOn, !planet.active else { return }
             let capN = 360
@@ -915,7 +989,7 @@ final class MetalRenderer {
                 particles.append(Particle(pos: p, vel: tang * (1.1 + rnd() * 2.2), life: lf, maxLife: lf,
                                           color: col, size: 0.07 + rnd() * 0.1, kind: kind))
             }
-        } else if sawIntro {
+        } else if phase != PG_PHASE_INTRO && sawIntro {
             sawIntro = false
             particles.removeAll(keepingCapacity: true)
         }
@@ -1242,47 +1316,135 @@ final class MetalRenderer {
         text(&ui, x, y, size, s, SIMD4<Float>(b * 0.35 + SIMD3<Float>(repeating: 0.65), 1), .title)
     }
 
-    /// Cartouche d'intro : bandes cinéma, titre de la ligne en cours, fondu avant le menu.
-    /// Rien de ceci n'est dessiné hors de PG_PHASE_INTRO, donc le menu et le HUD ne bougent pas.
-    private func drawIntroOverlay(_ ui: inout [UIVert], bv: PgView, W: Float, H: Float, u: Float,
-                                  accent: SIMD3<Float>, accent2: SIMD3<Float>) {
-        let t = max(0, bv.time_sec)
-        let line = max(0, bv.intro_line)
-        let local = t - Float(line) * 2.5
-        let fadeIn = min(1, max(0, local / 0.32))
-        let fadeOut = min(1, max(0, (2.2 - local) / 0.36))
-        let a = fadeIn * fadeOut
-        let settle = min(1, max(0, (t - 4.2) / 0.7))
-        let bar = 82 * u * (1 - settle)
-        if bar > 0.5 {
-            panel(&ui, 0, 0, W, bar, SIMD4<Float>(0, 0, 0, 0.88))
-            panel(&ui, 0, H - bar, W, bar, SIMD4<Float>(0, 0, 0, 0.88))
-        }
-        let it = cstr(bv.intro_text)
-        if a > 0.02 && !it.isEmpty {
-            var size: Float = (line <= 0 ? 50 : 80) * u
-            let maxW = W * 0.84
-            let mw = measure(it, size, .title)
-            if mw > maxW && mw > 0 { size *= maxW / mw }
-            let w = measure(it, size, .title)
-            let x = W * 0.5 - w * 0.5
-            let y = H * 0.40
-            let halo = SIMD4<Float>(accent, 0.30 * a)
-            let spread = max(1.5, size * 0.035)
-            let offs: [(Float, Float)] = [(-spread, 0), (spread, 0), (0, -spread), (0, spread)]
-            for (dx, dy) in offs {
-                text(&ui, x + dx, y + dy, size, it, halo, .title, shadow: false)
+    private func introQuality(game: UnsafeMutablePointer<PgGame>) -> IntroQuality {
+        _ = game
+        /* Branché sur PG_OPT_GFX dès que cursor/pong3d-mac-gfx-modes-803a est disponible ;
+         * d'ici là, on garde le niveau maximal (Hard as Fuck) sur macOS. */
+        return .hardAsFuck
+    }
+
+    private func wrapText(_ s: String, maxWidth: Float, size: Float, font: FontKind = .body) -> [String] {
+        let words = s.split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return [] }
+        var lines: [String] = []
+        var cur = ""
+        for w in words {
+            let cand = cur.isEmpty ? w : "\(cur) \(w)"
+            if measure(cand, size, font) <= maxWidth || cur.isEmpty {
+                cur = cand
+            } else {
+                lines.append(cur)
+                cur = w
             }
-            let ink = accent2 * 0.22 + SIMD3<Float>(0.84, 0.86, 0.90)
-            text(&ui, x, y, size, it, SIMD4<Float>(ink, a), .title, shadow: false)
-            let uw = w * 0.62
-            panel(&ui, (W - uw) * 0.5, y + size * 1.05, uw, max(2, 3 * u), SIMD4<Float>(accent2, 0.8 * a))
         }
-        if t > 0.55 && settle < 0.8 {
-            let ha = min(1, (t - 0.55) / 0.3) * (1 - settle)
-            textC(&ui, W * 0.5, H - bar - 28 * u, 20 * u, cstr(pg_ui(Int32(PG_UI_SKIP_HINT))),
-                  SIMD4<Float>(0.78, 0.82, 0.90, ha))
+        if !cur.isEmpty { lines.append(cur) }
+        return lines
+    }
+
+    /// Cartouche d'intro 6 actes : zéro fondu noir à t=0 (la sculpture 3D est visible dès la frame 1),
+    /// cartouche chapitre en haut à gauche, sous-titre narratif en bas, et invite de passage en 2 temps.
+    private func drawIntroOverlay(_ ui: inout [UIVert], game: UnsafeMutablePointer<PgGame>, bv: PgView,
+                                  W: Float, H: Float, u: Float, accent: SIMD3<Float>, accent2: SIMD3<Float>) {
+        let act = max(0, Int(bv.intro_act))
+        let ap = min(max(bv.intro_act_progress, 0), 1)
+        let settle: Float = (act >= Int(PG_INTRO_ACT_TITLE) && ap > 0.72) ? min(1, (ap - 0.72) / 0.26) : 0
+        let bar = 50 * u * (1 - settle)
+        if bar > 0.5 {
+            panel(&ui, 0, 0, W, bar, SIMD4<Float>(0.01, 0.015, 0.03, 0.90))
+            panel(&ui, 0, H - bar, W, bar, SIMD4<Float>(0.01, 0.015, 0.03, 0.90))
         }
+
+        let fadeAct: Float
+        if act == 0 {
+            /* Jamais de fondu depuis 0 à t=0 : lisible dès la toute première frame. */
+            fadeAct = ap > 0.88 ? max(0, (1 - ap) / 0.12) : 1
+        } else {
+            let fi = min(1, ap / 0.10)
+            let fo = ap > 0.90 ? max(0, (1 - ap) / 0.10) : 1
+            fadeAct = fi * fo * (1 - settle * 0.9)
+        }
+
+        /* Cartouche chapitre en haut à gauche + barre de progression de l'acte. */
+        let actTitle = cstr(bv.intro_text)
+        let actCount = max(1, Int(pg_intro_act_count()))
+        let roman = ["I", "II", "III", "IV", "V", "VI"]
+        let tag = "ACTE \(act < roman.count ? roman[act] : "\(act + 1)") / \(roman.count)"
+        let pillLabel = actTitle.isEmpty ? tag : "\(tag)  ·  \(actTitle)"
+        let pillFont: Float = 16 * u
+        let pillW = min(W * 0.64, measure(pillLabel, pillFont, .title) + 34 * u)
+        let pillH: Float = 36 * u
+        let pillX: Float = 28 * u
+        let pillY: Float = bar + 14 * u
+        let pillA = max(act == 0 ? 0.92 : 0, fadeAct) * (1 - settle)
+        if pillA > 0.02 {
+            frame(&ui, pillX, pillY, pillW, pillH,
+                  SIMD4<Float>(0.03, 0.04, 0.08, 0.72 * pillA),
+                  SIMD4<Float>(accent, 0.72 * pillA), max(1.5, 1.8 * u))
+            text(&ui, pillX + 16 * u, pillY + 8 * u, pillFont, pillLabel,
+                 SIMD4<Float>(0.93, 0.96, 1.0, pillA), .title)
+            panel(&ui, pillX + 2 * u, pillY + pillH - 3 * u, (pillW - 4 * u) * ap, 2.5 * u,
+                  SIMD4<Float>(accent2, 0.92 * pillA))
+        }
+
+        /* Révélation du grand titre « PONG 3D » sur l'acte final (Acte 0 garde la place au monument 3D). */
+        if act == Int(PG_INTRO_ACT_TITLE) && fadeAct > 0.03 {
+            let reveal = min(1, ap / 0.25) * (1 - settle)
+            let titleStr = "PONG 3D"
+            var tSize: Float = 86 * u
+            let mw = measure(titleStr, tSize, .title)
+            if mw > W * 0.80 && mw > 0 { tSize *= (W * 0.80) / mw }
+            let tx = W * 0.5 - measure(titleStr, tSize, .title) * 0.5
+            let ty = H * 0.22
+            let spread = max(2, tSize * 0.04)
+            for (dx, dy) in [(-spread, 0), (spread, 0), (0, -spread), (0, spread)] as [(Float, Float)] {
+                text(&ui, tx + dx, ty + dy, tSize, titleStr, SIMD4<Float>(accent, 0.34 * reveal), .title, shadow: false)
+            }
+            text(&ui, tx, ty, tSize, titleStr, SIMD4<Float>(0.96, 0.98, 1.0, reveal), .title, shadow: false)
+            let uw = measure(titleStr, tSize, .title) * 0.68
+            panel(&ui, (W - uw) * 0.5, ty + tSize * 1.04, uw, max(2.5, 3.5 * u), SIMD4<Float>(accent2, 0.88 * reveal))
+        }
+
+        /* Sous-titre narratif en bas au centre. */
+        let sub = cstr(bv.intro_subtitle)
+        let subA = (act == 0 ? 1.0 : fadeAct) * (1 - settle)
+        if subA > 0.02 && !sub.isEmpty {
+            let subSize: Float = 21 * u
+            let maxSubW = min(W * 0.72, 860 * u)
+            let lines = wrapText(sub, maxWidth: maxSubW - 44 * u, size: subSize, font: .body)
+            let lineH = subSize * 1.32
+            let boxH = max(46 * u, Float(lines.count) * lineH + 22 * u)
+            let longest = lines.map { measure($0, subSize, .body) }.max() ?? 0
+            let boxW = min(maxSubW, max(320 * u, longest + 52 * u))
+            let bx = (W - boxW) * 0.5
+            let by = H - bar - boxH - 18 * u
+            frame(&ui, bx, by, boxW, boxH,
+                  SIMD4<Float>(0.02, 0.03, 0.06, 0.78 * subA),
+                  SIMD4<Float>(accent2, 0.58 * subA), max(1.5, 1.8 * u))
+            for (idx, line) in lines.enumerated() {
+                textC(&ui, W * 0.5, by + 11 * u + Float(idx) * lineH, subSize, line,
+                      SIMD4<Float>(0.94, 0.96, 1.0, subA), .body)
+            }
+        }
+
+        /* Invite de passage (masquée pendant le délai de grâce, armée au 1er appui). */
+        if pg_intro_can_skip(game) != 0 && settle < 0.85 {
+            let armed = bv.intro_skip_armed != 0
+            let prompt = armed ? "Appuyez encore pour passer l'intro" : "Échap / Entrée / Clic : passer"
+            let pSize: Float = (armed ? 17 : 15) * u
+            let pw = measure(prompt, pSize, armed ? .title : .body) + 28 * u
+            let ph: Float = 32 * u
+            let px = W - pw - 26 * u
+            let py = H - bar - ph - 18 * u
+            let pulse = armed ? (0.72 + 0.28 * sin(bv.time_sec * 8.5)) : 0.78
+            let edgeCol = armed ? accent2 : SIMD3<Float>(0.55, 0.64, 0.78)
+            frame(&ui, px, py, pw, ph,
+                  SIMD4<Float>(0.03, 0.04, 0.08, 0.76 * (1 - settle)),
+                  SIMD4<Float>(edgeCol, pulse * (1 - settle)), max(1.5, 1.6 * u))
+            textC(&ui, px + pw * 0.5, py + 7 * u, pSize, prompt,
+                  SIMD4<Float>(armed ? 1.0 : 0.84, armed ? 0.97 : 0.88, armed ? 0.88 : 0.94, pulse * (1 - settle)),
+                  armed ? .title : .body)
+        }
+        _ = actCount
     }
 
     // MARK: dessin
@@ -1296,8 +1458,13 @@ final class MetalRenderer {
 
         var bv = PgView()
         pg_view(game, &bv)
+        let introOn = bv.phase == PG_PHASE_INTRO
+        let introAct = introOn ? Int(bv.intro_act) : -1
+        let showcaseWorld: Int32 = (introOn && introAct == Int(PG_INTRO_ACT_WORLDS))
+            ? Int32(min(Int(PG_WORLD_COUNT) - 1, max(0, Int(bv.intro_act_progress * Float(PG_WORLD_COUNT)))))
+            : bv.world
         var pal = PgPalette()
-        pg_world_palette(bv.world, &pal)
+        pg_world_palette(showcaseWorld, &pal)
         func v3(_ t: (Float, Float, Float)) -> SIMD3<Float> { SIMD3<Float>(t.0, t.1, t.2) }
         let accent = v3(pal.accent), accent2 = v3(pal.accent2)
         let beat = fx.beat
@@ -1352,16 +1519,17 @@ final class MetalRenderer {
         let vpMat = mat4(vp)
         lastViewProj = vpMat
         menuRows.removeAll()
-        let introOn = bv.phase == PG_PHASE_INTRO
         let kitNow = Int(pg_arena_kit(pg_arena_current(game)))
-        let introHdriTex = introOn ? TextureLibrary.hdri(Cc0Pack.introName(line: Int(bv.intro_line), time: bv.time_sec)) : nil
+        let introHdriTex = (introOn && introAct >= Int(PG_INTRO_ACT_ARENAS))
+            ? TextureLibrary.hdri(Cc0Pack.introName(line: introAct, time: bv.time_sec))
+            : nil
         let arenaHdriTex = TextureLibrary.hdri(Cc0Pack.arenaHdri(kit: kitNow))
         let envTex = introHdriTex ?? arenaHdriTex
         var uni = GPUUniforms(
             viewProj: vpMat,
             camera: SIMD4<Float>(eye[0], eye[1], eye[2], 1),
             light: SIMD4<Float>(ldir[0], ldir[1], ldir[2], 1),
-            params: SIMD4<Float>(amb, bv.time_sec, beat, Float(bv.world)),
+            params: SIMD4<Float>(amb, bv.time_sec, beat, Float(showcaseWorld)),
             lightColor: SIMD4<Float>(lcol[0], lcol[1], lcol[2], 1),
             fog: SIMD4<Float>(v3(pal.fog), 0.031),
             bgTop: SIMD4<Float>(simd_min(v3(pal.bg_top) * 1.55 + SIMD3<Float>(0.025, 0.03, 0.05), SIMD3<Float>(repeating: 1)), 1),
@@ -1374,13 +1542,36 @@ final class MetalRenderer {
         )
         uniforms.contents().copyMemory(from: &uni, byteCount: MemoryLayout<GPUUniforms>.stride)
 
-        syncIntroSpectacle(phase: bv.phase, time: bv.time_sec, accent: accent, accent2: accent2)
+        syncIntroSpectacle(phase: bv.phase, act: bv.intro_act, time: bv.time_sec, accent: accent, accent2: accent2)
         stepParticles(fx.dt)
         fireworks.update(dt: fx.dt)
         let vdt = min(max(fx.dt, 0), 0.1)
         for i in 0..<2 { stringFlex[i].1 += vdt }
         ceilFlash = max(0, ceilFlash - vdt * 1.7)
-        let ball = SIMD3<Float>(bv.ball.0, bv.ball.1, bv.ball.2)
+        let showArenaStage = !introOn || introAct >= Int(PG_INTRO_ACT_ARENAS)
+        let showActorsStage = !introOn || introAct >= Int(PG_INTRO_ACT_LEAGUE)
+        let showCityStage = !introOn || introAct >= Int(PG_INTRO_ACT_CITY)
+        let quality = introQuality(game: game)
+
+        var opaqueCubes: [GPUInstance] = []
+        var transCubes: [GPUInstance] = []
+        var litSpheres: [GPUInstance] = []
+        var transSpheres: [GPUInstance] = []
+        var glow: [GPUInstance] = []
+        var waxBatches: [[GPUInstance]] = [[], [], []]
+        var rallyPose: IntroRallyPose? = nil
+
+        if introOn, let show = introShow {
+            if introAct == Int(PG_INTRO_ACT_STUDIO) {
+                show.appendAct0(bv: bv, quality: quality, waxBatches: &waxBatches, glow: &glow)
+            } else {
+                let pose = show.appendStoryActs(bv: bv, quality: quality, accent: accent, accent2: accent2,
+                                                opaqueCubes: &opaqueCubes, litSpheres: &litSpheres, glow: &glow)
+                if pose.active { rallyPose = pose }
+            }
+        }
+
+        let ball = rallyPose?.ballPos ?? SIMD3<Float>(bv.ball.0, bv.ball.1, bv.ball.2)
         let playing = bv.phase == PG_PHASE_PLAY || bv.phase == PG_PHASE_PAUSE
         if bv.phase == PG_PHASE_PLAY && trailOn {
             if let last = trail.first, simd_distance(last, ball) > 4 { trail.removeAll() }
@@ -1390,14 +1581,21 @@ final class MetalRenderer {
             trail.removeAll()
         }
 
-        var opaqueCubes: [GPUInstance] = []
-        var transCubes: [GPUInstance] = []
-        var litSpheres: [GPUInstance] = []
-        var transSpheres: [GPUInstance] = []
-        var glow: [GPUInstance] = []
+        let activeSections: [PongSection]
+        if introOn {
+            if introAct == Int(PG_INTRO_ACT_STUDIO) {
+                activeSections = sections.filter { $0.id == "A5-ciel-espace" || $0.id == "04-etoiles" }
+            } else if introAct == Int(PG_INTRO_ACT_CITY) {
+                activeSections = sections.filter { $0.id == "A5-ciel-espace" || $0.id == "04-etoiles" || $0.id == "05-ville" }
+            } else {
+                activeSections = sections
+            }
+        } else {
+            activeSections = sections
+        }
 
         var sceneBoxes = [PgSceneBox](repeating: PgSceneBox(), count: 32)
-        let nBoxes = Int(sceneBoxes.withUnsafeMutableBufferPointer { pg_scene_boxes(game, $0.baseAddress, 32) })
+        let nBoxes = showArenaStage ? Int(sceneBoxes.withUnsafeMutableBufferPointer { pg_scene_boxes(game, $0.baseAddress, 32) }) : 0
         var tableBoxes: [GPUInstance] = []
         for k in 0..<min(nBoxes, sceneBoxes.count) {
             let b = sceneBoxes[k]
@@ -1408,7 +1606,7 @@ final class MetalRenderer {
         let ctx = makeSectionContext(game: game, bv: bv, dt: fx.dt, beat: beat, eye: eye, tgt: tgt,
                                      vp: mat4(vp), W: W, H: H, accent: accent, accent2: accent2)
         sectionCtx = ctx
-        for sec in sections { sec.recolorTable(&tableBoxes, ctx) }
+        for sec in activeSections { sec.recolorTable(&tableBoxes, ctx) }
         for i in tableBoxes {
             if i.color.w >= 0.999 { opaqueCubes.append(i) } else { transCubes.append(i) }
         }
@@ -1416,32 +1614,40 @@ final class MetalRenderer {
         /* Raquettes : matériau lumineux + halo additif. */
         func whiten(_ c: SIMD3<Float>, _ k: Float) -> SIMD3<Float> { c + (SIMD3<Float>(1, 1, 1) - c) * min(max(k, 0), 1) * 0.8 }
         let ps = SIMD3<Float>(bv.paddle_size.0, bv.paddle_size.1, bv.paddle_size.2)
-        let padL = SIMD3<Float>(bv.paddle_l.0, bv.paddle_l.1, bv.paddle_l.2)
-        let padR = SIMD3<Float>(bv.paddle_r.0, bv.paddle_r.1, bv.paddle_r.2)
-        let colL = whiten(v3(pal.paddle_l), fx.padL), colR = whiten(v3(pal.paddle_r), fx.padR)
+        let padL = rallyPose?.padL ?? SIMD3<Float>(bv.paddle_l.0, bv.paddle_l.1, bv.paddle_l.2)
+        let padR = rallyPose?.padR ?? SIMD3<Float>(bv.paddle_r.0, bv.paddle_r.1, bv.paddle_r.2)
+        let padLFlash = max(fx.padL, rallyPose?.hitL ?? 0)
+        let padRFlash = max(fx.padR, rallyPose?.hitR ?? 0)
+        let ballFlash = max(fx.ball, max(rallyPose?.hitL ?? 0, rallyPose?.hitR ?? 0))
+        let colL = whiten(v3(pal.paddle_l), padLFlash), colR = whiten(v3(pal.paddle_r), padRFlash)
         let useRackets = rackets != nil
-        appendTennisRacket(&opaqueCubes, at: padL, size: ps, color: colL, ownPositiveZ: false,
-                           serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_LEFT), serveMs: bv.serve_ms), side: 0)
-        appendTennisRacket(&opaqueCubes, at: padR, size: ps, color: colR, ownPositiveZ: true,
-                           serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_RIGHT), serveMs: bv.serve_ms), side: 1)
-        let haloK: Float = useRackets ? 0.30 : 1.0
-        glow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
-        glow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * fx.padR) * haloK))
+        if showActorsStage {
+            appendTennisRacket(&opaqueCubes, at: padL, size: ps, color: colL, ownPositiveZ: false,
+                               serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_LEFT), serveMs: bv.serve_ms), side: 0)
+            appendTennisRacket(&opaqueCubes, at: padR, size: ps, color: colR, ownPositiveZ: true,
+                               serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_RIGHT), serveMs: bv.serve_ms), side: 1)
+            let haloK: Float = useRackets ? 0.30 : 1.0
+            glow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * padLFlash) * haloK))
+            glow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * padRFlash) * haloK))
 
-        /* Balle : cuir mat sombre, bandes et grain pour la lire en mouvement. */
-        let rad = bv.ball_radius * (1 + 0.35 * fx.ball)
-        appendVisibleBall(&litSpheres, &glow, ball: ball, rad: rad, flash: fx.ball)
-        let shadowK = max(0.15, 1 - ball.y / 6)
-        /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
-        if playing {
-            let toB = simd_normalize(ball - SIMD3<Float>(eye[0], eye[1], eye[2]))
-            let cp = ball + toB * rad * 1.25
-            let d = rad * 2.75
-            transSpheres.append(inst(trs(cp.x, cp.y, cp.z, d, d, d), SIMD3<Float>(0.02, 0.02, 0.05), 0.62))
+            /* Balle : cuir mat sombre, bandes et grain pour la lire en mouvement. */
+            let rad = bv.ball_radius * (1 + 0.35 * ballFlash)
+            appendVisibleBall(&litSpheres, &glow, ball: ball, rad: rad, flash: ballFlash)
+            let shadowK = max(0.15, 1 - ball.y / 6)
+            /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
+            if playing {
+                let toB = simd_normalize(ball - SIMD3<Float>(eye[0], eye[1], eye[2]))
+                let cp = ball + toB * rad * 1.25
+                let d = rad * 2.75
+                transSpheres.append(inst(trs(cp.x, cp.y, cp.z, d, d, d), SIMD3<Float>(0.02, 0.02, 0.05), 0.62))
+            }
+            transSpheres.append(inst(trs(ball.x, 0.012, ball.z, rad * 2.6, 0.01, rad * 2.6), SIMD3<Float>(0, 0, 0), 0.45 * shadowK))
         }
-        transSpheres.append(inst(trs(ball.x, 0.012, ball.z, rad * 2.6, 0.01, rad * 2.6), SIMD3<Float>(0, 0, 0), 0.45 * shadowK))
-        appendCeilingStrip(&glow, bv: bv, accent: accent)
+        if showArenaStage {
+            appendCeilingStrip(&glow, bv: bv, accent: accent)
+        }
         if trail.count > 2 {
+            let rad = bv.ball_radius * (1 + 0.35 * ballFlash)
             let n = Float(trail.count)
             let ballCol = v3(pal.ball)
             for k in 1..<trail.count {
@@ -1495,45 +1701,51 @@ final class MetalRenderer {
         }
         /* Décor 3D propre au monde. */
         let t = bv.time_sec
-        if bv.world == Int32(PG_WORLD_DISCO) {
-            let y = bv.court_ht + 3.2
-            litSpheres.append(inst(trs(0, y, 0, 2.2, 2.2, 2.2, ry: t * 0.8), SIMD3<Float>(0.85, 0.85, 0.9), 1, glow: 0.3 + beat))
-            glow.append(inst(trs(0, y, 0, 6, 6, 6), accent, 0.25 + 0.35 * beat))
-        } else if bv.world == Int32(PG_WORLD_NEON) || bv.world == Int32(PG_WORLD_RETRO) {
-            /* Piliers lumineux aux quatre coins. */
-            let hx = bv.court_wid * 0.5 + 0.6, hz = bv.court_len * 0.5 + 0.6
-            let corners: [(Float, Float)] = [(-1, -1), (1, -1), (-1, 1), (1, 1)]
-            for (sx, sz) in corners {
-                opaqueCubes.append(inst(trs(sx * hx, bv.court_ht * 0.5, sz * hz, 0.25, bv.court_ht, 0.25),
-                                        sz < 0 ? accent : accent2, 1, glow: 1.0))
-            }
-        } else if bv.world == Int32(PG_WORLD_PLAGE) {
-            /* Ballons de plage posés hors du terrain. */
-            let spots: [(Float, Float)] = [(-9.5, -4), (9.0, 3), (-8.5, 6)]
-            for (k, s) in spots.enumerated() {
-                litSpheres.append(inst(trs(s.0, 0.7, s.1, 1.4, 1.4, 1.4, ry: t * 0.3 + Float(k)),
-                                       k % 2 == 0 ? accent : accent2, 1, glow: 0.1))
-            }
-        } else if bv.world == Int32(PG_WORLD_ESPACE) {
-            for k in 0..<6 {
-                let a = t * 0.15 + Float(k) * 1.047
-                let p = SIMD3<Float>(cos(a) * 15, 4 + sin(a * 2) * 1.5, sin(a) * 15)
-                litSpheres.append(inst(trs(p.x, p.y, p.z, 0.8, 0.8, 0.8), k % 2 == 0 ? accent : accent2, 1, glow: 0.6))
+        if showArenaStage {
+            if showcaseWorld == Int32(PG_WORLD_DISCO) {
+                let y = bv.court_ht + 3.2
+                litSpheres.append(inst(trs(0, y, 0, 2.2, 2.2, 2.2, ry: t * 0.8), SIMD3<Float>(0.85, 0.85, 0.9), 1, glow: 0.3 + beat))
+                glow.append(inst(trs(0, y, 0, 6, 6, 6), accent, 0.25 + 0.35 * beat))
+            } else if showcaseWorld == Int32(PG_WORLD_NEON) || showcaseWorld == Int32(PG_WORLD_RETRO) {
+                /* Piliers lumineux aux quatre coins. */
+                let hx = bv.court_wid * 0.5 + 0.6, hz = bv.court_len * 0.5 + 0.6
+                let corners: [(Float, Float)] = [(-1, -1), (1, -1), (-1, 1), (1, 1)]
+                for (sx, sz) in corners {
+                    opaqueCubes.append(inst(trs(sx * hx, bv.court_ht * 0.5, sz * hz, 0.25, bv.court_ht, 0.25),
+                                            sz < 0 ? accent : accent2, 1, glow: 1.0))
+                }
+            } else if showcaseWorld == Int32(PG_WORLD_PLAGE) {
+                /* Ballons de plage posés hors du terrain. */
+                let spots: [(Float, Float)] = [(-9.5, -4), (9.0, 3), (-8.5, 6)]
+                for (k, s) in spots.enumerated() {
+                    litSpheres.append(inst(trs(s.0, 0.7, s.1, 1.4, 1.4, 1.4, ry: t * 0.3 + Float(k)),
+                                           k % 2 == 0 ? accent : accent2, 1, glow: 0.1))
+                }
+            } else if showcaseWorld == Int32(PG_WORLD_ESPACE) {
+                for k in 0..<6 {
+                    let a = t * 0.15 + Float(k) * 1.047
+                    let p = SIMD3<Float>(cos(a) * 15, 4 + sin(a * 2) * 1.5, sin(a) * 15)
+                    litSpheres.append(inst(trs(p.x, p.y, p.z, 0.8, 0.8, 0.8), k % 2 == 0 ? accent : accent2, 1, glow: 0.6))
+                }
             }
         }
         if !sectionsReplace.contains("stars") { appendStars(&glow, time: t, beat: beat) }
-        if !sectionsReplace.contains("wirecity") { appendWireCity(&glow, &opaqueCubes, time: t, accent: accent, accent2: accent2) }
-        appendArena(&opaqueCubes, &glow, &transCubes, game: game, bv: bv, time: t, accent: accent, accent2: accent2)
-        appendCameos(&opaqueCubes, &glow, &litSpheres, game: game, bv: bv, time: t)
-        appendCharacters(&glow, &opaqueCubes, game: game, bv: bv, time: t, eyeZ: eye[2])
-        if !useRackets { appendPaddleModels(&opaqueCubes, game: game, bv: bv, colL: colL, colR: colR, ps: ps, padL: padL, padR: padR, fx: fx) }
-        if !sections.isEmpty {
+        if showCityStage && !sectionsReplace.contains("wirecity") { appendWireCity(&glow, &opaqueCubes, time: t, accent: accent, accent2: accent2) }
+        if showArenaStage {
+            appendArena(&opaqueCubes, &glow, &transCubes, game: game, bv: bv, time: t, accent: accent, accent2: accent2)
+        }
+        if showActorsStage {
+            appendCameos(&opaqueCubes, &glow, &litSpheres, game: game, bv: bv, time: t)
+            appendCharacters(&glow, &opaqueCubes, game: game, bv: bv, time: t, eyeZ: eye[2])
+            if !useRackets { appendPaddleModels(&opaqueCubes, game: game, bv: bv, colL: colL, colR: colR, ps: ps, padL: padL, padR: padR, fx: fx) }
+        }
+        if !activeSections.isEmpty {
             let c2 = makeSectionContext(game: game, bv: bv, dt: fx.dt, beat: beat, eye: eye, tgt: tgt,
                                         vp: mat4(vp), W: W, H: H, accent: accent, accent2: accent2)
             sectionCtx = c2
             var sb = SectionBatches(opaqueCubes: opaqueCubes, litSpheres: litSpheres, transCubes: transCubes,
                                     transSpheres: transSpheres, glow: glow)
-            for sec in sections { sec.append(&sb, c2) }
+            for sec in activeSections { sec.append(&sb, c2) }
             opaqueCubes = sb.opaqueCubes; litSpheres = sb.litSpheres; transCubes = sb.transCubes
             transSpheres = sb.transSpheres; glow = sb.glow
         }
@@ -1590,6 +1802,8 @@ final class MetalRenderer {
         for l in [opaqueCubes, litSpheres, transCubes, transSpheres, glow, qCubes, qSph, qGlow] {
             ranges.append(pushLot(l))
         }
+        var waxRanges: [(Int, Int)] = []
+        for wb in waxBatches { waxRanges.append(pushLot(wb)) }
         #if DEBUG
         if truncated > 0 { fputs("Renderer : \(truncated) instances tronquées (cap \(cap))\n", stderr) }
         #endif
@@ -1616,7 +1830,7 @@ final class MetalRenderer {
         }
         let sc0 = sectionCtx
         if !showIntroHdri, let c = sc0 {
-            for sec in sections {
+            for sec in activeSections {
                 enc.setDepthStencilState(depthOff)
                 enc.setCullMode(.none)
                 sec.drawSky(enc, c)
@@ -1657,8 +1871,16 @@ final class MetalRenderer {
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         drawRange(ranges[1], sphere, sphereCount)
-        if let c = sc0, !sections.isEmpty {
-            for sec in sections {
+        if let show = introShow, waxRanges.contains(where: { $0.1 > 0 }) {
+            enc.setRenderPipelineState(waxRockPipeline)
+            enc.setDepthStencilState(depth)
+            for (idx, mesh) in show.rockMeshes.enumerated() where idx < waxRanges.count {
+                drawRange(waxRanges[idx], mesh.0, mesh.1)
+            }
+            enc.setRenderPipelineState(litPipeline)
+        }
+        if let c = sc0, !activeSections.isEmpty {
+            for sec in activeSections {
                 enc.setDepthStencilState(depth)
                 enc.setCullMode(.none)
                 sec.drawOpaque(enc, c)
@@ -1675,7 +1897,7 @@ final class MetalRenderer {
         enc.setRenderPipelineState(glowPipeline)
         drawRange(ranges[4], sphere, sphereCount)
         if let c = sc0 {
-            for sec in sections {
+            for sec in activeSections {
                 enc.setDepthStencilState(depthRead)
                 enc.setCullMode(.none)
                 sec.drawAdditive(enc, c)
@@ -1708,7 +1930,7 @@ final class MetalRenderer {
 
         var navStart = ui.count
         if bv.phase == PG_PHASE_INTRO {
-            drawIntroOverlay(&ui, bv: bv, W: W, H: H, u: u, accent: accent, accent2: accent2)
+            drawIntroOverlay(&ui, game: game, bv: bv, W: W, H: H, u: u, accent: accent, accent2: accent2)
         } else if bv.phase == PG_PHASE_TITLE {
             drawMenu(&ui, game: game, bv: bv, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat,
                      panelFill: panelFill)
@@ -1789,7 +2011,7 @@ final class MetalRenderer {
         }
 
         applyNavTransition(&ui, from: navStart, game: game, bv: bv, W: W, u: u)
-        if let c = sc0 { for sec in sections { sec.drawUI(&ui, c) } }
+        if let c = sc0, !introOn { for sec in activeSections { sec.drawUI(&ui, c) } }
         if fireworks.active {
             let te = fireworks.elapsed
             if fireworks.grand && te < fireworks.duration {
