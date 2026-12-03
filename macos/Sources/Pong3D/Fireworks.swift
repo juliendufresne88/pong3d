@@ -73,7 +73,11 @@ final class FireworksShow {
     private var ubufRing: RingBuffer?
     private var ubuf: MTLBuffer? { ubufRing?.current }
     private var depthRead: MTLDepthStencilState?
-    private let cap = 14000
+    private let cap = GfxProfile.current.fireworksCap
+    /* Hard as Fuck : plancher à 1, la densité ne baisse jamais sur un accroc d'image. */
+    private let minLod = GfxProfile.current.fireworksMinLod
+    /* Gerbes plus fournies quand le tampon est plus grand (14 000 = densité d'origine). */
+    private let density = Float(GfxProfile.current.fireworksCap) / 14000
     private var parts: [FwPart] = []
     private var events: [FwEvent] = []
     private(set) var active = false
@@ -97,8 +101,7 @@ final class FireworksShow {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = lib.makeFunction(name: "fwVS")
             d.fragmentFunction = lib.makeFunction(name: "fwPS")
-            d.colorAttachments[0].pixelFormat = .bgra8Unorm
-            d.depthAttachmentPixelFormat = .depth32Float
+            RenderTarget.apply(d)
             d.colorAttachments[0].isBlendingEnabled = true
             d.colorAttachments[0].sourceRGBBlendFactor = .one
             d.colorAttachments[0].destinationRGBBlendFactor = .one
@@ -191,7 +194,7 @@ final class FireworksShow {
     private func burst(at c: SIMD3<Float>, kind: Int, scale: Float) {
         let ci = Int(r() * 97)
         let a = pal(ci), b = pal(ci + 1)
-        let lodN: Float = lod
+        let lodN: Float = lod * density
         switch kind {
         case 1: /* palmier : quelques grosses branches dorées qui retombent */
             let n = Int(14 * lodN) + 6
@@ -251,7 +254,7 @@ final class FireworksShow {
     func update(dt rawDt: Float) {
         guard active else { return }
         let dt = min(max(rawDt, 0), 0.05)
-        if rawDt > 0.022 { lod = max(0.4, lod - 0.05) } else if lod < 1 { lod = min(1, lod + 0.01) }
+        if rawDt > 0.022 { lod = max(minLod, lod - 0.05) } else if lod < 1 { lod = min(1, lod + 0.01) }
         t += dt
         while let e = events.first, e.t <= t {
             events.removeFirst()

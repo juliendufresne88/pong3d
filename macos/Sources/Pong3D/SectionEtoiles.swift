@@ -212,6 +212,7 @@ final class SectionEtoiles: PongSection {
         d.fragmentFunction = ps
         d.colorAttachments[0].pixelFormat = k.colorFormat
         d.depthAttachmentPixelFormat = k.depthFormat
+        d.rasterSampleCount = k.sampleCount
         d.colorAttachments[0].isBlendingEnabled = true
         d.colorAttachments[0].sourceRGBBlendFactor = .one
         d.colorAttachments[0].destinationRGBBlendFactor = .one

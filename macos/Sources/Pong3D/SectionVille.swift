@@ -126,10 +126,10 @@ struct VilleGen {
     static let rMax: Float = 122
     static let lineLen: Float = 240
     static let tau = Float.pi * 2
-    /// Budget du contrat pour 05-ville dans le lot commun (instances par image).
-    static let sharedBudget = 2500
-    /// Capacité du tampon propre de la passe « tours ».
-    static let maxBoxes = 4096
+    /// Budget pour 05-ville dans le lot commun (instances par image) : 1 200 / 2 500 / 8 000 selon le palier.
+    static var sharedBudget: Int { GfxProfile.current.villeBudget }
+    /// Capacité du tampon propre de la passe « tours » (128 tours détaillées en Hard as Fuck).
+    static let maxBoxes = 16384
     /// Marges des fenêtres (unités) : bord vertical, bas (rez-de-chaussée), haut.
     static let winMargin: Float = 0.45, winBottom: Float = 1.6, winTop: Float = 0.5
 
@@ -574,6 +574,7 @@ enum VilleTowerPass {
         d.vertexDescriptor = vd
         d.colorAttachments[0].pixelFormat = color
         d.depthAttachmentPixelFormat = depth
+        d.rasterSampleCount = RenderTarget.sampleCount
         return try device.makeRenderPipelineState(descriptor: d)
     }
 }
@@ -585,8 +586,8 @@ final class SectionVille: PongSection {
     let id = "05-ville"
     var replaces: Set<String> { ["wirecity"] }
 
-    /// 0 bas, 1 normal, 2 haut (par défaut).
-    var detail = 2
+    /// 0 bas, 1 normal, 2 haut : suit le palier Graphismes.
+    var detail: Int { GfxProfile.current.villeDetail }
     private var gen: VilleGen?
     private var genKey: (UInt32, Int, SIMD3<Float>, SIMD3<Float>)?
     private var staticInst: [GPUInstance] = []
@@ -639,6 +640,8 @@ final class SectionVille: PongSection {
             p.accent = c.accent
             p.accent2 = c.accent2
             p.detail = detail
+            p.buildings = GfxProfile.current.villeBuildings
+            p.cars = GfxProfile.current.villeCars
             let g = VilleGen(seed: seed, params: p)
             gen = g
             genKey = (seed, detail, c.accent, c.accent2)

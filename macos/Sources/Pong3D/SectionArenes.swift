@@ -759,7 +759,8 @@ fileprivate func arenesHash(_ n: Int) -> Float {
 
 extension ArenesBuilder {
     mutating func detailPass(_ ai: Int, _ th: ArenesTheme) {
-        bevelAndShadows()
+        /* Léger : pas de biseaux ni d'ombres de contact (ils triplent les grosses boîtes). */
+        if GfxProfile.current.arenaDetail { bevelAndShadows() }
         ringInlay(th.ring, halfW: 6, halfL: 10)
         bannerTrims(th.banners)
         sconces(th.banners)
@@ -931,11 +932,12 @@ extension ArenesBuilder {
                 box(-12.6, 1.8, z, 0.3, 0.35, 0.3, SIMD3(1.0, 0.8, 0.45), glow: 1.2); halo(-12.6, 2.0, z, 1.1, SIMD3(1.0, 0.75, 0.4), 0.25)
                 box(-12.6, 2.15, z, 0.38, 0.08, 0.38, SIMD3(0.15, 0.15, 0.15))
             }
-        default: /* Canada : bande de patinoire + feuilles d'érable au sol + bancs */
-            box(-12.7, 0, 0, 0.12, 1.0, 16, SIMD3(0.95, 0.95, 0.95))
-            box(-12.62, 0, 0, 0.02, 0.22, 16, SIMD3(0.95, 0.8, 0.1))
-            box(-12.7, 1.0, 0, 0.18, 0.08, 16, SIMD3(0.85, 0.1, 0.12))
-            for z in [-6.0, -2.0, 2.0, 6.0] as [Float] { box(-12.63, 0.55, z, 0.02, 0.3, 0.8, arenesHex(th.banners[0]), glow: 0.2) }
+        default: /* Canada : bande NHL vitrée (patinoires) ou signature de la province + feuilles d'érable au sol + bancs */
+            if ArenesBuilder.hockeyRinks.contains(ai) {
+                rinkBoards(ai, th)
+            } else {
+                provinceSignature(ai)
+            }
             for (k, z) in ([-7.5, -4.0, 4.5, 7.8] as [Float]).enumerated() {
                 let x: Float = k % 2 == 0 ? -9.0 : 9.4
                 let c = SIMD3<Float>(0.82, 0.1, 0.12)
@@ -943,6 +945,109 @@ extension ArenesBuilder {
                 box(x, 0.006, z + 0.2, 0.04, 0.01, 0.3, c)
             }
             for z in [-7.0, 7.0] as [Float] { box(-11.8, 0, z, 0.5, 0.45, 2.0, SIMD3(0.45, 0.3, 0.18)); box(-12.0, 0.45, z, 0.1, 0.5, 2.0, SIMD3(0.45, 0.3, 0.18)) }
+        }
+    }
+
+    /// Arènes de hockey : Québec, Ontario, Alberta, Manitoba (index 0 = New York).
+    static let hockeyRinks: Set<Int> = [18, 20, 21, 22]
+
+    /// Plexiglas (rôle 3 : verre PBR si le pack CC0 est là). `y` = bas, relatif au plancher.
+    mutating func glassPane(_ x: Float, _ y: Float, _ z: Float, _ w: Float, _ hh: Float, _ d: Float,
+                            _ c: SIMD3<Float>, a: Float, env: Float = 0.45) {
+        let m = arenesTRS(x, ArenesBuilder.floorY + y + hh * 0.5, z, w, hh, d, ry: 0, rz: 0)
+        t.append(GPUInstance(model: m, color: SIMD4<Float>(c, a), extra: SIMD4<Float>(0.05, 3, 0, env)))
+    }
+    /// Montant ou lisse en aluminium (rôle 2 : métal brossé PBR).
+    mutating func metalPost(_ x: Float, _ y: Float, _ z: Float, _ w: Float, _ hh: Float, _ d: Float, _ c: SIMD3<Float>) {
+        let m = arenesTRS(x, ArenesBuilder.floorY + y + hh * 0.5, z, w, hh, d, ry: 0, rz: 0)
+        o.append(GPUInstance(model: m, color: SIMD4<Float>(c, 1), extra: SIMD4<Float>(0, 2, 0, 0.3)))
+    }
+
+    /// Bande NHL : muret blanc, plinthe jaune, lisse rouge, publicités, puis baies de plexiglas usées
+    /// (rayures de bâtons, traces de rondelles, givre à Québec, jaunissement en Ontario / Alberta).
+    mutating func rinkBoards(_ ai: Int, _ th: ArenesTheme) {
+        let x: Float = -12.7
+        box(x, 0, 0, 0.12, 1.0, 16, SIMD3(0.95, 0.95, 0.95))
+        box(-12.62, 0, 0, 0.02, 0.22, 16, SIMD3(0.95, 0.8, 0.1))
+        box(x, 1.0, 0, 0.18, 0.08, 16, SIMD3(0.85, 0.1, 0.12))
+        for z in [-6.0, -2.0, 2.0, 6.0] as [Float] { box(-12.63, 0.55, z, 0.02, 0.3, 0.8, arenesHex(th.banners[0]), glow: 0.2) }
+        /* Traces noires de rondelles sur le muret et la plinthe. */
+        for k in 0..<36 {
+            let u = arenesHash(ai * 977 + k), v = arenesHash(ai * 313 + k * 7)
+            let z = -7.8 + u * 15.6, y = 0.04 + v * 0.85
+            box(-12.636, y, z, 0.004, 0.035 + 0.04 * v, 0.05 + 0.08 * u, SIMD3(0.06, 0.06, 0.07), a: 0.35 + 0.3 * u)
+        }
+        let y0: Float = 1.08, hh: Float = 1.55
+        let frosty = ai == 18
+        let yellowed = ai == 20 || ai == 21
+        let tint: SIMD3<Float> = yellowed ? SIMD3(0.86, 0.86, 0.74) : SIMD3(0.80, 0.90, 0.95)
+        for k in 0..<8 {
+            let z = -7.0 + Float(k) * 2.0
+            glassPane(x, y0, z, 0.03, hh, 1.94, tint, a: yellowed ? 0.20 : 0.15)
+            metalPost(x, y0, z - 1.0, 0.07, hh + 0.04, 0.07, SIMD3(0.72, 0.74, 0.76))
+            /* Rayures : surtout horizontales (bâtons), quelques verticales (joints, nettoyage). */
+            let n = 4 + Int(arenesHash(ai * 131 + k) * 5)
+            for s in 0..<n {
+                let u = arenesHash(ai * 1009 + k * 41 + s), v = arenesHash(ai * 2003 + k * 17 + s * 3)
+                let sy = 0.12 + v * (hh - 0.3)
+                if s % 4 == 3 {
+                    glassPane(x + 0.018, y0 + sy * 0.5, z - 0.8 + u * 1.6, 0.003, 0.18 + 0.35 * v, 0.006, SIMD3(1, 1, 1), a: 0.22, env: 0.1)
+                } else {
+                    glassPane(x + 0.018, y0 + sy, z - 0.85 + u * 1.2, 0.003, 0.006, 0.18 + 0.5 * v, SIMD3(1, 1, 1), a: 0.18 + 0.12 * u, env: 0.1)
+                }
+            }
+            /* Impacts de rondelle : petites étoiles mates sur le bas de la vitre. */
+            if arenesHash(ai * 71 + k) > 0.45 {
+                let zz = z - 0.6 + arenesHash(ai * 19 + k) * 1.2, yy = y0 + 0.15 + arenesHash(ai * 23 + k) * 0.5
+                glassPane(x + 0.02, yy, zz, 0.003, 0.07, 0.07, SIMD3(0.92, 0.94, 0.96), a: 0.35, env: 0.05)
+                glassPane(x + 0.02, yy + 0.03, zz, 0.003, 0.012, 0.16, SIMD3(0.92, 0.94, 0.96), a: 0.22, env: 0.05)
+            }
+        }
+        metalPost(x, y0 + hh, 0, 0.08, 0.05, 16.04, SIMD3(0.70, 0.72, 0.75))
+        metalPost(x, y0 - 0.01, 0, 0.09, 0.04, 16.04, SIMD3(0.55, 0.57, 0.60))
+        /* Givre ou film jauni au bas des baies. */
+        if frosty {
+            glassPane(x + 0.02, y0, 0, 0.004, 0.32, 16, SIMD3(0.94, 0.97, 1.0), a: 0.32, env: 0.2)
+            glassPane(x + 0.02, y0 + 0.32, 0, 0.004, 0.12, 16, SIMD3(0.94, 0.97, 1.0), a: 0.14, env: 0.2)
+        } else {
+            glassPane(x + 0.02, y0, 0, 0.004, 0.14, 16, yellowed ? SIMD3(0.85, 0.78, 0.50) : SIMD3(0.90, 0.92, 0.94), a: 0.18, env: 0.2)
+        }
+    }
+
+    /// Provinces sans patinoire : cèdre (C.-B.), port de pêche (Maritimes, Terre-Neuve), prairie (Saskatchewan).
+    mutating func provinceSignature(_ ai: Int) {
+        switch ai {
+        case 19: /* Colombie-Britannique : mâts de cèdre sculptés, bandes rouge et noir */
+            for z in [-8.0, 0.0, 8.0] as [Float] {
+                box(-12.4, 0, z, 0.45, 3.4, 0.45, SIMD3(0.48, 0.28, 0.16))
+                for j in 0..<4 {
+                    let y = 0.5 + Float(j) * 0.75
+                    box(-12.15, y, z, 0.06, 0.3, 0.5, j % 2 == 0 ? SIMD3(0.75, 0.12, 0.10) : SIMD3(0.08, 0.08, 0.09))
+                    box(-12.13, y + 0.1, z, 0.04, 0.08, 0.14, SIMD3(0.95, 0.95, 0.90), glow: 0.1)
+                }
+                box(-12.4, 3.4, z, 1.4, 0.12, 0.35, SIMD3(0.48, 0.28, 0.16))
+            }
+        case 23, 24, 26: /* Nouvelle-Écosse, Nouveau-Brunswick, Terre-Neuve : casiers à homard, bouées, cordage */
+            for k in 0..<6 {
+                let z = -8.0 + Float(k) * 3.2
+                box(-12.2, Float(k % 2) * 0.55, z, 0.9, 0.55, 0.6, SIMD3(0.55, 0.40, 0.24))
+                box(-12.2, Float(k % 2) * 0.55 + 0.27, z, 0.92, 0.02, 0.62, SIMD3(0.20, 0.30, 0.22))
+                orb(-12.6, 1.6 + Float(k % 3) * 0.3, z + 0.8, 0.3, 0.42, 0.3,
+                    k % 2 == 0 ? SIMD3(0.92, 0.35, 0.10) : SIMD3(0.95, 0.85, 0.15))
+            }
+            box(-12.65, 1.9, 0, 0.03, 0.03, 18, SIMD3(0.78, 0.70, 0.52))
+            if ai == 26 { box(-12.62, 0.4, 0, 0.02, 1.2, 1.6, SIMD3(0.10, 0.45, 0.25), glow: 0.15) }
+        case 25: /* Saskatchewan : balles de foin, silo à grain miniature */
+            for (k, z) in ([-8.0, -5.5, 5.5, 8.0] as [Float]).enumerated() {
+                box(-12.0, 0, z, 1.1, 0.7, 1.4, SIMD3(0.85, 0.72, 0.38), ry: Float(k) * 0.12)
+                box(-12.0, 0.7, z, 1.12, 0.02, 1.42, SIMD3(0.70, 0.56, 0.26))
+            }
+            box(-12.5, 0, 0, 1.2, 3.6, 1.2, SIMD3(0.70, 0.18, 0.14))
+            box(-12.5, 3.6, 0, 0.9, 0.9, 0.9, SIMD3(0.70, 0.18, 0.14), ry: 0.78)
+            box(-11.88, 2.6, 0, 0.02, 0.5, 0.9, SIMD3(0.95, 0.95, 0.92), glow: 0.1)
+        default: /* Repli : muret communautaire sans vitre */
+            box(-12.7, 0, 0, 0.12, 1.0, 16, SIMD3(0.92, 0.92, 0.90))
+            box(-12.7, 1.0, 0, 0.16, 0.06, 16, SIMD3(0.20, 0.30, 0.65))
         }
     }
 }

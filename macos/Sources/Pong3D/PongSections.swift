@@ -14,8 +14,10 @@ struct SectionKit {
     let sphere: MTLBuffer
     let sphereCount: Int
     let uniforms: MTLBuffer
-    let colorFormat: MTLPixelFormat = .bgra8Unorm
-    let depthFormat: MTLPixelFormat = .depth32Float
+    /* Cible de la passe principale (palier Graphismes) : toute pipeline de section doit la reprendre, MSAA compris. */
+    var colorFormat: MTLPixelFormat { RenderTarget.colorFormat }
+    var depthFormat: MTLPixelFormat { RenderTarget.depthFormat }
+    var sampleCount: Int { RenderTarget.sampleCount }
 }
 
 struct SectionContext {

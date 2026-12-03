@@ -10,7 +10,8 @@ final class SectionFoule: PongSection {
     let id = "03-foule"
     let replaces: Set<String> = ["crowd"]
 
-    private let budget = 2500
+    /* Instances par image : 900 / 2 500 / 12 000 selon le palier Graphismes. */
+    private var budget: Int { GfxProfile.current.crowdBudget }
     private var people: [FoulePerson] = []
     private var builtArena = Int.min
     private var builtSeed: UInt32 = 0
@@ -24,6 +25,9 @@ final class SectionFoule: PongSection {
     private var crowd = PgCrowdOut(share_l: 0.5, base_l: 0.5, intensity: 0.3, popularity: 0.4)
     private var lockedBase: Float = -1
     private var fansFor: Float = -2
+    /* Camps (salle de chaque joueur) des allégeances en place : deux matchs à part égale changent quand même d'écharpes. */
+    private var fansCamps: (Int32, Int32) = (-9, -9)
+    private var culture: FouleCulture = .none
     private var ambient: Float = 0
     private var campColor: [SIMD3<Float>] = [SIMD3(0.9, 0.2, 0.2), SIMD3(0.2, 0.4, 0.9)]
 
@@ -150,7 +154,15 @@ private func foulePants(_ u: Float, shirt: SIMD3<Float>) -> SIMD3<Float> {
     return dark[Int(u * 11) % dark.count]
 }
 
+/// Couleur dominante des tenues : la plus saturée du drapeau de la salle (palette 08-tables), sinon repli par région.
 private func fouleBanner(_ c: SectionContext) -> SIMD3<Float> {
+    var best: SIMD3<Float>?
+    var bs: Float = 0.25
+    for col in PongFlagPalette.colors(c.arena) {
+        let sat = max(col.x, max(col.y, col.z)) - min(col.x, min(col.y, col.z))
+        if sat > bs { bs = sat; best = col }
+    }
+    if let best { return best }
     let r = c.region.lowercased()
     if r.contains("québec") || r.contains("quebec") { return SIMD3(0.10, 0.28, 0.62) }
     if r.contains("texas") { return SIMD3(0.10, 0.22, 0.55) }
@@ -166,6 +178,22 @@ private func fouleBanner(_ c: SectionContext) -> SIMD3<Float> {
     default:
         let h = fouleHash(c.seed, 0xF1A6)
         return SIMD3(0.25 + 0.6 * fouleU(h), 0.2 + 0.5 * fouleU(h &+ 9), 0.2 + 0.6 * fouleU(h &+ 17))
+    }
+}
+
+/// Culture du pays hôte, pour les couvre-chefs des gradins.
+private enum FouleCulture {
+    case none, usa, mexico, canada, russia
+    init(flag: String, region: String) {
+        let r = region.lowercased()
+        switch flag {
+        case "MX": self = .mexico
+        case "CA", "QC": self = .canada
+        case "RU": self = .russia
+        case "US": self = .usa
+        default:
+            if r.contains("québec") || r.contains("quebec") { self = .canada } else { self = .none }
+        }
     }
 }
 
@@ -215,15 +243,18 @@ extension SectionFoule {
         crowd = PongCrowdSupport.compute(game: c.game, bv: c.bv, host: c.arena)
         let inMatch = c.phase == PG_PHASE_PLAY || c.phase == PG_PHASE_PAUSE || c.phase == PG_PHASE_OVER
         if !inMatch || lockedBase < 0 { lockedBase = crowd.base_l }
-        if abs(fansFor - lockedBase) > 0.0001 { fouleAssignFans(c) }
+        let inp = PongCrowdSupport.input(game: c.game, bv: c.bv, host: c.arena)
+        if abs(fansFor - lockedBase) > 0.0001 || inp.arena_l != fansCamps.0 || inp.arena_r != fansCamps.1 {
+            fouleAssignFans(c, inp)
+        }
         let target: Float = (c.phase == PG_PHASE_PLAY) ? crowd.intensity : crowd.intensity * 0.5
         let k = min(1, ((c.dt > 0 && c.dt < 0.1) ? c.dt : 1.0 / 60.0) * 1.5)
         ambient += (target - ambient) * k
     }
 
-    fileprivate func fouleAssignFans(_ c: SectionContext) {
+    fileprivate func fouleAssignFans(_ c: SectionContext, _ inp: PgCrowdIn) {
         fansFor = lockedBase
-        let inp = PongCrowdSupport.input(game: c.game, bv: c.bv, host: c.arena)
+        fansCamps = (inp.arena_l, inp.arena_r)
         let seed = c.seed ^ UInt32(bitPattern: (inp.arena_l &* 97) &+ (inp.arena_r &* 31))
         for i in people.indices { people[i].fan = Int(pg_crowd_fan_side(seed, Int32(i), lockedBase)) }
         let fallbackL = c.accent, fallbackR = c.accent2
@@ -244,12 +275,16 @@ extension SectionFoule {
         builtArena = c.arena
         builtSeed = c.seed
         fansFor = -2
+        fansCamps = (-9, -9)
+        culture = FouleCulture(flag: c.flag, region: c.region)
         people.removeAll(keepingCapacity: true)
         let banner = fouleBanner(c)
+        let gfx = GfxProfile.current
         let z0 = -FouleHall.D * 0.3
         let z1 = FouleHall.D * 0.3
         for r in 0..<FouleHall.rows {
-            let step = FouleHall.step(r)
+            /* Hard as Fuck : rangs plus serrés ; Léger : plus clairsemés. */
+            let step = FouleHall.step(r) * gfx.crowdSpacing
             let xRow = FouleHall.benchX(r)
             let yRow = FouleHall.benchY(r)
             var z = z0 + step * 0.5
@@ -291,7 +326,7 @@ extension SectionFoule {
                     hasFlag: u2 > 0.72 && r < 3 && kind != FouleKind.sleeper && kind != FouleKind.child,
                     hasSign: u2 > 0.90 && r == 0,
                     hasScarf: u2 > 0.55 && u2 < 0.70,
-                    lod: r
+                    lod: gfx.crowdFullDetail ? 0 : (gfx.level == Int(PG_GFX_LIGHT) ? min(r + 1, 4) : r)
                 )
                 people.append(person)
                 z += step
@@ -396,10 +431,8 @@ extension SectionFoule {
         }
         if p.hasHat && p.lod <= 3 {
             let hat = (p.kind == FouleKind.jumper) ? p.trim : p.shirt * 0.7 + p.trim * 0.3
-            addCube(&b, c, p.x, headY + headR * 0.85, p.z, headR * 1.8, 0.07 * s, headR * 1.8, hat)
-            if fouleU(fouleHash(c.seed, UInt32(p.row * 1000) &+ UInt32((p.z + 20) * 10))) < 0.45 {
-                addCube(&b, c, p.x + headR * 0.7, headY + headR * 0.55, p.z, 0.10 * s, 0.03 * s, headR * 1.6, hat)
-            }
+            let roll = fouleU(fouleHash(c.seed, UInt32(p.row * 1000) &+ UInt32((p.z + 20) * 10)))
+            fouleHat(p, &b, c, headY: headY, headR: headR, s: s, color: hat, roll: roll)
         }
         if p.hasFlag && p.lod <= 2 {
             let poleH: Float = 0.42 * s
@@ -415,6 +448,39 @@ extension SectionFoule {
             let sy = headY + 0.12 * s + bob
             addCube(&b, c, sx, sy, p.z, 0.04, 0.22 * s, 0.32 * s, SIMD3(0.95, 0.93, 0.85))
             addCube(&b, c, sx + 0.01, sy, p.z, 0.03, 0.16 * s, 0.26 * s, p.trim, glow: 0.15)
+        }
+    }
+
+    /// Couvre-chef selon le pays hôte : sombrero (Mexique), tuque à pompon (Canada / Québec),
+    /// chapka à rabats (Russie), casquette (États-Unis et ailleurs).
+    fileprivate func fouleHat(_ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext,
+                              headY: Float, headR: Float, s: Float, color: SIMD3<Float>, roll: Float) {
+        let top = headY + headR * 0.85
+        switch culture {
+        case .mexico where roll < 0.7:
+            let straw = fouleMix(SIMD3(0.86, 0.72, 0.42), color, 0.25)
+            addCube(&b, c, p.x, top - 0.01 * s, p.z, headR * 4.4, 0.025 * s, headR * 4.4, straw)
+            addCube(&b, c, p.x, top + 0.06 * s, p.z, headR * 1.5, 0.14 * s, headR * 1.5, straw)
+            addCube(&b, c, p.x, top + 0.015 * s, p.z, headR * 1.56, 0.03 * s, headR * 1.56, campColor[p.fan == 0 ? 0 : 1])
+        case .canada where roll < 0.8:
+            let knit = roll < 0.4 ? campColor[p.fan == 0 ? 0 : 1] : color
+            addCube(&b, c, p.x, top + 0.04 * s, p.z, headR * 1.9, 0.13 * s, headR * 1.9, knit)
+            addCube(&b, c, p.x, top - 0.02 * s, p.z, headR * 2.0, 0.04 * s, headR * 2.0, SIMD3(0.95, 0.95, 0.93))
+            if used < budget {
+                used += 1
+                let pr: Float = headR * 0.7
+                b.litSpheres.append(c.inst(c.trs(p.x, top + 0.14 * s, p.z, pr, pr, pr), SIMD3(0.97, 0.97, 0.95), 1))
+            }
+        case .russia where roll < 0.75:
+            let fur = fouleMix(SIMD3(0.30, 0.22, 0.16), SIMD3(0.55, 0.52, 0.48), roll)
+            addCube(&b, c, p.x, top + 0.04 * s, p.z, headR * 2.3, 0.15 * s, headR * 2.3, fur)
+            addCube(&b, c, p.x, headY - headR * 0.1, p.z - headR * 1.05, headR * 1.2, 0.14 * s, 0.05 * s, fur)
+            addCube(&b, c, p.x, headY - headR * 0.1, p.z + headR * 1.05, headR * 1.2, 0.14 * s, 0.05 * s, fur)
+        default:
+            addCube(&b, c, p.x, top, p.z, headR * 1.8, 0.07 * s, headR * 1.8, color)
+            if roll < 0.45 {
+                addCube(&b, c, p.x + headR * 0.7, headY + headR * 0.55, p.z, 0.10 * s, 0.03 * s, headR * 1.6, color)
+            }
         }
     }
 

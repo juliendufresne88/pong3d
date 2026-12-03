@@ -535,8 +535,7 @@ final class RacketKit {
         d.vertexFunction = lib.makeFunction(name: "racketVS")
         d.fragmentFunction = lib.makeFunction(name: "racketPS")
         d.vertexDescriptor = vd
-        d.colorAttachments[0].pixelFormat = .bgra8Unorm
-        d.depthAttachmentPixelFormat = .depth32Float
+        RenderTarget.apply(d)
         do { pipeline = try device.makeRenderPipelineState(descriptor: d) } catch {
             fputs("Pipeline raquettes : \(error)\n", stderr)
             return nil

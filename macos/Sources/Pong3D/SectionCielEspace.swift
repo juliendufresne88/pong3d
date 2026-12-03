@@ -313,6 +313,7 @@ final class SectionCielEspace: PongSection {
             d.fragmentFunction = ps
             d.colorAttachments[0].pixelFormat = k.colorFormat
             d.depthAttachmentPixelFormat = k.depthFormat
+            d.rasterSampleCount = k.sampleCount
             if opaque {
                 d.colorAttachments[0].isBlendingEnabled = false
             } else {
@@ -347,7 +348,7 @@ final class SectionCielEspace: PongSection {
         sd.mipFilter = .linear
         sd.sAddressMode = .repeat
         sd.tAddressMode = .clampToEdge
-        sd.maxAnisotropy = 8
+        sd.maxAnisotropy = GfxProfile.current.anisotropy
         sampler = k.device.makeSamplerState(descriptor: sd)
 
         loadTextures(device: k.device)
@@ -407,10 +408,7 @@ final class SectionCielEspace: PongSection {
     /// TextureLibrary ne sert que les matériaux PBR de textures-cc0 ; ces cartes équirectangulaires
     /// sont chargées à part, avec le même MTKTextureLoader et un repli procédural.
     private func loadTextures(device: MTLDevice) {
-        let loader = MTKTextureLoader(device: device)
-        let opts: [MTKTextureLoader.Option: Any] = [
-            .SRGB: false, .generateMipmaps: true, .allocateMipmaps: true
-        ]
+        _ = device
         let fm = FileManager.default
         var roots: [URL] = []
         if let r = Bundle.main.resourceURL {
@@ -428,12 +426,13 @@ final class SectionCielEspace: PongSection {
                 for n in names {
                     let u = root.appendingPathComponent(n)
                     guard fm.fileExists(atPath: u.path) else { continue }
-                    if let t = try? loader.newTexture(URL: u, options: opts) { return t }
+                    if let t = TextureLibrary.file(u.path) { return t }
                 }
             }
             return nil
         }
-        terre = first(["terre-2048.jpg", "terre-3840.jpg"])
+        /* Moyen / Hard as Fuck : Terre 3840 px d'abord ; Léger garde la 2048. */
+        terre = first(GfxProfile.current.planetHiRes ? ["terre-3840.jpg", "terre-2048.jpg"] : ["terre-2048.jpg", "terre-3840.jpg"])
         nuits = first(["lumieres-nuit-2048.jpg"])
     }
 }

@@ -165,8 +165,7 @@ final class PlanetTravel {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = lib.makeFunction(name: "plVS")
             d.fragmentFunction = lib.makeFunction(name: "plPS")
-            d.colorAttachments[0].pixelFormat = .bgra8Unorm
-            d.depthAttachmentPixelFormat = .depth32Float
+            RenderTarget.apply(d)
             d.colorAttachments[0].isBlendingEnabled = true
             d.colorAttachments[0].sourceRGBBlendFactor = .one
             d.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
@@ -180,14 +179,14 @@ final class PlanetTravel {
             let sd = MTLSamplerDescriptor()
             sd.minFilter = .linear; sd.magFilter = .linear; sd.mipFilter = .linear
             sd.sAddressMode = .repeat; sd.tAddressMode = .clampToEdge
-            sd.maxAnisotropy = 8
+            sd.maxAnisotropy = GfxProfile.current.anisotropy
             sampler = device.makeSamplerState(descriptor: sd)
             ubufRing = RingBuffer(device: device, length: MemoryLayout<PlanetU>.stride, label: "planete")
-            let loader = MTKTextureLoader(device: device)
-            let opts: [MTKTextureLoader.Option: Any] = [.SRGB: false, .generateMipmaps: true, .allocateMipmaps: true]
-            let urls = AppPaths.assetDirs("planete").map { URL(fileURLWithPath: $0 + "/terre-3840.jpg") }
-            for u in urls where FileManager.default.fileExists(atPath: u.path) {
-                if let t = try? loader.newTexture(URL: u, options: opts) { earth = t; break }
+            let names = GfxProfile.current.planetHiRes ? ["terre-3840.jpg", "terre-2048.jpg"] : ["terre-2048.jpg", "terre-3840.jpg"]
+            search: for n in names {
+                for d in AppPaths.assetDirs("planete") {
+                    if let t = TextureLibrary.file(d + "/" + n) { earth = t; break search }
+                }
             }
             if earth == nil { fputs("Planète : texture terre absente, continents procéduraux\n", stderr) }
             PlanetTravel.shared = self
