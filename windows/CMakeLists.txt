@@ -49,4 +49,11 @@ target_link_libraries(Pong3D PRIVATE pong3d_core ${PG_WIN_LIBS})
 set_target_properties(Pong3D PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
+# Windows charge pong3d.dll à côté de l'exécutable.
+add_custom_command(TARGET Pong3D POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:pong3d_core>
+        $<TARGET_FILE_DIR:Pong3D>
+    VERBATIM)
+
 message(STATUS "Pong 3D (squelette Windows) : client D3D11 encore en TODO")
