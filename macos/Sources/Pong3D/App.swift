@@ -901,7 +901,7 @@ final class GameView: MTKView {
                 cursorHidden = true
             }
             if playing { confineCursor(in: w) }
-        } else {
+        } else if krackheadCursorShown(!duringBlack) {
             revealCursor()
         }
     }
