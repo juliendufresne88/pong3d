@@ -896,7 +896,7 @@ final class GameView: MTKView {
             w.toggleFullScreen(nil)
         }
         let inMenu = bv.phase == PG_PHASE_TITLE
-        if playing || krackheadCursorHidden(duringBlack) {
+        if krackheadCursorPlay(playing) || krackheadCursorHidden(duringBlack) {
             if !cursorHidden {
                 NSCursor.hide()
                 cursorHidden = true
