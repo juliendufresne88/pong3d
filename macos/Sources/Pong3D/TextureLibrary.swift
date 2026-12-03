@@ -64,8 +64,15 @@ enum TextureLibrary {
         loader = MTKTextureLoader(device: dev)
         let roots = AppPaths.assetDirs("textures-cc0")
         root = roots.first { FileManager.default.fileExists(atPath: $0 + "/index.json") } ?? roots.last!
+        // Le paquet prime : Contents/Resources/hdri-cc0 avant le dépôt ou le dossier maison.
+        var hdriCandidates: [String] = []
+        if let bundled = Bundle.main.resourceURL?.appendingPathComponent("hdri-cc0").path {
+            hdriCandidates.append(bundled)
+        }
         let sibling = URL(fileURLWithPath: root).deletingLastPathComponent().appendingPathComponent("hdri-cc0").path
-        let hdriCandidates = [sibling] + AppPaths.assetDirs("hdri-cc0")
+        for c in [sibling] + AppPaths.assetDirs("hdri-cc0") where !hdriCandidates.contains(c) {
+            hdriCandidates.append(c)
+        }
         hdriRoot = hdriCandidates.first { FileManager.default.fileExists(atPath: $0 + "/index.json") } ?? sibling
         setAnisotropy(8)
         flat = (solid(dev, 0xFF9A9A9A), solid(dev, 0xFFFF8080), solid(dev, 0xFFB0B0B0), solid(dev, 0xFFFFFFFF), solid(dev, 0xFF000000))

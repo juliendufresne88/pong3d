@@ -293,10 +293,9 @@ final class SectionCielEspace: PongSection {
     private var nuits: MTLTexture?
 
     func setup(_ k: SectionKit) -> Bool {
-        let opts = MTLCompileOptions()
         let lib: MTLLibrary
         do {
-            lib = try k.device.makeLibrary(source: cielSrc, options: opts)
+            lib = try MetalPack.library(device: k.device, source: cielSrc, needs: ["cielVS", "cielPS"], options: MTLCompileOptions())
         } catch {
             fputs("Section A5-ciel-espace : nuanceurs : \(error)\n", stderr)
             return false

@@ -194,10 +194,9 @@ final class SectionEtoiles: PongSection {
     private var frameBuf: MTLBuffer? { frameRing?.current }
 
     func setup(_ k: SectionKit) -> Bool {
-        let opts = MTLCompileOptions()
         let lib: MTLLibrary
         do {
-            lib = try k.device.makeLibrary(source: etoilesSrc, options: opts)
+            lib = try MetalPack.library(device: k.device, source: etoilesSrc, needs: ["etoilesVS", "etoilesPS"], options: MTLCompileOptions())
         } catch {
             fputs("Section 04-etoiles : nuanceurs : \(error)\n", stderr)
             return false

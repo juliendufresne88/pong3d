@@ -766,6 +766,8 @@ final class MetalRenderer {
     private var droppedFrames = 0
     private var memorylessDepth: MTLTexture?
     private var loggedDepthFallback = false
+    /// Instances GPU de la dernière image. Renseigné seulement si PONG3D_BENCH=1.
+    var lastInstanceCount = 0
     var sections: [PongSection] = []
     var sectionsReplace: Set<String> = []
     /// Sections coupées par la commande de capture `mute` (mesure du coût GPU de chacune).
@@ -2060,6 +2062,15 @@ final class MetalRenderer {
                 enc.setFragmentTexture(atlas.texture, index: 0)
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: n2)
             }
+        }
+
+        if BenchTelemetry.enabled {
+            var extra = 0
+            for sec in sections {
+                if let ville = sec as? SectionVille { extra += ville.benchExtraInstances }
+            }
+            if fireworks.active { extra += fireworks.count }
+            lastInstanceCount = all.count + extra
         }
 
         enc.endEncoding()

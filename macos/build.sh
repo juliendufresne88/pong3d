@@ -3,28 +3,213 @@
 # Prérequis : Xcode Command Line Tools (swiftc + Metal).
 # v2 : l'ancienne application n'est jamais effacée ; elle est déplacée dans
 # macos/.previous-builds/ (une copie déjà ouverte continue de tourner).
+#
+# Le paquet emporte textures PBR, hdri-cc0, planète, textes, intro, icône
+# et polices. Si `xcrun metal` est là, les nuanceurs deviennent default.metallib.
+# reject_kraken bloque le build si le terme interdit est dans le code ou les textes.
+# La signature ad hoc est ensuite contrôlée par codesign --verify --deep --strict.
 set -euo pipefail
-cd "$(dirname "$0")/.."
-swift build -c release --product Pong3D
-APP="macos/Pong 3D.app"
-if [ -e "$APP" ]; then
-    mkdir -p macos/.previous-builds
-    mv "$APP" "macos/.previous-builds/Pong 3D-$(date +%Y%m%d-%H%M%S).app"
-fi
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/fonts"
-cp .build/release/Pong3D "$APP/Contents/MacOS/Pong-3D"
-cp macos/Info.plist "$APP/Contents/Info.plist"
-# Polices OFL (Audiowide, Exo 2) et leurs licences.
-cp assets/fonts/*.ttf assets/fonts/OFL-*.txt "$APP/Contents/Resources/fonts/"
-# Ressources chargées au runtime (Bundle.main.resourceURL) : matériaux CC0, HDRI, planète, histoires.
-for d in textures-cc0 hdri-cc0 planete text; do
-    if [ -d "assets/$d" ]; then
-        rm -rf "$APP/Contents/Resources/$d"
-        cp -R "assets/$d" "$APP/Contents/Resources/$d"
-    else
-        echo "Avertissement : assets/$d introuvable, le jeu utilisera ses replis procéduraux." >&2
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Échoue si le terme interdit apparaît dans le code ou les textes (pas les binaires).
+# macos/build.sh est ignoré : le nom de cette fonction contient le terme.
+reject_kraken() {
+    local needle hits names
+    needle=$(printf '%s%s' 'kra' 'ken')
+    if [ "$#" -eq 0 ]; then
+        set -- .
     fi
-done
-chmod +x "$APP/Contents/MacOS/Pong-3D"
-echo "Application prête : $APP"
-echo "Lancement : open \"$APP\""
+    hits=$(grep -rInI -F -i \
+        --exclude-dir='.git' --exclude-dir='.build' --exclude-dir='build' \
+        --exclude-dir='.previous-builds' \
+        --include='*.swift' --include='*.c' --include='*.h' --include='*.m' --include='*.mm' \
+        --include='*.cpp' --include='*.hpp' --include='*.metal' \
+        --include='*.txt' --include='*.md' --include='*.json' --include='*.plist' \
+        --include='*.py' --include='*.sh' --include='CMakeLists.txt' \
+        -e "$needle" "$@" | grep -v -e '/macos/build.sh:' -e '^macos/build.sh:' || true)
+    if [ -n "$hits" ]; then
+        printf 'reject_kraken : terme interdit dans le code ou les textes\n%s\n' "$hits" >&2
+        exit 1
+    fi
+    names=$(find "$@" \( -path '*/.git' -o -path '*/.build' -o -path '*/.previous-builds' -o -path '*/build' \) -prune -o -iname "*${needle}*" -print 2>/dev/null || true)
+    if [ -n "$names" ]; then
+        printf 'reject_kraken : terme interdit dans un nom de fichier\n%s\n' "$names" >&2
+        exit 1
+    fi
+}
+
+copy_tree() {
+    local src="$1" dst="$2"
+    if [ ! -d "$src" ]; then
+        printf 'ressource manquante : %s\n' "$src" >&2
+        exit 1
+    fi
+    mkdir -p "$dst"
+    cp -R "$src"/. "$dst"/
+}
+
+package_resources() {
+    local app="$1"
+    local res="$app/Contents/Resources"
+    local name
+    copy_tree "$ROOT/assets/fonts" "$res/fonts"
+    copy_tree "$ROOT/assets/textures-cc0" "$res/textures-cc0"
+    copy_tree "$ROOT/assets/hdri-cc0" "$res/hdri-cc0"
+    copy_tree "$ROOT/assets/planete" "$res/planete"
+    copy_tree "$ROOT/assets/text" "$res/text"
+    if [ ! -f "$ROOT/assets/icon/AppIcon.icns" ]; then
+        printf 'ressource manquante : assets/icon/AppIcon.icns\n' >&2
+        exit 1
+    fi
+    cp "$ROOT/assets/icon/AppIcon.icns" "$res/AppIcon.icns"
+    if [ -f "$ROOT/assets/LICENCES-textures.txt" ]; then
+        cp "$ROOT/assets/LICENCES-textures.txt" "$res/LICENCES-textures.txt"
+    fi
+    if [ -d "$ROOT/contrib/alpha-1.0/A5-ciel-espace-x2/textures" ]; then
+        copy_tree "$ROOT/contrib/alpha-1.0/A5-ciel-espace-x2/textures" "$res/A5-ciel-espace"
+    fi
+    # Cartouche d'intro : les quatre HDRI, aussi sous Resources/intro.
+    mkdir -p "$res/intro"
+    for name in hdri-lutte hdri-cirque hdri-stade hdri-orlando; do
+        copy_tree "$ROOT/assets/hdri-cc0/$name" "$res/intro/$name"
+    done
+    cp "$ROOT/assets/hdri-cc0/index.json" "$res/intro/index.json"
+    local required=(
+        "$res/fonts/Audiowide-Regular.ttf"
+        "$res/fonts/Exo2.ttf"
+        "$res/textures-cc0/index.json"
+        "$res/textures-cc0/aliases.txt"
+        "$res/hdri-cc0/index.json"
+        "$res/hdri-cc0/hdri-stade/latlong.jpg"
+        "$res/hdri-cc0/hdri-cirque/latlong.jpg"
+        "$res/hdri-cc0/hdri-lutte/latlong.jpg"
+        "$res/hdri-cc0/hdri-orlando/latlong.jpg"
+        "$res/planete/terre-3840.jpg"
+        "$res/planete/terre-2048.jpg"
+        "$res/planete/lumieres-nuit-2048.jpg"
+        "$res/text/stories.json"
+        "$res/text/briefing_fr.txt"
+        "$res/intro/hdri-stade/latlong.jpg"
+        "$res/intro/hdri-cirque/latlong.jpg"
+        "$res/intro/hdri-lutte/latlong.jpg"
+        "$res/intro/hdri-orlando/latlong.jpg"
+        "$res/intro/index.json"
+        "$res/AppIcon.icns"
+    )
+    local f
+    for f in "${required[@]}"; do
+        if [ ! -f "$f" ]; then
+            printf 'paquet incomplet : %s\n' "$f" >&2
+            exit 1
+        fi
+    done
+    reject_kraken "$res/text" "$res/hdri-cc0" "$res/intro" "$res/textures-cc0" "$res/planete" "$res/fonts"
+}
+
+extract_metal_sources() {
+    local out="$1"
+    python3 - "$ROOT" "$out" <<'PY'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1]) / "macos" / "Sources" / "Pong3D"
+out = pathlib.Path(sys.argv[2])
+out.mkdir(parents=True, exist_ok=True)
+n = 0
+for p in sorted(root.glob("*.swift")):
+    text = p.read_text(encoding="utf-8")
+    start = 0
+    while True:
+        a = text.find('"""', start)
+        if a < 0:
+            break
+        b = text.find('"""', a + 3)
+        if b < 0:
+            break
+        body = text[a + 3:b]
+        start = b + 3
+        if "#include <metal_stdlib>" not in body:
+            continue
+        if "\\(" in body:
+            sys.exit(f"interpolation Swift dans {p.name}")
+        lines = body.split("\n")
+        if lines and lines[0] == "":
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "":
+            lines = lines[:-1]
+        indents = [len(ln) - len(ln.lstrip(" ")) for ln in lines if ln.strip()]
+        cut = min(indents) if indents else 0
+        ded = "\n".join((ln[cut:] if ln.startswith(" " * cut) else ln) for ln in lines) + "\n"
+        (out / f"{p.stem}-{n:02d}.metal").write_text(ded, encoding="utf-8")
+        n += 1
+if n == 0:
+    sys.exit("aucun nuanceur Metal extrait")
+print(f"nuanceurs extraits : {n}")
+PY
+}
+
+compile_metallib() {
+    local res="$1"
+    if ! command -v xcrun >/dev/null 2>&1 || ! xcrun --find metal >/dev/null 2>&1; then
+        echo "xcrun metal absent : default.metallib non produit (nuanceurs compilés au lancement)"
+        return 0
+    fi
+    local tmp
+    tmp="$(mktemp -d)"
+    extract_metal_sources "$tmp"
+    local f airs=()
+    shopt -s nullglob
+    local files=("$tmp"/*.metal)
+    shopt -u nullglob
+    if [ "${#files[@]}" -eq 0 ]; then
+        printf 'compilation .metallib : aucun .metal\n' >&2
+        exit 1
+    fi
+    for f in "${files[@]}"; do
+        xcrun metal -c "$f" -o "${f%.metal}.air"
+        airs+=("${f%.metal}.air")
+    done
+    xcrun metallib "${airs[@]}" -o "$res/default.metallib"
+    rm -rf "$tmp"
+    if [ ! -f "$res/default.metallib" ]; then
+        printf 'compilation .metallib échouée\n' >&2
+        exit 1
+    fi
+    echo "default.metallib prêt ($(wc -c < "$res/default.metallib") octets)"
+}
+
+sign_and_verify() {
+    local app="$1"
+    if ! command -v codesign >/dev/null 2>&1; then
+        printf 'codesign introuvable : codesign --verify --deep --strict impossible\n' >&2
+        exit 1
+    fi
+    xattr -cr "$app"
+    codesign --force --deep --sign - --identifier ca.crackheads.pong3d "$app"
+    codesign --verify --deep --strict "$app"
+    echo "codesign --verify --deep --strict : OK"
+}
+
+main() {
+    cd "$ROOT"
+    reject_kraken
+    swift build -c release --product Pong3D
+    local app="$ROOT/macos/Pong 3D.app"
+    if [ -e "$app" ]; then
+        mkdir -p "$ROOT/macos/.previous-builds"
+        mv "$app" "$ROOT/macos/.previous-builds/Pong 3D-$(date +%Y%m%d-%H%M%S).app"
+    fi
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    cp "$ROOT/.build/release/Pong3D" "$app/Contents/MacOS/Pong-3D"
+    cp "$ROOT/macos/Info.plist" "$app/Contents/Info.plist"
+    chmod +x "$app/Contents/MacOS/Pong-3D"
+    package_resources "$app"
+    compile_metallib "$app/Contents/Resources"
+    sign_and_verify "$app"
+    echo "Application prête : $app"
+    echo "Lancement : open \"$app\""
+    echo "Banc : PONG3D_BENCH=1 \"$app/Contents/MacOS/Pong-3D\"  (JSONL sur stdout ; PONG3D_BENCH_OUT=chemin en plus)"
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    main "$@"
+fi
