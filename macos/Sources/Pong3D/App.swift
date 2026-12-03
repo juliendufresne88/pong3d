@@ -130,6 +130,7 @@ final class GameView: MTKView {
     var padObservers: [NSObjectProtocol] = []
     /* Plein écran : seulement l'option utilisateur. Curseur caché seulement en jeu. */
     var cursorHidden = false
+    var wasPaused = false
     var fsBusy = false
     var fsUserExit = false
     weak var hostWindow: NSWindow?
@@ -897,7 +898,9 @@ final class GameView: MTKView {
         }
         let inMenu = bv.phase == PG_PHASE_TITLE
         let paused = bv.phase == PG_PHASE_PAUSE
-        if krackheadCursorPlay(playing) || krackheadCursorHidden(duringBlack) {
+        let resumed = playing && wasPaused
+        wasPaused = paused
+        if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) {
             if !cursorHidden {
                 NSCursor.hide()
                 cursorHidden = true
