@@ -616,6 +616,8 @@ final class MetalRenderer {
     let uiVerts: MTLBuffer
     private let atlas: FontAtlas
     let cap = 16384
+    /// Instances GPU de la dernière image. Renseigné seulement si PONG3D_BENCH=1.
+    var lastInstanceCount = 0
     var sections: [PongSection] = []
     var sectionsReplace: Set<String> = []
     var sectionCtx: SectionContext?
@@ -675,7 +677,9 @@ final class MetalRenderer {
         self.queue = queue
         let lib: MTLLibrary
         do {
-            lib = try device.makeLibrary(source: shaderSrc, options: MTLCompileOptions())
+            lib = try MetalPack.library(device: device, source: shaderSrc,
+                                        needs: ["meshVS", "litPS", "glowPS", "bgVS", "bgPS", "uiVS", "uiPS", "introSkyPS", "pbrPS"],
+                                        options: MTLCompileOptions())
         } catch {
             fputs("Nuanceurs Metal : \(error)\n", stderr)
             return nil
@@ -1842,6 +1846,15 @@ final class MetalRenderer {
                 enc.setFragmentTexture(atlas.texture, index: 0)
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: n2)
             }
+        }
+
+        if BenchTelemetry.enabled {
+            var extra = 0
+            for sec in sections {
+                if let ville = sec as? SectionVille { extra += ville.benchExtraInstances }
+            }
+            if fireworks.active { extra += fireworks.count }
+            lastInstanceCount = all.count + extra
         }
 
         enc.endEncoding()

@@ -91,7 +91,7 @@ final class FireworksShow {
     func setup(device: MTLDevice) {
         guard pipe == nil else { return }
         do {
-            let lib = try device.makeLibrary(source: fwShader, options: MTLCompileOptions())
+            let lib = try MetalPack.library(device: device, source: fwShader, needs: ["fwVS", "fwPS"], options: MTLCompileOptions())
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = lib.makeFunction(name: "fwVS")
             d.fragmentFunction = lib.makeFunction(name: "fwPS")

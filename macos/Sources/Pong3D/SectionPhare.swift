@@ -336,7 +336,9 @@ final class SectionPhare: PongSection {
     func setup(_ k: SectionKit) -> Bool {
         let lib: MTLLibrary
         do {
-            lib = try k.device.makeLibrary(source: phareShaderSrc, options: MTLCompileOptions())
+            lib = try MetalPack.library(device: k.device, source: phareShaderSrc,
+                                        needs: ["phareBeamVS", "phareBeamPS", "phareBloomVS", "phareBloomPS"],
+                                        options: MTLCompileOptions())
         } catch {
             fputs("Section 06-phare : nuanceurs Metal refusés : \(error)\n", stderr)
             return false

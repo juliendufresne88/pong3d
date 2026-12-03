@@ -615,9 +615,9 @@ final class GameView: MTKView {
     func frame() {
         guard game != nil, renderer != nil, audio != nil else { return }
         let now = CACurrentMediaTime()
-        var dt = Float(now - lastTime)
+        let frameSeconds = max(0, now - lastTime)
+        var dt = Float(frameSeconds)
         lastTime = now
-        if dt < 0 { dt = 0 }
         if dt > 0.05 { dt = 0.05 }
         renderer.tournament = tourCtl
         let quitOwns = pumpQuit() || pumpTour() || renderer.planet.active
@@ -712,6 +712,21 @@ final class GameView: MTKView {
         }
         pollDebugCommands(now: now)
         renderer.draw(view: self, game: game, fx: fx)
+        if BenchTelemetry.enabled {
+            var detail = 2
+            for section in renderer.sections {
+                if let ville = section as? SectionVille { detail = ville.detail }
+            }
+            BenchTelemetry.record(
+                frameSeconds: frameSeconds,
+                phase: bv.phase,
+                instances: renderer.lastInstanceCount,
+                detail: detail,
+                particles: renderer.particlesOn,
+                trail: renderer.trailOn,
+                gpuBytes: renderer.device.currentAllocatedSize,
+                now: now)
+        }
         syncPlayPresentation()
         if now - lastSave > 1.0 {
             lastSave = now

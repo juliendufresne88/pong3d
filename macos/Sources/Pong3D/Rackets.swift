@@ -521,7 +521,7 @@ final class RacketKit {
         ibuf = ib
 
         let lib: MTLLibrary
-        do { lib = try device.makeLibrary(source: racketShaderSrc, options: nil) } catch {
+        do { lib = try MetalPack.library(device: device, source: racketShaderSrc, needs: ["racketVS", "racketPS"], options: nil) } catch {
             fputs("Shader raquettes : \(error)\n", stderr)
             return nil
         }

@@ -559,7 +559,7 @@ enum VilleTowerPass {
     """
 
     static func makePipeline(device: MTLDevice, color: MTLPixelFormat, depth: MTLPixelFormat) throws -> MTLRenderPipelineState {
-        let lib = try device.makeLibrary(source: shaderSrc, options: MTLCompileOptions())
+        let lib = try MetalPack.library(device: device, source: shaderSrc, needs: ["villeTowerVS", "villeTowerPS"], options: MTLCompileOptions())
         guard let vs = lib.makeFunction(name: "villeTowerVS"), let fs = lib.makeFunction(name: "villeTowerPS") else {
             throw NSError(domain: "Ville", code: 1, userInfo: [NSLocalizedDescriptionKey: "fonction Metal manquante"])
         }
@@ -587,6 +587,8 @@ final class SectionVille: PongSection {
 
     /// 0 bas, 1 normal, 2 haut (par défaut).
     var detail = 2
+    /// Tours dessinées hors du lot commun (0 si elles y sont déjà).
+    var benchExtraInstances: Int { pipeline != nil ? towerCount : 0 }
     private var gen: VilleGen?
     private var genKey: (UInt32, Int, SIMD3<Float>, SIMD3<Float>)?
     private var staticInst: [GPUInstance] = []
