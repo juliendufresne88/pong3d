@@ -123,6 +123,7 @@ final class GameView: MTKView {
     var mouseInside = false
     var pendingClick = false
     var duringBlack = false
+    var fadeStart: Double = 0
     /* Captures / tests : actions injectées une par une (une image sur deux, pour de vrais fronts). */
     var debugQueue: [UInt32] = []
     var debugGap = false
@@ -902,7 +903,13 @@ final class GameView: MTKView {
         wasPaused = paused
         let onMatch = bv.phase == PG_PHASE_OVER && (bv.series <= 1 || bv.series_over != 0)
         let onCredits = onMatch
-        if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) || krackheadCursorMatch(match: onMatch, card: duringBlack) || krackheadCursorCredits(onCredits) {
+        if onMatch {
+            if fadeStart == 0 { fadeStart = CACurrentMediaTime() }
+        } else {
+            fadeStart = 0
+        }
+        let black = onMatch ? krackheadFadeBlack(Float(CACurrentMediaTime() - fadeStart)) : Float(0)
+        if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) || krackheadCursorMatch(match: onMatch, card: duringBlack) || krackheadCursorCredits(onCredits) || krackheadCursorFade(black) {
             if !cursorHidden {
                 NSCursor.hide()
                 cursorHidden = true
