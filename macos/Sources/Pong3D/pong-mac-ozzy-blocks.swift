@@ -99,10 +99,12 @@ enum OzzyBlocks {
             return float4(base * (0.4 + ndl) + sheen * 0.25, 1.0);
         }
         if (kind > 0.5) {
+            float3 v = safeN(u.camera.xyz - i.world);
             float grain = frac(sin(dot(i.world.xy, float2(19.7, 47.3))) * 12543.2);
             float crease = smoothstep(0.02, 0.0, abs(fract(i.world.y * 8.0) - 0.5) - 0.42);
             float3 leather = base * (0.75 + 0.25 * grain) * (0.45 + 0.7 * ndl);
             leather += float3(0.15, 0.10, 0.06) * crease;
+            leather += krackheadRimLeather(n, v);
             return float4(leather, 1.0);
         }
         return float4(base * (0.4 + 0.8 * ndl), 1.0);

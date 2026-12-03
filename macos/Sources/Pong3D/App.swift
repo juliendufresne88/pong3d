@@ -101,6 +101,7 @@ final class GameView: MTKView {
     var audio: SpeakerAudio!
     let contact = KrackheadContactFrame(space: KrackheadCrowdSpace())
     let dust = KrackheadDustHiss()
+    let room = KrackheadRoomTone()
     var lastTime = CACurrentMediaTime()
     var fpsFrames = 0
     var fpsT0: Double = 0
@@ -135,6 +136,7 @@ final class GameView: MTKView {
         audio = SpeakerAudio(game: game)
         contact.start()
         dust.start()
+        room.start()
         lastTime = CACurrentMediaTime()
         /* Manettes : Bluetooth ou USB, branchées avant ou pendant la partie. */
         let nc = NotificationCenter.default
