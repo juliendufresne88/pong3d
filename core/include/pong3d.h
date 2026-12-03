@@ -445,6 +445,19 @@ void pg_audio_ui(PgGame *g, int kind);
 
 const char *pg_build_id(void);
 
+/* Ozzy, l'arbitre (option PG_OPT_CAMEO_OZZY) : il met chaque balle en jeu, premier service compris.
+ * Pendant le délai de service, la balle visible est celle qu'il lance : elle part de sa main
+ * et se pose exactement sur la balle de service avant le GO (la vraie balle reste immobile). */
+typedef struct PgOzzy {
+    float pos[3];   /* pieds, au bord du filet ; décalé hors de l'axe en caméra de côté */
+    float face[2];  /* direction (x, z) normalisée vers le centre de la table */
+    float raise;    /* 0 bras baissé … 1 bras levé */
+    float toss[3];  /* position de la balle lancée (valide si tossing) */
+    int tossing;    /* 1 : dessiner la balle en toss[] à la place de la vraie */
+} PgOzzy;
+/* 0 si Ozzy est désactivé (out mis à zéro). */
+int pg_ozzy_state(const PgGame *g, PgOzzy *out);
+
 /* Crochets de test. Les clients n'ont pas à s'en servir. */
 void pg_debug_begin_play(PgGame *g);
 /* Arme le compte à rebours de service (comme après un point). Crochet de test. */

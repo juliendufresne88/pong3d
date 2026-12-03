@@ -695,6 +695,7 @@ final class MetalRenderer {
     let uiCap = 60000
 
     private var particles: [Particle] = []
+    private var ozzySmokeAcc: Float = 0
     private var trail: [SIMD3<Float>] = []
     private var rng: UInt32 = 0x1234567
     var particlesOn = true
@@ -929,6 +930,16 @@ final class MetalRenderer {
             emit(at: p, color: hot, count: Int(3 + 5 * pw), speed: 3.0 * pw, life: 0.36, size: 0.09, kind: 2, up: 1.15)
         }
         emit(at: p, color: color, count: Int(2 + 4 * pw), speed: 3.8, life: 0.55, size: 0.10, kind: 3, up: 0.25)
+    }
+
+    /// Fumée d'Ozzy : vraies volutes (particules de fumée) qui montent et se dissipent, ~5 bouffées par seconde.
+    private func ozzySmoke(_ oz: PgOzzy, dt: Float) {
+        ozzySmokeAcc += max(0, min(dt, 0.1)) * 5
+        guard ozzySmokeAcc >= 1 else { return }
+        ozzySmokeAcc -= 1
+        let f = SIMD3<Float>(oz.face.0, 0, oz.face.1), side = SIMD3<Float>(oz.face.1, 0, -oz.face.0)
+        let mouth = SIMD3<Float>(oz.pos.0, oz.pos.1 + 1.33, oz.pos.2) + f * 0.2 + side * 0.08
+        emit(at: mouth, color: SIMD3<Float>(0.82, 0.82, 0.86), count: 1, speed: 0.22, life: 1.8, size: 0.07, kind: 1, up: 0.8)
     }
 
     private func emit(at p: SIMD3<Float>, color: SIMD3<Float>, count: Int, speed: Float, life: Float, size: Float, kind: Int, up: Float) {
@@ -1434,9 +1445,18 @@ final class MetalRenderer {
         let vdt = min(max(fx.dt, 0), 0.1)
         for i in 0..<2 { stringFlex[i].1 += vdt }
         ceilFlash = max(0, ceilFlash - vdt * 1.7)
-        let ball = SIMD3<Float>(bv.ball.0, bv.ball.1, bv.ball.2)
+        var ball = SIMD3<Float>(bv.ball.0, bv.ball.1, bv.ball.2)
+        /* Délai de service avec Ozzy : la balle visible est celle qu'il lance, posée sur la vraie avant le GO. */
+        var ozzy = PgOzzy()
+        let ozzyOn = pg_ozzy_state(game, &ozzy) != 0
+        if ozzyOn && ozzy.tossing != 0 { ball = SIMD3<Float>(ozzy.toss.0, ozzy.toss.1, ozzy.toss.2) }
+        if ozzyOn && pg_opt_get(game, Int32(PG_OPT_OZZY_SMOKE)) != 0 && bv.phase != PG_PHASE_INTRO {
+            ozzySmoke(ozzy, dt: fx.dt)
+        }
         let playing = bv.phase == PG_PHASE_PLAY || bv.phase == PG_PHASE_PAUSE
-        if bv.phase == PG_PHASE_PLAY && trailOn {
+        if ozzy.tossing != 0 {
+            trail.removeAll()
+        } else if bv.phase == PG_PHASE_PLAY && trailOn {
             if let last = trail.first, simd_distance(last, ball) > 4 { trail.removeAll() }
             trail.insert(ball, at: 0)
             if trail.count > profile.trailSegments { trail.removeLast(trail.count - profile.trailSegments) }

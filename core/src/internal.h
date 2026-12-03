@@ -147,6 +147,8 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b);
 /* Franchissements du délai de service : 1500 ms, 1000 ms, et 0 (GO). */
 void pg_audio_serve_tick(PgGame *g, int prev_ms, int new_ms);
 void pg_settings_init(PgGame *g);
+/* Balle au centre, immobile, compte à rebours armé (« 3 »). */
+void pg_phys_arm_serve(PgGame *g, int toward_side);
 void pg_series_game_over(PgGame *g, int winner);
 void pg_rally_point(PgGame *g);
 void pg_menu_to_main(PgGame *g);

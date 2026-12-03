@@ -124,6 +124,12 @@ static void pg_mus(PgGame *g, int wave, int env, float f0, float f1, float dur, 
     pg_voice_set(pg_pick(g->mvoice, PG_MVOICES), wave, env, f0, f1, dur, gain, pan, attack);
 }
 
+/* Sifflet d'arbitre (Ozzy) : deux sinus proches qui battent (roulement de la bille), côté filet à droite. */
+static void pg_ozzy_whistle(PgGame *g, float dur) {
+    pg_voice_set(pg_pick(g->voice, PG_VOICES), PG_WAVE_SINE, PG_ENV_PAD, 2950.0f, 2900.0f, dur, 0.10f, 0.35f, 0.004f);
+    pg_voice_set(pg_pick(g->voice, PG_VOICES), PG_WAVE_SINE, PG_ENV_PAD, 3010.0f, 2965.0f, dur, 0.08f, 0.35f, 0.004f);
+}
+
 void pg_audio_trigger(PgGame *g, int type, int a, int b) {
     (void)b;
     if (!g) return;
@@ -144,6 +150,7 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
         pg_voice_start(g, PG_WAVE_SAW, 330.0f, 80.0f, 0.90f, 0.20f, 0.0f);
         pg_voice_start(g, PG_WAVE_SQUARE, 165.0f, 55.0f, 0.90f, 0.10f, 0.0f);
         g->crowd_cheer = 1.0f;
+        if (pg_opt_get(g, PG_OPT_CAMEO_OZZY)) pg_ozzy_whistle(g, 0.85f);
         break;
     default:
         break;
@@ -190,6 +197,7 @@ void pg_audio_serve_tick(PgGame *g, int prev_ms, int new_ms) {
     if (!g || prev_ms <= new_ms) return;
     if (new_ms <= 0) {
         pg_audio_ui(g, PG_AUD_SERVE_GO);
+        if (pg_opt_get(g, PG_OPT_CAMEO_OZZY)) pg_ozzy_whistle(g, 0.32f);
         return;
     }
     if (prev_ms > 1000 && new_ms <= 1000)

@@ -221,8 +221,10 @@ extension MetalRenderer {
         for (x, z) in [(-hx, -hz), (hx, -hz), (-hx, hz), (hx, hz)] as [(Float, Float)] {
             cubes.append(inst(trs(x, 0.5, z, 0.12, 1.0, 0.12), acc, 1, glow: 0.3, role: 2, env: 0.32))
         }
-        /* Chaise d'arbitre (côté filet) + tableau */
-        cubes.append(inst(trs(hx + 1.4, 1.4, 0, 0.7, 2.8, 0.7), wall * 0.6, 1, role: 2, env: 0.16))
+        /* Chaise d'arbitre (côté filet, suit Ozzy hors de l'axe en caméra de côté) + tableau */
+        var ozc = PgOzzy()
+        let chairZ: Float = pg_ozzy_state(game, &ozc) != 0 ? ozc.pos.2 : 0
+        cubes.append(inst(trs(hx + 1.4, 1.4, chairZ, 0.7, 2.8, 0.7), wall * 0.6, 1, role: 2, env: 0.16))
         glow.append(inst(trs(0, bv.court_ht + 1.6, 0, 3.2, 1.0, 0.12), acc, 0.7, glow: 0.8))
         /* Chatoiement du portail sur le bord droit ouvert */
         let pulse = 0.5 + 0.5 * sin(t * 2)
@@ -259,38 +261,39 @@ extension MetalRenderer {
             glow.append(inst(trs(x, y + 1.35 + bob, z, 0.35, 0.35, 0.35), SIMD3<Float>(0.9, 0.7, 0.4), 0.45, glow: 0.7))
             glow.append(inst(trs(x, y + 1.5 + bob, z, 0.4, 0.08, 0.4), SIMD3<Float>(0.85, 0.1, 0.1), 0.5, glow: 0.9)) /* bandana */
         }
-        if pg_opt_get(game, Int32(PG_OPT_CAMEO_OZZY)) != 0 {
-            let x: Float = bv.court_wid * 0.5 + 2.0
-            cubes.append(inst(trs(x, y + 0.7, z, 0.6, 0.85, 0.3), SIMD3<Float>(0.08, 0.08, 0.1), 1))
-            cubes.append(inst(trs(x, y + 1.4, z, 0.32, 0.35, 0.32), SIMD3<Float>(0.25, 0.2, 0.18), 1))
-            glow.append(inst(trs(x, y + 1.4, z + 0.18, 0.28, 0.08, 0.08), SIMD3<Float>(0.3, 0.15, 0.05), 0.6, glow: 0.4)) /* lunettes */
+        var oz = PgOzzy()
+        if pg_ozzy_state(game, &oz) != 0 {
+            /* Position, orientation et lancer viennent du cœur (pg_ozzy_state) : la balle lancée est la vraie balle,
+             * dessinée par le renderer à oz.toss pendant le délai de service. */
+            let x = oz.pos.0, y = oz.pos.1, z = oz.pos.2
+            let f = SIMD3<Float>(oz.face.0, 0, oz.face.1)
+            let side = SIMD3<Float>(oz.face.1, 0, -oz.face.0)
+            let yaw = atan2(oz.face.0, oz.face.1)
+            func at(_ fwd: Float, _ up: Float, _ lat: Float = 0) -> SIMD3<Float> {
+                SIMD3<Float>(x, y + up, z) + f * fwd + side * lat
+            }
+            cubes.append(inst(trs(x, y + 0.7, z, 0.6, 0.85, 0.3, ry: yaw), SIMD3<Float>(0.08, 0.08, 0.1), 1))
+            cubes.append(inst(trs(x, y + 1.4, z, 0.32, 0.35, 0.32, ry: yaw), SIMD3<Float>(0.25, 0.2, 0.18), 1))
+            let gl = at(0.18, 1.4)
+            glow.append(inst(trs(gl.x, gl.y, gl.z, 0.28, 0.08, 0.08, ry: yaw), SIMD3<Float>(0.3, 0.15, 0.05), 0.6, glow: 0.4)) /* lunettes */
             /* Croix + serpent */
-            glow.append(inst(trs(x, y + 0.95, z + 0.2, 0.08, 0.28, 0.04), SIMD3<Float>(0.8, 0.8, 0.85), 0.9, glow: 0.6))
-            let sway = sin(t * 1.2) * 0.15
-            glow.append(inst(trs(x + sway, y + 1.15, z + 0.22, 0.35, 0.08, 0.08), SIMD3<Float>(0.2, 0.45, 0.2), 0.8, glow: 0.3))
-            /* Bras et balle de lancer : visuel seulement, calé sur Service 3-2-1. */
-            let tossing = bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0
-            let u = tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0
-            let raise = tossing ? min(1, u / 0.38) : 0
-            let shoulder = SIMD3<Float>(x - 0.32, y + 1.05, z)
-            let dir = simd_normalize(SIMD3<Float>(-0.2 - 0.45 * raise, -0.62 + 1.45 * raise, 0.06))
+            let cr = at(0.2, 0.95)
+            glow.append(inst(trs(cr.x, cr.y, cr.z, 0.08, 0.28, 0.04, ry: yaw), SIMD3<Float>(0.8, 0.8, 0.85), 0.9, glow: 0.6))
+            let sn = at(0.22, 1.15, sin(t * 1.2) * 0.15)
+            glow.append(inst(trs(sn.x, sn.y, sn.z, 0.35, 0.08, 0.08, ry: yaw), SIMD3<Float>(0.2, 0.45, 0.2), 0.8, glow: 0.3))
+            /* Bras lanceur : de l'épaule droite à la main calculée par le cœur (même formule que pg_ozzy_state). */
+            let shoulder = at(0, 1.05, 0.30)
+            let hand = oz.tossing != 0 ? at(0.45, 1.05 + 0.62 * oz.raise, 0.30) : at(0.12, 0.45, 0.32)
+            let seg = hand - shoulder
             for s in 0..<4 {
-                let p = shoulder + dir * (0.1 + Float(s) * 0.15)
-                cubes.append(inst(trs(p.x, p.y, p.z, 0.08, 0.15, 0.08), SIMD3<Float>(0.22, 0.17, 0.15), 1))
+                let p = shoulder + seg * ((Float(s) + 0.5) / 4)
+                cubes.append(inst(trs(p.x, p.y, p.z, 0.08, 0.15, 0.08, ry: yaw), SIMD3<Float>(0.22, 0.17, 0.15), 1))
             }
-            if tossing {
-                let flight = min(1, max(0, (u - 0.2) / 0.72))
-                let hand = shoulder + dir * 0.72
-                let arc = SIMD3<Float>(-flight * 0.95, sin(flight * .pi) * 1.6, flight * 0.15)
-                let bp = hand + arc
-                let vis: Float = flight < 0.88 ? 1 : max(0, (1 - flight) / 0.12)
-                sph.append(inst(trs(bp.x, bp.y, bp.z, 0.18, 0.18, 0.18), SIMD3<Float>(0.75, 0.68, 0.55), vis, glow: 0.3))
-            }
-            if pg_opt_get(game, Int32(PG_OPT_OZZY_SMOKE)) != 0 {
+            if pg_opt_get(game, Int32(PG_OPT_OZZY_SMOKE)) != 0 && !particlesOn {
                 for k in 0..<5 {
                     let p = Float(k) * 0.15
-                    glow.append(inst(trs(x + 0.25, y + 1.35 + p + sin(t + p), z + 0.2, 0.1 + p * 0.1, 0.1, 0.1),
-                                     SIMD3<Float>(1, 1, 1), 0.25, glow: 0.5))
+                    let q = at(0.2, 1.35 + p + sin(t + p) * 0.2, 0.25)
+                    glow.append(inst(trs(q.x, q.y, q.z, 0.1 + p * 0.1, 0.1, 0.1), SIMD3<Float>(1, 1, 1), 0.25, glow: 0.5))
                 }
             }
         }
