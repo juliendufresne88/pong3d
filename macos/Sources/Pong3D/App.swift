@@ -133,6 +133,7 @@ final class GameView: MTKView {
     /* Plein écran : seulement l'option utilisateur. Curseur caché seulement en jeu. */
     var cursorHidden = false
     var wasPaused = false
+    var wasInMenu = false
     var fsBusy = false
     var fsUserExit = false
     weak var hostWindow: NSWindow?
@@ -900,6 +901,8 @@ final class GameView: MTKView {
         }
         let inMenu = bv.phase == PG_PHASE_TITLE
         let paused = bv.phase == PG_PHASE_PAUSE
+        let leavingMenu = krackheadCursorLeave(wasInMenu: wasInMenu, inMenu: inMenu)
+        wasInMenu = inMenu
         let resumed = playing && wasPaused
         wasPaused = paused
         let onMatch = bv.phase == PG_PHASE_OVER && (bv.series <= 1 || bv.series_over != 0)
@@ -913,7 +916,7 @@ final class GameView: MTKView {
         let heldBlack = krackheadHoldBlack(black, key: !held.isEmpty)
         let lifted = wasHeldBlack && !held.isEmpty
         wasHeldBlack = heldBlack
-        if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) || krackheadCursorMatch(match: onMatch, card: duringBlack) || krackheadCursorCredits(onCredits) || krackheadCursorFade(black) || krackheadCursorHold(heldBlack) || krackheadCursorMiss(lifted: lifted, inMenu: inMenu) {
+        if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) || krackheadCursorMatch(match: onMatch, card: duringBlack) || krackheadCursorCredits(onCredits) || krackheadCursorFade(black) || krackheadCursorHold(heldBlack) || krackheadCursorMiss(lifted: lifted, inMenu: inMenu) || leavingMenu || krackheadCursorPlayHold(hidden: cursorHidden, inMenu: inMenu, paused: paused) {
             if !cursorHidden {
                 NSCursor.hide()
                 cursorHidden = true
