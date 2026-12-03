@@ -735,7 +735,8 @@ final class GameView: MTKView {
                               fps, Double(dt) * 1000, cs.share_l, cs.base_l, cs.intensity, cs.popularity,
                               renderer.profile.level, preferredFramesPerSecond, sampleCount, renderer.profile.edr ? 1 : 0,
                               gpu.avg, gpu.max, Int(drawableSize.width), Int(drawableSize.height))
-            if let p = AppPaths.capturePath("fps.txt") { try? line.data(using: .utf8)?.write(to: URL(fileURLWithPath: p)) }
+            let full = line.dropLast() + " " + renderer.frameStats + (renderer.debugMuted.isEmpty ? "" : " muet=" + renderer.debugMuted.sorted().joined(separator: ",")) + "\n"
+            if let p = AppPaths.capturePath("fps.txt") { try? full.data(using: .utf8)?.write(to: URL(fileURLWithPath: p)) }
         }
         pollDebugCommands(now: now)
         syncGfx(now: now)
