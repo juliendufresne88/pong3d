@@ -135,6 +135,7 @@ final class GameView: MTKView {
     var wasPaused = false
     var wasInMenu = false
     var playFrame = 0
+    var labelPair = KrackheadLabelPair(number: "", mode: "")
     var fsBusy = false
     var fsUserExit = false
     weak var hostWindow: NSWindow?
@@ -920,6 +921,8 @@ final class GameView: MTKView {
         wasHeldBlack = heldBlack
         playFrame = krackheadFrameKey(lifted: lifted, frame: playFrame)
         playFrame = krackheadFrameOnlyMenu(backToMenu: backToMenu, frame: playFrame)
+        let seeded = krackheadLabelSeed(labelPair)
+        labelPair = krackheadLabelDrop(seeded, krackheadLabelHistory(back: seeded, forward: seeded))
         if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) || krackheadCursorMatch(match: onMatch, card: duringBlack) || krackheadCursorCredits(onCredits) || krackheadCursorFade(black) || krackheadCursorHold(heldBlack) || krackheadCursorMiss(lifted: lifted, inMenu: inMenu) || leavingMenu || krackheadCursorPlayHold(hidden: cursorHidden, inMenu: inMenu, paused: paused) {
             if !cursorHidden {
                 NSCursor.hide()
