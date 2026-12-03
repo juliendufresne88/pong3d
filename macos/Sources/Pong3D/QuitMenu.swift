@@ -4,7 +4,7 @@ import Metal
 import QuartzCore
 import simd
 
-// Section 1 (menu Échap « Êtes-vous sûr de vouloir quitter ? » + pongiste qui pleure)
+// Section 1 (menu Échap « Voulez-vous vraiment quitter ? » + pongiste qui pleure)
 // Section 7 (bordure de menu en relief : biseau, ombre portée, reflets)
 // + colle du cadre des sections (contexte commun).
 
@@ -145,8 +145,8 @@ extension MetalRenderer {
         let by = H * 0.04 + (1 - k) * 30 * u
         let fill = SIMD4<Float>(0.06, 0.07, 0.13, 0.88)
         bevelFrame(&top, bx, by, bw, bh, fill, SIMD4<Float>(accent, 1), 3 * u)
-        textC(&top, W * 0.5, by + 44 * u, 50 * u, "Êtes-vous sûr de vouloir quitter ?", SIMD4<Float>(1, 0.96, 0.88, 1), .title)
-        textC(&top, W * 0.5, by + 112 * u, 21 * u, quit.escBack ? "← → Choisir   ·   Entrée ou A Valider   ·   Échap Retour" : "Gauche / Droite : choisir   ·   Entrée ou A : valider   ·   Échap encore : quitter",
+        textC(&top, W * 0.5, by + 44 * u, 50 * u, "Voulez-vous vraiment quitter ?", SIMD4<Float>(1, 0.96, 0.88, 1), .title)
+        textC(&top, W * 0.5, by + 112 * u, 21 * u, quit.escBack ? "← → Choisir   ·   Entrée ou A Valider   ·   Échap Retour" : "← → Choisir · Entrée valider · Échap : quitter",
               SIMD4<Float>(0.72, 0.76, 0.86, 1))
         quit.rects.removeAll()
         let btW = 260 * u, btH = 84 * u, gap = 90 * u

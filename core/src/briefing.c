@@ -72,7 +72,7 @@ static const char *kRegles =
     "coup. C'est une aide, pas une promesse.\n"
     "• Ozzy est l'arbitre. Il a le dernier mot sur le point. Le reste, c'est vous, la "
     "table, et la balle.\n\n"
-    "On peut tout ça le régler dans les menus. Une fois la transition commencée, c'est "
+    "On peut tout régler dans les menus. Une fois la transition commencée, c'est "
     "le match qui parle.";
 
 static const char *pg_brief_static(int page) {

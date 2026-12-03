@@ -1558,7 +1558,7 @@ final class MetalRenderer {
             if fireworks.grand && te < fireworks.duration {
                 let a = min(1, te / 0.6) * min(1, (fireworks.duration - te) / 0.8)
                 glowTitle(&ui, W * 0.5, H * 0.165, 96 * u, "LA COUPE !", SIMD3<Float>(1, 0.8, 0.25), SIMD3<Float>(1, 1, 1), beat)
-                textC(&ui, W * 0.5, H * 0.165 + 104 * u, 28 * u, "Champion du Tournoi des nations", SIMD4<Float>(1, 0.95, 0.8, a))
+                textC(&ui, W * 0.5, H * 0.165 + 104 * u, 28 * u, "Champion du Tournoi des Nations", SIMD4<Float>(1, 0.95, 0.8, a))
             }
         }
         if let tc = tournament {
@@ -1712,11 +1712,11 @@ final class MetalRenderer {
         }
         let curKind = Int(pg_menu_kind(game, Int32(cur)))
         if bv.bind_capture >= 0 {
-            navHint(&ui, W: W, H: H, u: u, "Appuyez sur une touche (flèches permises) · Échap Annuler")
+            navHint(&ui, W: W, H: H, u: u, "Appuyez sur la touche · Échap : annuler")
         } else if page == Int(PG_PAGE_CONTROLS) && curKind == Int(PG_ITEM_BIND) {
-            navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée Modifier la touche · Échap Retour · Souris Survoler/Cliquer")
+            navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée : touche · Échap Retour")
         } else if page == Int(PG_PAGE_MAIN) {
-            navHint(&ui, W: W, H: H, u: u, "←→↑↓ Choisir · Entrée Valider · Échap Quitter · Souris Survoler/Cliquer")
+            navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée OK · Échap Quitter")
         } else {
             navHint(&ui, W: W, H: H, u: u, cstr(pg_ui(Int32(PG_UI_MENU_HINT))))
         }
@@ -1778,7 +1778,7 @@ extension MetalRenderer {
             textC(&ui, W * 0.5, y + 9 * u, 26 * u, cstr(pg_pause_label(Int32(i))), sel ? SIMD4<Float>(1, 1, 1, 1) : soft)
             menuRows.append((i, SIMD4<Float>(bx, y, bw, bh)))
         }
-        navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée Valider · Échap Reprendre · Souris Survoler/Cliquer")
+        navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée OK · Échap Reprendre")
     }
 
     /// Clé d'écran de menu (-1 hors menus) et profondeur (sens du glissement : vers l'avant / en arrière).
