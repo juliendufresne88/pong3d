@@ -2268,6 +2268,43 @@ static void nav_to(PgGame *g, int row) {
     CHECK(pg_menu_cursor(g) == row);
 }
 
+/* Graphismes : Léger / Moyen / Hard as Fuck, défaut Hard as Fuck, borné, sauvegardé, en tête de la page Options. */
+static void test_gfx_option(void) {
+    PgGame *g = new_game(91), *h = new_game(92);
+    char buf[8192];
+    int i, row = -1;
+    CHECK(PG_OPT_COUNT <= 32);
+    CHECK(pg_opt_default(PG_OPT_GFX) == PG_GFX_HARD && pg_opt_get(g, PG_OPT_GFX) == PG_GFX_HARD);
+    CHECK(pg_opt_get(NULL, PG_OPT_GFX) == PG_GFX_HARD);
+    CHECK(strcmp(pg_opt_name(PG_OPT_GFX), "Graphismes") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_GFX, PG_GFX_LIGHT), "Léger") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_GFX, PG_GFX_MEDIUM), "Moyen") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_GFX, PG_GFX_HARD), "Hard as Fuck") == 0);
+    CHECK(pg_opt_step(g, PG_OPT_GFX, 1) == PG_GFX_HARD);          /* plafond : pas de retour à Léger */
+    CHECK(pg_opt_step(g, PG_OPT_GFX, -1) == PG_GFX_MEDIUM);
+    CHECK(pg_opt_step(g, PG_OPT_GFX, -1) == PG_GFX_LIGHT);
+    CHECK(pg_opt_step(g, PG_OPT_GFX, -1) == PG_GFX_LIGHT);
+    CHECK(pg_opt_set(g, PG_OPT_GFX, 3) == 0 && pg_opt_set(g, PG_OPT_GFX, -1) == 0);
+    CHECK(pg_opt_get(g, PG_OPT_GFX) == PG_GFX_LIGHT);
+    CHECK(pg_opt_set(g, PG_OPT_GFX, PG_GFX_MEDIUM) == 1);
+    CHECK(pg_prefs_save(g, buf, (int)sizeof(buf)) > 0);
+    CHECK(pg_prefs_load(h, buf) > 0 && pg_opt_get(h, PG_OPT_GFX) == PG_GFX_MEDIUM);
+    to_title(h);
+    for (i = 0; i < pg_menu_count(h); i++)
+        if (pg_menu_kind(h, i) == PG_ITEM_PAGE && pg_menu_arg(h, i) == PG_PAGE_OPTIONS) row = i;
+    CHECK(row > 0);
+    nav_to(h, row);
+    press(h, PG_KEY_OK);
+    CHECK(pg_menu_page(h) == PG_PAGE_OPTIONS);
+    CHECK(pg_menu_kind(h, 0) == PG_ITEM_OPTION && pg_menu_arg(h, 0) == PG_OPT_GFX);
+    CHECK(strcmp(pg_menu_value(h, 0), "Moyen") == 0);
+    nav_to(h, 0);
+    press(h, PG_KEY_P1_RIGHT);
+    CHECK(pg_opt_get(h, PG_OPT_GFX) == PG_GFX_HARD);
+    pg_game_destroy(g);
+    pg_game_destroy(h);
+}
+
 static void test_v2_menu_pages(void) {
     PgGame *g = new_game(49);
     int p, i, found;
@@ -3596,6 +3633,7 @@ int main(void) {
     test_v2_side_camera();
     test_v2_bindings();
     test_v2_prefs();
+    test_gfx_option();
     test_v2_worlds();
     test_v2_menu_pages();
     test_menus_nav_20261130();
