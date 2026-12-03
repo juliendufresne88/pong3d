@@ -108,6 +108,7 @@ enum OzzyBlocks {
             float3 leather = base * (0.75 + 0.25 * grain) * (0.45 + 0.7 * ndl);
             leather += float3(0.15, 0.10, 0.06) * crease;
             leather += krackheadRimLeather(n, v);
+            leather += krackheadStitch(i.world.xy);
             return float4(leather, 1.0);
         }
         return float4(base * (0.4 + 0.8 * ndl), 1.0);
