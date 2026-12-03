@@ -316,6 +316,14 @@ static void pg_mus_step(PgGame *g, int sr) {
 
 /* ---------------------------------------------------------------- foule */
 
+void pg_audio_set_crowd_sides(PgGame *g, int host, int arena_l, int arena_r) {
+    if (!g) return;
+    g->crowd_sides = 1;
+    g->crowd_host = host;
+    g->crowd_al = arena_l;
+    g->crowd_ar = arena_r;
+}
+
 void pg_audio_set_crowd(PgGame *g, const PgCrowdOut *out) {
     if (!g) return;
     if (!out) {
@@ -330,38 +338,57 @@ void pg_audio_set_crowd(PgGame *g, const PgCrowdOut *out) {
     g->crowd_have = 1;
 }
 
+static void pg_crowd_fill_in(PgGame *g, PgCrowdIn *in) {
+    int cl, cr, n, series_n;
+    memset(in, 0, sizeof(*in));
+    if (!g) return;
+    cl = pg_char_id(g, PG_SIDE_LEFT);
+    cr = pg_char_id(g, PG_SIDE_RIGHT);
+    n = pg_char_count();
+    in->host_arena = pg_arena_current(g);
+    in->discipline = pg_crowd_discipline_for_model(pg_opt_get(g, PG_OPT_PADDLE_MODEL));
+    in->arena_l = (cl >= 0 && cl < n) ? pg_arena_for_char(cl) : -1;
+    in->arena_r = (cr >= 0 && cr < n) ? pg_arena_for_char(cr) : -1;
+    in->round = 0;
+    in->rounds = 1;
+    in->series_l = g->games_l;
+    in->series_r = g->games_r;
+    series_n = pg_opt_get(g, PG_OPT_SERIES);
+    in->wins_needed = (series_n > 1) ? (series_n + 1) / 2 : 0;
+    in->score_l = g->score_l;
+    in->score_r = g->score_r;
+}
+
 /* Intensité cible du lit, déjà multipliée par le volume d'effets et le plafond.
- * Hors jeu : 0. Pause et fin de manche : moitié, comme le visuel. */
+ * Hors jeu : 0. Pause et fin de manche : moitié, comme le visuel.
+ * Le camp local pèse 1,35× plus fort que l'adversaire (bruit et panoramique). */
 static void pg_crowd_level(PgGame *g, float sfx_gain, float *target, float *pan) {
-    float t = 0.0f, share = 0.5f;
-    int series_n;
+    float t = 0.0f, share = 0.5f, loud = 1.0f, panShare = 0.5f;
+    int host, al, ar;
+    PgCrowdIn in;
     const float kCrowdCeil = 0.08f;
+    pg_crowd_fill_in(g, &in);
     if (g->crowd_have) {
         t = g->crowd_ext.intensity;
         share = g->crowd_ext.share_l;
     } else {
-        PgCrowdIn in;
         PgCrowdOut out;
-        int cl = pg_char_id(g, PG_SIDE_LEFT);
-        int cr = pg_char_id(g, PG_SIDE_RIGHT);
-        int n = pg_char_count();
-        memset(&in, 0, sizeof(in));
-        in.host_arena = pg_arena_current(g);
-        in.discipline = pg_crowd_discipline_for_model(pg_opt_get(g, PG_OPT_PADDLE_MODEL));
-        in.arena_l = (cl >= 0 && cl < n) ? pg_arena_for_char(cl) : -1;
-        in.arena_r = (cr >= 0 && cr < n) ? pg_arena_for_char(cr) : -1;
-        in.round = 0;
-        in.rounds = 1;
-        in.series_l = g->games_l;
-        in.series_r = g->games_r;
-        series_n = pg_opt_get(g, PG_OPT_SERIES);
-        in.wins_needed = (series_n > 1) ? (series_n + 1) / 2 : 0;
-        in.score_l = g->score_l;
-        in.score_r = g->score_r;
         pg_crowd_compute(&in, &out);
         t = out.intensity;
         share = out.share_l;
     }
+    if (g->crowd_sides) {
+        host = g->crowd_host;
+        al = g->crowd_al;
+        ar = g->crowd_ar;
+    } else {
+        host = in.host_arena;
+        al = in.arena_l;
+        ar = in.arena_r;
+    }
+    pg_crowd_local_mix(host, al, ar, share, &loud, &panShare);
+    t *= loud;
+    share = panShare;
     if (g->phase == PG_PHASE_PAUSE || g->phase == PG_PHASE_OVER) t *= 0.5f;
     else if (g->phase != PG_PHASE_PLAY) t = 0.0f;
     if (sfx_gain <= 0.0f) {

@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+OUT="${TMPDIR:-/tmp}/test-foule-plafond"
+swiftc -O -o "$OUT" \
+  macos/test/test-foule-plafond-main.swift \
+  macos/Sources/Pong3D/InstanceBudget.swift \
+  macos/Sources/Pong3D/FouleCulture.swift
+"$OUT"

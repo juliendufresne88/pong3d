@@ -136,6 +136,8 @@ struct PgGame {
     float crowd_gain;   /* amplitude lissée */
     int crowd_have;     /* 1 : crowd_ext est fourni par le client */
     PgCrowdOut crowd_ext;
+    int crowd_sides;    /* 1 : crowd_host / crowd_al / crowd_ar fournis par le client */
+    int crowd_host, crowd_al, crowd_ar;
 };
 
 

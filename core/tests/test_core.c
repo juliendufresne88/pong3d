@@ -3041,6 +3041,28 @@ static void test_crowd_support(void) {
     CHECK(left > 2550 && left < 2890);
     /* Géographie des salles. */
     { float la, lo; CHECK(pg_arena_geo(18, &la, &lo)); NEAR(la, 46.81f, 0.01f); NEAR(lo, -71.21f, 0.01f); CHECK(!pg_arena_geo(27, &la, &lo)); }
+    /* Foule locale ×1,35 plus agitée et plus bruyante que l'adversaire. */
+    {
+        float loudHome, loudAway, panHome, panAway, panMid;
+        NEAR(pg_crowd_local_agitation(18, 18, 3, PG_SIDE_LEFT), PG_CROWD_LOCAL_AGITATION, 1e-6f);
+        NEAR(pg_crowd_local_agitation(18, 18, 3, PG_SIDE_RIGHT), 1.0f, 1e-6f);
+        NEAR(pg_crowd_local_agitation(18, 18, 18, PG_SIDE_LEFT), 1.0f, 1e-6f);
+        NEAR(pg_crowd_local_agitation(18, 3, 18, PG_SIDE_RIGHT), PG_CROWD_LOCAL_AGITATION, 1e-6f);
+        NEAR(pg_crowd_local_agitation(-1, -1, -1, 0), 1.0f, 1e-6f);
+        NEAR(pg_crowd_local_agitation(18, 18, 3, 2), 1.0f, 1e-6f);
+        pg_crowd_local_mix(18, 18, 3, 1.0f, &loudHome, &panHome);
+        pg_crowd_local_mix(18, 18, 3, 0.0f, &loudAway, &panAway);
+        NEAR(loudHome / loudAway, PG_CROWD_LOCAL_AGITATION, 1e-5f);
+        NEAR(panHome, 1.0f, 1e-5f);
+        NEAR(panAway, 0.0f, 1e-5f);
+        pg_crowd_local_mix(18, 18, 3, 0.5f, &loudHome, &panMid);
+        CHECK(panMid > 0.5f);
+        NEAR(loudHome, 0.5f * PG_CROWD_LOCAL_AGITATION + 0.5f, 1e-5f);
+        pg_crowd_local_mix(18, 18, 18, 0.4f, &loudHome, &panMid);
+        NEAR(loudHome, 1.0f, 1e-5f);
+        NEAR(panMid, 0.4f, 1e-5f);
+        pg_crowd_local_mix(18, 18, 3, 0.5f, NULL, NULL);
+    }
 }
 
 /* 1er déc. : entrée « Tournoi des nations » du menu, tournoi complet, pays hôte de la foule. */

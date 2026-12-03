@@ -667,6 +667,13 @@ void pg_crowd_compute(const PgCrowdIn *in, PgCrowdOut *out);
  * Sans appel, le cœur calcule lui-même (arènes des personnages, série, score). */
 void pg_audio_set_crowd(PgGame *g, const PgCrowdOut *out);
 int pg_crowd_fan_side(unsigned seed, int index, float base_l);
+/* La foule locale (affinité stricte avec la salle) est 1,35× plus agitée
+ * et plus bruyante que l'adversaire. Site neutre : 1 des deux côtés. */
+#define PG_CROWD_LOCAL_AGITATION 1.35f
+float pg_crowd_local_agitation(int host, int arena_l, int arena_r, int side);
+void pg_crowd_local_mix(int host, int arena_l, int arena_r, float share_l, float *loud, float *pan_share);
+/* Le client (tournoi compris) dit quel camp est à la maison pour le lit audio. */
+void pg_audio_set_crowd_sides(PgGame *g, int host, int arena_l, int arena_r);
 int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
 
 #ifdef __cplusplus
