@@ -1961,6 +1961,9 @@ final class MetalRenderer {
                 let word = krackheadPauseWord()
                 let at = krackheadPauseWordCenter(width: W, height: H)
                 textC(&ui, at.x, at.y, 64 * u, word, SIMD4<Float>(1, 1, 1, 1), .title)
+                let hint = krackheadPauseHint()
+                let hintAt = krackheadPauseHintCenter(width: W, height: H)
+                textC(&ui, hintAt.x, hintAt.y, 22 * u, hint, SIMD4<Float>(1, 1, 1, 1))
                 if krackheadPauseLabel(true) {
                     let gfxRow = Int(pg_opt_get(game, Int32(PG_OPT_GFX)))
                     let corner = krackheadHudCorner(width: W, height: H)
