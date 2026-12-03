@@ -372,6 +372,17 @@ void pg_ai_params(int level, int *react_ms, float *vmax, float *err, int *predic
 
 /* Musique procédurale (originale, synthétisée) et pulsation pour l'image. */
 float pg_audio_beat(PgGame *g);          /* 0..1, 1 au moment du temps fort */
+float pg_audio_bpm(const PgGame *g);     /* tempo du monde courant, 120 si g est nul */
+
+/* Photo du point, prise avant la remise à zéro de l'échange. */
+typedef struct PgPointSnap {
+    int rally;
+    float ball_speed;
+    int game_point;
+    int match_point;
+    int comeback;
+} PgPointSnap;
+void pg_point_snap(const PgGame *g, PgPointSnap *out);
 int pg_audio_music_on(const PgGame *g);
 
 /* ====================== Manette et souris (v2) ====================== */

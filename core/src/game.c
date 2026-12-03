@@ -3,6 +3,7 @@
  * raquette, balle, intro, physique ou menu ici au-delà du câblage. */
 #include "internal.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,6 +19,39 @@ uint32_t pg_rng(PgGame *g) {
 
 const char *pg_build_id(void) { return "pong-3d-v2"; }
 
+static void pg_capture_point(PgGame *g, int scorer, int score) {
+    int other, before, won, games;
+    float s0, s1, s2;
+    other = (scorer == PG_SIDE_LEFT) ? g->score_r : g->score_l;
+    before = score - 1;
+    if (before < 0) before = 0;
+    s0 = g->ball_vel[0];
+    s1 = g->ball_vel[1];
+    s2 = g->ball_vel[2];
+    g->pt_speed = sqrtf(s0 * s0 + s1 * s1 + s2 * s2);
+    g->pt_rally = g->rally;
+    won = pg_rules_is_win(g, score, other);
+    games = (scorer == PG_SIDE_LEFT) ? g->games_l : g->games_r;
+    g->pt_game = won;
+    g->pt_match = won && (games + 1 >= pg_series_needed(g));
+    g->pt_comeback = before < other;
+}
+
+void pg_point_snap(const PgGame *g, PgPointSnap *out) {
+    if (!out) return;
+    if (!g) {
+        out->rally = 0;
+        out->ball_speed = 0.0f;
+        out->game_point = out->match_point = out->comeback = 0;
+        return;
+    }
+    out->rally = g->pt_rally;
+    out->ball_speed = g->pt_speed;
+    out->game_point = g->pt_game;
+    out->match_point = g->pt_match;
+    out->comeback = g->pt_comeback;
+}
+
 void pg_emit_event(PgGame *g, int type, int a, int b) {
     if (!g) return;
     if (type == PG_EVT_HIT && (a == PG_SIDE_LEFT || a == PG_SIDE_RIGHT)) {
@@ -26,6 +60,9 @@ void pg_emit_event(PgGame *g, int type, int a, int b) {
         g->net_event_flags |= 1u << (a == PG_SIDE_RIGHT ? 1 : 0);
     }
     if (type == PG_EVT_SCORE) {
+        /* La longueur d'échange, la vitesse et les situations de point
+         * doivent être lues avant que pg_rally_point ne remette rally à 0. */
+        pg_capture_point(g, a, b);
         pg_rally_point(g);
         g->net_event_flags |= 4;
     }

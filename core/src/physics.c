@@ -306,6 +306,8 @@ void pg_physics_tick(PgGame *g, int dt_ms) {
             if (scorer == PG_SIDE_LEFT) score = ++g->score_l;
             else score = ++g->score_r;
             if (score > g->best) g->best = score;
+            /* La photo du point lit la vitesse encore en vol, pas le service suivant. */
+            pg_ball_set(g, pos, vel);
             pg_emit_event(g, PG_EVT_SCORE, scorer, score);
             if (pg_rules_is_win(g, score, scorer == PG_SIDE_LEFT ? g->score_r : g->score_l)) {
                 pg_emit_event(g, PG_EVT_GAMEOVER, scorer, score);

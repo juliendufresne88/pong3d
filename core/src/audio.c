@@ -130,11 +130,11 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
     switch (type) {
     case PG_EVT_HIT:
         if (a == PG_SIDE_LEFT)
-            pg_voice_start(g, PG_WAVE_SQUARE, 560.0f, 600.0f, 0.09f, 0.20f, -0.5f);
+            pg_voice_start(g, PG_WAVE_SQUARE, 560.0f, 600.0f, 0.09f, 0.45f, -0.5f);
         else if (a == PG_SIDE_RIGHT)
-            pg_voice_start(g, PG_WAVE_SQUARE, 640.0f, 680.0f, 0.09f, 0.20f, 0.5f);
+            pg_voice_start(g, PG_WAVE_SQUARE, 640.0f, 680.0f, 0.09f, 0.45f, 0.5f);
         else
-            pg_voice_start(g, PG_WAVE_TRI, 300.0f, 250.0f, 0.06f, 0.28f, 0.0f);
+            pg_voice_start(g, PG_WAVE_TRI, 300.0f, 250.0f, 0.06f, 0.45f, 0.0f);
         break;
     case PG_EVT_SCORE:
         pg_voice_start(g, PG_WAVE_TRI, 440.0f, 880.0f, 0.32f, 0.30f, a == PG_SIDE_LEFT ? -0.4f : 0.4f);
@@ -263,8 +263,13 @@ static int pg_world_cur(const PgGame *g) {
     return (w >= 0 && w < PG_WORLD_COUNT) ? w : 0;
 }
 
+float pg_audio_bpm(const PgGame *g) {
+    if (!g) return 120.0f;
+    return pg_world_bpm(pg_world_cur(g));
+}
+
 static double pg_step_len(const PgGame *g, int sr) {
-    return (double)sr * 60.0 / (double)pg_world_bpm(pg_world_cur(g)) / 4.0;
+    return (double)sr * 60.0 / (double)pg_audio_bpm(g) / 4.0;
 }
 
 static void pg_mus_step(PgGame *g, int sr) {
@@ -335,7 +340,7 @@ void pg_audio_set_crowd(PgGame *g, const PgCrowdOut *out) {
 static void pg_crowd_level(PgGame *g, float sfx_gain, float *target, float *pan) {
     float t = 0.0f, share = 0.5f;
     int series_n;
-    const float kCrowdCeil = 0.08f;
+    const float kCrowdCeil = 0.16f;
     if (g->crowd_have) {
         t = g->crowd_ext.intensity;
         share = g->crowd_ext.share_l;
@@ -396,7 +401,7 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
 
     sfx_gain = pg_opt_get(g, PG_OPT_MUTE) ? 0.0f : (float)pg_opt_get(g, PG_OPT_SFX_VOL) / 10.0f;
     on = pg_audio_music_on(g);
-    mus_gain = on ? (float)pg_opt_get(g, PG_OPT_MUSIC_VOL) / 10.0f * 0.45f : 0.0f;
+    mus_gain = on ? (float)pg_opt_get(g, PG_OPT_MUSIC_VOL) / 10.0f * 0.25f : 0.0f;
     if (g->phase == PG_PHASE_PAUSE) mus_gain *= 0.35f;
     if (on && g->mus_world != pg_world_cur(g)) {
         g->mus_world = pg_world_cur(g);
@@ -465,7 +470,7 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
 float pg_audio_beat(PgGame *g) {
     double spb, played, ph;
     if (!g || g->mus_sr < 8000 || !pg_audio_music_on(g)) return 0.0f;
-    spb = (double)g->mus_sr * 60.0 / (double)pg_world_bpm(pg_world_cur(g));
+    spb = (double)g->mus_sr * 60.0 / (double)pg_audio_bpm(g);
     played = g->mus_clock - (double)pg_audio_queued(g);
     if (played < 0.0) played = 0.0;
     ph = fmod(played, spb) / spb;

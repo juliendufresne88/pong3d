@@ -136,6 +136,11 @@ struct PgGame {
     float crowd_gain;   /* amplitude lissée */
     int crowd_have;     /* 1 : crowd_ext est fourni par le client */
     PgCrowdOut crowd_ext;
+
+    /* Dernier point, figé avant pg_rally_point. */
+    int pt_rally;
+    float pt_speed;
+    int pt_game, pt_match, pt_comeback;
 };
 
 

@@ -3489,6 +3489,36 @@ static void test_audio_serve_count(void) {
     pg_game_destroy(g);
 }
 
+static void test_point_snap_and_bpm(void) {
+    PgPointSnap s;
+    PgGame *g = new_game(21);
+    pg_debug_begin_play(g);
+    CHECK(pg_audio_bpm(NULL) == 120.0f);
+    CHECK(pg_audio_bpm(g) == pg_world_bpm(pg_opt_get(g, PG_OPT_WORLD)));
+    pg_opt_set(g, PG_OPT_WORLD, PG_WORLD_DISCO);
+    CHECK(pg_audio_bpm(g) == pg_world_bpm(PG_WORLD_DISCO));
+    g->rally = 9;
+    g->ball_vel[0] = 0.0f;
+    g->ball_vel[1] = 0.0f;
+    g->ball_vel[2] = 12.0f;
+    g->score_l = 2;
+    g->score_r = 5;
+    pg_emit_event(g, PG_EVT_SCORE, PG_SIDE_LEFT, 3);
+    pg_point_snap(g, &s);
+    CHECK(s.rally == 9 && g->rally == 0);
+    CHECK(s.ball_speed > 11.9f && s.ball_speed < 12.1f);
+    CHECK(s.game_point == 0 && s.match_point == 0 && s.comeback == 1);
+    g->score_l = 6;
+    g->score_r = 4;
+    g->rally = 4;
+    pg_emit_event(g, PG_EVT_SCORE, PG_SIDE_LEFT, 7);
+    pg_point_snap(g, &s);
+    CHECK(s.rally == 4 && s.game_point == 1 && s.match_point == 1 && s.comeback == 0);
+    pg_point_snap(NULL, &s);
+    CHECK(s.rally == 0 && s.ball_speed == 0.0f);
+    pg_game_destroy(g);
+}
+
 static void test_audio_crowd(void) {
     float pl, pr, bed, loud, p0, p1, last;
     int k;
@@ -3587,6 +3617,7 @@ int main(void) {
     test_audio_blips();
     test_audio_ui_menu();
     test_audio_serve_count();
+    test_point_snap_and_bpm();
     test_audio_crowd();
     test_ai_basics();
     test_ai_menu_toggle();
