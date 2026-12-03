@@ -1954,6 +1954,11 @@ final class MetalRenderer {
             }
 
             if bv.phase == PG_PHASE_PAUSE {
+                if krackheadPauseLabel(true) {
+                    let gfxRow = Int(pg_opt_get(game, Int32(PG_OPT_GFX)))
+                    let corner = krackheadHudCorner(width: W, height: H)
+                    text(&ui, corner.x, corner.y, 20 * u, krackheadGfxLabel(gfxRow), dimText)
+                }
                 navStart = ui.count
                 drawPauseMenu(&ui, game: game, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat, panelFill: panelFill)
             } else if bv.phase == PG_PHASE_OVER {
