@@ -276,10 +276,16 @@ extension MetalRenderer {
             cubes.append(inst(trs(x, y + 0.95, z + 0.16, 0.18, 0.22, 0.04), leather * 1.4, 1))
             cubes.append(inst(trs(x, y + 1.4, z, 0.32, 0.35, 0.32), SIMD3<Float>(0.25, 0.2, 0.18), 1))
             if RenderQuality.current == .hardAsFuck {
-                for k in 0..<10 {
-                    let w = sin(t * 5.5 + Float(k) * 0.7) * 0.03
-                    cubes.append(inst(trs(x + w, y + 1.62 - Float(k) * 0.045, z - 0.12, 0.07, 0.09, 0.06),
-                                     SIMD3<Float>(0.04, 0.03, 0.03), 1))
+                let worn = SIMD3<Float>(0.16, 0.09, 0.07)
+                cubes.append(inst(trs(x - 0.18, y + 0.95, z + 0.14, 0.16, 0.42, 0.08), leather, 1))
+                cubes.append(inst(trs(x + 0.18, y + 0.95, z + 0.14, 0.16, 0.42, 0.08), leather, 1))
+                cubes.append(inst(trs(x, y + 0.55, z + 0.16, 0.5, 0.04, 0.05), worn, 1))
+                cubes.append(inst(trs(x, y + 0.78, z + 0.2, 0.02, 0.55, 0.02), SIMD3<Float>(0.55, 0.5, 0.42), 1, glow: 0.15))
+                for k in 0..<14 {
+                    let w = sin(t * 5.5 + Float(k) * 0.55) * 0.035
+                    let hang = Float(k) * 0.038
+                    cubes.append(inst(trs(x + w * (0.4 + Float(k) * 0.04), y + 1.68 - hang, z - 0.16 - hang * 0.15,
+                                          0.055, 0.1, 0.05), SIMD3<Float>(0.03, 0.025, 0.02), 1))
                 }
             }
             glow.append(inst(trs(x, y + 1.4, z + 0.18, 0.28, 0.08, 0.08), SIMD3<Float>(0.3, 0.15, 0.05), 0.6, glow: 0.4)) /* lunettes */

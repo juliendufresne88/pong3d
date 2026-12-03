@@ -112,7 +112,7 @@ enum TextureLibrary {
         if let t = hdriCache[name] { return t }
         if hdriMiss.contains(name) || loader == nil || hdriRoot.isEmpty { return nil }
         let path = hdriRoot + "/" + name + "/latlong.jpg"
-        guard FileManager.default.fileExists(atPath: path), let t = loadAbsolute(path, srgb: false) else {
+        guard FileManager.default.fileExists(atPath: path), let t = loadAbsolute(path, srgb: true) else {
             hdriMiss.insert(name)
             return nil
         }
@@ -135,7 +135,7 @@ enum TextureLibrary {
         guard let dev = device, let flat else { fatalError("TextureLibrary.configure(device:) non appelé") }
         let key = resolve(requested)
         var m: PongMaterial
-        if let key, let a = load(key + "/albedo.jpg", srgb: false) {
+        if let key, let a = load(key + "/albedo.jpg", srgb: true) {
             m = PongMaterial(name: key, requested: requested, albedo: a,
                              normal: load(key + "/normal.jpg", srgb: false) ?? flat.normal,
                              rough: load(key + "/rough.jpg", srgb: false) ?? flat.rough,

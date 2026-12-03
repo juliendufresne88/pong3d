@@ -357,9 +357,8 @@ final class SectionCielEspace: PongSection {
     }
 
     func drawSky(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
-        guard let frameBuf, let sampler else { return }
-        let espace = c.world == 1
-        guard let pipe = espace ? pipeOpaque : pipeAdd else { return }
+        guard c.world == 1 else { return }
+        guard let frameBuf, let sampler, let pipe = pipeOpaque else { return }
 
         let fdir = simd_normalize(c.target - c.eye)
         var right = simd_cross(fdir, SIMD3<Float>(0, 1, 0))

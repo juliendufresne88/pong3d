@@ -96,6 +96,45 @@ private func fouleU(_ h: UInt32) -> Float {
     Float(h & 0x00FF_FFFF) / Float(0x0100_0000)
 }
 
+private struct FouleLook {
+    var shirt: SIMD3<Float>
+    var skin: SIMD3<Float>
+    var hair: SIMD3<Float>
+    var trim: SIMD3<Float>
+    var stripes: Bool
+    var longHair: Bool
+}
+
+private func fouleNation(_ c: SectionContext, _ p: FoulePerson) -> FouleLook {
+    let u = fouleU(fouleHash(c.seed, UInt32(bitPattern: Int32(p.z * 10)) &+ UInt32(p.row * 19)))
+    let quebec = c.region.contains("Québec") || c.region.contains("Quebec")
+    switch c.flag {
+    case "US":
+        let shirt = u < 0.5 ? SIMD3<Float>(0.12, 0.22, 0.55) : SIMD3<Float>(0.72, 0.10, 0.14)
+        return FouleLook(shirt: shirt, skin: p.skin, hair: u < 0.35 ? SIMD3(0.55, 0.38, 0.22) : SIMD3(0.12, 0.08, 0.06),
+                         trim: SIMD3(0.95, 0.95, 0.97), stripes: true, longHair: u > 0.72)
+    case "MX":
+        let shirt = u < 0.34 ? SIMD3<Float>(0.05, 0.45, 0.2) : (u < 0.67 ? SIMD3<Float>(0.93, 0.93, 0.9) : SIMD3<Float>(0.7, 0.12, 0.14))
+        return FouleLook(shirt: shirt, skin: p.skin * SIMD3(1.02, 0.9, 0.78), hair: SIMD3(0.06, 0.04, 0.03),
+                         trim: SIMD3(0.85, 0.7, 0.2), stripes: false, longHair: u > 0.55)
+    case "RU":
+        let shirt = u < 0.5 ? SIMD3<Float>(0.75, 0.1, 0.14) : SIMD3<Float>(0.16, 0.24, 0.55)
+        return FouleLook(shirt: shirt, skin: p.skin * SIMD3(0.98, 0.96, 1.02), hair: SIMD3(0.18, 0.14, 0.1),
+                         trim: SIMD3(0.9, 0.9, 0.92), stripes: true, longHair: u > 0.8)
+    case "CA":
+        if quebec {
+            let shirt = u < 0.6 ? SIMD3<Float>(0.05, 0.18, 0.55) : SIMD3<Float>(0.95, 0.95, 0.97)
+            return FouleLook(shirt: shirt, skin: p.skin, hair: SIMD3(0.15, 0.1, 0.07),
+                             trim: SIMD3(0.95, 0.95, 0.98), stripes: false, longHair: u > 0.6)
+        }
+        let shirt = u < 0.5 ? SIMD3<Float>(0.78, 0.08, 0.12) : SIMD3<Float>(0.94, 0.94, 0.96)
+        return FouleLook(shirt: shirt, skin: p.skin, hair: u < 0.4 ? SIMD3(0.72, 0.55, 0.32) : SIMD3(0.1, 0.07, 0.05),
+                         trim: SIMD3(0.78, 0.08, 0.12), stripes: false, longHair: u > 0.7)
+    default:
+        return FouleLook(shirt: p.shirt, skin: p.skin, hair: SIMD3(0.1, 0.07, 0.05), trim: p.trim, stripes: false, longHair: false)
+    }
+}
+
 private func fouleMix(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
     a + (b - a) * t
 }
@@ -370,7 +409,11 @@ extension SectionFoule {
             addCube(&b, c, p.x + 0.10 * s, benchTop + 0.08 * s + bob, p.z, 0.20 * s, 0.10 * s, 0.12 * s, p.pants)
         }
 
-        addCube(&b, c, p.x, torsoY, p.z, torsoW, torsoH, torsoD, p.shirt)
+        let look = fouleNation(c, p)
+        addCube(&b, c, p.x, torsoY, p.z, torsoW, torsoH, torsoD, look.shirt)
+        if look.stripes && p.lod <= 2 {
+            addCube(&b, c, p.x, torsoY + torsoH * 0.18, p.z + torsoD * 0.45, torsoW * 1.05, 0.035 * s, 0.015, look.trim, glow: 0.02)
+        }
         if RenderQuality.current == .hardAsFuck && p.lod <= 1 {
             let sash = campColor[p.fan == 0 ? 0 : 1]
             addCube(&b, c, p.x, torsoY, p.z + torsoD * 0.55, torsoW * 0.22, torsoH * 0.72, 0.02, sash, glow: 0.04)
@@ -389,7 +432,7 @@ extension SectionFoule {
                 let az = p.z + side * (torsoD * 0.7 + cos(ang) * 0.02)
                 let ax = p.x + 0.02 + raise * 0.08 * s
                 let ah = armL * (0.55 + 0.45 * raise)
-                addCube(&b, c, ax, ay + ah * 0.15, az, armW, ah, armW, p.skin)
+                addCube(&b, c, ax, ay + ah * 0.15, az, armW, ah, armW, look.skin)
             }
             arm(-1, raise: max(armsUp, oneArm * 0.25))
             arm( 1, raise: max(armsUp, oneArm))
@@ -397,7 +440,15 @@ extension SectionFoule {
 
         if used < budget {
             used += 1
-            b.litSpheres.append(c.inst(c.trs(p.x, headY, p.z, headR * 2, headR * 2, headR * 2), p.skin, 1, glow: 0.02))
+            b.litSpheres.append(c.inst(c.trs(p.x, headY, p.z, headR * 2, headR * 2, headR * 2), look.skin, 1, glow: 0.02))
+            if RenderQuality.current == .hardAsFuck && p.lod <= 1 && p.kind != FouleKind.sleeper {
+                let strands = look.longHair ? 4 : 2
+                for k in 0..<strands {
+                    let w = sin(t * 4 + p.phase + Float(k)) * 0.02 * s
+                    addCube(&b, c, p.x + w, headY + headR * 0.2 - Float(k) * 0.04 * s, p.z - headR * 0.7,
+                            0.03 * s, 0.07 * s, 0.03 * s, look.hair)
+                }
+            }
         }
         if p.hasHat && p.lod <= 3 {
             let hat = (p.kind == FouleKind.jumper) ? p.trim : p.shirt * 0.7 + p.trim * 0.3

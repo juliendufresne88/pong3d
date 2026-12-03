@@ -17,6 +17,8 @@ using namespace metal;
 
 constexpr sampler cc0Repeat(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
 constexpr sampler cc0Clamp(filter::linear, address::clamp_to_edge);
+/* Longitude qui boucle : repeat en U, clamp en V. cc0Clamp laissait une couture verticale. */
+constexpr sampler cc0Equirect(filter::linear, s_address::repeat, t_address::clamp_to_edge);
 
 struct Uniforms {
     float4x4 viewProj;
@@ -123,6 +125,60 @@ fragment float4 glowPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) 
     float core = pow(ndv, 2.05);
     float rim = pow(saturate(1.0 - ndv), 2.1) * saturate(i.extra.x) * 0.65;
     return float4(i.color.rgb * (core + rim) * i.color.a, 0.0);
+}
+
+/* Quad face caméra (ou ruban le long de l'axe le plus long). Remplace la sphère 16×24. */
+vertex VOut billboardVS(uint vid [[vertex_id]],
+                        constant Uniforms &u [[buffer(1)]],
+                        const device Instance *inst [[buffer(2)]],
+                        uint iid [[instance_id]]) {
+    float2 q = float2(-1.0, -1.0);
+    if (vid == 1) q = float2(1.0, -1.0);
+    else if (vid == 2 || vid == 4) q = float2(1.0, 1.0);
+    else if (vid == 5) q = float2(-1.0, 1.0);
+    Instance it = inst[iid];
+    float3 center = it.model[3].xyz;
+    float3 sx = it.model[0].xyz;
+    float3 sy = it.model[1].xyz;
+    float3 sz = it.model[2].xyz;
+    float lx = length(sx), ly = length(sy), lz = length(sz);
+    float3 toCam = safeN(u.camera.xyz - center);
+    float longest = max(lx, max(ly, lz));
+    float shortest = max(min(lx, min(ly, lz)), 1e-4);
+    float3 axis = sz;
+    float along = lz;
+    float across = max(lx, ly);
+    if (lx >= ly && lx >= lz) { axis = sx; along = lx; across = max(ly, lz); }
+    else if (ly >= lz) { axis = sy; along = ly; across = max(lx, lz); }
+    float3 right;
+    float3 up;
+    if (longest > shortest * 2.4) {
+        float3 a = safeN(axis);
+        right = a * along;
+        up = safeN(cross(toCam, a)) * across;
+    } else {
+        float3 worldUp = float3(0.0, 1.0, 0.0);
+        right = safeN(cross(worldUp, toCam));
+        if (dot(right, right) < 1e-6) right = float3(1.0, 0.0, 0.0);
+        up = safeN(cross(toCam, right));
+        right *= longest;
+        up *= longest;
+    }
+    float3 world = center + right * q.x * 0.5 + up * q.y * 0.5;
+    VOut o;
+    o.pos = u.viewProj * float4(world, 1.0);
+    o.world = world;
+    o.nrm = float3(q, 1.0);
+    o.color = it.color;
+    o.extra = it.extra;
+    return o;
+}
+fragment float4 billboardPS(VOut i [[stage_in]]) {
+    float r = length(i.nrm.xy);
+    float disc = smoothstep(1.0, 0.15, r);
+    float hot = smoothstep(0.55, 0.0, r);
+    float3 col = i.color.rgb * (0.35 + 0.65 * hot) * disc * i.color.a;
+    return float4(col, 0.0);
 }
 
 struct BgOut { float4 pos [[position]]; float2 uv; };
@@ -287,7 +343,7 @@ fragment float4 introSkyPS(BgOut i [[stage_in]], constant Uniforms &u [[buffer(1
     float2 ndc = float2(uv.x * 2.0 - 1.0, uv.y * 2.0 - 1.0);
     float4 worldH = u.invViewProj * float4(ndc, 1.0, 1.0);
     float3 dir = safeN(worldH.xyz / max(worldH.w, 1e-5) - u.camera.xyz);
-    float3 env = envMap.sample(cc0Clamp, equirectUV(dir)).rgb;
+    float3 env = envMap.sample(cc0Equirect, equirectUV(dir)).rgb;
     float luma = max(dot(env, float3(0.2126, 0.7152, 0.0722)), 0.05);
     float3 rel = clamp(env / luma, 0.25, 2.4);
     float3 grade = mix(u.bgBottom.rgb, u.bgTop.rgb, saturate(uv.y));
@@ -296,7 +352,7 @@ fragment float4 introSkyPS(BgOut i [[stage_in]], constant Uniforms &u [[buffer(1
     float3 col = mix(grade, tinted, 0.78);
     float2 vq = uv - 0.5;
     col *= 1.0 - dot(vq, vq) * 0.45;
-    return float4(max(col, float3(0.0)), 1.0);
+    return float4(pow(max(col, float3(0.0)), float3(0.454545)), 1.0);
 }
 
 float3 triplanar(texture2d<float> t, float3 p, float3 w, float sc) {
@@ -312,24 +368,50 @@ float waxHash(float3 p) {
     return fract(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453);
 }
 
+float worley3(float3 p) {
+    float3 b = floor(p);
+    float3 f = fract(p);
+    float d = 1.0;
+    for (int z = -1; z <= 1; z++) {
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                float3 c = float3(float(x), float(y), float(z));
+                float3 cell = b + c;
+                float3 jitter = float3(waxHash(cell), waxHash(cell + 1.7), waxHash(cell + 4.2));
+                float3 r = c + jitter - f;
+                d = min(d, dot(r, r));
+            }
+        }
+    }
+    return sqrt(d);
+}
+
 fragment float4 waxPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
-    float3 p = i.world * 22.0;
+    float3 p = i.world * 28.0;
+    float cells = worley3(p);
+    float edge = smoothstep(0.08, 0.22, cells);
     float3 n = safeN(i.nrm);
-    float3 micro = float3(waxHash(floor(p)), waxHash(floor(p + 1.7)), waxHash(floor(p + 4.1))) * 2.0 - 1.0;
-    n = safeN(n + micro * 0.65);
+    float3 g = float3(worley3(p + float3(0.04, 0.0, 0.0)) - cells,
+                      worley3(p + float3(0.0, 0.04, 0.0)) - cells,
+                      worley3(p + float3(0.0, 0.0, 0.04)) - cells);
+    n = safeN(n + g * 2.4);
     float3 v = safeN(u.camera.xyz - i.world);
     float3 l = safeN(u.light.xyz);
     float ndl = dot(n, l);
-    float wrap = saturate(ndl * 0.35 + 0.65);
+    float wrap = saturate(ndl * 0.28 + 0.72);
     float ndv = saturate(dot(n, v));
     float3 h = safeN(l + v);
-    float rough = 0.18 + 0.22 * waxHash(floor(p * 0.5));
-    float spec = pow(saturate(dot(n, h)), mix(48.0, 12.0, rough));
-    float sss = pow(saturate(dot(-l, v)), 2.2) * 0.22;
-    float3 base = float3(0.93, 0.91, 0.86) * (0.86 + 0.14 * waxHash(floor(p)));
-    float3 col = base * (0.22 + wrap * u.lightColor.rgb) + spec * float3(1.0, 0.98, 0.92) * 0.55;
-    col += float3(1.0, 0.86, 0.72) * sss;
-    col += pow(1.0 - ndv, 3.0) * float3(0.85, 0.9, 1.0) * 0.28;
+    float rough = mix(0.16, 0.42, edge);
+    float spec = pow(saturate(dot(n, h)), mix(64.0, 14.0, rough));
+    half3 baseH = half3(0.96h, 0.94h, 0.90h) * half(0.82 + 0.18 * edge);
+    half sss = half(pow(saturate(dot(-l, v)), 1.6)) * 0.38h;
+    sss += half(wrap) * 0.22h * (1.0h - half(edge));
+    half3 milk = baseH + half3(1.0h, 0.97h, 0.92h) * sss;
+    float3 base = float3(milk);
+    float3 col = base * (0.18 + wrap * u.lightColor.rgb);
+    col += spec * float3(1.0, 0.99, 0.96) * (0.35 + 0.4 * (1.0 - edge));
+    col += pow(1.0 - ndv, 2.6) * float3(0.9, 0.93, 1.0) * 0.22;
+    col *= 0.92 + 0.08 * edge;
     return float4(max(col, float3(0.0)), 1.0);
 }
 
@@ -371,7 +453,7 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
         float3 col = tint * (0.15 + fres * 0.85) * (1.0 - wear * 0.55);
         col += float3(0.85, 0.88, 0.9) * fres * (0.35 + wear);
         col += wear * float3(0.55, 0.5, 0.45) * 0.45;
-        return float4(max(col, float3(0.0)), i.color.a * (0.35 + fres * 0.5));
+        return float4(pow(max(col, float3(0.0)), float3(0.454545)), i.color.a * (0.35 + fres * 0.5));
     }
     float sc = (role > 2.5) ? 0.12 : ((role > 1.5) ? 3.5 : 0.20);
     float3 nGeom = safeN(i.nrm);
@@ -431,7 +513,7 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
                + rim * 0.08 * u.accent2.rgb
                + base * glow * 0.62 * pulse;
     float3 refl = reflect(-v, n);
-    float3 env = envMap.sample(cc0Clamp, equirectUV(refl)).rgb;
+    float3 env = envMap.sample(cc0Equirect, equirectUV(refl)).rgb;
     col += env * f0 * (1.0 - rough) * i.extra.w * u.cc0.x;
     float contact = saturate(i.world.y / 1.35);
     float edge = saturate(length(i.world.xz) / 24.0);
@@ -441,7 +523,7 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * (1.0 - saturate(glow * 0.85)));
-    return float4(max(col, float3(0.0)), i.color.a);
+    return float4(pow(max(col, float3(0.0)), float3(0.454545)), i.color.a);
 }
 """
 
@@ -656,6 +738,7 @@ final class MetalRenderer {
     let queue: MTLCommandQueue
     let litPipeline: MTLRenderPipelineState
     let glowPipeline: MTLRenderPipelineState
+    let billboardPipeline: MTLRenderPipelineState
     let bgPipeline: MTLRenderPipelineState
     let introPipeline: MTLRenderPipelineState
     let pbrPipeline: MTLRenderPipelineState
@@ -782,6 +865,10 @@ final class MetalRenderer {
         glowDesc.fragmentFunction = lib.makeFunction(name: "glowPS")
         glowDesc.vertexDescriptor = vd
         blended(glowDesc, additive: true)
+        let bbDesc = MTLRenderPipelineDescriptor()
+        bbDesc.vertexFunction = lib.makeFunction(name: "billboardVS")
+        bbDesc.fragmentFunction = lib.makeFunction(name: "billboardPS")
+        blended(bbDesc, additive: true)
 
         let bgDesc = MTLRenderPipelineDescriptor()
         bgDesc.vertexFunction = lib.makeFunction(name: "bgVS")
@@ -828,6 +915,7 @@ final class MetalRenderer {
         do {
             litPipeline = try device.makeRenderPipelineState(descriptor: litDesc)
             glowPipeline = try device.makeRenderPipelineState(descriptor: glowDesc)
+            billboardPipeline = try device.makeRenderPipelineState(descriptor: bbDesc)
             bgPipeline = try device.makeRenderPipelineState(descriptor: bgDesc)
             introPipeline = try device.makeRenderPipelineState(descriptor: introDesc)
             pbrPipeline = try device.makeRenderPipelineState(descriptor: pbrDesc)
@@ -1711,6 +1799,8 @@ final class MetalRenderer {
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         } else if introStudio {
             /* Studio noir : le logo cireux est la première image, sans ciel procédural. */
+        } else if bv.world == 1 && sectionsReplace.contains("stars") {
+            /* Espace : cielPS opaque recouvre tout l'écran. bgPS serait jeté. */
         } else if !sectionsReplace.contains("skybg") {
             enc.setRenderPipelineState(bgPipeline)
             enc.setDepthStencilState(depthOff)
@@ -1734,6 +1824,13 @@ final class MetalRenderer {
             enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count, instanceCount: r.1)
+        }
+        func drawBillboard(_ r: (Int, Int)) {
+            guard r.1 > 0 else { return }
+            enc.setRenderPipelineState(billboardPipeline)
+            enc.setVertexBuffer(uniforms, offset: 0, index: 1)
+            enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: r.1)
         }
         let envBound = envTex ?? TextureLibrary.neutralEnv
         func drawPbr(_ r: (Int, Int), _ mat: PongMaterial) {
@@ -1788,8 +1885,8 @@ final class MetalRenderer {
         drawPbr(rCourtT, courtMat)
         drawPbr(rMetalT, metalMat)
         drawPbr(rGlass, glassMat)
-        enc.setRenderPipelineState(glowPipeline)
-        drawRange(ranges[4], sphere, sphereCount)
+        enc.setDepthStencilState(depthRead)
+        drawBillboard(ranges[4])
         if let c = sc0 {
             for sec in sections {
                 enc.setDepthStencilState(depthRead)
@@ -1958,9 +2055,8 @@ final class MetalRenderer {
             enc.setDepthStencilState(depth)
             drawRange(ranges[5], cube, cubeCount)
             drawRange(ranges[6], sphere, sphereCount)
-            enc.setRenderPipelineState(glowPipeline)
             enc.setDepthStencilState(depthRead)
-            drawRange(ranges[7], sphere, sphereCount)
+            drawBillboard(ranges[7])
             let off = min(ui.count, uiCap)
             let n2 = min(uiTop.count, uiCap - off)
             if n2 > 0 {
