@@ -52,6 +52,7 @@ PgGame *pg_game_create(uint32_t seed) {
     g->arena_sel = -1;
     pg_rank_init(g);
     pg_scene_init(g);
+    pg_glass_init(g);
     pg_paddles_init(g);
     pg_ball_init(g);
     pg_physics_init(g);
@@ -61,7 +62,11 @@ PgGame *pg_game_create(uint32_t seed) {
     return g;
 }
 
-void pg_game_destroy(PgGame *g) { free(g); }
+void pg_game_destroy(PgGame *g) {
+    if (!g) return;
+    pg_glass_free(g);
+    free(g);
+}
 
 void pg_match_start(PgGame *g, int new_series) {
     float sc;
@@ -84,6 +89,7 @@ void pg_match_start(PgGame *g, int new_series) {
     g->score_r = 0;
     g->rally = 0;
     g->phase = PG_PHASE_PLAY;
+    pg_glass_wear_reset(g);
 }
 
 #define PG_MOVE_P1 (PG_KEY_P1_LEFT | PG_KEY_P1_RIGHT | PG_KEY_P1_UP | PG_KEY_P1_DOWN)

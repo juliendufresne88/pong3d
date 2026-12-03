@@ -1057,6 +1057,128 @@ static void test_physics_bounces(void) {
     pg_game_destroy(g);
 }
 
+static int wear_sum(const PgGame *g) {
+    const uint8_t *m = pg_glass_wear_map(g);
+    int i, s = 0;
+    if (!m) return -1;
+    for (i = 0; i < PG_GLASS_MAP * PG_GLASS_MAP; i++) s += m[i];
+    return s;
+}
+
+/* Bandes LNH : le rebond latéral tombe sur la vitre, la carte s'use,
+ * le sol et le bandeau ne la marquent pas, l'aide de visée non plus,
+ * et un nouveau match l'efface. */
+static void test_glass_wear(void) {
+    PgGame *g = new_game(11);
+    PgGlassHit h;
+    float u, v, pos[3], vel[3];
+    int sum, px, py, dx, dy, dw, dh;
+    CHECK(g != NULL);
+    CHECK(pg_glass_wear_map(g) != NULL);
+    CHECK(pg_glass_hit_count(g) == 0);
+    CHECK(pg_glass_hit_at(g, 0, &h) == 0);
+    CHECK(pg_glass_hit_at(NULL, 0, &h) == 0);
+    /* UV : gauche en bas de la carte, droite en haut, hors vitre = refus. */
+    CHECK(pg_glass_uv(g, -PG_COURT_WID * 0.5f, PG_RINK_CAP_H, 0.0f, &u, &v) == 1);
+    CHECK(v < 0.5f && u > 0.0f && u < 1.0f);
+    CHECK(pg_glass_uv(g, PG_COURT_WID * 0.5f, 3.0f, 0.0f, &u, &v) == 1);
+    CHECK(v > 0.5f);
+    CHECK(pg_glass_uv(g, -PG_COURT_WID * 0.5f, PG_RINK_CAP_H - 0.05f, 0.0f, &u, &v) == 0);
+    CHECK(pg_glass_uv(g, 0.0f, 3.0f, 0.0f, &u, &v) == 0);
+    CHECK(pg_glass_uv(NULL, PG_COURT_WID * 0.5f, 3.0f, 0.0f, &u, &v) == 1);
+    CHECK(wear_sum(g) == 0);
+
+    pg_debug_begin_play(g);
+    /* Bande droite, à hauteur de vitre. */
+    put_ball(g, PG_COURT_WID * 0.5f - PG_BALL_RADIUS - 0.02f, 3.0f, 0.2f, 8.0f, 1.0f, 2.0f);
+    pg_physics_tick(g, 40);
+    CHECK(pg_glass_hit_count(g) == 1);
+    CHECK(pg_glass_hit_at(g, 0, &h) == 1);
+    NEAR(h.x, PG_COURT_WID * 0.5f, 1e-3f);
+    CHECK(h.y > PG_RINK_CAP_H && h.y < PG_COURT_HT);
+    NEAR(h.ty * h.ty + h.tz * h.tz, 1.0f, 1e-3f);
+    CHECK(h.speed > 1.0f);
+    CHECK(pg_glass_wear_at(g, h.x, h.y, h.z) > 10);
+    CHECK(pg_glass_wear_dirty(g) == 1);
+    pg_glass_uv(g, h.x, h.y, h.z, &u, &v);
+    px = (int)(u * (float)PG_GLASS_MAP);
+    py = (int)(v * (float)PG_GLASS_MAP);
+    pg_glass_wear_dirty_rect(g, &dx, &dy, &dw, &dh);
+    CHECK(dw > 0 && dh > 0);
+    CHECK(px >= dx && px < dx + dw);
+    CHECK(py >= dy && py < dy + dh);
+    CHECK(dx >= 0 && dy >= 0 && dx + dw <= PG_GLASS_MAP && dy + dh <= PG_GLASS_MAP);
+    sum = wear_sum(g);
+    CHECK(sum > 0);
+    /* Même impact : la vitre s'use encore, sans dépasser 255. */
+    put_ball(g, PG_COURT_WID * 0.5f - PG_BALL_RADIUS - 0.02f, 3.0f, 0.2f, 8.0f, 1.0f, 2.0f);
+    pg_physics_tick(g, 40);
+    CHECK(wear_sum(g) > sum);
+    CHECK(pg_glass_wear_at(g, h.x, h.y, h.z) <= 255);
+    pg_ball_get(g, pos, vel, NULL);
+    CHECK(vel[0] < 0.0f);
+
+    /* Bandeau (sous le rebord) : impact noté, vitre intacte. */
+    pg_glass_wear_reset(g);
+    CHECK(wear_sum(g) == 0);
+    put_ball(g, PG_COURT_WID * 0.5f - PG_BALL_RADIUS - 0.02f, 0.55f, 0.0f, 8.0f, 0.0f, 2.0f);
+    pg_physics_tick(g, 40);
+    CHECK(pg_glass_hit_count(g) == 1);
+    CHECK(pg_glass_hit_at(g, 0, &h) == 1);
+    CHECK(h.y < PG_RINK_CAP_H);
+    CHECK(wear_sum(g) == 0);
+    CHECK(pg_glass_wear_at(g, h.x, h.y, h.z) == -1);
+
+    /* Sol : pas un impact de bande. */
+    put_ball(g, 0.0f, PG_BALL_RADIUS + 0.04f, 0.0f, 0.0f, -6.0f, 2.0f);
+    pg_physics_tick(g, 40);
+    CHECK(pg_glass_hit_count(g) == 0);
+    CHECK(wear_sum(g) == 0);
+
+    /* Aide de visée : le mur simulé n'use pas la vitre. */
+    pg_opt_set(g, PG_OPT_AIM, 1);
+    put_ball(g, PG_COURT_WID * 0.5f - PG_BALL_RADIUS - 0.02f, 3.0f, 0.0f, 10.0f, 0.0f, -6.0f);
+    {
+        float path[8][3];
+        (void)pg_aim_path(g, path, 8);
+    }
+    CHECK(pg_glass_hit_count(g) == 0);
+    CHECK(wear_sum(g) == 0);
+
+    /* Deux bandes dans le même tick (vitesse haute). */
+    put_ball(g, 4.0f, 3.2f, 0.0f, -24.0f, 0.4f, 2.0f);
+    pg_physics_tick(g, 1200);
+    CHECK(pg_glass_hit_count(g) >= 2);
+    CHECK(wear_sum(g) > 0);
+    CHECK(pg_glass_hit_at(g, 0, &h) == 1);
+    CHECK(fabsf(fabsf(h.x) - PG_COURT_WID * 0.5f) < 1e-3f);
+
+    /* Saturation : les coups au même endroit plafonnent à 255. */
+    pg_glass_wear_reset(g);
+    {
+        int n;
+        for (n = 0; n < 24; n++) {
+            put_ball(g, -(PG_COURT_WID * 0.5f - PG_BALL_RADIUS - 0.02f), 2.4f, -1.0f, -8.0f, 0.0f, 2.0f);
+            pg_physics_tick(g, 40);
+        }
+    }
+    CHECK(pg_glass_hit_at(g, 0, &h) == 1);
+    CHECK(pg_glass_wear_at(g, h.x, h.y, h.z) == 255);
+
+    /* Nouveau match : carte vierge, rectangle sali = toute la texture. */
+    pg_match_start(g, 1);
+    CHECK(wear_sum(g) == 0);
+    CHECK(pg_glass_hit_count(g) == 0);
+    CHECK(pg_glass_wear_dirty(g) == 1);
+    pg_glass_wear_dirty_rect(g, &dx, &dy, &dw, &dh);
+    CHECK(dx == 0 && dy == 0 && dw == PG_GLASS_MAP && dh == PG_GLASS_MAP);
+    pg_glass_wear_clear_dirty(g);
+    CHECK(pg_glass_wear_dirty(g) == 0);
+    pg_glass_wear_dirty_rect(g, &dx, &dy, &dw, &dh);
+    CHECK(dw == 0 && dh == 0);
+    pg_game_destroy(g);
+}
+
 static void test_physics_paddle_hit(void) {
     float pos[3], vel[3], pp[3];
     PgGame *g = new_game(9);
@@ -3514,6 +3636,7 @@ int main(void) {
     test_serve_hold();
     test_physics_game_over();
     test_physics_bounces();
+    test_glass_wear();
     test_physics_paddle_hit();
     test_events();
     test_invariants_and_determinism();

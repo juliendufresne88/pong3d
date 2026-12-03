@@ -110,6 +110,7 @@ enum PongSectionRegistry {
         // INTEGRATION: ajouter les sections ici (ordre du contrat).
         s.append(SectionArenes())  // 02-arenes (La Tannante)
         s.append(SectionTables())  // 08-tables (La Tannante)
+        s.append(SectionRinkBoards()) // bandes LNH + vitre (usure de balle)
         s.append(SectionFoule())   // 03-foule (Mousse de nombril)
         s.append(SectionCielEspace()) // A5-ciel-espace-x2 (Mardàmanger ; remplace 04)
         s.append(SectionVille())   // 05-ville (Madame Proprette Kosinski)

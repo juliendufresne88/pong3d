@@ -197,6 +197,49 @@ typedef struct PgSceneBox {
 } PgSceneBox;
 int pg_scene_boxes(const PgGame *g, PgSceneBox *out, int cap);
 
+/* Bandes style aréna (LNH) et carte d'usure de vitre.
+ * Hauteurs en mètres, face intérieure alignée sur x = ±largeur/2 (le plan
+ * de rebond). La vitre part du rebord et monte jusqu'à la hauteur du terrain.
+ * La carte est un R8 1024×1024 partagé : moitié basse = bande x < 0,
+ * moitié haute = bande x > 0. Lecture UV directe, sans deuxième passe GPU.
+ * Les impacts ne sont tamponnés que sur la vitre, là où la balle la touche.
+ * pg_match_start et le retour au menu remettent la carte à zéro. */
+#define PG_RINK_KICK_H    0.18f
+#define PG_RINK_BOARD_H   1.02f
+#define PG_RINK_CAP_H     1.14f
+#define PG_RINK_BOARD_T   0.120f
+#define PG_RINK_KICK_T    0.155f
+#define PG_RINK_CAP_T     0.175f
+#define PG_RINK_GLASS_T   0.016f
+#define PG_RINK_POST_GAP  2.00f
+#define PG_RINK_POST_W    0.055f
+#define PG_RINK_POST_T    0.040f
+#define PG_GLASS_MAP      1024
+#define PG_GLASS_CAP      12
+
+typedef struct PgGlassHit {
+    float x, y, z; /* contact sur le plan de la bande (pas le centre de la balle) */
+    float ty, tz;  /* tangente unitaire dans le plan de la vitre, avant rebond */
+    float speed;   /* m/s dans ce plan */
+} PgGlassHit;
+
+/* Impacts de bande latérale du dernier pg_physics_tick (pas l'aide de visée). */
+int pg_glass_hit_count(const PgGame *g);
+int pg_glass_hit_at(const PgGame *g, int index, PgGlassHit *out);
+
+/* UV 0..1 d'un point sur une vitre latérale. 0 si le point n'est pas sur la vitre
+ * (bandeau, sol, fond de but). g == NULL : terrain par défaut. */
+int pg_glass_uv(const PgGame *g, float x, float y, float z, float *u, float *v);
+
+/* Carte R8, PG_GLASS_MAP² octets, ligne majeure. NULL si l'allocation a échoué. */
+const uint8_t *pg_glass_wear_map(const PgGame *g);
+int pg_glass_wear_dirty(const PgGame *g);
+void pg_glass_wear_dirty_rect(const PgGame *g, int *x, int *y, int *w, int *h);
+void pg_glass_wear_clear_dirty(PgGame *g);
+void pg_glass_wear_reset(PgGame *g);
+/* 0..255 au texel du point, ou -1 hors vitre. */
+int pg_glass_wear_at(const PgGame *g, float x, float y, float z);
+
 /* --- Raquettes (Mousse de nombril) --- */
 void pg_paddles_init(PgGame *g);
 void pg_paddles_reset(PgGame *g);

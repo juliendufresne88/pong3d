@@ -1394,7 +1394,10 @@ final class MetalRenderer {
                                      vp: mat4(vp), W: W, H: H, accent: accent, accent2: accent2)
         sectionCtx = ctx
         for sec in sections { sec.recolorTable(&tableBoxes, ctx) }
-        for i in tableBoxes {
+        /* Les bandes LNH remplacent les deux murs translucides et leurs rails. */
+        let rinkOn = sections.contains { $0.id == "rink-lnh" }
+        for (k, i) in tableBoxes.enumerated() {
+            if rinkOn && RinkScene.hidesBox(k) { continue }
             if i.color.w >= 0.999 { opaqueCubes.append(i) } else { transCubes.append(i) }
         }
 
