@@ -261,7 +261,7 @@ const char *pg_menu_value(PgGame *g, int i) {
         return "";
     case PG_ITEM_INFO:
         if (it->arg == 3 && g->net_ip[0]) {
-            snprintf(buf, 64, "%s:%d", g->net_ip, g->net_port);
+            snprintf(buf, 64, "%.48s:%d", g->net_ip, g->net_port);
             return buf;
         }
         if (it->arg == 4) return g->net_code[0] ? g->net_code : "";

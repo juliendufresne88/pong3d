@@ -4,19 +4,19 @@
 #include <math.h>
 
 /* Même mécanisme que Bloc-Fugeur 3D : phase INTRO au lancement,
- * deux lignes chronométrées, saut par Entrée / Espace (via
- * pg_menu_handle : PG_KEY_OK, que le client relie à Entrée et Espace).
+ * deux lignes chronométrées, saut par n'importe quelle touche.
  *
  * Textes figés :
  *   ligne 0 — "Crackhead Productions"
  *   ligne 1 — "Pong 3D"
  *
  * Durée : 2500 ms par ligne (5000 ms au total), puis PG_PHASE_TITLE.
- * Zoom et rotation sont continus sur toute l'intro et se raccordent
- * à la caméra du menu titre (zoom → 1, spin → 0) pour éviter un saut.
+ * Zoom et rotation sont continus. Les deux courbes ont une dérivée
+ * nulle au départ et à l'arrivée, et se posent sur la caméra du menu
+ * (zoom = 1, spin = 0) pour qu'il n'y ait pas de saut au titre.
  *
- * Logo 2D HD et note de guitare : non branchés ici — pas d'accroche
- * média / audio dans l'interface de ce module (voir rapport).
+ * Le spectacle (lumière, particules, cartouche) est dessiné par le
+ * client à partir de ces courbes. Pas de média ici.
  */
 
 #define PG_INTRO_LINE_MS 2500
@@ -44,6 +44,11 @@ static int pg_intro_elapsed_ms(const PgGame *g) {
     if (ms < 0) return 0;
     if (ms > cap) return cap;
     return ms;
+}
+
+float pg_intro_progress(const PgGame *g) {
+    if (!g || g->phase != PG_PHASE_INTRO) return 1.0f;
+    return (float)pg_intro_elapsed_ms(g) / (float)(PG_INTRO_LINE_MS * PG_INTRO_LINES);
 }
 
 static void pg_intro_finish(PgGame *g) {
@@ -88,20 +93,23 @@ int pg_intro_skip(PgGame *g) {
 int pg_intro_line(const PgGame *g) { return g ? g->intro_line : 0; }
 
 float pg_intro_zoom(const PgGame *g) {
-    float t;
+    float t, rush;
     if (!g || g->phase != PG_PHASE_INTRO) return 1.0f;
-    t = (float)pg_intro_elapsed_ms(g) / (float)(PG_INTRO_LINE_MS * PG_INTRO_LINES);
-    /* De loin (0.35) vers le cadre (1.0), en douceur, sans discontinuité. */
-    return 0.35f + 0.65f * pg_intro_smooth(t);
+    t = pg_intro_progress(g);
+    /* Plan large, puis travelling qui se pose sur le cadre du menu (1)
+     * avant la dernière seconde, pour que l'arrivée soit immobile. */
+    rush = pg_intro_smooth(pg_intro_clampf(t * 1.15f, 0.0f, 1.0f));
+    return 0.18f + 0.82f * rush;
 }
 
 float pg_intro_spin(const PgGame *g) {
-    float t;
+    float t, s;
     if (!g || g->phase != PG_PHASE_INTRO) return 0.0f;
-    t = (float)pg_intro_elapsed_ms(g) / (float)(PG_INTRO_LINE_MS * PG_INTRO_LINES);
-    t = pg_intro_clampf(t, 0.0f, 1.0f);
-    /* Départ et arrivée à 0 : raccord avec la caméra du titre. */
-    return 0.85f * sinf(PG_INTRO_PI * t);
+    t = pg_intro_clampf(pg_intro_progress(g), 0.0f, 1.0f);
+    /* Un seul balayage. sin^2 : dérivée nulle au départ et à l'arrivée,
+     * donc la caméra du titre reprend sans à-coup. Amplitude < 1,5. */
+    s = sinf(PG_INTRO_PI * t);
+    return 1.22f * s * s;
 }
 
 const char *pg_intro_text(const PgGame *g) {

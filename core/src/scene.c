@@ -8,9 +8,10 @@
  *   plancher à Y = 0. Les raquettes se placent à z = ±(len/2 - 0.6).
  *
  * Caméra : vue de trois-quarts au-dessus, stable hors intro. Pendant
- * l'intro, on reprend le zoom et la rotation fournis par pg_intro_*.
- * Distance 16 et hauteur 8 pour le terrain par défaut (échelonnées
- * sur court_len / court_ht si ces valeurs changent).
+ * l'intro, zoom et rotation (pg_intro_*) font un travelling : plan
+ * large, orbite, puis la pose exacte du menu trois-quarts (zoom 1,
+ * spin 0). Distance 16 et hauteur 8 pour le terrain par défaut
+ * (échelonnées sur court_len / court_ht si ces valeurs changent).
  *
  * Lumière : directionnelle chaude (1.00, 0.95, 0.88), ambient 0.18,
  * direction (0.35, 0.85, 0.40) normalisée — vers la source, comme
@@ -115,11 +116,17 @@ void pg_scene_light(const PgGame *g, float dir[3], float color[3], float *ambien
 
     /* Variantes d'ambiance : sortie seulement, l'état du jeu ne bouge pas. */
     switch (phase) {
-    case PG_PHASE_INTRO:
-        c[1] *= 0.96f;
-        c[2] *= 0.82f;
-        amb += 0.06f;
+    case PG_PHASE_INTRO: {
+        /* Balayage qui part et revient sur la lumière du menu (t = 0 et t = 1). */
+        float t = pg_intro_progress(g);
+        float s = sinf(3.14159265f * t);
+        d[0] += 0.62f * s;
+        d[2] += 0.48f * sinf(6.2831853f * t) * (1.0f - t);
+        c[1] *= (1.0f - 0.04f * s);
+        c[2] *= (1.0f - 0.18f * s);
+        amb += 0.08f * s;
         break;
+    }
     case PG_PHASE_PLAY:
         c[0] *= 0.96f;
         c[1] *= 0.98f;
@@ -185,10 +192,20 @@ void pg_scene_camera(const PgGame *g, float eye[3], float target[3], float up[3]
     if (target) pg_v3(target, 0.0f, PG_CAM_TARGET_Y, 0.0f);
 
     if (intro || cam == PG_CAM_TROIS_QUARTS) {
-        /* Intro : orbite elliptique (X écrasé à 0,35). Sinon trois-quarts fixe. */
+        /* Intro : grue + orbite. À zoom 1 et spin 0, même œil, même cible
+         * et même champ que le trois-quarts du menu. */
         if (intro) {
-            ex = sinf(spin) * dist * PG_CAM_THREE_QUARTER;
+            float dock = zoom;
+            ex = dist * PG_CAM_THREE_QUARTER + sinf(spin) * dist * 0.92f;
             ez = cosf(spin) * dist;
+            height *= (0.86f + 0.14f * dock);
+            if (fov_deg) *fov_deg = PG_CAM_FOV + 16.0f * (1.0f - dock);
+            if (target) {
+                pg_v3(target,
+                      sinf(spin) * 1.35f * (1.0f - dock),
+                      PG_CAM_TARGET_Y,
+                      -1.5f * (1.0f - dock));
+            }
         } else {
             ex = dist * PG_CAM_THREE_QUARTER;
             ez = dist;

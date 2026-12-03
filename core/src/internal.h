@@ -139,5 +139,7 @@ void pg_settings_init(PgGame *g);
 void pg_series_game_over(PgGame *g, int winner);
 void pg_rally_point(PgGame *g);
 void pg_menu_to_main(PgGame *g);
+/* 0 au premier instant de l'intro, 1 à la fin (et hors intro). */
+float pg_intro_progress(const PgGame *g);
 
 #endif
