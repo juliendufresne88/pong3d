@@ -403,7 +403,7 @@ static int pg_q_pop_due(PgNetQ *q, int now, uint8_t *out, int cap) {
 
 int pg_net_loopback_test(int duration_ms, int latency_ms, int loss_pct, char *err, int err_cap) {
     PgGame *host, *cli;
-    PgNetQ to_h = {{0}, 0}, to_c = {{0}, 0};
+    PgNetQ to_h = {0}, to_c = {0};
     uint32_t rng = 0xC0FFEEu;
     int t, drops = 0, sent = 0, ok = 0;
     uint8_t buf[PG_NET_MAX_PKT];

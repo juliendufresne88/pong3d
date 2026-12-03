@@ -639,6 +639,57 @@ static void test_intro(void) {
     CHECK(pg_intro_text(NULL) != NULL);
 }
 
+/* La caméra et la lumière de l'intro se posent sur celles du menu. */
+static void test_intro_camera_lands(void) {
+    PgGame *g = new_game(7);
+    int i;
+    for (i = 0; i < 12; i++) {
+        float z, s;
+        pg_game_tick(g, 0, 400);
+        if (phase_of(g) != PG_PHASE_INTRO) break;
+        z = pg_intro_zoom(g);
+        s = pg_intro_spin(g);
+        CHECK(z >= 0.1f && z <= 1.0f);
+        CHECK(fabsf(s) <= 1.5f);
+    }
+    CHECK(phase_of(g) == PG_PHASE_INTRO);
+    pg_game_destroy(g);
+
+    g = new_game(8);
+    {
+        float eyeI[3], tgtI[3], upI[3], fovI;
+        float eyeT[3], tgtT[3], upT[3], fovT;
+        float dirI[3], colI[3], ambI, dirT[3], colT[3], ambT;
+        pg_game_tick(g, 0, 2500);
+        pg_game_tick(g, 0, 2490);
+        CHECK(phase_of(g) == PG_PHASE_INTRO);
+        pg_scene_camera(g, eyeI, tgtI, upI, &fovI);
+        pg_scene_light(g, dirI, colI, &ambI);
+        pg_game_tick(g, 0, 20);
+        CHECK(phase_of(g) == PG_PHASE_TITLE);
+        pg_scene_camera(g, eyeT, tgtT, upT, &fovT);
+        pg_scene_light(g, dirT, colT, &ambT);
+        NEAR(eyeI[0], eyeT[0], 0.25f);
+        NEAR(eyeI[1], eyeT[1], 0.25f);
+        NEAR(eyeI[2], eyeT[2], 0.25f);
+        NEAR(tgtI[0], tgtT[0], 0.25f);
+        NEAR(tgtI[1], tgtT[1], 0.25f);
+        NEAR(tgtI[2], tgtT[2], 0.25f);
+        NEAR(fovI, fovT, 0.5f);
+        NEAR(dirI[0], dirT[0], 0.08f);
+        NEAR(dirI[1], dirT[1], 0.08f);
+        NEAR(dirI[2], dirT[2], 0.08f);
+        NEAR(colI[0], colT[0], 0.06f);
+        NEAR(colI[1], colT[1], 0.06f);
+        NEAR(colI[2], colT[2], 0.06f);
+        NEAR(ambI, ambT, 0.06f);
+        CHECK(upI[0] == 0.0f && upI[1] == 1.0f && upI[2] == 0.0f);
+        CHECK(upT[1] == 1.0f);
+        CHECK(eyeI[1] > tgtI[1]);
+    }
+    pg_game_destroy(g);
+}
+
 /* ---------- scène ---------- */
 
 static void test_scene(void) {
@@ -1193,7 +1244,9 @@ static void test_debug_hooks(void) {
     pg_debug_set_phase(NULL, 0);
     pg_game_destroy(g);
     pg_game_destroy(NULL);
-    CHECK(pg_game_create(0) != NULL); /* graine 0 acceptée */
+    g = pg_game_create(0); /* graine 0 acceptée */
+    CHECK(g != NULL);
+    pg_game_destroy(g);
 }
 
 /* ---------- maths et maillage ---------- */
@@ -2435,7 +2488,7 @@ static void test_v2_aim(void) {
     PgGame *g = new_game(70);
     float path[PG_AIM_MAX][3], path2[PG_AIM_MAX][3];
     int n, n2, k, hit, wall;
-    float wpos[3], d, z0, v0[3], p0[3], s0[2];
+    float wpos[3], d, z0, v0[3], p0[3];
     CHECK(pg_aim_path(NULL, path, PG_AIM_MAX) == 0);
     CHECK(pg_aim_path(g, path, 0) == 0);
     CHECK(pg_aim_path(g, path, PG_AIM_MAX) == 0); /* intro */
@@ -2454,7 +2507,6 @@ static void test_v2_aim(void) {
     g->ball_spin[0] = 0.0f; g->ball_spin[1] = 0.0f;
     p0[0] = g->ball[0]; p0[1] = g->ball[1]; p0[2] = g->ball[2];
     v0[0] = g->ball_vel[0]; v0[1] = g->ball_vel[1]; v0[2] = g->ball_vel[2];
-    s0[0] = g->ball_spin[0]; s0[1] = g->ball_spin[1];
     z0 = g->paddle_l[2];
     n = pg_aim_path(g, path, PG_AIM_MAX);
     CHECK(n >= 3);
@@ -3212,6 +3264,7 @@ int main(void) {
     test_pause_freezes_game();
     test_view_texts_outside_intro();
     test_intro();
+    test_intro_camera_lands();
     test_scene();
     test_paddles();
     test_ball_state();
