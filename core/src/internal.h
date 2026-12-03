@@ -154,7 +154,21 @@ struct PgGame {
     float crowd_cheer;  /* clameur : 0,65 au point, 1 à la balle de match, décroît en ~0,9 s */
     int crowd_have;     /* 1 : crowd_ext est fourni par le client */
     PgCrowdOut crowd_ext;
+
+    /* Vitre des bandes : impacts du tick en cours, carte d'usure hors du struct
+     * (1 Mio, allouée à part pour rester alignée). */
+    PgGlassHit glass_hit[PG_GLASS_CAP];
+    int glass_n;
+    uint8_t *glass_wear;
+    int glass_dirty;
+    int glass_dx, glass_dy, glass_dw, glass_dh;
 };
+
+void pg_glass_init(PgGame *g);
+void pg_glass_free(PgGame *g);
+/* side = -1 (x < 0) ou +1. vy, vz = vitesse dans le plan avant le rebond.
+ * Enregistre l'impact et, si le contact est sur la vitre, tamponne la carte. */
+void pg_glass_note(PgGame *g, int side, float y, float z, float vy, float vz);
 
 
 uint32_t pg_rng(PgGame *g);
