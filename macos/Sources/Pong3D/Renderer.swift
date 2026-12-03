@@ -628,6 +628,7 @@ final class MetalRenderer {
     var depthAlwaysWrite: MTLDepthStencilState?
     var wirePipeline: MTLRenderPipelineState?
     var rackets: RacketKit?
+    var castKit: CharacterKit?
     var starPipeline: MTLRenderPipelineState?
     var portraits: [Int: NSImage] = [:]
     var flagImgs: [String: NSImage] = [:]
@@ -820,6 +821,11 @@ final class MetalRenderer {
         if let r = self.rackets {
             fputs(String(format: "Raquettes 3D : textures procédurales prêtes en %.0f ms\n", r.texMs), stderr)
         }
+        self.castKit = CharacterDetail.hardAsFuck ? CharacterKit(device: device, queue: queue) : nil
+        if let k = self.castKit {
+            fputs(String(format: "Personnages Hard as Fuck : texture2DArray %d tranches en %.0f ms\n",
+                         CharacterDetail.sliceCount, k.texMs), stderr)
+        }
         fireworks.setup(device: device)
         planet.setup(device: device)
         TextureLibrary.configure(device: device)
@@ -851,9 +857,17 @@ final class MetalRenderer {
         emit(at: p, color: color, count: count, speed: speed, life: 0.5, size: 0.11, kind: 0, up: 0.35)
     }
 
-    /// Impact : étincelles, fumée, feu et énergie, tous teintés par la couleur donnée (palette).
-    func impact(at p: SIMD3<Float>, color: SIMD3<Float>, power: Float) {
+    /// Impact : étincelles, fumée, feu et énergie. En Hard as Fuck, le mélange suit la salle.
+    func impact(at p: SIMD3<Float>, color: SIMD3<Float>, power: Float, arena: Int = -1) {
         guard particlesOn else { return }
+        if CharacterDetail.hardAsFuck, castKit != nil, arena >= 0 {
+            let b = CharacterDetail.burst(for: CharacterDetail.ballStyle(arena: arena), power: power)
+            if b.sparkN > 0 { emit(at: p, color: b.spark, count: b.sparkN, speed: b.speed, life: 0.40, size: 0.07, kind: 0, up: b.up) }
+            if b.smokeN > 0 { emit(at: p, color: b.smoke, count: b.smokeN, speed: max(0.8, b.speed * 0.35), life: 0.90, size: 0.16, kind: 1, up: max(b.up, 0.55)) }
+            if b.fireN > 0 { emit(at: p, color: b.fire, count: b.fireN, speed: b.speed * 0.62, life: 0.36, size: 0.09, kind: 2, up: b.up + 0.35) }
+            if b.energyN > 0 { emit(at: p, color: b.energy, count: b.energyN, speed: b.speed * 0.75, life: 0.55, size: 0.10, kind: 3, up: b.up * 0.45) }
+            return
+        }
         let pw = min(max(power, 0.15), 2.4)
         let hot = color + (SIMD3<Float>(1, 1, 1) - color) * 0.5
         let ash = color * 0.42
@@ -1078,9 +1092,23 @@ final class MetalRenderer {
         put(trs(0.05, 0.02, -0.078, 0.10, 0.12, 0.012), color, glow: 0.9)
     }
 
-    /// Balle mate : noyau sombre, méridien, équateur et grain qui tournent avec le déplacement.
+    /// Balle mate, ou coque texturée selon la salle (Hard as Fuck).
     private func appendVisibleBall(_ lit: inout [GPUInstance], _ glow: inout [GPUInstance],
-                                   ball: SIMD3<Float>, rad: Float, flash: Float) {
+                                   _ shell: inout [GPUInstance],
+                                   ball: SIMD3<Float>, rad: Float, flash: Float,
+                                   arena: Int, detailed: Bool) {
+        if detailed {
+            let st = CharacterDetail.ballStyle(arena: arena)
+            let spin = ball.x * 1.8 + ball.z * 1.2
+            shell.append(castInst(trs(ball.x, ball.y, ball.z, rad * 2, rad * 2, rad * 2, ry: spin),
+                                  SIMD3<Float>(1, 1, 1), 1, region: CharacterDetail.regBall,
+                                  slice: Float(min(max(arena, 0), CharacterDetail.ballSliceCount - 1)),
+                                  rough: 0, glow: 0.12 + flash * 0.25))
+            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.16, rad * 2.06, rad * 2.06, ry: spin), st.band, 1, glow: 0.05))
+            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.06, rad * 0.12, rad * 2.06, ry: spin * 0.4), st.fleck, 1, glow: 0.06))
+            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 3.1, rad * 3.1, rad * 3.1), st.trail, 0.18 + 0.16 * flash))
+            return
+        }
         let core = SIMD3<Float>(0.30, 0.25, 0.20)
         let shade = SIMD3<Float>(0.12, 0.10, 0.08)
         let lite = SIMD3<Float>(0.58, 0.50, 0.40)
@@ -1120,6 +1148,11 @@ final class MetalRenderer {
     /// `role` : 0 couleur plate, 1 sol sportif, 2 métal brossé, 3 verre. Ignoré si la texture manque.
     func inst(_ m: float4x4, _ c: SIMD3<Float>, _ a: Float, glow: Float = 0, role: Float = 0, env: Float = 0) -> GPUInstance {
         GPUInstance(model: m, color: SIMD4<Float>(c, a), extra: SIMD4<Float>(glow, role, 0, env))
+    }
+
+    /// Instance du passage personnages / balle. `extra` = lueur, région, tranche, rugosité.
+    func castInst(_ m: float4x4, _ c: SIMD3<Float>, _ a: Float, region: Float, slice: Float, rough: Float, glow: Float = 0) -> GPUInstance {
+        GPUInstance(model: m, color: SIMD4<Float>(c, a), extra: SIMD4<Float>(glow, region, slice, rough))
     }
 
     /// Retire les instances marquées d'un lot. Si le matériau n'est pas chargé, elles restent dans le lot plat.
@@ -1380,6 +1413,11 @@ final class MetalRenderer {
         var litSpheres: [GPUInstance] = []
         var transSpheres: [GPUInstance] = []
         var glow: [GPUInstance] = []
+        var charCubes: [GPUInstance] = []
+        var charTrans: [GPUInstance] = []
+        var ballShell: [GPUInstance] = []
+        let detailedCast = CharacterDetail.hardAsFuck && castKit != nil
+        let arenaNow = Int(pg_arena_current(game))
 
         var sceneBoxes = [PgSceneBox](repeating: PgSceneBox(), count: 32)
         let nBoxes = Int(sceneBoxes.withUnsafeMutableBufferPointer { pg_scene_boxes(game, $0.baseAddress, 32) })
@@ -1413,9 +1451,10 @@ final class MetalRenderer {
         glow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
         glow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * fx.padR) * haloK))
 
-        /* Balle : cuir mat sombre, bandes et grain pour la lire en mouvement. */
+        /* Balle : coque texturée par salle, ou cuir mat si le tableau n'est pas là. */
         let rad = bv.ball_radius * (1 + 0.35 * fx.ball)
-        appendVisibleBall(&litSpheres, &glow, ball: ball, rad: rad, flash: fx.ball)
+        appendVisibleBall(&litSpheres, &glow, &ballShell, ball: ball, rad: rad, flash: fx.ball,
+                          arena: arenaNow, detailed: detailedCast)
         let shadowK = max(0.15, 1 - ball.y / 6)
         /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
         if playing {
@@ -1427,14 +1466,23 @@ final class MetalRenderer {
         transSpheres.append(inst(trs(ball.x, 0.012, ball.z, rad * 2.6, 0.01, rad * 2.6), SIMD3<Float>(0, 0, 0), 0.45 * shadowK))
         appendCeilingStrip(&glow, bv: bv, accent: accent)
         if trail.count > 2 {
-            let n = Float(trail.count)
-            let ballCol = v3(pal.ball)
-            for k in 1..<trail.count {
-                let f = 1 - Float(k) / n
-                let c = accent * (1 - f) + ballCol * f
-                let thick = rad * (0.32 + 1.25 * f)
-                appendStreak(&glow, trail[k], trail[k - 1], thick * 2.2, accent2, 0.14 * f)
-                appendStreak(&glow, trail[k], trail[k - 1], thick, c, 0.58 * f)
+            if detailedCast {
+                let st = CharacterDetail.ballStyle(arena: arenaNow)
+                for k in 1..<trail.count {
+                    for s in CharacterDetail.trailStamps(style: st, index: k, count: trail.count, radius: rad) where !s.gap {
+                        appendStreak(&glow, trail[k], trail[k - 1], s.thick, s.color, s.alpha)
+                    }
+                }
+            } else {
+                let n = Float(trail.count)
+                let ballCol = v3(pal.ball)
+                for k in 1..<trail.count {
+                    let f = 1 - Float(k) / n
+                    let c = accent * (1 - f) + ballCol * f
+                    let thick = rad * (0.32 + 1.25 * f)
+                    appendStreak(&glow, trail[k], trail[k - 1], thick * 2.2, accent2, 0.14 * f)
+                    appendStreak(&glow, trail[k], trail[k - 1], thick, c, 0.58 * f)
+                }
             }
         }
         for p in particles {
@@ -1509,8 +1557,10 @@ final class MetalRenderer {
         if !sectionsReplace.contains("stars") { appendStars(&glow, time: t, beat: beat) }
         if !sectionsReplace.contains("wirecity") { appendWireCity(&glow, &opaqueCubes, time: t, accent: accent, accent2: accent2) }
         appendArena(&opaqueCubes, &glow, &transCubes, game: game, bv: bv, time: t, accent: accent, accent2: accent2)
-        appendCameos(&opaqueCubes, &glow, &litSpheres, game: game, bv: bv, time: t)
-        appendCharacters(&glow, &opaqueCubes, game: game, bv: bv, time: t, eyeZ: eye[2])
+        appendCameos(&opaqueCubes, &glow, &litSpheres, game: game, bv: bv, time: t,
+                     detailed: detailedCast, cast: &charCubes)
+        appendCharacters(&glow, &opaqueCubes, game: game, bv: bv, time: t, eyeZ: eye[2],
+                         detailed: detailedCast, cast: &charCubes)
         if !useRackets { appendPaddleModels(&opaqueCubes, game: game, bv: bv, colL: colL, colR: colR, ps: ps, padL: padL, padR: padR, fx: fx) }
         if !sections.isEmpty {
             let c2 = makeSectionContext(game: game, bv: bv, dt: fx.dt, beat: beat, eye: eye, tgt: tgt,
@@ -1533,6 +1583,8 @@ final class MetalRenderer {
             CameraCorridor.fadeAlpha(&transCubes, eye: e, courtLen: cl)
             CameraCorridor.fadeAlpha(&transSpheres, eye: e, courtLen: cl)
             CameraCorridor.fadeAlpha(&glow, eye: e, courtLen: cl)
+            CameraCorridor.fadeOpaqueToTrans(&charCubes, &charTrans, eye: e, courtLen: cl)
+            CameraCorridor.fadeAlpha(&charTrans, eye: e, courtLen: cl)
         }
 
         /* Section 1 : pongiste qui pleure, dessiné après l'interface (par-dessus le voile). */
@@ -1574,6 +1626,9 @@ final class MetalRenderer {
         let rCourtT = pushCc0(courtItems.filter { $0.color.w < 0.999 })
         let rMetalT = pushCc0(metalItems.filter { $0.color.w < 0.999 })
         let rGlass = pushCc0(glassItems)
+        let rChar = pushCc0(charCubes)
+        let rCharT = pushCc0(charTrans)
+        let rBall = pushCc0(ballShell)
         if !all.isEmpty {
             all.withUnsafeBytes { raw in
                 if let base = raw.baseAddress {
@@ -1638,6 +1693,12 @@ final class MetalRenderer {
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         drawRange(ranges[1], sphere, sphereCount)
+        enc.setDepthStencilState(depth)
+        castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rChar.0 * stride,
+                      count: rChar.1, mesh: cube, meshVerts: cubeCount)
+        castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rBall.0 * stride,
+                      count: rBall.1, mesh: sphere, meshVerts: sphereCount)
+        enc.setRenderPipelineState(litPipeline)
         if let c = sc0, !sections.isEmpty {
             for sec in sections {
                 enc.setDepthStencilState(depth)
@@ -1653,6 +1714,9 @@ final class MetalRenderer {
         drawPbr(rCourtT, courtMat)
         drawPbr(rMetalT, metalMat)
         drawPbr(rGlass, glassMat)
+        enc.setDepthStencilState(depthRead)
+        castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rCharT.0 * stride,
+                      count: rCharT.1, mesh: cube, meshVerts: cubeCount)
         enc.setRenderPipelineState(glowPipeline)
         drawRange(ranges[4], sphere, sphereCount)
         if let c = sc0 {

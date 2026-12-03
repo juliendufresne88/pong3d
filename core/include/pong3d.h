@@ -452,7 +452,8 @@ int pg_debug_check(const PgGame *g);
 void pg_debug_force_score(PgGame *g, int side);
 void pg_debug_force_over(PgGame *g);
 
-/* Personnages jouables (30, fil de fer) — source : design/characters/characters.json */
+/* Personnages jouables (30) — source : design/characters/characters.json.
+ * Le client Mac « Hard as Fuck » les habille avec une texture2DArray (une tranche chacun). */
 enum { PG_CHAR_COUNT = 30, PG_CHAR_RANDOM = 30 };
 typedef struct PgCharBody {
     float height, leg_ratio, torso, shoulder, head, bulk;

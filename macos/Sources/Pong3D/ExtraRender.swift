@@ -248,7 +248,8 @@ extension MetalRenderer {
     }
 
     func appendCameos(_ cubes: inout [GPUInstance], _ glow: inout [GPUInstance], _ sph: inout [GPUInstance],
-                      game: UnsafeMutablePointer<PgGame>, bv: PgView, time t: Float) {
+                      game: UnsafeMutablePointer<PgGame>, bv: PgView, time t: Float,
+                      detailed: Bool = false, cast: inout [GPUInstance]) {
         let y: Float = 1.2
         let z: Float = 0
         /* Hogan holographique, à gauche près du filet. */
@@ -261,24 +262,32 @@ extension MetalRenderer {
         }
         if pg_opt_get(game, Int32(PG_OPT_CAMEO_OZZY)) != 0 {
             let x: Float = bv.court_wid * 0.5 + 2.0
-            cubes.append(inst(trs(x, y + 0.7, z, 0.6, 0.85, 0.3), SIMD3<Float>(0.08, 0.08, 0.1), 1))
-            cubes.append(inst(trs(x, y + 1.4, z, 0.32, 0.35, 0.32), SIMD3<Float>(0.25, 0.2, 0.18), 1))
+            let tossing = bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0
+            let u = tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0
+            if detailed {
+                /* Veste cuir PBR + cheveux 3D sur le bloc. Nez local +Z vers la table (−X). */
+                let body = CharacterDetail.place(CharacterDetail.ozzy(time: t, tossing: tossing, tossU: u),
+                                                 at: SIMD3<Float>(x, y, z), yaw: -.pi / 2)
+                emitCast(body, into: &cast)
+            } else {
+                cubes.append(inst(trs(x, y + 0.7, z, 0.6, 0.85, 0.3), SIMD3<Float>(0.08, 0.08, 0.1), 1))
+                cubes.append(inst(trs(x, y + 1.4, z, 0.32, 0.35, 0.32), SIMD3<Float>(0.25, 0.2, 0.18), 1))
+                let raise = tossing ? min(1, u / 0.38) : 0
+                let shoulder = SIMD3<Float>(x - 0.32, y + 1.05, z)
+                let dir = simd_normalize(SIMD3<Float>(-0.2 - 0.45 * raise, -0.62 + 1.45 * raise, 0.06))
+                for s in 0..<4 {
+                    let p = shoulder + dir * (0.1 + Float(s) * 0.15)
+                    cubes.append(inst(trs(p.x, p.y, p.z, 0.08, 0.15, 0.08), SIMD3<Float>(0.22, 0.17, 0.15), 1))
+                }
+            }
             glow.append(inst(trs(x, y + 1.4, z + 0.18, 0.28, 0.08, 0.08), SIMD3<Float>(0.3, 0.15, 0.05), 0.6, glow: 0.4)) /* lunettes */
-            /* Croix + serpent */
             glow.append(inst(trs(x, y + 0.95, z + 0.2, 0.08, 0.28, 0.04), SIMD3<Float>(0.8, 0.8, 0.85), 0.9, glow: 0.6))
             let sway = sin(t * 1.2) * 0.15
             glow.append(inst(trs(x + sway, y + 1.15, z + 0.22, 0.35, 0.08, 0.08), SIMD3<Float>(0.2, 0.45, 0.2), 0.8, glow: 0.3))
-            /* Bras et balle de lancer : visuel seulement, calé sur Service 3-2-1. */
-            let tossing = bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0
-            let u = tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0
-            let raise = tossing ? min(1, u / 0.38) : 0
-            let shoulder = SIMD3<Float>(x - 0.32, y + 1.05, z)
-            let dir = simd_normalize(SIMD3<Float>(-0.2 - 0.45 * raise, -0.62 + 1.45 * raise, 0.06))
-            for s in 0..<4 {
-                let p = shoulder + dir * (0.1 + Float(s) * 0.15)
-                cubes.append(inst(trs(p.x, p.y, p.z, 0.08, 0.15, 0.08), SIMD3<Float>(0.22, 0.17, 0.15), 1))
-            }
             if tossing {
+                let raise = min(1, u / 0.38)
+                let shoulder = SIMD3<Float>(x - 0.32, y + 1.05, z)
+                let dir = simd_normalize(SIMD3<Float>(-0.2 - 0.45 * raise, -0.62 + 1.45 * raise, 0.06))
                 let flight = min(1, max(0, (u - 0.2) / 0.72))
                 let hand = shoulder + dir * 0.72
                 let arc = SIMD3<Float>(-flight * 0.95, sin(flight * .pi) * 1.6, flight * 0.15)
@@ -319,7 +328,8 @@ extension MetalRenderer {
     }
 
     func appendCharFigure(_ glow: inout [GPUInstance], _ cubes: inout [GPUInstance],
-                          id: Int, at o: SIMD3<Float>, scale: Float, yaw: Float, time t: Float, hit: Float) {
+                          id: Int, at o: SIMD3<Float>, scale: Float, yaw: Float, time t: Float, hit: Float,
+                          detailed: Bool = false, cast: inout [GPUInstance]) {
         guard let c = pg_char_get(Int32(id)) else { return }
         let neon = rgbHex(UInt32(c.pointee.neon))
         let acc = rgbHex(UInt32(c.pointee.accent))
@@ -329,6 +339,12 @@ extension MetalRenderer {
             : (gait.contains("march") ? abs(sin(t * 3)) * 0.05 : sin(t * 4) * 0.03)
         let smash = hit > 0 ? hit * 0.4 : 0
         let y = o.y + walk + smash
+        if detailed {
+            /* Tranche = identifiant. Nez vers le centre en jeu, rotation libre à la sélection (z ≈ 0). */
+            let spin: Float = o.z > 0.5 ? .pi : (o.z < -0.5 ? 0 : yaw)
+            emitCast(CharacterDetail.place(CharacterDetail.figure(id: id, time: t, scale: scale, bob: walk + smash),
+                                           at: o, yaw: spin), into: &cast)
+        } else {
         /* Corps fil de fer : boîtes minces bicolores (look des aperçus). */
         glow.append(inst(trs(o.x, y + h * 0.55, o.z, 0.45 * scale, 0.55 * h, 0.22 * scale), neon, 0.9, glow: 0.7))
         glow.append(inst(trs(o.x, y + h * 0.95, o.z, 0.28 * scale, 0.28 * scale, 0.28 * scale), acc, 0.9, glow: 0.8))
@@ -360,7 +376,20 @@ extension MetalRenderer {
         }
         glow.append(inst(trs(o.x, y + h * 0.5, o.z + face * 0.12 * scale, 0.47 * scale, 0.07 * h, 0.04 * scale), trimA, 0.95, glow: 0.6))
         glow.append(inst(trs(o.x, y + h * 0.43, o.z + face * 0.12 * scale, 0.47 * scale, 0.03 * h, 0.04 * scale), trimB, 0.95, glow: 0.6))
-        /* Accessoires simples selon les particularités */
+        if c.pointee.body.bulk > 1.2 {
+            let j = sin(t * 10) * 0.04 * scale
+            glow.append(inst(trs(o.x, y + h * 0.48 + j, o.z + 0.12 * scale, 0.35 * scale, 0.2 * scale, 0.12 * scale), neon, 0.7, glow: 0.4))
+        }
+        let hair = String(cString: c.pointee.hair)
+        if hair == "long" || hair == "ponytail" || hair == "bun" {
+            for k in 0..<3 {
+                let w = sin(t * 8 + Float(k)) * 0.1 * scale
+                glow.append(inst(trs(o.x + w, y + h * 0.85 - Float(k) * 0.12 * scale, o.z - 0.18 * scale,
+                                     0.07 * scale, 0.14 * scale, 0.07 * scale), acc, 0.85, glow: 0.6))
+            }
+        }
+        }
+        /* Accessoires : chapeau et écharpe restent lisibles par-dessus la planche texturée. */
         let hat = String(cString: c.pointee.hat)
         if hat != "none" {
             glow.append(inst(trs(o.x, y + h * 1.12, o.z, 0.36 * scale, 0.08 * scale, 0.36 * scale), acc, 0.95, glow: 0.9))
@@ -373,32 +402,18 @@ extension MetalRenderer {
                                      0.12 * scale, 0.1 * scale, 0.05 * scale), acc, 0.8, glow: 0.5))
             }
         }
-        if c.pointee.body.bulk > 1.2 {
-            let j = sin(t * 10) * 0.04 * scale
-            glow.append(inst(trs(o.x, y + h * 0.48 + j, o.z + 0.12 * scale, 0.35 * scale, 0.2 * scale, 0.12 * scale), neon, 0.7, glow: 0.4))
-        }
-        /* Cheveux longs / queue : brins */
-        let hair = String(cString: c.pointee.hair)
-        if hair == "long" || hair == "ponytail" || hair == "bun" {
-            for k in 0..<3 {
-                let w = sin(t * 8 + Float(k)) * 0.1 * scale
-                glow.append(inst(trs(o.x + w, y + h * 0.85 - Float(k) * 0.12 * scale, o.z - 0.18 * scale,
-                                     0.07 * scale, 0.14 * scale, 0.07 * scale), acc, 0.85, glow: 0.6))
-            }
-        }
         _ = cubes
-        _ = yaw
     }
 
     func appendCharacters(_ glow: inout [GPUInstance], _ cubes: inout [GPUInstance],
                           game: UnsafeMutablePointer<PgGame>, bv: PgView, time t: Float,
-                          eyeZ: Float = 0) {
+                          eyeZ: Float = 0, detailed: Bool = false, cast: inout [GPUInstance]) {
         if bv.phase == PG_PHASE_SELECT {
             let cur = Int(pg_char_cursor(game))
             let id = min(max(cur, 0), 29)
             appendCharFigure(&glow, &cubes, id: id, at: SIMD3<Float>(6.5, 0.2, 0), scale: 1.4,
                              yaw: t * 0.8 + (pg_char_get(Int32(id))?.pointee.view_yaw ?? 0),
-                             time: t, hit: 0)
+                             time: t, hit: 0, detailed: detailed, cast: &cast)
             return
         }
         if bv.phase == PG_PHASE_PLAY || bv.phase == PG_PHASE_PAUSE || bv.phase == PG_PHASE_OVER
@@ -416,9 +431,18 @@ extension MetalRenderer {
                 atR = CameraCorridor.offsetCharacter(atR, eyeZ: eyeZ)
             }
             appendCharFigure(&glow, &cubes, id: idL, at: atL, scale: 1.0,
-                             yaw: 0, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_LEFT)))
+                             yaw: 0, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_LEFT)),
+                             detailed: detailed, cast: &cast)
             appendCharFigure(&glow, &cubes, id: idR, at: atR, scale: 1.0,
-                             yaw: 3.14, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_RIGHT)))
+                             yaw: 3.14, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_RIGHT)),
+                             detailed: detailed, cast: &cast)
+        }
+    }
+
+    func emitCast(_ parts: [CharacterDetail.Part], into dst: inout [GPUInstance]) {
+        for p in parts {
+            dst.append(castInst(trs(p.x, p.y, p.z, p.sx, p.sy, p.sz, ry: p.yaw),
+                                p.rgb, p.alpha, region: p.region, slice: p.slice, rough: p.rough, glow: p.glow))
         }
     }
 
