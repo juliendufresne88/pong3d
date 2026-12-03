@@ -176,12 +176,25 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
                     sp[0] = hp[0]; sp[1] = hp[1]; sp[2] = hp[2];
                     sv[0] = hv[0]; sv[1] = hv[1];
                 }
+                int rfollow = g->net_role == PG_NET_HOST && g->net_peer_ok && g->players != 1 &&
+                              g->net_remote_ptr && (g->net_remote_keys & PG_NET_P2_MOVE) == 0;
+                float rp[3], rv[2];
+                if (rfollow) {
+                    rp[0] = g->paddle_r[0]; rp[1] = g->paddle_r[1]; rp[2] = g->paddle_r[2];
+                    rv[0] = g->paddle_vel_r[0]; rv[1] = g->paddle_vel_r[1];
+                }
                 pg_paddles_tick(g, pk, dt_ms);
                 if (follow) {
                     /* Ne pas intégrer le frein clavier sur cette raquette : le suivi 1:1 s'en charge. */
                     hp[0] = sp[0]; hp[1] = sp[1]; hp[2] = sp[2];
                     hv[0] = sv[0]; hv[1] = sv[1];
                     pg_paddles_follow(g, hs, g->ptr_x, g->ptr_y, dt_ms);
+                }
+                if (rfollow) {
+                    /* Client réseau à la souris : suivi 1:1 de sa raquette (côté droit) sur l'hôte. */
+                    g->paddle_r[0] = rp[0]; g->paddle_r[1] = rp[1]; g->paddle_r[2] = rp[2];
+                    g->paddle_vel_r[0] = rv[0]; g->paddle_vel_r[1] = rv[1];
+                    pg_paddles_follow(g, PG_SIDE_RIGHT, g->net_remote_x, g->net_remote_y, dt_ms);
                 }
             }
             if (g->players == 1) pg_ai_limit(g);
