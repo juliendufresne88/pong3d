@@ -1950,7 +1950,9 @@ final class MetalRenderer {
                 text(&ui, 30 * u, H - 218 * u, 22 * u, krackheadLetHud(fx.lets), dimText)
                 let gfxRow = Int(pg_opt_get(game, Int32(PG_OPT_GFX)))
                 let corner = krackheadHudCorner(width: W, height: H)
-                text(&ui, corner.x, corner.y, 20 * u, krackheadGfxLabel(gfxRow), dimText)
+                if !krackheadResumeHide(true) {
+                    text(&ui, corner.x, corner.y, 20 * u, krackheadGfxLabel(gfxRow), dimText)
+                }
             }
 
             if bv.phase == PG_PHASE_PAUSE {
