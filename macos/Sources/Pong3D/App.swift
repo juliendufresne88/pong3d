@@ -900,7 +900,9 @@ final class GameView: MTKView {
         let paused = bv.phase == PG_PHASE_PAUSE
         let resumed = playing && wasPaused
         wasPaused = paused
-        if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) {
+        let onMatch = bv.phase == PG_PHASE_OVER && (bv.series <= 1 || bv.series_over != 0)
+        let onCredits = onMatch
+        if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) || krackheadCursorMatch(match: onMatch, card: duringBlack) || krackheadCursorCredits(onCredits) {
             if !cursorHidden {
                 NSCursor.hide()
                 cursorHidden = true
