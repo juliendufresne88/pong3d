@@ -47,6 +47,8 @@ static const PgOptDef kOpt[PG_OPT_COUNT] = {
     /* CAMEO SAM */ {"Samouraï cyber", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
     /* CAMEO LUC */ {"Luchador néon", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
     /* OZZY SMOK */ {"Fumée d'Ozzy", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
+    /* GFX       */ {"Graphismes", 3, {PG_GFX_LIGHT, PG_GFX_MEDIUM, PG_GFX_HARD_AS_FUCK},
+                     {"Léger", "Moyen", "Hard as Fuck"}, PG_GFX_HARD_AS_FUCK, 0},
 };
 
 static int pg_opt_index(int opt, int value) {
