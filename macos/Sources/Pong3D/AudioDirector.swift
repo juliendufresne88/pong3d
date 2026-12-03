@@ -38,6 +38,7 @@ final class AudioDirector: @unchecked Sendable {
     private var crowdClip: Clip?
     private var vocalClip: Clip?
     private var introPhase = 0.0
+    private var introNoise: UInt32 = 0xA3C5_19E1
 
     func takeResumeKick() -> Bool {
         let k = resumeKick
@@ -119,9 +120,12 @@ final class AudioDirector: @unchecked Sendable {
                 mr = ml
             }
             if introOn {
-                let k = krackhead(inv: inv)
+                let shot = Int(pg_intro_line(game))
+                let unit = pg_intro_shot_unit(game)
+                let elapsed = Float(pg_intro_elapsed_ms(game)) / 1000
+                let k = introCue(shot: shot, unit: unit, elapsed: elapsed, inv: inv)
                 ml += k
-                mr += k
+                mr += k * 0.92
             }
             if let sfx = sfxClip {
                 let s = sfx.next() * 0.45
@@ -200,14 +204,44 @@ final class AudioDirector: @unchecked Sendable {
         return (kick * 0.55 + bass + lead + hat) * eq * AudioDirector.musicCap
     }
 
-    /// Ident original, court, en boucle lente. Pas une œuvre existante.
-    private func krackhead(inv: Double) -> Float {
-        introPhase += inv * 2.0
-        if introPhase >= 1 { introPhase -= 1 }
-        let p = introPhase
-        let fifth = sin(Float(p) * 2 * Float.pi * 2) * 0.35 + sin(Float(p) * 2 * Float.pi * 3) * 0.22
-        let pulse: Float = p < 0.08 ? Float(1.0 - p / 0.08) : 0
-        return (fifth * 0.55 + pulse * 0.40) * 0.18
+    /// Bande originale de l'intro (p01–p20). Le cœur C reste silencieux.
+    private func introCue(shot: Int, unit: Float, elapsed: Float, inv: Double) -> Float {
+        introPhase += inv
+        if introPhase > 64 { introPhase -= 64 }
+        let t = Float(introPhase)
+        let tau: Float = 6.2831853
+        func noise() -> Float {
+            introNoise ^= introNoise << 13
+            introNoise ^= introNoise >> 17
+            introNoise ^= introNoise << 5
+            return Float(introNoise & 0xFFFF) / 32768.0 - 1
+        }
+        switch shot {
+        case 0:
+            var s = noise() * (elapsed > 2 && elapsed < 8.2 ? 0.012 : 0)
+            let frac = t.truncatingRemainder(dividingBy: 0.37)
+            let click = sin(t * 90) * exp(-frac * 28)
+            if elapsed > 2.1 && elapsed < 8 { s += click * 0.05 }
+            if elapsed > 8.05 && elapsed < 8.20 { s += sin(t * 420) * 0.12 }
+            if elapsed > 8.55 && elapsed < 8.75 { s += sin(t * 360) * 0.10 }
+            return s
+        case 1...3:
+            return sin(t * 55 * tau) * 0.028 + noise() * 0.008
+        case 4...10:
+            return noise() * (0.018 + 0.01 * sin(t * 1.7)) + sin(t * 98 * tau) * 0.012
+        case 11...14:
+            return (sin(t * 110 * tau) * 0.03 + sin(t * 165 * tau) * 0.016) * (0.7 + 0.3 * unit)
+        case 15:
+            let riff = sin(t * 82 * tau)
+            return riff * riff * riff * 0.045 + noise() * 0.01
+        case 16, 17:
+            let beat = t.truncatingRemainder(dividingBy: 0.48)
+            return sin(beat * 40) * exp(-beat * 10) * 0.07 + noise() * 0.012
+        case 18:
+            return sin(t * 70 * tau) * exp(-unit * 3.2) * 0.08 + noise() * 0.02 * (1 - unit)
+        default:
+            return sin(t * 48 * tau) * (1 - unit) * 0.03
+        }
     }
 
     /// Part gauche / droite. Le camp dont le pays est celui de la salle est à ×1,35.

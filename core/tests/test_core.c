@@ -594,23 +594,64 @@ static void test_view_texts_outside_intro(void) {
 
 /* ---------- intro ---------- */
 
+/* Avance la cinématique sans dépasser le plafond de 5000 ms par tick. */
+static void intro_advance(PgGame *g, int ms) {
+    while (ms > 0 && phase_of(g) == PG_PHASE_INTRO) {
+        int d = ms > 5000 ? 5000 : ms;
+        pg_game_tick(g, 0, d);
+        ms -= d;
+    }
+}
+
 static void test_intro(void) {
     PgView v;
     PgGame *g = new_game(42);
+    int i;
+    static const struct { int ms; const char *id; const char *title; } shots[] = {
+        {0, "p01", "Krackhead Productions"},
+        {10000, "p02", "Ça part d'un gymnase."},
+        {17000, "p03", "Les tables chauffent."},
+        {24000, "p04", "Le Tournoi mondial."},
+        {30000, "p05", "Québec"},
+        {34000, "p06", "Phares et côtes"},
+        {38000, "p07", "Nuits d'Amérique"},
+        {42000, "p08", "Mexique"},
+        {46000, "p09", "Russie"},
+        {50000, "p10", "Routes du Sud et des cimes"},
+        {54000, "p11", "D'un océan à l'autre"},
+        {58000, "p12", "Wyatt Calloway"},
+        {64000, "p13", "Le Québec entre dans la place."},
+        {70000, "p14", "Trente légendes. Une table."},
+        {76000, "p15", "Ozzy"},
+        {84000, "p16", "Ça s'emballe."},
+        {90000, "p17", "Les cris du cœur."},
+        {96000, "p18", "Plus que le point."},
+        {102000, "p19", "PONG 3D"},
+        {108000, "p20", "PONG 3D — Édition Hard as Fuck"},
+    };
+    CHECK(pg_intro_duration_ms() == 114000);
+    CHECK(pg_intro_shot_count() == 20);
     CHECK(pg_debug_check(g) == 0);
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_INTRO);
     CHECK(strcmp(v.intro_text, pg_intro_company()) == 0);
+    CHECK(pg_intro_subtitle(g)[0] == 0);
     CHECK(pg_intro_done(g) == 0);
     CHECK(pg_intro_line(g) == 0);
-    pg_game_tick(g, 0, 2500);
-    pg_view(g, &v);
-    CHECK(v.phase == PG_PHASE_INTRO);
-    CHECK(strcmp(pg_intro_text(g), pg_intro_title()) == 0);
-    CHECK(pg_intro_line(g) == 1);
-    CHECK(v.intro_zoom >= 0.1f && v.intro_zoom <= 1.0f);
-    CHECK(fabsf(v.intro_spin) <= 1.5f);
-    pg_game_tick(g, 0, 2500);
+    CHECK(strcmp(pg_intro_shot_id(g), "p01") == 0);
+    for (i = 0; i < 20; i++) {
+        if (i > 0) intro_advance(g, shots[i].ms - shots[i - 1].ms);
+        CHECK(phase_of(g) == PG_PHASE_INTRO);
+        CHECK(pg_intro_line(g) == i);
+        CHECK(strcmp(pg_intro_shot_id(g), shots[i].id) == 0);
+        CHECK(strcmp(pg_intro_text(g), shots[i].title) == 0);
+        CHECK(pg_intro_zoom(g) >= 0.1f && pg_intro_zoom(g) <= 1.0f);
+        CHECK(fabsf(pg_intro_spin(g)) <= 1.5f);
+        CHECK(pg_intro_act(g)[0] != 0);
+    }
+    CHECK(strcmp(pg_intro_subtitle(g), "Krackhead Productions") == 0);
+    CHECK(strcmp(pg_intro_text(g), pg_intro_title()) != 0); /* le titre de menu reste « Pong 3D » */
+    intro_advance(g, 6000);
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_TITLE);
     CHECK(pg_intro_done(g) == 1);
@@ -618,11 +659,14 @@ static void test_intro(void) {
     CHECK(pg_intro_spin(g) == 0.0f);
     CHECK(pg_intro_text(g)[0] == 0);
     pg_game_destroy(g);
-    /* Plafond de dt : un énorme dt ne casse rien et termine l'intro. */
+    /* Plafond de dt : un énorme dt ne casse rien. La cinématique dure 114 s,
+     * donc 5 s laissent encore le logo à l'écran. */
     g = new_game(43);
     pg_game_tick(g, 0, 1000000);
     CHECK(pg_debug_check(g) == 0);
-    CHECK(phase_of(g) == PG_PHASE_TITLE);
+    CHECK(phase_of(g) == PG_PHASE_INTRO);
+    CHECK(pg_intro_line(g) == 0);
+    CHECK(strcmp(pg_intro_text(g), pg_intro_company()) == 0);
     pg_view(g, &v);
     CHECK(v.time_sec <= 5.0f);
     pg_game_destroy(g);
@@ -660,12 +704,21 @@ static void test_intro_camera_lands(void) {
         float eyeI[3], tgtI[3], upI[3], fovI;
         float eyeT[3], tgtT[3], upT[3], fovT;
         float dirI[3], colI[3], ambI, dirT[3], colT[3], ambT;
-        pg_game_tick(g, 0, 2500);
-        pg_game_tick(g, 0, 2490);
+        int step_ms;
+        /* Dernières 200 ms de p20 : la pose est déjà celle du menu. */
+        intro_advance(g, 113800);
+        CHECK(phase_of(g) == PG_PHASE_INTRO);
+        CHECK(pg_intro_line(g) == 19);
+        for (step_ms = 0; step_ms < 8 && phase_of(g) == PG_PHASE_INTRO; step_ms++) {
+            float z = pg_intro_zoom(g), s = pg_intro_spin(g);
+            CHECK(z >= 0.1f && z <= 1.0f);
+            CHECK(fabsf(s) <= 1.5f);
+            pg_game_tick(g, 0, 20);
+        }
         CHECK(phase_of(g) == PG_PHASE_INTRO);
         pg_scene_camera(g, eyeI, tgtI, upI, &fovI);
         pg_scene_light(g, dirI, colI, &ambI);
-        pg_game_tick(g, 0, 20);
+        pg_game_tick(g, 0, 40);
         CHECK(phase_of(g) == PG_PHASE_TITLE);
         pg_scene_camera(g, eyeT, tgtT, upT, &fovT);
         pg_scene_light(g, dirT, colT, &ambT);
@@ -3776,6 +3829,28 @@ static void test_audio_crowd_ovation(void) {
     pg_game_destroy(g);
 }
 
+static void test_intro_replay(void) {
+    PgGame *g = new_game(9);
+    int i, found = -1;
+    press(g, PG_KEY_ANY);
+    CHECK(phase_of(g) == PG_PHASE_TITLE && pg_intro_done(g) == 1);
+    for (i = 0; i < pg_menu_count(g); i++)
+        if (pg_menu_kind(g, i) == PG_ITEM_REPLAY) found = i;
+    CHECK(found > 0);
+    CHECK(strcmp(pg_menu_label(g, found), "Revoir l'intro") == 0);
+    CHECK(pg_menu_kind(g, pg_menu_count(g) - 1) == PG_ITEM_QUIT);
+    nav_to(g, found);
+    press(g, PG_KEY_OK);
+    CHECK(phase_of(g) == PG_PHASE_INTRO);
+    CHECK(pg_intro_done(g) == 0);
+    CHECK(pg_intro_line(g) == 0);
+    CHECK(strcmp(pg_intro_text(g), "Krackhead Productions") == 0);
+    CHECK(strcmp(pg_intro_shot_id(g), "p01") == 0);
+    press(g, PG_KEY_BACK);
+    CHECK(phase_of(g) == PG_PHASE_TITLE && pg_intro_done(g) == 1);
+    pg_game_destroy(g);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -3790,6 +3865,7 @@ int main(void) {
     test_view_texts_outside_intro();
     test_intro();
     test_intro_camera_lands();
+    test_intro_replay();
     test_scene();
     test_paddles();
     test_ball_state();

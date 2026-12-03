@@ -265,6 +265,14 @@ float pg_intro_spin(const PgGame *g);
 const char *pg_intro_text(const PgGame *g);
 const char *pg_intro_title(void);
 const char *pg_intro_company(void);
+/* Cinématique 114 s, 20 plans (p01–p20). Voir assets/text/intro_timeline.json. */
+int pg_intro_duration_ms(void);
+int pg_intro_shot_count(void);
+int pg_intro_elapsed_ms(const PgGame *g);
+float pg_intro_shot_unit(const PgGame *g); /* 0..1 dans le plan courant */
+const char *pg_intro_subtitle(const PgGame *g);
+const char *pg_intro_act(const PgGame *g);
+const char *pg_intro_shot_id(const PgGame *g);
 
 /* --- Adversaire ordinateur (démo solo) ---
  * Mode 1 joueur (défaut) : la raquette droite est pilotée par l'ordinateur ;
@@ -399,7 +407,8 @@ void pg_prefs_clear_dirty(PgGame *g);
 /* Menus à pages (écran titre) */
 enum { PG_PAGE_MAIN = 0, PG_PAGE_MODE, PG_PAGE_RULES, PG_PAGE_WORLD, PG_PAGE_CONTROLS, PG_PAGE_OPTIONS, PG_PAGE_STATS, PG_PAGE_NET, PG_PAGE_PADDLE, PG_PAGE_CAMEOS, PG_PAGE_RANKING, PG_PAGE_ARENA, PG_PAGE_COUNT };
 enum { PG_ITEM_PLAY = 0, PG_ITEM_PAGE, PG_ITEM_OPTION, PG_ITEM_BIND, PG_ITEM_RESET_BINDS, PG_ITEM_RESET_STATS, PG_ITEM_STAT, PG_ITEM_WORLD, PG_ITEM_BACK, PG_ITEM_NET, PG_ITEM_PADDLE, PG_ITEM_INFO, PG_ITEM_QUIT /* « Quitter » : lève pg_pause_take_quit_request */,
-       PG_ITEM_TOURNAMENT /* « Tournoi des nations » : lève pg_menu_take_tournament_request */ };
+       PG_ITEM_TOURNAMENT /* « Tournoi des nations » : lève pg_menu_take_tournament_request */,
+       PG_ITEM_REPLAY /* « Revoir l'intro » : relance la cinématique */ };
 int pg_menu_page(const PgGame *g);
 const char *pg_menu_page_title(int page);
 int pg_menu_count(const PgGame *g);

@@ -1480,46 +1480,55 @@ final class MetalRenderer {
         text(&ui, x, y, size, s, SIMD4<Float>(b * 0.35 + SIMD3<Float>(repeating: 0.65), 1), .title)
     }
 
-    /// Cartouche d'intro : bandes cinéma, titre de la ligne en cours, fondu avant le menu.
-    /// Rien de ceci n'est dessiné hors de PG_PHASE_INTRO, donc le menu et le HUD ne bougent pas.
-    private func drawIntroOverlay(_ ui: inout [UIVert], bv: PgView, W: Float, H: Float, u: Float,
-                                  accent: SIMD3<Float>, accent2: SIMD3<Float>) {
-        let t = max(0, bv.time_sec)
-        let line = max(0, bv.intro_line)
-        let local = t - Float(line) * 2.5
-        let fadeIn = min(1, max(0, local / 0.32))
-        let fadeOut = min(1, max(0, (2.2 - local) / 0.36))
+    /// Cartouche de la cinématique (114 s, 20 plans). Rien hors de PG_PHASE_INTRO.
+    private func drawIntroOverlay(_ ui: inout [UIVert], game: UnsafeMutablePointer<PgGame>, bv: PgView,
+                                  W: Float, H: Float, u: Float, accent: SIMD3<Float>, accent2: SIMD3<Float>) {
+        let elapsed = Float(pg_intro_elapsed_ms(game)) / 1000
+        let shot = Int(pg_intro_line(game))
+        let unit = pg_intro_shot_unit(game)
+        let dur = max(1, Float(pg_intro_duration_ms()) / 1000)
+        let fadeIn = min(1, max(0, unit / 0.12))
+        let fadeOut = min(1, max(0, (1 - unit) / 0.10))
         let a = fadeIn * fadeOut
-        let settle = min(1, max(0, (t - 4.2) / 0.7))
+        let settle = min(1, max(0, (elapsed - (dur - 1.6)) / 1.2))
         let bar = 82 * u * (1 - settle)
+        /* 0:00–0:02 : noir absolu, avant que les roches de cire ne s'assemblent. */
+        if shot == 0 && elapsed < 2.4 {
+            let black = elapsed < 2 ? Float(1) : max(0, (2.4 - elapsed) / 0.4)
+            panel(&ui, 0, 0, W, H, SIMD4<Float>(0, 0, 0, black))
+        }
         if bar > 0.5 {
             panel(&ui, 0, 0, W, bar, SIMD4<Float>(0, 0, 0, 0.88))
             panel(&ui, 0, H - bar, W, bar, SIMD4<Float>(0, 0, 0, 0.88))
         }
         let it = cstr(bv.intro_text)
-        if a > 0.02 && !it.isEmpty {
-            var size: Float = (line <= 0 ? 50 : 80) * u
-            let maxW = W * 0.84
+        if a > 0.02 && !it.isEmpty && !(shot == 0 && elapsed < 1.6) {
+            var size: Float = (shot == 0 ? 46 : (shot >= 18 ? 78 : 54)) * u
+            let maxW = W * 0.86
             let mw = measure(it, size, .title)
             if mw > maxW && mw > 0 { size *= maxW / mw }
             let w = measure(it, size, .title)
             let x = W * 0.5 - w * 0.5
-            let y = H * 0.40
+            let y = H * (shot == 0 ? 0.62 : 0.16)
             let halo = SIMD4<Float>(accent, 0.30 * a)
             let spread = max(1.5, size * 0.035)
             let offs: [(Float, Float)] = [(-spread, 0), (spread, 0), (0, -spread), (0, spread)]
             for (dx, dy) in offs {
                 text(&ui, x + dx, y + dy, size, it, halo, .title, shadow: false)
             }
-            let ink = accent2 * 0.22 + SIMD3<Float>(0.84, 0.86, 0.90)
+            let ink = accent2 * 0.18 + SIMD3<Float>(0.90, 0.91, 0.94)
             text(&ui, x, y, size, it, SIMD4<Float>(ink, a), .title, shadow: false)
-            let uw = w * 0.62
-            panel(&ui, (W - uw) * 0.5, y + size * 1.05, uw, max(2, 3 * u), SIMD4<Float>(accent2, 0.8 * a))
+            let sub = cstr(pg_intro_subtitle(game))
+            if !sub.isEmpty {
+                textC(&ui, W * 0.5, y + size * 1.15, 24 * u, sub, SIMD4<Float>(0.82, 0.86, 0.92, a))
+            }
+            let uw = w * 0.55
+            panel(&ui, (W - uw) * 0.5, y + size * 1.02, uw, max(2, 3 * u), SIMD4<Float>(accent2, 0.75 * a))
         }
-        if t > 0.55 && settle < 0.8 {
-            let ha = min(1, (t - 0.55) / 0.3) * (1 - settle)
-            textC(&ui, W * 0.5, H - bar - 28 * u, 20 * u, cstr(pg_ui(Int32(PG_UI_SKIP_HINT))),
-                  SIMD4<Float>(0.78, 0.82, 0.90, ha))
+        if elapsed >= 4 && settle < 0.85 {
+            let ha = min(1, (elapsed - 4) / 0.35) * (1 - settle)
+            textC(&ui, W * 0.5, H - bar - 28 * u, 18 * u, cstr(pg_ui(Int32(PG_UI_SKIP_HINT))),
+                  SIMD4<Float>(0.78, 0.82, 0.90, ha * 0.85))
         }
     }
 
@@ -1645,7 +1654,7 @@ final class MetalRenderer {
         menuRows.removeAll()
         let introOn = bv.phase == PG_PHASE_INTRO
         let kitNow = Int(pg_arena_kit(pg_arena_current(game)))
-        let introHdriTex = introOn ? TextureLibrary.hdri(Cc0Pack.introName(line: Int(bv.intro_line), time: bv.time_sec)) : nil
+        let introHdriTex = introOn ? TextureLibrary.hdri(Cc0Pack.introName(shot: Int(bv.intro_line))) : nil
         let arenaHdriTex = TextureLibrary.hdri(Cc0Pack.arenaHdri(kit: kitNow))
         let envTex = introHdriTex ?? arenaHdriTex
         var uni = GPUUniforms(
@@ -1820,6 +1829,9 @@ final class MetalRenderer {
         appendArena(&opaqueCubes, &glow, &transCubes, game: game, bv: bv, time: t, accent: accent, accent2: accent2)
         appendCameos(&opaqueCubes, &glow, &litSpheres, game: game, bv: bv, time: t)
         appendCharacters(&glow, &opaqueCubes, game: game, bv: bv, time: t, eyeZ: eye[2])
+        if introOn {
+            appendIntroCinema(&opaqueCubes, &glow, &litSpheres, game: game, accent: accent, accent2: accent2)
+        }
         if !useRackets { appendPaddleModels(&opaqueCubes, game: game, bv: bv, colL: colL, colR: colR, ps: ps, padL: padL, padR: padR, fx: fx) }
         if !sections.isEmpty {
             let c2 = makeSectionContext(game: game, bv: bv, dt: fx.dt, beat: beat, eye: eye, tgt: tgt,
@@ -2016,7 +2028,7 @@ final class MetalRenderer {
         }
         var navStart = ui.count
         if bv.phase == PG_PHASE_INTRO {
-            drawIntroOverlay(&ui, bv: bv, W: W, H: H, u: u, accent: accent, accent2: accent2)
+            drawIntroOverlay(&ui, game: game, bv: bv, W: W, H: H, u: u, accent: accent, accent2: accent2)
         } else if bv.phase == PG_PHASE_TITLE {
             drawMenu(&ui, game: game, bv: bv, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat,
                      panelFill: panelFill)
