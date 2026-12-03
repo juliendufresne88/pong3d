@@ -611,11 +611,16 @@ final class MetalRenderer {
     let cubeCount: Int
     let sphere: MTLBuffer
     let sphereCount: Int
-    let instances: MTLBuffer
-    let uniforms: MTLBuffer
-    let uiVerts: MTLBuffer
+    /* Anneaux de 3 tampons : le GPU lit encore la trame N-1 pendant que le CPU écrit la trame N (voir FrameRing). */
+    private let instancesRing: RingBuffer
+    private let uniformsRing: RingBuffer
+    private let uiVertsRing: RingBuffer
+    var instances: MTLBuffer { instancesRing.current }
+    var uniforms: MTLBuffer { uniformsRing.current }
+    var uiVerts: MTLBuffer { uiVertsRing.current }
     private let atlas: FontAtlas
-    let cap = 16384
+    /* Tampon d'instances : 65 536 (6 Mo par tranche) ; le plafond de 16 384 effaçait sol, métal et verre PBR dans les arènes denses. */
+    let cap = 65536
     var sections: [PongSection] = []
     var sectionsReplace: Set<String> = []
     var sectionCtx: SectionContext?
@@ -808,13 +813,13 @@ final class MetalRenderer {
         self.sphere = sphere
         self.sphereCount = sn
 
-        guard let instances = device.makeBuffer(length: cap * MemoryLayout<GPUInstance>.stride, options: .storageModeShared),
-              let uniforms = device.makeBuffer(length: MemoryLayout<GPUUniforms>.stride, options: .storageModeShared),
-              let uiVerts = device.makeBuffer(length: uiCap * MemoryLayout<UIVert>.stride, options: .storageModeShared),
+        guard let instances = RingBuffer(device: device, length: cap * MemoryLayout<GPUInstance>.stride, label: "instances"),
+              let uniforms = RingBuffer(device: device, length: MemoryLayout<GPUUniforms>.stride, label: "uniforms"),
+              let uiVerts = RingBuffer(device: device, length: uiCap * MemoryLayout<UIVert>.stride, label: "ui"),
               let atlas = FontAtlas(device: device) else { return nil }
-        self.instances = instances
-        self.uniforms = uniforms
-        self.uiVerts = uiVerts
+        self.instancesRing = instances
+        self.uniformsRing = uniforms
+        self.uiVertsRing = uiVerts
         self.atlas = atlas
         /* RacketKit (9 textures 1024² + mipmaps bloquants) n'est jamais dessiné : on ne l'instancie pas
          * tant que `rackets?.draw` n'est pas branché, ce qui libère la VRAM et le démarrage (P0-10 / P1-7). */
@@ -822,7 +827,7 @@ final class MetalRenderer {
         planet.setup(device: device)
         TextureLibrary.configure(device: device)
         let kit = SectionKit(device: device, queue: queue, cube: cube, cubeCount: cubeCount,
-                             sphere: sphere, sphereCount: sphereCount, uniforms: uniforms)
+                             sphere: sphere, sphereCount: sphereCount, uniforms: uniforms.bufs[0])
         for sec in PongSectionRegistry.make() {
             if sec.setup(kit) {
                 sections.append(sec)
@@ -1276,6 +1281,7 @@ final class MetalRenderer {
               let rpd = view.currentRenderPassDescriptor,
               let cmd = queue.makeCommandBuffer(),
               let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
+        FrameRing.begin(cmd)
 
         var bv = PgView()
         pg_view(game, &bv)
@@ -1554,24 +1560,28 @@ final class MetalRenderer {
 
         /* Écriture des instances et dessin. */
         var all: [GPUInstance] = []
+        all.reserveCapacity(min(cap, 24576))
         var ranges: [(Int, Int)] = []
-        for l in [opaqueCubes, litSpheres, transCubes, transSpheres, glow, qCubes, qSph, qGlow] {
+        var truncated = 0
+        func pushLot(_ items: [GPUInstance]) -> (Int, Int) {
             let start = all.count
             let room = max(0, cap - start)
-            all.append(contentsOf: l.prefix(room))
-            ranges.append((start, all.count - start))
-        }
-        func pushCc0(_ items: [GPUInstance]) -> (Int, Int) {
-            let start = all.count
-            let room = max(0, cap - start)
+            if items.count > room { truncated += items.count - room }
             all.append(contentsOf: items.prefix(room))
             return (start, all.count - start)
         }
-        let rCourt = pushCc0(courtItems.filter { $0.color.w >= 0.999 })
-        let rMetal = pushCc0(metalItems.filter { $0.color.w >= 0.999 })
-        let rCourtT = pushCc0(courtItems.filter { $0.color.w < 0.999 })
-        let rMetalT = pushCc0(metalItems.filter { $0.color.w < 0.999 })
-        let rGlass = pushCc0(glassItems)
+        /* Surfaces PBR du match d'abord : si le tampon débordait, ce sont les décors plats qui sauteraient. */
+        let rCourt = pushLot(courtItems.filter { $0.color.w >= 0.999 })
+        let rMetal = pushLot(metalItems.filter { $0.color.w >= 0.999 })
+        let rCourtT = pushLot(courtItems.filter { $0.color.w < 0.999 })
+        let rMetalT = pushLot(metalItems.filter { $0.color.w < 0.999 })
+        let rGlass = pushLot(glassItems)
+        for l in [opaqueCubes, litSpheres, transCubes, transSpheres, glow, qCubes, qSph, qGlow] {
+            ranges.append(pushLot(l))
+        }
+        #if DEBUG
+        if truncated > 0 { fputs("Renderer : \(truncated) instances tronquées (cap \(cap))\n", stderr) }
+        #endif
         if !all.isEmpty {
             all.withUnsafeBytes { raw in
                 if let base = raw.baseAddress {
@@ -1785,7 +1795,7 @@ final class MetalRenderer {
             ui.removeAll(keepingCapacity: true)
             if let (l1, l2) = planet.label() {
                 let a = min(1, (planet.planetAlpha - 0.6) / 0.3)
-                frame(&ui, W * 0.5 - 300 * u, H - 150 * u, 600 * u, 96 * u, SIMD4<Float>(0.02, 0.04, 0.10, 0.78 * a), SIMD4<Float>(accent, a), bv.time_sec)
+                frame(&ui, W * 0.5 - 300 * u, H - 150 * u, 600 * u, 96 * u, SIMD4<Float>(0.02, 0.04, 0.10, 0.78 * a), SIMD4<Float>(accent, a), 2.5 * u)
                 textC(&ui, W * 0.5, H - 132 * u, 34 * u, l1, SIMD4<Float>(1, 1, 1, a))
                 textC(&ui, W * 0.5, H - 88 * u, 22 * u, l2, SIMD4<Float>(0.75, 0.85, 1, a))
             }
@@ -2063,4 +2073,36 @@ extension MetalRenderer {
         ui.append(contentsOf: out)
         menuRows = menuRows.map { ($0.0, SIMD4<Float>($0.1.x + inDx, $0.1.y, $0.1.z, $0.1.w)) }
     }
+}
+
+/// Synchronisation CPU/GPU : trois trames en vol au plus, un tampon par trame.
+/// `begin` attend qu'une tranche se libère, passe à la suivante et la rend à la fin de la commande GPU.
+enum FrameRing {
+    static let count = 3
+    nonisolated(unsafe) private(set) static var slot = 0
+    private static let semaphore = DispatchSemaphore(value: count)
+
+    static func begin(_ cmd: MTLCommandBuffer) {
+        semaphore.wait()
+        slot = (slot + 1) % count
+        cmd.addCompletedHandler { _ in semaphore.signal() }
+    }
+}
+
+/// Un tampon partagé par tranche de `FrameRing` ; `current` est celui que le CPU peut écrire pour la trame en cours.
+final class RingBuffer {
+    let bufs: [MTLBuffer]
+    var current: MTLBuffer { bufs[FrameRing.slot] }
+
+    init?(device: MTLDevice, length: Int, label: String = "") {
+        var b: [MTLBuffer] = []
+        for i in 0..<FrameRing.count {
+            guard let x = device.makeBuffer(length: length, options: .storageModeShared) else { return nil }
+            x.label = label.isEmpty ? nil : "\(label)#\(i)"
+            b.append(x)
+        }
+        bufs = b
+    }
+
+    func contents() -> UnsafeMutableRawPointer { current.contents() }
 }

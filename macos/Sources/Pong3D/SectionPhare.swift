@@ -330,7 +330,8 @@ final class SectionPhare: PongSection {
     private var bloomPipeline: MTLRenderPipelineState?
     private var cone: MTLBuffer?
     private var coneCount = 0
-    private var ubuf: MTLBuffer?
+    private var ubufRing: RingBuffer?
+    private var ubuf: MTLBuffer? { ubufRing?.current }
     private var setupOK = false
 
     func setup(_ k: SectionKit) -> Bool {
@@ -394,7 +395,7 @@ final class SectionPhare: PongSection {
         let bytes = verts.count * MemoryLayout<PhareVert>.stride
         guard MemoryLayout<PhareVert>.stride == 24,
               let cone = k.device.makeBuffer(length: bytes, options: .storageModeShared),
-              let ubuf = k.device.makeBuffer(length: MemoryLayout<PhareGPU>.stride, options: .storageModeShared)
+              let ubuf = RingBuffer(device: k.device, length: MemoryLayout<PhareGPU>.stride, label: "phare")
         else { return false }
         verts.withUnsafeBytes { raw in
             if let base = raw.baseAddress {
@@ -402,7 +403,7 @@ final class SectionPhare: PongSection {
             }
         }
         self.cone = cone
-        self.ubuf = ubuf
+        self.ubufRing = ubuf
         setupOK = true
         return true
     }

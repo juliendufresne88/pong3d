@@ -286,7 +286,8 @@ final class SectionCielEspace: PongSection {
 
     private var pipeOpaque: MTLRenderPipelineState?
     private var pipeAdd: MTLRenderPipelineState?
-    private var frameBuf: MTLBuffer?
+    private var frameRing: RingBuffer?
+    private var frameBuf: MTLBuffer? { frameRing?.current }
     private var sampler: MTLSamplerState?
     private var terre: MTLTexture?
     private var nuits: MTLTexture?
@@ -334,11 +335,11 @@ final class SectionCielEspace: PongSection {
         pipeOpaque = o
         pipeAdd = a
 
-        guard let buf = k.device.makeBuffer(length: MemoryLayout<CielFrame>.stride, options: .storageModeShared) else {
+        guard let buf = RingBuffer(device: k.device, length: MemoryLayout<CielFrame>.stride, label: "ciel") else {
             fputs("Section A5-ciel-espace : tampon d'image refusé\n", stderr)
             return false
         }
-        frameBuf = buf
+        frameRing = buf
 
         let sd = MTLSamplerDescriptor()
         sd.minFilter = .linear
