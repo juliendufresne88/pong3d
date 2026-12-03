@@ -124,6 +124,7 @@ final class GameView: MTKView {
     var pendingClick = false
     var duringBlack = false
     var fadeStart: Double = 0
+    var wasHeldBlack = false
     /* Captures / tests : actions injectées une par une (une image sur deux, pour de vrais fronts). */
     var debugQueue: [UInt32] = []
     var debugGap = false
@@ -910,13 +911,15 @@ final class GameView: MTKView {
         }
         let black = onMatch ? krackheadFadeBlack(Float(CACurrentMediaTime() - fadeStart)) : Float(0)
         let heldBlack = krackheadHoldBlack(black, key: !held.isEmpty)
-        if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) || krackheadCursorMatch(match: onMatch, card: duringBlack) || krackheadCursorCredits(onCredits) || krackheadCursorFade(black) || krackheadCursorHold(heldBlack) {
+        let lifted = wasHeldBlack && !held.isEmpty
+        wasHeldBlack = heldBlack
+        if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) || krackheadCursorMatch(match: onMatch, card: duringBlack) || krackheadCursorCredits(onCredits) || krackheadCursorFade(black) || krackheadCursorHold(heldBlack) || krackheadCursorMiss(lifted: lifted, inMenu: inMenu) {
             if !cursorHidden {
                 NSCursor.hide()
                 cursorHidden = true
             }
             if playing { confineCursor(in: w) }
-        } else if krackheadCursorShown(!duringBlack) || krackheadCursorMenu(inMenu) || krackheadCursorPause(paused) {
+        } else if krackheadCursorShown(!duringBlack) || krackheadCursorMenu(inMenu) || krackheadCursorPause(paused) || krackheadCursorKey(lifted: lifted, inMenu: inMenu) {
             revealCursor()
         }
     }
