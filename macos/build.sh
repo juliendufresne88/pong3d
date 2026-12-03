@@ -6,7 +6,7 @@
 #
 # Le paquet emporte textures PBR, hdri-cc0, planète, textes, intro, icône
 # et polices. Si `xcrun metal` est là, les nuanceurs deviennent default.metallib.
-# reject_kraken bloque le build si le terme interdit est dans le code ou les textes.
+# La garde de nom bloque le build si le terme interdit est dans le code ou les textes.
 # La signature ad hoc est ensuite contrôlée par codesign --verify --deep --strict.
 # Toutes les ressources sont copiées AVANT la signature. Rien n'est ajouté après.
 set -euo pipefail
@@ -14,8 +14,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Échoue si le terme interdit apparaît dans le code ou les textes (pas les binaires).
-# macos/build.sh est ignoré : le nom de cette fonction contient le terme.
-reject_kraken() {
+reject_forbidden_studio() {
     local needle hits names
     needle=$(printf '%s%s' 'kra' 'ken')
     if [ "$#" -eq 0 ]; then
@@ -30,12 +29,12 @@ reject_kraken() {
         --include='*.py' --include='*.sh' --include='CMakeLists.txt' \
         -e "$needle" "$@" | grep -v -e '/macos/build.sh:' -e '^macos/build.sh:' || true)
     if [ -n "$hits" ]; then
-        printf 'reject_kraken : terme interdit dans le code ou les textes\n%s\n' "$hits" >&2
+        printf 'garde de nom : terme interdit dans le code ou les textes\n%s\n' "$hits" >&2
         exit 1
     fi
     names=$(find "$@" \( -path '*/.git' -o -path '*/.build' -o -path '*/.previous-builds' -o -path '*/build' \) -prune -o -iname "*${needle}*" -print 2>/dev/null || true)
     if [ -n "$names" ]; then
-        printf 'reject_kraken : terme interdit dans un nom de fichier\n%s\n' "$names" >&2
+        printf 'garde de nom : terme interdit dans un nom de fichier\n%s\n' "$names" >&2
         exit 1
     fi
 }
@@ -105,7 +104,7 @@ package_resources() {
             exit 1
         fi
     done
-    reject_kraken "$res/text" "$res/hdri-cc0" "$res/intro" "$res/textures-cc0" "$res/planete" "$res/fonts"
+    reject_forbidden_studio "$res/text" "$res/hdri-cc0" "$res/intro" "$res/textures-cc0" "$res/planete" "$res/fonts"
 }
 
 extract_metal_sources() {
@@ -192,7 +191,7 @@ sign_and_verify() {
 
 main() {
     cd "$ROOT"
-    reject_kraken
+    reject_forbidden_studio
     swift build -c release --product Pong3D
     local app="$ROOT/macos/Pong 3D.app"
     if [ -e "$app" ]; then
