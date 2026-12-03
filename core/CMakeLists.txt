@@ -38,6 +38,10 @@ add_library(pong3d_core SHARED ${PG_CORE_SRCS})
 set_target_properties(pong3d_core PROPERTIES
     OUTPUT_NAME pong3d
     C_VISIBILITY_PRESET default)
+# MinGW préfixe « lib » par défaut. Le fichier livré est pong3d.dll.
+if(WIN32)
+    set_target_properties(pong3d_core PROPERTIES PREFIX "" IMPORT_PREFIX "")
+endif()
 
 target_include_directories(pong3d_core
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
