@@ -684,11 +684,7 @@ final class MetalRenderer {
     var bevelFrames = true
     var depthResetPipeline: MTLRenderPipelineState?
     var depthAlwaysWrite: MTLDepthStencilState?
-    var wirePipeline: MTLRenderPipelineState?
     var rackets: RacketKit?
-    var starPipeline: MTLRenderPipelineState?
-    var portraits: [Int: NSImage] = [:]
-    var flagImgs: [String: NSImage] = [:]
     var loadShown: Double = 0
     let uiCap = 60000
 

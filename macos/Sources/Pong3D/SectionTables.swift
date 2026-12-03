@@ -396,6 +396,8 @@ final class SectionTables: PongSection {
         /* 6-7 rails hauts, 8-9 rails bas (lumineux). Buts 4-5 et cadres 14-15 gardent la couleur des joueurs. */
         for i in [6, 7] { boxes[i].color = SIMD4<Float>(rgb(f.railTop), boxes[i].color.w) }
         for i in [8, 9] { boxes[i].color = SIMD4<Float>(rgb(f.railLow), boxes[i].color.w) }
+        /* Rails : matériau métal PBR (rôle 2). Le plateau et les lignes restent plats : lisibilité du drapeau. */
+        for i in 6...9 { boxes[i].extra.y = 2; boxes[i].extra.w = 0.18 }
         /* Intégrateur : fondu (~0,3 s) entre deux drapeaux pendant le défilement du menu. */
         if tablesFade.count == boxes.count {
             let k = min(1, max(c.dt, 0) / 0.3)
