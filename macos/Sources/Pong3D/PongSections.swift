@@ -85,6 +85,8 @@ protocol PongSection: AnyObject {
     func append(_ b: inout SectionBatches, _ c: SectionContext)
     func recolorTable(_ boxes: inout [GPUInstance], _ c: SectionContext)
     func drawSky(_ enc: MTLRenderCommandEncoder, _ c: SectionContext)
+    /// Vrai si `drawSky` recouvre tout l'écran de façon opaque : le fond plein écran du moteur est alors inutile.
+    func coversSkyOpaque(_ c: SectionContext) -> Bool
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext)
     func drawAdditive(_ enc: MTLRenderCommandEncoder, _ c: SectionContext)
     func drawUI(_ ui: inout [UIVert], _ c: SectionContext)
@@ -96,6 +98,7 @@ extension PongSection {
     func append(_ b: inout SectionBatches, _ c: SectionContext) {}
     func recolorTable(_ boxes: inout [GPUInstance], _ c: SectionContext) {}
     func drawSky(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {}
+    func coversSkyOpaque(_ c: SectionContext) -> Bool { false }
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {}
     func drawAdditive(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {}
     func drawUI(_ ui: inout [UIVert], _ c: SectionContext) {}

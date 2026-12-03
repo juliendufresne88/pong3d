@@ -299,11 +299,52 @@ fragment float4 introSkyPS(BgOut i [[stage_in]], constant Uniforms &u [[buffer(1
     return float4(max(col, float3(0.0)), 1.0);
 }
 
-float3 triplanar(texture2d<float> t, float3 p, float3 w, float sc) {
-    float3 x = t.sample(cc0Repeat, p.zy * sc).rgb;
-    float3 y = t.sample(cc0Repeat, p.xz * sc).rgb;
-    float3 z = t.sample(cc0Repeat, p.xy * sc).rgb;
-    return x * w.x + y * w.y + z * w.z;
+/* Projection par plan : coordonnées et dérivées calculées une fois par pixel, hors branche (échantillonnage par gradient).
+   Face quasi axiale (poids dominant > 0,9) : un seul plan, 1 lecture par texture au lieu de 3. */
+struct Tp {
+    float2 uv[3];
+    float2 dx[3];
+    float2 dy[3];
+    float3 w;
+    int mode;   // 0 triplanaire, 1 plan YZ (x), 2 plan XZ (y), 3 plan XY (z)
+};
+Tp makeTp(float3 p, float3 w, float sc) {
+    Tp t;
+    t.uv[0] = p.zy * sc; t.uv[1] = p.xz * sc; t.uv[2] = p.xy * sc;
+    for (int k = 0; k < 3; k++) { t.dx[k] = dfdx(t.uv[k]); t.dy[k] = dfdy(t.uv[k]); }
+    t.w = w;
+    t.mode = w.x > 0.9 ? 1 : (w.y > 0.9 ? 2 : (w.z > 0.9 ? 3 : 0));
+    return t;
+}
+float3 tpSample(texture2d<float> tex, Tp t) {
+    if (t.mode == 1) return tex.sample(cc0Repeat, t.uv[0], gradient2d(t.dx[0], t.dy[0])).rgb;
+    if (t.mode == 2) return tex.sample(cc0Repeat, t.uv[1], gradient2d(t.dx[1], t.dy[1])).rgb;
+    if (t.mode == 3) return tex.sample(cc0Repeat, t.uv[2], gradient2d(t.dx[2], t.dy[2])).rgb;
+    float3 x = tex.sample(cc0Repeat, t.uv[0], gradient2d(t.dx[0], t.dy[0])).rgb;
+    float3 y = tex.sample(cc0Repeat, t.uv[1], gradient2d(t.dx[1], t.dy[1])).rgb;
+    float3 z = tex.sample(cc0Repeat, t.uv[2], gradient2d(t.dx[2], t.dy[2])).rgb;
+    return x * t.w.x + y * t.w.y + z * t.w.z;
+}
+/* Normale « whiteout » : la normale tangente de chaque plan est ramenée dans le repère monde de ce plan, puis mélangée. */
+float3 tpNormal(texture2d<float> tex, Tp t, float3 ng, float strength) {
+    float3 nx = float3(0.0), ny = float3(0.0), nz = float3(0.0);
+    bool useX = t.mode == 0 || t.mode == 1, useY = t.mode == 0 || t.mode == 2, useZ = t.mode == 0 || t.mode == 3;
+    if (useX) {
+        float3 tn = tex.sample(cc0Repeat, t.uv[0], gradient2d(t.dx[0], t.dy[0])).rgb * 2.0 - 1.0;
+        float3 b = float3(tn.xy * strength + ng.zy, abs(tn.z) * ng.x);
+        nx = b.zyx;
+    }
+    if (useY) {
+        float3 tn = tex.sample(cc0Repeat, t.uv[1], gradient2d(t.dx[1], t.dy[1])).rgb * 2.0 - 1.0;
+        float3 b = float3(tn.xy * strength + ng.xz, abs(tn.z) * ng.y);
+        ny = b.xzy;
+    }
+    if (useZ) {
+        float3 tn = tex.sample(cc0Repeat, t.uv[2], gradient2d(t.dx[2], t.dy[2])).rgb * 2.0 - 1.0;
+        nz = float3(tn.xy * strength + ng.xy, abs(tn.z) * ng.z);
+    }
+    float3 w = t.mode == 0 ? t.w : float3(t.mode == 1 ? 1.0 : 0.0, t.mode == 2 ? 1.0 : 0.0, t.mode == 3 ? 1.0 : 0.0);
+    return safeN(nx * w.x + ny * w.y + nz * w.z);
 }
 
 /* Sol, métal ou verre : la couleur d'instance (palette du kit, accent) reste la teinte.
@@ -321,12 +362,12 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float3 nGeom = safeN(i.nrm);
     float3 axisW = abs(nGeom);
     axisW = axisW / max(axisW.x + axisW.y + axisW.z, 1e-4);
-    float3 alb = triplanar(albedoT, i.world, axisW, sc);
-    float3 nMap = triplanar(normalT, i.world, axisW, sc) * 2.0 - 1.0;
-    float3 n = safeN(nGeom + float3(nMap.x, nMap.z, nMap.y) * 0.35);
-    float roughS = dot(triplanar(roughT, i.world, axisW, sc), float3(0.3333));
-    float ao = clamp(dot(triplanar(aoT, i.world, axisW, sc), float3(0.3333)), 0.0, 1.0);
-    float metalness = clamp(dot(triplanar(metalT, i.world, axisW, sc), float3(0.3333)), 0.0, 1.0);
+    Tp tp = makeTp(i.world, axisW, sc);
+    float3 alb = tpSample(albedoT, tp);
+    float3 n = tpNormal(normalT, tp, nGeom, 0.35);
+    float roughS = dot(tpSample(roughT, tp), float3(0.3333));
+    float ao = clamp(dot(tpSample(aoT, tp), float3(0.3333)), 0.0, 1.0);
+    float metalness = clamp(dot(tpSample(metalT, tp), float3(0.3333)), 0.0, 1.0);
     float luma = max(dot(alb, float3(0.2126, 0.7152, 0.0722)), 0.05);
     float3 rel = clamp(alb / luma, 0.30, 2.2);
     float3 tint = i.color.rgb;
@@ -614,6 +655,7 @@ final class MetalRenderer {
     let bgPipeline: MTLRenderPipelineState
     let introPipeline: MTLRenderPipelineState
     let pbrPipeline: MTLRenderPipelineState
+    let pbrOpaquePipeline: MTLRenderPipelineState
     let uiPipeline: MTLRenderPipelineState
     let depth: MTLDepthStencilState
     let depthRead: MTLDepthStencilState
@@ -753,6 +795,8 @@ final class MetalRenderer {
         pbrDesc.fragmentFunction = lib.makeFunction(name: "pbrPS")
         pbrDesc.vertexDescriptor = vd
         blended(pbrDesc, additive: false)
+        let pbrOpaqueDesc = pbrDesc.copy() as! MTLRenderPipelineDescriptor
+        pbrOpaqueDesc.colorAttachments[0].isBlendingEnabled = false
 
         let drDesc = MTLRenderPipelineDescriptor()
         drDesc.vertexFunction = lib.makeFunction(name: "bgVS")
@@ -784,6 +828,7 @@ final class MetalRenderer {
             bgPipeline = try device.makeRenderPipelineState(descriptor: bgDesc)
             introPipeline = try device.makeRenderPipelineState(descriptor: introDesc)
             pbrPipeline = try device.makeRenderPipelineState(descriptor: pbrDesc)
+            pbrOpaquePipeline = try device.makeRenderPipelineState(descriptor: pbrOpaqueDesc)
             uiPipeline = try device.makeRenderPipelineState(descriptor: uiDesc)
         } catch {
             fputs("Pipeline Metal : \(error)\n", stderr)
@@ -1608,7 +1653,7 @@ final class MetalRenderer {
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
             enc.setFragmentTexture(tex, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        } else if !sectionsReplace.contains("skybg") {
+        } else if !sectionsReplace.contains("skybg"), !(sectionCtx.map { c in sections.contains { $0.coversSkyOpaque(c) } } ?? false) {
             enc.setRenderPipelineState(bgPipeline)
             enc.setDepthStencilState(depthOff)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
@@ -1633,9 +1678,9 @@ final class MetalRenderer {
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count, instanceCount: r.1)
         }
         let envBound = envTex ?? TextureLibrary.neutralEnv
-        func drawPbr(_ r: (Int, Int), _ mat: PongMaterial) {
+        func drawPbr(_ r: (Int, Int), _ mat: PongMaterial, opaque: Bool = false) {
             guard r.1 > 0, let envBound else { return }
-            enc.setRenderPipelineState(pbrPipeline)
+            enc.setRenderPipelineState(opaque ? pbrOpaquePipeline : pbrPipeline)
             enc.setVertexBuffer(cube, offset: 0, index: 0)
             enc.setVertexBuffer(uniforms, offset: 0, index: 1)
             enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
@@ -1652,8 +1697,8 @@ final class MetalRenderer {
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         drawRange(ranges[0], cube, cubeCount)
-        drawPbr(rCourt, courtMat)
-        drawPbr(rMetal, metalMat)
+        drawPbr(rCourt, courtMat, opaque: true)
+        drawPbr(rMetal, metalMat, opaque: true)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         drawRange(ranges[1], sphere, sphereCount)

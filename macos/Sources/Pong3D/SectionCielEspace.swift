@@ -357,6 +357,10 @@ final class SectionCielEspace: PongSection {
         return true
     }
 
+    func coversSkyOpaque(_ c: SectionContext) -> Bool {
+        c.world == 1 && pipeOpaque != nil && frameBuf != nil && sampler != nil
+    }
+
     func drawSky(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
         guard let frameBuf, let sampler else { return }
         let espace = c.world == 1
