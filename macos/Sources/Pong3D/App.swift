@@ -301,10 +301,12 @@ final class GameView: MTKView {
             36: UInt32(PG_KEY_OK), 76: UInt32(PG_KEY_OK), 53: UInt32(PG_KEY_BACK),
         ]
         let xSkip = skipsWithX()
-        let other = keys.filter { fixed[$0] == nil && !(xSkip && $0 == 7) }
+        let spaceIntro = bv.phase == PG_PHASE_INTRO
+        let other = keys.filter { fixed[$0] == nil && !(xSkip && $0 == 7) && !(spaceIntro && $0 == 49) }
         var m = other.withUnsafeBufferPointer { pg_bind_mask(game, $0.baseAddress, Int32($0.count)) }
         for k in keys { if let f = fixed[k] { m |= f | UInt32(PG_KEY_ANY) } }
         if xSkip, keys.contains(7) { m |= UInt32(PG_KEY_OK) | UInt32(PG_KEY_ANY) }
+        if spaceIntro, keys.contains(49) { m |= UInt32(PG_KEY_OK) | UInt32(PG_KEY_ANY) }
         return m
     }
 

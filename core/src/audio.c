@@ -253,7 +253,6 @@ static void pg_voice_mix(PgVoice *vo, float inv_sr, float gain, float *l, float 
 
 int pg_audio_music_on(const PgGame *g) {
     if (!g) return 0;
-    if (g->phase == PG_PHASE_INTRO) return 0;
     if (pg_opt_get(g, PG_OPT_MUTE)) return 0;
     return pg_opt_get(g, PG_OPT_MUSIC_VOL) > 0;
 }
@@ -263,8 +262,143 @@ static int pg_world_cur(const PgGame *g) {
     return (w >= 0 && w < PG_WORLD_COUNT) ? w : 0;
 }
 
+static float pg_cur_bpm(const PgGame *g) {
+    return (g->phase == PG_PHASE_INTRO) ? pg_intro_bpm(g) : pg_world_bpm(pg_world_cur(g));
+}
+
 static double pg_step_len(const PgGame *g, int sr) {
-    return (double)sr * 60.0 / (double)pg_world_bpm(pg_world_cur(g)) / 4.0;
+    return (double)sr * 60.0 / (double)pg_cur_bpm(g) / 4.0;
+}
+
+/* Musique procédurale multi-actes de l'intro : D mineur / dorien -> ré majeur au titre. */
+static void pg_intro_mus_step(PgGame *g, int sr) {
+    static const PgTheme kIntroTheme = {
+        50, {0, 2, 3, 5, 7, 9, 10}, {0, 5, 6, 4},
+        0x8888, 0x0808, 0x2222, 0x0000, 0xA2A2,
+        PG_WAVE_SAW, PG_WAVE_TRI, PG_WAVE_TRI, 0, 0.0f, 110,
+        0.07f, 0.08f, 0.14f, 0.72f
+    };
+    int act = pg_intro_act(g);
+    int s = g->mus_step & 15, bar = g->mus_step >> 4;
+    int deg = kIntroTheme.prog[bar & 3];
+    uint16_t bit = (uint16_t)(0x8000u >> s);
+    float step_s = (float)(pg_step_len(g, sr) / (double)sr);
+
+    /* Acte 0 : monument de cire — sous-basse profonde, nappes cristallines et tintements minéraux. */
+    if (act == PG_INTRO_ACT_STUDIO) {
+        if (s == 0) {
+            int k;
+            pg_mus(g, PG_WAVE_SINE, PG_ENV_PAD, pg_midi_hz(38), pg_midi_hz(38), step_s * 16.0f, 0.14f, 0.0f, 0.04f);
+            for (k = 0; k < 3; k++) {
+                static const int chord[3] = {50, 57, 65};
+                pg_mus(g, PG_WAVE_TRI, PG_ENV_PAD, pg_midi_hz(chord[k]), pg_midi_hz(chord[k]), step_s * 16.0f, 0.055f,
+                       (float)(k - 1) * 0.45f, 0.05f);
+            }
+        }
+        if ((s & 3) == 0) {
+            static const int bell[4] = {74, 81, 84, 79};
+            int n = bell[(bar + (s >> 2)) & 3];
+            pg_mus(g, PG_WAVE_SINE, PG_ENV_PLUCK, pg_midi_hz(n), pg_midi_hz(n), step_s * 4.5f, 0.065f,
+                   ((s & 4) ? 0.35f : -0.35f), 0.008f);
+        }
+        return;
+    }
+
+    /* Acte 5 : accord final en ré majeur vers le menu. */
+    if (act == PG_INTRO_ACT_TITLE) {
+        if (s == 0) {
+            static const int fin[4] = {50, 57, 66, 73};
+            int k;
+            pg_mus(g, PG_WAVE_SINE, PG_ENV_PAD, pg_midi_hz(38), pg_midi_hz(38), step_s * 16.0f, 0.15f, 0.0f, 0.04f);
+            for (k = 0; k < 4; k++) {
+                pg_mus(g, PG_WAVE_TRI, PG_ENV_PAD, pg_midi_hz(fin[k]), pg_midi_hz(fin[k]), step_s * 16.0f, 0.055f,
+                       ((float)k - 1.5f) * 0.28f, 0.04f);
+            }
+        }
+        if (s == 0 || s == 6 || s == 12) {
+            int n = (s == 0) ? 74 : (s == 6 ? 78 : 81);
+            pg_mus(g, PG_WAVE_SINE, PG_ENV_PLUCK, pg_midi_hz(n), pg_midi_hz(n), step_s * 4.0f, 0.08f, 0.0f, 0.004f);
+        }
+        if (s == 0) pg_mus(g, PG_WAVE_SINE, PG_ENV_PERC, 130.0f, 40.0f, 0.28f, 0.38f, 0.0f, 0.002f);
+        return;
+    }
+
+    /* Actes 1..4 : montée cybernétique, portails, échanges rythmés, résonance des 5 mondes. */
+    {
+        uint16_t kick_mask = (act == PG_INTRO_ACT_CITY) ? 0x8080 : (act >= PG_INTRO_ACT_LEAGUE ? 0x8888 : 0x8280);
+        uint16_t snare_mask = (act >= PG_INTRO_ACT_ARENAS) ? 0x0808 : 0x0008;
+        uint16_t hat_mask = (act >= PG_INTRO_ACT_WORLDS) ? 0xAAAA : 0x2222;
+        uint16_t bass_mask = (act >= PG_INTRO_ACT_LEAGUE) ? 0xAAAA : 0x8282;
+        float dg = 0.55f + 0.10f * (float)act;
+
+        if (kick_mask & bit) pg_mus(g, PG_WAVE_SINE, PG_ENV_PERC, 145.0f, 40.0f, 0.22f, 0.45f * dg, 0.0f, 0.001f);
+        if (snare_mask & bit) {
+            pg_mus(g, PG_WAVE_NOISE, PG_ENV_PERC, 1.0f, 1.0f, 0.14f, 0.16f * dg, 0.05f, 0.001f);
+            pg_mus(g, PG_WAVE_TRI, PG_ENV_PERC, 200.0f, 150.0f, 0.07f, 0.12f * dg, 0.0f, 0.001f);
+        }
+        if (hat_mask & bit) pg_mus(g, PG_WAVE_HNOISE, PG_ENV_PERC, 1.0f, 1.0f, 0.03f, 0.10f * dg, 0.25f, 0.001f);
+        if (bass_mask & bit) {
+            int n = pg_scale_note(&kIntroTheme, deg) - 12;
+            if (act >= PG_INTRO_ACT_WORLDS && (s & 2)) n += 12;
+            pg_mus(g, PG_WAVE_SAW, PG_ENV_PLUCK, pg_midi_hz(n), pg_midi_hz(n), step_s * 1.7f, 0.13f, 0.0f, 0.003f);
+        }
+        if (s == 0) {
+            int k;
+            for (k = 0; k < 3; k++) {
+                int n = pg_scale_note(&kIntroTheme, deg + 2 * k) + 12;
+                pg_mus(g, PG_WAVE_TRI, PG_ENV_PAD, pg_midi_hz(n), pg_midi_hz(n), step_s * 16.0f, 0.05f,
+                       (float)(k - 1) * 0.4f, 0.03f);
+            }
+        }
+        /* Acte 3 : claquements stéréo d'échanges de balle en rythme. */
+        if (act == PG_INTRO_ACT_LEAGUE && (s == 2 || s == 6 || s == 10 || s == 14)) {
+            int left = (s == 2 || s == 10);
+            float f = left ? 580.0f : 690.0f;
+            pg_mus(g, PG_WAVE_SQUARE, PG_ENV_PERC, f, f * 1.08f, 0.065f, 0.085f, left ? -0.55f : 0.55f, 0.001f);
+        }
+        {
+            uint32_t h = pg_hash3(99u + (uint32_t)act, (uint32_t)(bar & 7), (uint32_t)s);
+            if ((int)(h & 0xFFu) < (70 + act * 22)) {
+                static const int tones[5] = {0, 2, 4, 5, 7};
+                int n = pg_scale_note(&kIntroTheme, deg + tones[(h >> 8) % 5]) + 12;
+                int wave = (act >= PG_INTRO_ACT_WORLDS) ? PG_WAVE_PULSE : PG_WAVE_TRI;
+                pg_mus(g, wave, PG_ENV_PLUCK, pg_midi_hz(n), pg_midi_hz(n), step_s * 2.0f, 0.075f,
+                       ((float)((h >> 16) % 5) - 2.0f) * 0.18f, 0.004f);
+            }
+        }
+    }
+}
+
+static void pg_audio_intro_cue(PgGame *g, int act) {
+    switch (act) {
+    case PG_INTRO_ACT_STUDIO:
+        /* Impact minéral de cire + scintillement cristallin à la frame 1. */
+        pg_voice_start(g, PG_WAVE_SINE, 108.0f, 38.0f, 0.34f, 0.22f, 0.0f);
+        pg_voice_start(g, PG_WAVE_TRI, 1174.66f, 1760.0f, 0.24f, 0.09f, 0.25f);
+        pg_voice_start(g, PG_WAVE_HNOISE, 1.0f, 1.0f, 0.16f, 0.06f, -0.2f);
+        break;
+    case PG_INTRO_ACT_CITY:
+        pg_voice_start(g, PG_WAVE_NOISE, 1.0f, 1.0f, 0.28f, 0.11f, 0.0f);
+        pg_voice_start(g, PG_WAVE_TRI, 220.0f, 587.33f, 0.30f, 0.12f, 0.0f);
+        break;
+    case PG_INTRO_ACT_ARENAS:
+        pg_voice_start(g, PG_WAVE_SINE, 587.33f, 880.0f, 0.24f, 0.12f, -0.25f);
+        pg_voice_start(g, PG_WAVE_PULSE, 440.0f, 659.25f, 0.20f, 0.07f, 0.25f);
+        break;
+    case PG_INTRO_ACT_LEAGUE:
+        pg_voice_start(g, PG_WAVE_SQUARE, 560.0f, 620.0f, 0.08f, 0.14f, -0.45f);
+        pg_voice_start(g, PG_WAVE_SQUARE, 680.0f, 740.0f, 0.10f, 0.14f, 0.45f);
+        break;
+    case PG_INTRO_ACT_WORLDS:
+        pg_voice_start(g, PG_WAVE_SAW, 220.0f, 440.0f, 0.32f, 0.10f, 0.0f);
+        break;
+    case PG_INTRO_ACT_TITLE:
+        pg_voice_start(g, PG_WAVE_SINE, 110.0f, 55.0f, 0.36f, 0.22f, 0.0f);
+        pg_voice_start(g, PG_WAVE_TRI, 587.33f, 880.0f, 0.32f, 0.12f, 0.0f);
+        break;
+    default:
+        break;
+    }
 }
 
 static void pg_mus_step(PgGame *g, int sr) {
@@ -398,10 +532,22 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
     on = pg_audio_music_on(g);
     mus_gain = on ? (float)pg_opt_get(g, PG_OPT_MUSIC_VOL) / 10.0f * 0.45f : 0.0f;
     if (g->phase == PG_PHASE_PAUSE) mus_gain *= 0.35f;
-    if (on && g->mus_world != pg_world_cur(g)) {
-        g->mus_world = pg_world_cur(g);
-        g->mus_step = 0;
-        g->mus_next = g->mus_clock;
+    {
+        int mus_mode = (g->phase == PG_PHASE_INTRO) ? -2 : pg_world_cur(g);
+        if (on && g->mus_world != mus_mode) {
+            g->mus_world = mus_mode;
+            g->mus_step = 0;
+            g->mus_next = g->mus_clock;
+        }
+    }
+    if (g->phase == PG_PHASE_INTRO) {
+        int act = pg_intro_act(g);
+        if (sfx_gain > 0.0f && g->intro_cue_act != act) {
+            g->intro_cue_act = act;
+            pg_audio_intro_cue(g, act);
+        }
+    } else {
+        g->intro_cue_act = -1;
     }
     if (!on) {
         for (v = 0; v < PG_MVOICES; v++) g->mvoice[v].on = 0;
@@ -415,8 +561,9 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
         if (on && g->phase != PG_PHASE_PAUSE) {
             while (g->mus_clock >= g->mus_next) {
                 double len = pg_step_len(g, sample_rate);
-                float sw = kTheme[pg_world_cur(g)].swing;
-                pg_mus_step(g, sample_rate);
+                float sw = (g->phase == PG_PHASE_INTRO) ? 0.0f : kTheme[pg_world_cur(g)].swing;
+                if (g->phase == PG_PHASE_INTRO) pg_intro_mus_step(g, sample_rate);
+                else pg_mus_step(g, sample_rate);
                 g->mus_next += len * ((g->mus_step & 1) ? (1.0 - sw) : (1.0 + sw));
                 g->mus_step = (g->mus_step + 1) & 0xFFFF;
             }
@@ -460,7 +607,7 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
 float pg_audio_beat(PgGame *g) {
     double spb, played, ph;
     if (!g || g->mus_sr < 8000 || !pg_audio_music_on(g)) return 0.0f;
-    spb = (double)g->mus_sr * 60.0 / (double)pg_world_bpm(pg_world_cur(g));
+    spb = (double)g->mus_sr * 60.0 / (double)pg_cur_bpm(g);
     played = g->mus_clock - (double)pg_audio_queued(g);
     if (played < 0.0) played = 0.0;
     ph = fmod(played, spb) / spb;

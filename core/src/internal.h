@@ -61,6 +61,8 @@ struct PgGame {
     int intro_line;
     int intro_ms;
     int intro_done;
+    int intro_skip_ms;
+    int intro_cue_act;
 
     uint32_t keys_prev;
 
@@ -150,6 +152,7 @@ void pg_series_game_over(PgGame *g, int winner);
 void pg_rally_point(PgGame *g);
 void pg_menu_to_main(PgGame *g);
 /* 0 au premier instant de l'intro, 1 à la fin (et hors intro). */
-float pg_intro_progress(const PgGame *g);
+float pg_intro_bpm(const PgGame *g);
+int pg_intro_handle_key(PgGame *g, uint32_t edges);
 
 #endif

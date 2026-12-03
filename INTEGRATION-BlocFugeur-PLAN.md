@@ -36,7 +36,7 @@ Les vars (`voiceClicks`, `lastVoiceClick`, `voiceBefore`) sont à ajouter à la 
 - Fichiers à toucher : App.swift (compteur + lanceur), build-next.sh et build-staging.sh (copie du bundle), Info.plist
   (rien d'obligatoire ; si signature : re-signer l'app interne puis l'externe avec `codesign --deep`).
 - Avantages : zéro conflit de symboles, deux processus indépendants (Pong garde son plein écran, sa manette, ses prefs
-  `com.crackheads.pong3d`), mise à jour de Pong sans recompiler Bloc-Fugeur, risque minimal. Poids : +~0,5 Mo (binaire) + polices/assets.
+  `ca.krackhead.pong3d`), mise à jour de Pong sans recompiler Bloc-Fugeur, risque minimal. Poids : +~0,5 Mo (binaire) + polices/assets.
 ### Option B : lier le code Pong 3D au binaire Bloc-Fugeur
 - Package.swift : ajouter les cibles `CPong3D` (core/ de Pong) et le code Swift de Pong (App/Renderer/ExtraRender/Rackets/
   ProcTextures/RegionScenery/Netplay) comme second module ; **collisions de noms** : les deux apps ont `App.swift`,
