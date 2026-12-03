@@ -1932,6 +1932,12 @@ final class MetalRenderer {
                 let n = max(1, (Int(bv.serve_ms) + beatMs - 1) / beatMs)
                 textC(&ui, W * 0.5, H * 0.46, 72 * u, "\(cstr(pg_ui(Int32(PG_UI_SERVE))))  \(n)", white, .title)
             }
+            if bv.phase == PG_PHASE_PLAY && bv.serve_ms == 0 && bv.rally < 2 {
+                let v = bv.ball_vel
+                let speed = sqrt(v.0 * v.0 + v.1 * v.1 + v.2 * v.2)
+                let line = krackheadServeHud(speed)
+                textC(&ui, W * 0.5, H * 0.54, 28 * u, line, white)
+            }
             if bv.phase == PG_PHASE_PLAY {
                 textR(&ui, W - 26 * u, H - 50 * u, 20 * u, "\(pgActionKeys(game, 9)) : menu   ·   \(pgActionKeys(game, 8)) : pause", dimText)
             }
