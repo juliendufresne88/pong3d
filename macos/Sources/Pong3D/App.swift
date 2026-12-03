@@ -816,6 +816,7 @@ final class GameView: MTKView {
         var bv = PgView()
         pg_view(game, &bv)
         let ballPos = SIMD3<Float>(bv.ball.0, bv.ball.1, bv.ball.2)
+        let arenaNow = Int(pg_arena_current(game))
         while pg_poll_event(game) != 0 {
             /* Le son est déclenché par le cœur (audio.c) ; ici, les effets visuels. */
             let type = Int(pg_event_type(game))
@@ -823,19 +824,19 @@ final class GameView: MTKView {
             if type == PG_EVT_HIT {
                 if a == PG_SIDE_LEFT {
                     fx.padL = 1; fx.ball = 1
-                    renderer.impact(at: ballPos, color: cL, power: 1.05)
+                    renderer.impact(at: ballPos, color: cL, power: 1.05, arena: arenaNow)
                     renderer.noteStringHit(side: 0, ball: ballPos,
                                            paddle: SIMD3<Float>(bv.paddle_l.0, bv.paddle_l.1, bv.paddle_l.2),
                                            ownPositiveZ: false)
                 } else if a == PG_SIDE_RIGHT {
                     fx.padR = 1; fx.ball = 1
-                    renderer.impact(at: ballPos, color: cR, power: 1.05)
+                    renderer.impact(at: ballPos, color: cR, power: 1.05, arena: arenaNow)
                     renderer.noteStringHit(side: 1, ball: ballPos,
                                            paddle: SIMD3<Float>(bv.paddle_r.0, bv.paddle_r.1, bv.paddle_r.2),
                                            ownPositiveZ: true)
                 } else {
                     fx.ball = 0.6
-                    renderer.impact(at: ballPos, color: cBall, power: 0.4)
+                    renderer.impact(at: ballPos, color: cBall, power: 0.4, arena: arenaNow)
                     if ballPos.y >= bv.court_ht - bv.ball_radius - 0.12 {
                         renderer.noteCeilingHit(at: ballPos)
                     }
@@ -845,13 +846,13 @@ final class GameView: MTKView {
                 let c = a == PG_SIDE_LEFT ? cL : cR
                 fx.color = c
                 let z = a == PG_SIDE_LEFT ? bv.court_len * 0.5 : -bv.court_len * 0.5
-                renderer.impact(at: SIMD3<Float>(ballPos.x, max(ballPos.y, 1), z), color: c, power: 2.1)
+                renderer.impact(at: SIMD3<Float>(ballPos.x, max(ballPos.y, 1), z), color: c, power: 2.1, arena: arenaNow)
             } else if type == PG_EVT_GAMEOVER {
                 fx.flash = 1.6
                 fx.color = SIMD3<Float>(1.0, 0.85, 0.3)
                 for k in 0..<5 {
                     let x = Float(k - 2) * 2.5
-                    renderer.impact(at: SIMD3<Float>(x, 2.5, 0), color: k % 2 == 0 ? cL : cR, power: 1.5)
+                    renderer.impact(at: SIMD3<Float>(x, 2.5, 0), color: k % 2 == 0 ? cL : cR, power: 1.5, arena: arenaNow)
                 }
             }
         }
