@@ -112,6 +112,9 @@ final class GameView: MTKView {
     var aces = 0
     var aceSet = 0
     var longest = 0
+    var lets = 0
+    var letSet = 0
+    var letSide: Float = 0
     /* Souris / trackpad */
     var mousePix = SIMD2<Float>(-1, -1)
     var mouseMovedAt: Double = 0
@@ -733,6 +736,7 @@ final class GameView: MTKView {
         let cBall = SIMD3<Float>(pal.ball.0, pal.ball.1, pal.ball.2)
         let bv = viewCache
         let ballPos = SIMD3<Float>(bv.ball.0, bv.ball.1, bv.ball.2)
+        var scored = false
         while pg_poll_event(game) != 0 {
             /* Le son est déclenché par le cœur (audio.c) ; ici, les effets visuels. */
             let type = Int(pg_event_type(game))
@@ -760,6 +764,7 @@ final class GameView: MTKView {
                     }
                 }
             } else if type == PG_EVT_SCORE {
+                scored = true
                 if rallyHits == 1 { aces = krackheadAceAdd(aces) }
                 longest = krackheadLongestRally(longest, hits: rallyHits)
                 rallyHits = 0
@@ -795,6 +800,21 @@ final class GameView: MTKView {
         }
         fx.aces = aces
         fx.longest = longest
+        let zNow: Float = ballPos.z < -0.03 ? -1 : (ballPos.z > 0.03 ? 1 : 0)
+        let serveLet = bv.phase == PG_PHASE_PLAY && bv.serve_ms == 0 && rallyHits == 0 && !scored
+        if serveLet, letSide != 0, zNow != 0, zNow != letSide,
+           abs(ballPos.x) <= 1.15, ballPos.y >= 0.74, ballPos.y <= 1.02 {
+            lets = krackheadLetAdd(lets)
+        }
+        if zNow != 0 { letSide = zNow }
+        if bv.phase == PG_PHASE_PLAY {
+            let setNow = Int(bv.games_l + bv.games_r)
+            if setNow != letSet {
+                letSet = setNow
+                lets = 0
+            }
+        }
+        fx.lets = lets
         fx.padL = max(0, fx.padL - dt * 5)
         fx.padR = max(0, fx.padR - dt * 5)
         fx.ball = max(0, fx.ball - dt * 6)

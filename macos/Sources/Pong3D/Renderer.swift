@@ -443,6 +443,7 @@ struct FeedbackFX {
     var rallyHits: Int = 0
     var aces: Int = 0
     var longest: Int = 0
+    var lets: Int = 0
 }
 
 private struct Particle {
@@ -1946,6 +1947,7 @@ final class MetalRenderer {
                 text(&ui, 30 * u, H - 132 * u, 28 * u, krackheadRallyHud(fx.rallyHits), white)
                 text(&ui, 30 * u, H - 166 * u, 22 * u, krackheadAceHud(fx.aces), dimText)
                 text(&ui, 30 * u, H - 192 * u, 22 * u, krackheadLongestHud(fx.longest), dimText)
+                text(&ui, 30 * u, H - 218 * u, 22 * u, krackheadLetHud(fx.lets), dimText)
             }
 
             if bv.phase == PG_PHASE_PAUSE {
@@ -1965,6 +1967,8 @@ final class MetalRenderer {
                 if bv.series <= 1 || bv.series_over != 0 {
                     let won = krackheadMatchWon(nationCode)
                     textC(&ui, W * 0.5, py + 214 * u, 26 * u, won, white, .title)
+                    let who = krackheadWinner(nationCode)
+                    textC(&ui, W * 0.5, py + 244 * u, 22 * u, who, white)
                 }
                 let d = Int(pg_rank_player_delta(game))
                 if d != 0 {
