@@ -3581,6 +3581,54 @@ static void test_audio_crowd(void) {
     pg_game_destroy(g);
 }
 
+/* Fin de manche : la salle se lève (plus fort qu'en jeu, bien plus qu'en pause) ; un point déclenche une clameur. */
+static void test_audio_crowd_ovation(void) {
+    float pl, pr, play = 0.0f, over = 0.0f, pause = 0.0f, burst = 0.0f;
+    int k;
+    PgCrowdOut c;
+    PgGame *g = new_game(15);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    pg_opt_set(g, PG_OPT_SFX_VOL, 10);
+    memset(&c, 0, sizeof(c));
+    c.share_l = 0.5f;
+    c.intensity = 0.5f;
+    pg_audio_set_crowd(g, &c);
+    pg_debug_begin_play(g);
+    for (k = 0; k < 12; k++) render_peak(g, 4000, &pl, &pr);
+    for (k = 0; k < 8; k++) { render_peak(g, 4000, &pl, &pr); if (peak_of(pl, pr) > play) play = peak_of(pl, pr); }
+    pg_debug_set_phase(g, PG_PHASE_OVER);
+    for (k = 0; k < 12; k++) render_peak(g, 4000, &pl, &pr);
+    for (k = 0; k < 8; k++) { render_peak(g, 4000, &pl, &pr); if (peak_of(pl, pr) > over) over = peak_of(pl, pr); }
+    pg_debug_set_phase(g, PG_PHASE_PAUSE);
+    for (k = 0; k < 12; k++) render_peak(g, 4000, &pl, &pr);
+    for (k = 0; k < 8; k++) { render_peak(g, 4000, &pl, &pr); if (peak_of(pl, pr) > pause) pause = peak_of(pl, pr); }
+    CHECK(play > 0.0f && over > play * 1.3f && over > pause * 2.0f && over <= 1.0f);
+
+    pg_debug_set_phase(g, PG_PHASE_PLAY);
+    for (k = 0; k < 12; k++) render_peak(g, 4000, &pl, &pr);
+    CHECK(g->crowd_cheer == 0.0f);
+    pg_audio_trigger(g, PG_EVT_SCORE, PG_SIDE_LEFT, 0);
+    CHECK(g->crowd_cheer >= 0.65f);
+    pg_audio_trigger(g, PG_EVT_GAMEOVER, 0, 0);
+    CHECK(g->crowd_cheer == 1.0f);
+    /* Réponse rapide : la clameur dépasse le lit de jeu dans les 50 ms (2 400 trames à 48 kHz). */
+    render_peak(g, 2400, &pl, &pr);
+    for (k = 0; k < 4; k++) { render_peak(g, 2400, &pl, &pr); if (peak_of(pl, pr) > burst) burst = peak_of(pl, pr); }
+    CHECK(burst > play * 1.3f && burst <= 1.0f);
+    for (k = 0; k < 40; k++) render_peak(g, 4800, &pl, &pr);
+    CHECK(g->crowd_cheer < 0.02f);
+
+    /* Salle muette : ni ovation ni clameur. */
+    c.intensity = 0.0f;
+    pg_audio_set_crowd(g, &c);
+    pg_audio_trigger(g, PG_EVT_GAMEOVER, 0, 0);
+    pg_debug_set_phase(g, PG_PHASE_OVER);
+    for (k = 0; k < 20; k++) render_peak(g, 4000, &pl, &pr);
+    render_peak(g, 1000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_game_destroy(g);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -3621,6 +3669,7 @@ int main(void) {
     test_audio_ui_menu();
     test_audio_serve_count();
     test_audio_crowd();
+    test_audio_crowd_ovation();
     test_ai_basics();
     test_ai_menu_toggle();
     test_v2_options();

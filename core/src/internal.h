@@ -134,6 +134,7 @@ struct PgGame {
     float crowd_lp;     /* passe-bas */
     float crowd_hp;     /* phase de la modulation lente, 0..1 */
     float crowd_gain;   /* amplitude lissée */
+    float crowd_cheer;  /* clameur : 0,65 au point, 1 à la balle de match, décroît en ~0,9 s */
     int crowd_have;     /* 1 : crowd_ext est fourni par le client */
     PgCrowdOut crowd_ext;
 };

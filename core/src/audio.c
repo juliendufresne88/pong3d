@@ -138,10 +138,12 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
         break;
     case PG_EVT_SCORE:
         pg_voice_start(g, PG_WAVE_TRI, 440.0f, 880.0f, 0.32f, 0.30f, a == PG_SIDE_LEFT ? -0.4f : 0.4f);
+        if (g->crowd_cheer < 0.65f) g->crowd_cheer = 0.65f;
         break;
     case PG_EVT_GAMEOVER:
         pg_voice_start(g, PG_WAVE_SAW, 330.0f, 80.0f, 0.90f, 0.20f, 0.0f);
         pg_voice_start(g, PG_WAVE_SQUARE, 165.0f, 55.0f, 0.90f, 0.10f, 0.0f);
+        g->crowd_cheer = 1.0f;
         break;
     default:
         break;
@@ -331,9 +333,10 @@ void pg_audio_set_crowd(PgGame *g, const PgCrowdOut *out) {
 }
 
 /* Intensité cible du lit, déjà multipliée par le volume d'effets et le plafond.
- * Hors jeu : 0. Pause et fin de manche : moitié, comme le visuel. */
+ * Hors jeu : 0. Pause : moitié. Fin de manche : ovation (×1,6).
+ * Clameur des points en plus, à la mesure de la ferveur : une salle muette reste muette. */
 static void pg_crowd_level(PgGame *g, float sfx_gain, float *target, float *pan) {
-    float t = 0.0f, share = 0.5f;
+    float t = 0.0f, share = 0.5f, fervor;
     int series_n;
     const float kCrowdCeil = 0.08f;
     if (g->crowd_have) {
@@ -362,8 +365,11 @@ static void pg_crowd_level(PgGame *g, float sfx_gain, float *target, float *pan)
         t = out.intensity;
         share = out.share_l;
     }
-    if (g->phase == PG_PHASE_PAUSE || g->phase == PG_PHASE_OVER) t *= 0.5f;
+    fervor = t;
+    if (g->phase == PG_PHASE_PAUSE) t *= 0.5f;
+    else if (g->phase == PG_PHASE_OVER) t = fminf(1.0f, t * 1.6f);
     else if (g->phase != PG_PHASE_PLAY) t = 0.0f;
+    if (g->phase == PG_PHASE_PLAY || g->phase == PG_PHASE_OVER) t += g->crowd_cheer * fervor * 1.4f;
     if (sfx_gain <= 0.0f) {
         t = 0.0f;
         g->crowd_gain = 0.0f;
@@ -383,7 +389,7 @@ static void pg_crowd_level(PgGame *g, float sfx_gain, float *target, float *pan)
 void pg_audio_render(PgGame *g, int sample_rate, int frames) {
     unsigned wr, rd, used, room, i, idx;
     int v, on;
-    float inv_sr, sfx_gain, mus_gain, crowd_target, crowd_pan, crowd_coeff;
+    float inv_sr, sfx_gain, mus_gain, crowd_target, crowd_pan, crowd_rise, crowd_fall, cheer;
     if (!g || frames <= 0) return;
     if (sample_rate < 8000) sample_rate = 48000;
     inv_sr = 1.0f / (float)sample_rate;
@@ -408,7 +414,10 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
         g->mus_world = -1;
     }
     pg_crowd_level(g, sfx_gain, &crowd_target, &crowd_pan);
-    crowd_coeff = 1.0f - expf(-inv_sr / 0.10f);
+    /* Montée en 30 ms (la clameur suit le point), retombée en 100 ms. */
+    crowd_rise = 1.0f - expf(-inv_sr / 0.03f);
+    crowd_fall = 1.0f - expf(-inv_sr / 0.10f);
+    cheer = g->crowd_cheer;
 
     for (i = 0; i < (unsigned)frames; i++) {
         float l = 0.0f, r = 0.0f;
@@ -438,9 +447,10 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
             lp = g->crowd_lp;
             g->crowd_hp += inv_sr * 1.7f;
             if (g->crowd_hp >= 1.0f) g->crowd_hp -= 1.0f;
-            g->crowd_gain += (crowd_target - g->crowd_gain) * crowd_coeff;
+            g->crowd_gain += (crowd_target - g->crowd_gain) * (crowd_target > g->crowd_gain ? crowd_rise : crowd_fall);
             if (g->crowd_gain < 1.0e-6f && crowd_target < 1.0e-6f) g->crowd_gain = 0.0f;
-            s = lp * 1.35f;
+            /* Clameur : le souffle grave s'ouvre vers l'aigu (cris), en proportion de la clameur. */
+            s = lp * 1.35f + (n - lp) * 0.55f * cheer;
             s *= 0.82f + 0.18f * sinf(6.28318530718f * g->crowd_hp);
             s *= g->crowd_gain;
             l += s * (crowd_pan > 0.0f ? 1.0f - crowd_pan : 1.0f);
@@ -454,6 +464,8 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
         g->ring[idx] = l;
         g->ring[idx + 1u] = r;
     }
+    g->crowd_cheer *= expf(-(float)frames * inv_sr / 0.9f);
+    if (g->crowd_cheer < 1.0e-3f) g->crowd_cheer = 0.0f;
     atomic_store(&g->audio_wr, wr + (unsigned)frames);
 }
 
