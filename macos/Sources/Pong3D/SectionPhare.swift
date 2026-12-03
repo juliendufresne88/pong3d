@@ -330,7 +330,7 @@ final class SectionPhare: PongSection {
     private var bloomPipeline: MTLRenderPipelineState?
     private var cone: MTLBuffer?
     private var coneCount = 0
-    private var ubuf: MTLBuffer?
+    private var ubufs: [MTLBuffer] = []
     private var setupOK = false
 
     func setup(_ k: SectionKit) -> Bool {
@@ -393,16 +393,20 @@ final class SectionPhare: PongSection {
         coneCount = verts.count
         let bytes = verts.count * MemoryLayout<PhareVert>.stride
         guard MemoryLayout<PhareVert>.stride == 24,
-              let cone = k.device.makeBuffer(length: bytes, options: .storageModeShared),
-              let ubuf = k.device.makeBuffer(length: MemoryLayout<PhareGPU>.stride, options: .storageModeShared)
+              let cone = k.device.makeBuffer(length: bytes, options: .storageModeShared)
         else { return false }
+        var rings: [MTLBuffer] = []
+        for _ in 0..<GraphicsQuality.ringSlots {
+            guard let ubuf = k.device.makeBuffer(length: MemoryLayout<PhareGPU>.stride, options: .storageModeShared) else { return false }
+            rings.append(ubuf)
+        }
         verts.withUnsafeBytes { raw in
             if let base = raw.baseAddress {
                 cone.contents().copyMemory(from: base, byteCount: bytes)
             }
         }
         self.cone = cone
-        self.ubuf = ubuf
+        self.ubufs = rings
         setupOK = true
         return true
     }
@@ -463,7 +467,8 @@ final class SectionPhare: PongSection {
 
     func drawAdditive(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
         guard setupOK,
-              let beamPipeline, let bloomPipeline, let cone, let ubuf else { return }
+              let beamPipeline, let bloomPipeline, let cone, !ubufs.isEmpty else { return }
+        let ubuf = ubufs[c.frameSlot % ubufs.count]
         var gpu = Self.uniforms(c)
         ubuf.contents().copyMemory(from: &gpu, byteCount: MemoryLayout<PhareGPU>.stride)
 

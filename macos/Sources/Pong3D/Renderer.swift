@@ -16,7 +16,9 @@ private let shaderSrc = """
 using namespace metal;
 
 constexpr sampler cc0Repeat(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
-constexpr sampler cc0Clamp(filter::linear, address::clamp_to_edge);
+/* Latlong : wrap en U (méridien 0/1), clamp en V (pôles). Le clamp des deux axes
+   cousait une ligne verticale dans le ciel d'intro et les reflets PBR. */
+constexpr sampler equirectSampler(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge);
 
 struct Uniforms {
     float4x4 viewProj;
@@ -287,7 +289,7 @@ fragment float4 introSkyPS(BgOut i [[stage_in]], constant Uniforms &u [[buffer(1
     float2 ndc = float2(uv.x * 2.0 - 1.0, uv.y * 2.0 - 1.0);
     float4 worldH = u.invViewProj * float4(ndc, 1.0, 1.0);
     float3 dir = safeN(worldH.xyz / max(worldH.w, 1e-5) - u.camera.xyz);
-    float3 env = envMap.sample(cc0Clamp, equirectUV(dir)).rgb;
+    float3 env = envMap.sample(equirectSampler, equirectUV(dir)).rgb;
     float luma = max(dot(env, float3(0.2126, 0.7152, 0.0722)), 0.05);
     float3 rel = clamp(env / luma, 0.25, 2.4);
     float3 grade = mix(u.bgBottom.rgb, u.bgTop.rgb, saturate(uv.y));
@@ -375,7 +377,7 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
                + rim * 0.08 * u.accent2.rgb
                + base * glow * 0.62 * pulse;
     float3 refl = reflect(-v, n);
-    float3 env = envMap.sample(cc0Clamp, equirectUV(refl)).rgb;
+    float3 env = envMap.sample(equirectSampler, equirectUV(refl)).rgb;
     col += env * f0 * (1.0 - rough) * i.extra.w * u.cc0.x;
     float contact = saturate(i.world.y / 1.35);
     float edge = saturate(length(i.world.xz) / 24.0);
@@ -386,6 +388,84 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * (1.0 - saturate(glow * 0.85)));
     return float4(max(col, float3(0.0)), i.color.a);
+}
+
+/* Lueurs, traînée, particules, visée : un quad (6 sommets) à la place de la sphère UV 16×24
+   (2304 sommets). Ruban si l'instance est très allongée (segment), sinon pastille face caméra.
+   Le maillage sphère a un rayon 0,5 : le demi-axe visuel est donc 0,5 × l'échelle. */
+struct GlowOut {
+    float4 pos [[position]];
+    float2 uv;
+    float4 color;
+    float glow;
+    float ribbon;
+};
+vertex GlowOut glowQuadVS(uint vid [[vertex_id]], uint iid [[instance_id]],
+                          constant Uniforms &u [[buffer(1)]],
+                          const device Instance *inst [[buffer(2)]]) {
+    Instance it = inst[iid];
+    float3 c0 = it.model[0].xyz;
+    float3 c1 = it.model[1].xyz;
+    float3 c2 = it.model[2].xyz;
+    float3 pos = it.model[3].xyz;
+    float sx = length(c0), sy = length(c1), sz = length(c2);
+    float3 ax = sx > 1e-5 ? c0 / sx : float3(1.0, 0.0, 0.0);
+    float3 ay = sy > 1e-5 ? c1 / sy : float3(0.0, 1.0, 0.0);
+    float3 az = sz > 1e-5 ? c2 / sz : float3(0.0, 0.0, 1.0);
+    float mx = max(sx, max(sy, sz));
+    float mn = min(sx, min(sy, sz));
+    bool ribbon = mn > 1e-5 && (mx / mn) > 3.5;
+    float3 toCam = u.camera.xyz - pos;
+    float3 right, up;
+    if (ribbon) {
+        int axis = 2;
+        float al = sz;
+        float width = max(sx, sy);
+        if (sx >= sy && sx >= sz) { axis = 0; al = sx; width = max(sy, sz); }
+        else if (sy >= sx && sy >= sz) { axis = 1; al = sy; width = max(sx, sz); }
+        float3 dir = axis == 0 ? ax : (axis == 1 ? ay : az);
+        float3 side = cross(dir, toCam);
+        float sl = length(side);
+        if (sl < 1e-4) { side = cross(dir, float3(0.0, 1.0, 0.0)); sl = length(side); }
+        side = sl > 1e-4 ? side / sl : float3(1.0, 0.0, 0.0);
+        right = side * (width * 0.5);
+        up = dir * (al * 0.5);
+    } else {
+        float fl = length(toCam);
+        float3 fwd = fl > 1e-4 ? toCam / fl : float3(0.0, 0.0, 1.0);
+        float3 worldUp = abs(fwd.y) > 0.95 ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0);
+        right = normalize(cross(worldUp, fwd));
+        up = cross(fwd, right);
+        float s = mx * 0.5;
+        right *= s;
+        up *= s;
+    }
+    const float2 C[6] = { float2(-1.0, -1.0), float2(1.0, -1.0), float2(1.0, 1.0),
+                          float2(-1.0, -1.0), float2(1.0, 1.0), float2(-1.0, 1.0) };
+    float2 k = C[vid];
+    GlowOut o;
+    o.pos = u.viewProj * float4(pos + right * k.x + up * k.y, 1.0);
+    o.uv = k;
+    o.color = it.color;
+    o.glow = it.extra.x;
+    o.ribbon = ribbon ? 1.0 : 0.0;
+    return o;
+}
+fragment float4 glowQuadPS(GlowOut i [[stage_in]]) {
+    float a;
+    if (i.ribbon > 0.5) {
+        float across = exp(-i.uv.x * i.uv.x * 3.2);
+        float along = smoothstep(1.05, 0.62, abs(i.uv.y));
+        a = across * along;
+    } else {
+        float r = length(i.uv);
+        float core = exp(-r * r * 2.4);
+        float rim = pow(saturate(1.0 - r), 1.8);
+        a = (r > 1.0) ? 0.0 : (core * 0.9 + rim * 0.25);
+    }
+    float g = saturate(i.glow);
+    float3 col = i.color.rgb * a * i.color.a * (0.75 + 0.55 * g);
+    return float4(col, 0.0);
 }
 """
 
@@ -611,10 +691,24 @@ final class MetalRenderer {
     let cubeCount: Int
     let sphere: MTLBuffer
     let sphereCount: Int
-    let instances: MTLBuffer
-    let uniforms: MTLBuffer
-    let uiVerts: MTLBuffer
+    /// Ring-buffer ×3 : le CPU écrit le slot de cette image, le GPU lit encore les deux précédents.
+    private let instanceRing: [MTLBuffer]
+    private let uniformRing: [MTLBuffer]
+    private let uiVertRing: [MTLBuffer]
+    /// Slot en cours d'écriture (posé au début de `draw`, avant toute copie CPU).
+    private(set) var drawSlot = 0
+    private var nextSlot = 0
+    var instances: MTLBuffer { instanceRing[drawSlot] }
+    var uniforms: MTLBuffer { uniformRing[drawSlot] }
+    var uiVerts: MTLBuffer { uiVertRing[drawSlot] }
     private let atlas: FontAtlas
+    var quality = GraphicsQuality.preset(.medium)
+    /// 3 en Hard as Fuck. `tryAcquire` ne bloque jamais le fil principal.
+    var inFlightSemaphore = FrameGate(frames: GraphicsQuality.ringSlots)
+    private var frameBudget = FrameBudget()
+    private var droppedFrames = 0
+    private var memorylessDepth: MTLTexture?
+    private var loggedDepthFallback = false
     let cap = 16384
     var sections: [PongSection] = []
     var sectionsReplace: Set<String> = []
@@ -673,13 +767,10 @@ final class MetalRenderer {
         self.device = device
         guard let queue = device.makeCommandQueue() else { return nil }
         self.queue = queue
-        let lib: MTLLibrary
-        do {
-            lib = try device.makeLibrary(source: shaderSrc, options: MTLCompileOptions())
-        } catch {
-            fputs("Nuanceurs Metal : \(error)\n", stderr)
+        guard let loaded = MetalShaderLibrary.load(device: device, source: shaderSrc, resourceName: "Pong3D") else {
             return nil
         }
+        let lib = loaded.library
 
         let vd = MTLVertexDescriptor()
         vd.attributes[0].format = .float3
@@ -714,9 +805,8 @@ final class MetalRenderer {
         blended(litDesc, additive: false)
 
         let glowDesc = MTLRenderPipelineDescriptor()
-        glowDesc.vertexFunction = lib.makeFunction(name: "meshVS")
-        glowDesc.fragmentFunction = lib.makeFunction(name: "glowPS")
-        glowDesc.vertexDescriptor = vd
+        glowDesc.vertexFunction = lib.makeFunction(name: "glowQuadVS")
+        glowDesc.fragmentFunction = lib.makeFunction(name: "glowQuadPS")
         blended(glowDesc, additive: true)
 
         let bgDesc = MTLRenderPipelineDescriptor()
@@ -808,13 +898,22 @@ final class MetalRenderer {
         self.sphere = sphere
         self.sphereCount = sn
 
-        guard let instances = device.makeBuffer(length: cap * MemoryLayout<GPUInstance>.stride, options: .storageModeShared),
-              let uniforms = device.makeBuffer(length: MemoryLayout<GPUUniforms>.stride, options: .storageModeShared),
-              let uiVerts = device.makeBuffer(length: uiCap * MemoryLayout<UIVert>.stride, options: .storageModeShared),
-              let atlas = FontAtlas(device: device) else { return nil }
-        self.instances = instances
-        self.uniforms = uniforms
-        self.uiVerts = uiVerts
+        var iRing: [MTLBuffer] = []
+        var uRing: [MTLBuffer] = []
+        var uiRing: [MTLBuffer] = []
+        iRing.reserveCapacity(GraphicsQuality.ringSlots)
+        for _ in 0..<GraphicsQuality.ringSlots {
+            guard let ib = device.makeBuffer(length: cap * MemoryLayout<GPUInstance>.stride, options: .storageModeShared),
+                  let ub = device.makeBuffer(length: MemoryLayout<GPUUniforms>.stride, options: .storageModeShared),
+                  let uib = device.makeBuffer(length: uiCap * MemoryLayout<UIVert>.stride, options: .storageModeShared) else { return nil }
+            iRing.append(ib)
+            uRing.append(ub)
+            uiRing.append(uib)
+        }
+        guard let atlas = FontAtlas(device: device) else { return nil }
+        self.instanceRing = iRing
+        self.uniformRing = uRing
+        self.uiVertRing = uiRing
         self.atlas = atlas
         self.rackets = RacketKit(device: device, queue: queue)
         if let r = self.rackets {
@@ -824,7 +923,7 @@ final class MetalRenderer {
         planet.setup(device: device)
         TextureLibrary.configure(device: device)
         let kit = SectionKit(device: device, queue: queue, cube: cube, cubeCount: cubeCount,
-                             sphere: sphere, sphereCount: sphereCount, uniforms: uniforms)
+                             sphere: sphere, sphereCount: sphereCount, uniforms: uRing[0])
         for sec in PongSectionRegistry.make() {
             if sec.setup(kit) {
                 sections.append(sec)
@@ -837,6 +936,48 @@ final class MetalRenderer {
     }
 
     var fontNames: [String] { atlas.loadedNames }
+
+    func applyQuality(_ preset: GraphicsPreset) {
+        quality = preset
+        inFlightSemaphore = FrameGate(frames: preset.inFlightFrames)
+        let heavy = preset.heavyPassesEnabled ? "allumés" : "éteints (P0 d'abord)"
+        fputs(String(format: "Graphisme : %@ (%d) — %d Hz, tampon GPU %d, cible %d×%d, budget p99 %.2f ms. HDR/MSAA/ombres/bloom : %@.\n",
+                     preset.title, preset.tier.rawValue, preset.targetFPS, preset.inFlightFrames,
+                     preset.nativeWidth, preset.nativeHeight, preset.p99BudgetMs, heavy), stderr)
+    }
+
+    /// Profondeur memoryless, hors de `draw` (zéro allocation Metal dans la frame).
+    func resizeTargets(width: Int, height: Int) {
+        guard width > 0, height > 0 else { return }
+        if let d = memorylessDepth, d.width == width, d.height == height { return }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: width, height: height, mipmapped: false)
+        desc.storageMode = .memoryless
+        desc.usage = [.renderTarget]
+        if let tex = device.makeTexture(descriptor: desc) {
+            memorylessDepth = tex
+        } else if !loggedDepthFallback {
+            loggedDepthFallback = true
+            fputs("Profondeur memoryless indisponible, repli MTKView (storeAction dontCare).\n", stderr)
+        }
+    }
+
+    private func noteDroppedFrame() {
+        droppedFrames += 1
+        if droppedFrames == 1 || droppedFrames % 120 == 0 {
+            fputs("Graphisme : image sautée (GPU occupé, thread principal non bloqué) total=\(droppedFrames)\n", stderr)
+        }
+    }
+
+    private func recordFrame(_ cpuMs: Double) {
+        frameBudget.add(cpuMs)
+        let n = frameBudget.count
+        guard n == 120 || (n > 120 && n % 120 == 0) else { return }
+        let p = frameBudget.p99
+        if p > quality.p99BudgetMs {
+            fputs(String(format: "Graphisme : p99 CPU encode %.2f ms > budget %.2f ms (%@)\n",
+                         p, quality.p99BudgetMs, quality.title), stderr)
+        }
+    }
 
     // MARK: particules
 
@@ -1274,10 +1415,28 @@ final class MetalRenderer {
     // MARK: dessin
 
     func draw(view: MTKView, game: UnsafeMutablePointer<PgGame>, fx: FeedbackFX = FeedbackFX()) {
+        /* Triple tampon : si les N images sont encore sur le GPU, on saute sans attendre.
+           Le drawable est demandé avec un délai nul (réglage de la vue) pour ne pas bloquer non plus. */
+        guard inFlightSemaphore.tryAcquire() else {
+            noteDroppedFrame()
+            return
+        }
+        let gate = inFlightSemaphore
+        var submitted = false
+        defer { if !submitted { gate.release() } }
+        let t0 = DispatchTime.now().uptimeNanoseconds
         guard let drawable = view.currentDrawable,
               let rpd = view.currentRenderPassDescriptor,
-              let cmd = queue.makeCommandBuffer(),
-              let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
+              let cmd = queue.makeCommandBuffer() else { return }
+        drawSlot = nextSlot
+        let dw = drawable.texture.width, dh = drawable.texture.height
+        rpd.depthAttachment.loadAction = .clear
+        rpd.depthAttachment.storeAction = .dontCare
+        rpd.depthAttachment.clearDepth = 1
+        if let mem = memorylessDepth, mem.width == dw, mem.height == dh {
+            rpd.depthAttachment.texture = mem
+        }
+        guard let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
 
         var bv = PgView()
         pg_view(game, &bv)
@@ -1583,13 +1742,15 @@ final class MetalRenderer {
         }
 
         let showIntroHdri = introOn && introHdriTex != nil
+        /* Monde Espace : cielPS opaque recouvre tout l'écran. Dessiner bgPS avant serait un fragment plein écran jeté. */
+        let espaceOpaqueSky = bv.world == Int32(PG_WORLD_ESPACE) && sections.contains { $0 is SectionCielEspace }
         if showIntroHdri, let tex = introHdriTex {
             enc.setRenderPipelineState(introPipeline)
             enc.setDepthStencilState(depthOff)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
             enc.setFragmentTexture(tex, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        } else if !sectionsReplace.contains("skybg") {
+        } else if !espaceOpaqueSky && !sectionsReplace.contains("skybg") {
             enc.setRenderPipelineState(bgPipeline)
             enc.setDepthStencilState(depthOff)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
@@ -1629,6 +1790,14 @@ final class MetalRenderer {
             enc.setFragmentTexture(envBound, index: 5)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: r.1)
         }
+        func drawGlow(_ r: (Int, Int)) {
+            guard r.1 > 0 else { return }
+            enc.setRenderPipelineState(glowPipeline)
+            enc.setVertexBuffer(uniforms, offset: 0, index: 1)
+            enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
+            enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: r.1)
+        }
         enc.setCullMode(.none)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
@@ -1653,8 +1822,7 @@ final class MetalRenderer {
         drawPbr(rCourtT, courtMat)
         drawPbr(rMetalT, metalMat)
         drawPbr(rGlass, glassMat)
-        enc.setRenderPipelineState(glowPipeline)
-        drawRange(ranges[4], sphere, sphereCount)
+        drawGlow(ranges[4])
         if let c = sc0 {
             for sec in sections {
                 enc.setDepthStencilState(depthRead)
@@ -1823,9 +1991,8 @@ final class MetalRenderer {
             enc.setDepthStencilState(depth)
             drawRange(ranges[5], cube, cubeCount)
             drawRange(ranges[6], sphere, sphereCount)
-            enc.setRenderPipelineState(glowPipeline)
             enc.setDepthStencilState(depthRead)
-            drawRange(ranges[7], sphere, sphereCount)
+            drawGlow(ranges[7])
             let off = min(ui.count, uiCap)
             let n2 = min(uiTop.count, uiCap - off)
             if n2 > 0 {
@@ -1845,8 +2012,12 @@ final class MetalRenderer {
         }
 
         enc.endEncoding()
+        cmd.addCompletedHandler { _ in gate.release() }
         cmd.present(drawable)
         cmd.commit()
+        submitted = true
+        nextSlot = (drawSlot + 1) % GraphicsQuality.ringSlots
+        recordFrame(Double(DispatchTime.now().uptimeNanoseconds &- t0) / 1_000_000)
     }
 
     private func drawMenu(_ ui: inout [UIVert], game: UnsafeMutablePointer<PgGame>, bv: PgView, W: Float, H: Float, u: Float,

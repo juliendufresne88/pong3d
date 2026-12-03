@@ -822,7 +822,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
         view.clearColor = MTLClearColor(red: 0.02, green: 0.03, blue: 0.06, alpha: 1)
-        view.preferredFramesPerSecond = 60
+        view.framebufferOnly = true
+        let screen = NSScreen.main
+        let scale = screen?.backingScaleFactor ?? 1
+        let snap = MachineProbe.current(
+            screenWidth: Int((screen?.frame.width ?? 0) * scale),
+            screenHeight: Int((screen?.frame.height ?? 0) * scale),
+            maxRefreshHz: screen?.maximumFramesPerSecond ?? 60)
+        let tier = GraphicsTier.resolve(environment: ProcessInfo.processInfo.environment["PONG3D_GFX"],
+                                        saved: UserDefaults.standard.string(forKey: "pong3d.gfx"),
+                                        machine: snap)
+        let preset = GraphicsQuality.preset(tier)
+        renderer.applyQuality(preset)
+        view.preferredFramesPerSecond = preset.targetFPS
         view.renderer = renderer
         view.delegate = self
         view.boot()
@@ -840,6 +852,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.delegate = self
         view.hostWindow = window
+        if let layer = view.layer as? CAMetalLayer {
+            layer.maximumDrawableCount = preset.inFlightFrames
+            layer.allowsNextDrawableTimeout = true
+        }
+        renderer.resizeTargets(width: Int(view.drawableSize.width), height: Int(view.drawableSize.height))
         window.center()
         window.makeKeyAndOrderFront(nil)
         view.window?.makeFirstResponder(view)
@@ -883,7 +900,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
     func draw(in view: MTKView) {
         (view as? GameView)?.frame()
     }
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        (view as? GameView)?.renderer.resizeTargets(width: Int(size.width), height: Int(size.height))
+    }
 }
 
 @main

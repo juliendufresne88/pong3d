@@ -280,13 +280,12 @@ fragment float4 cielPS(CielVOut i [[stage_in]], constant CielFrame &u [[buffer(0
 
 final class SectionCielEspace: PongSection {
     var id: String { "A5-ciel-espace" }
-    /// Coupe appendStars. Le fond thématique bgPS des autres mondes reste ;
-    /// en Espace, la passe opaque recouvre entièrement bgPS (planète et étoiles grossières).
+    /// Coupe appendStars. Hors Espace, bgPS est le ciel : la passe additive A5 n'est plus dessinée.
+    /// En Espace, la passe opaque remplace bgPS (le renderer saute bgPS).
     var replaces: Set<String> { ["stars"] }
 
     private var pipeOpaque: MTLRenderPipelineState?
-    private var pipeAdd: MTLRenderPipelineState?
-    private var frameBuf: MTLBuffer?
+    private var frameBufs: [MTLBuffer] = []
     private var sampler: MTLSamplerState?
     private var terre: MTLTexture?
     private var nuits: MTLTexture?
@@ -306,39 +305,28 @@ final class SectionCielEspace: PongSection {
             return false
         }
 
-        func makePipe(opaque: Bool) -> MTLRenderPipelineState? {
-            let d = MTLRenderPipelineDescriptor()
-            d.vertexFunction = vs
-            d.fragmentFunction = ps
-            d.colorAttachments[0].pixelFormat = k.colorFormat
-            d.depthAttachmentPixelFormat = k.depthFormat
-            if opaque {
-                d.colorAttachments[0].isBlendingEnabled = false
-            } else {
-                d.colorAttachments[0].isBlendingEnabled = true
-                d.colorAttachments[0].sourceRGBBlendFactor = .one
-                d.colorAttachments[0].destinationRGBBlendFactor = .one
-                d.colorAttachments[0].sourceAlphaBlendFactor = .zero
-                d.colorAttachments[0].destinationAlphaBlendFactor = .one
-                d.colorAttachments[0].rgbBlendOperation = .add
-                d.colorAttachments[0].alphaBlendOperation = .add
-            }
-            do {
-                return try k.device.makeRenderPipelineState(descriptor: d)
-            } catch {
-                fputs("Section A5-ciel-espace : pipeline : \(error)\n", stderr)
-                return nil
-            }
-        }
-        guard let o = makePipe(opaque: true), let a = makePipe(opaque: false) else { return false }
-        pipeOpaque = o
-        pipeAdd = a
-
-        guard let buf = k.device.makeBuffer(length: MemoryLayout<CielFrame>.stride, options: .storageModeShared) else {
-            fputs("Section A5-ciel-espace : tampon d'image refusé\n", stderr)
+        let d = MTLRenderPipelineDescriptor()
+        d.vertexFunction = vs
+        d.fragmentFunction = ps
+        d.colorAttachments[0].pixelFormat = k.colorFormat
+        d.depthAttachmentPixelFormat = k.depthFormat
+        d.colorAttachments[0].isBlendingEnabled = false
+        do {
+            pipeOpaque = try k.device.makeRenderPipelineState(descriptor: d)
+        } catch {
+            fputs("Section A5-ciel-espace : pipeline : \(error)\n", stderr)
             return false
         }
-        frameBuf = buf
+
+        var bufs: [MTLBuffer] = []
+        for _ in 0..<GraphicsQuality.ringSlots {
+            guard let buf = k.device.makeBuffer(length: MemoryLayout<CielFrame>.stride, options: .storageModeShared) else {
+                fputs("Section A5-ciel-espace : tampon d'image refusé\n", stderr)
+                return false
+            }
+            bufs.append(buf)
+        }
+        frameBufs = bufs
 
         let sd = MTLSamplerDescriptor()
         sd.minFilter = .linear
@@ -357,9 +345,9 @@ final class SectionCielEspace: PongSection {
     }
 
     func drawSky(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
-        guard let frameBuf, let sampler else { return }
-        let espace = c.world == 1
-        guard let pipe = espace ? pipeOpaque : pipeAdd else { return }
+        /* Hors Espace, cielPS additif coûte un plein écran par-dessus bgPS pour un voile d'étoiles. */
+        guard c.world == 1, !frameBufs.isEmpty, let sampler, let pipe = pipeOpaque else { return }
+        let frameBuf = frameBufs[c.frameSlot % frameBufs.count]
 
         let fdir = simd_normalize(c.target - c.eye)
         var right = simd_cross(fdir, SIMD3<Float>(0, 1, 0))
