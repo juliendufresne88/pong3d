@@ -1971,6 +1971,10 @@ final class MetalRenderer {
                     textC(&ui, W * 0.5, py + 244 * u, 22 * u, who, white)
                     let card = krackheadEndCard()
                     textC(&ui, W * 0.5, py + 272 * u, 18 * u, card, dimText)
+                    if krackheadLogoReturns(won) {
+                        let credits = krackheadCredits()
+                        textC(&ui, W * 0.5, py + 294 * u, 16 * u, credits, dimText)
+                    }
                 }
                 let d = Int(pg_rank_player_delta(game))
                 if d != 0 {
