@@ -7,10 +7,10 @@
  * deux lignes chronométrées, saut par n'importe quelle touche.
  *
  * Textes figés :
- *   ligne 0 — "Crackheads Productions"
- *   ligne 1 — "Pong 3D"
+ *   ligne 0 — "Krackhead Productions"
+ *   lignes suivantes — "Pong 3D" (le spectacle détaillé est côté client)
  *
- * Durée : 2500 ms par ligne (5000 ms au total), puis PG_PHASE_TITLE.
+ * Durée : PG_INTRO_LINE_MS par acte, PG_INTRO_LINES actes, puis PG_PHASE_TITLE.
  * Zoom et rotation sont continus. Les deux courbes ont une dérivée
  * nulle au départ et à l'arrivée, et se posent sur la caméra du menu
  * (zoom = 1, spin = 0) pour qu'il n'y ait pas de saut au titre.
@@ -19,11 +19,9 @@
  * client à partir de ces courbes. Pas de média ici.
  */
 
-#define PG_INTRO_LINE_MS 2500
-#define PG_INTRO_LINES     2
 #define PG_INTRO_PI        3.14159265358979323846f
 
-const char *pg_intro_company(void) { return "Crackheads Productions"; }
+const char *pg_intro_company(void) { return "Krackhead Productions"; }
 const char *pg_intro_title(void) { return "Pong 3D"; }
 
 static float pg_intro_clampf(float t, float lo, float hi) {
@@ -64,6 +62,21 @@ void pg_intro_start(PgGame *g) {
     g->intro_line = 0;
     g->intro_ms = 0;
     g->intro_done = 0;
+    g->intro_nudges = 0;
+}
+
+/* 1er front : acte suivant. 2e front : on saute tout. */
+int pg_intro_nudge(PgGame *g) {
+    if (!g || g->phase != PG_PHASE_INTRO || g->intro_done) return 0;
+    if (g->intro_nudges >= 1) {
+        pg_intro_skip(g);
+        return 1;
+    }
+    g->intro_nudges = 1;
+    g->intro_line++;
+    g->intro_ms = 0;
+    if (g->intro_line >= PG_INTRO_LINES) pg_intro_finish(g);
+    return 1;
 }
 
 void pg_intro_tick(PgGame *g, int dt_ms) {

@@ -47,6 +47,9 @@ static void press(PgGame *g, uint32_t key) {
     step(g, 0, 16);
 }
 
+static void render_peak(PgGame *g, int frames, float *peak_l, float *peak_r);
+static void to_title(PgGame *g);
+
 static int phase_of(const PgGame *g) {
     PgView v;
     pg_view(g, &v);
@@ -65,6 +68,7 @@ static void confirm_select(PgGame *g) {
 
 static PgGame *game_in_play(uint32_t seed) {
     PgGame *g = new_game(seed);
+    press(g, PG_KEY_OK); /* tableau suivant */
     press(g, PG_KEY_OK); /* saute l'intro */
     press(g, PG_KEY_OK); /* ouvre la sélection */
     confirm_select(g);
@@ -99,7 +103,7 @@ static void drain_events(PgGame *g) {
 static void test_strings(void) {
     int i;
     CHECK(strcmp(pg_intro_title(), "Pong 3D") == 0);
-    CHECK(strcmp(pg_intro_company(), "Crackheads Productions") == 0);
+    CHECK(strcmp(pg_intro_company(), "Krackhead Productions") == 0);
     CHECK(strcmp(pg_ui(PG_UI_TITLE), pg_intro_title()) == 0);
     CHECK(strcmp(pg_ui(PG_UI_COMPANY), pg_intro_company()) == 0);
     for (i = 0; i < PG_UI_COUNT; i++) {
@@ -417,7 +421,10 @@ static void test_menu_flow(void) {
     PgView v;
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_INTRO);
-    /* Saut d'intro par Entrée. */
+    /* 1er Entrée : tableau suivant. 2e : on quitte l'intro. */
+    step(g, PG_KEY_OK, 16);
+    CHECK(phase_of(g) == PG_PHASE_INTRO);
+    step(g, 0, 16);
     step(g, PG_KEY_OK, 16);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     CHECK(pg_intro_done(g) == 1);
@@ -468,7 +475,9 @@ static void test_menu_handle_direct(void) {
     /* Touches de jeu sans effet pendant l'intro. */
     CHECK(pg_menu_handle(g, PG_KEY_P1_LEFT | PG_KEY_PAUSE | PG_KEY_QUITMENU) == 0);
     CHECK(phase_of(g) == PG_PHASE_INTRO);
-    /* Echap saute l'intro. */
+    /* 1er Échap : tableau suivant. 2e : on quitte l'intro. */
+    CHECK(pg_menu_handle(g, PG_KEY_BACK) == 1);
+    CHECK(phase_of(g) == PG_PHASE_INTRO);
     CHECK(pg_menu_handle(g, PG_KEY_BACK) == 1);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     /* Titre : seules Entrée/Espace lancent. */
@@ -582,6 +591,7 @@ static void test_view_texts_outside_intro(void) {
     CHECK(v.intro_text != NULL && v.intro_text[0] != 0);
     CHECK(v.speech_text != NULL);
     press(g, PG_KEY_OK);
+    press(g, PG_KEY_OK);
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_TITLE);
     CHECK(v.intro_text != NULL && v.intro_text[0] == 0);
@@ -603,14 +613,21 @@ static void test_intro(void) {
     CHECK(strcmp(v.intro_text, pg_intro_company()) == 0);
     CHECK(pg_intro_done(g) == 0);
     CHECK(pg_intro_line(g) == 0);
-    pg_game_tick(g, 0, 2500);
+    pg_game_tick(g, 0, PG_INTRO_LINE_MS);
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_INTRO);
     CHECK(strcmp(pg_intro_text(g), pg_intro_title()) == 0);
     CHECK(pg_intro_line(g) == 1);
     CHECK(v.intro_zoom >= 0.1f && v.intro_zoom <= 1.0f);
     CHECK(fabsf(v.intro_spin) <= 1.5f);
-    pg_game_tick(g, 0, 2500);
+    {
+        int left = PG_INTRO_LINE_MS * (PG_INTRO_LINES - 1);
+        while (left > 0) {
+            int stepms = left > 5000 ? 5000 : left;
+            pg_game_tick(g, 0, stepms);
+            left -= stepms;
+        }
+    }
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_TITLE);
     CHECK(pg_intro_done(g) == 1);
@@ -620,11 +637,18 @@ static void test_intro(void) {
     pg_game_destroy(g);
     /* Plafond de dt : un énorme dt ne casse rien et termine l'intro. */
     g = new_game(43);
-    pg_game_tick(g, 0, 1000000);
+    {
+        int guard = 0;
+        while (phase_of(g) == PG_PHASE_INTRO && guard < 12) {
+            pg_game_tick(g, 0, 1000000);
+            guard++;
+        }
+        CHECK(guard > 0 && guard <= 8);
+    }
     CHECK(pg_debug_check(g) == 0);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     pg_view(g, &v);
-    CHECK(v.time_sec <= 5.0f);
+    CHECK(v.time_sec <= 5.0f * 8.0f);
     pg_game_destroy(g);
     /* dt négatif traité comme zéro. */
     g = new_game(44);
@@ -660,8 +684,16 @@ static void test_intro_camera_lands(void) {
         float eyeI[3], tgtI[3], upI[3], fovI;
         float eyeT[3], tgtT[3], upT[3], fovT;
         float dirI[3], colI[3], ambI, dirT[3], colT[3], ambT;
-        pg_game_tick(g, 0, 2500);
-        pg_game_tick(g, 0, 2490);
+        {
+            int acc = 0;
+            int total = PG_INTRO_LINE_MS * PG_INTRO_LINES;
+            int guard_ms = total - 20;
+            while (acc + 5000 < guard_ms) {
+                pg_game_tick(g, 0, 5000);
+                acc += 5000;
+            }
+            pg_game_tick(g, 0, guard_ms - acc);
+        }
         CHECK(phase_of(g) == PG_PHASE_INTRO);
         pg_scene_camera(g, eyeI, tgtI, upI, &fovI);
         pg_scene_light(g, dirI, colI, &ambI);
@@ -1471,6 +1503,43 @@ static void test_glyph_fold(void) {
     CHECK(pg_ui(PG_UI_BEST)[0] != 0);
 }
 
+static void test_replay_intro(void) {
+    PgGame *g = new_game(4);
+    int i, r = -1;
+    to_title(g);
+    for (i = 0; i < pg_menu_count(g); i++)
+        if (pg_menu_kind(g, i) == PG_ITEM_REPLAY_INTRO) r = i;
+    CHECK(r > 0);
+    CHECK(strcmp(pg_menu_label(g, r), "Revoir l'intro") == 0);
+    CHECK(pg_menu_set_cursor(g, r) == 1);
+    step(g, 0, 16);
+    step(g, PG_KEY_OK, 16);
+    CHECK(phase_of(g) == PG_PHASE_INTRO);
+    CHECK(g->keys_prev == 0xFFFFFFFFu);
+    CHECK(pg_intro_line(g) == 0);
+    CHECK(pg_menu_take_intro_replay(g) == 1);
+    CHECK(pg_menu_take_intro_replay(g) == 0);
+    /* Entrée toujours tenue : pas un second front, l'intro continue. */
+    step(g, PG_KEY_OK, 16);
+    CHECK(phase_of(g) == PG_PHASE_INTRO);
+    pg_game_destroy(g);
+}
+
+static void test_intro_stems(void) {
+    float pl, pr;
+    int i;
+    PgGame *g = new_game(3);
+    pg_audio_intro_arm(1);
+    render_peak(g, 4000, &pl, &pr);
+    CHECK(pl > 0.01f || pr > 0.01f);
+    CHECK(pl <= 1.0f && pr <= 1.0f);
+    pg_audio_intro_arm(0);
+    for (i = 0; i < 3; i++) render_peak(g, 4000, &pl, &pr);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_game_destroy(g);
+}
+
 static void test_intro_skip(void) {
     PgView v;
     PgGame *g;
@@ -1494,7 +1563,10 @@ static void test_intro_skip(void) {
             step(g, 0, 16);
             CHECK(phase_of(g) == PG_PHASE_INTRO);
             step(g, keys[i], 16);
-            CHECK(phase_of(g) == PG_PHASE_TITLE);
+            CHECK(phase_of(g) == PG_PHASE_INTRO); /* tableau suivant */
+            step(g, 0, 16);
+            step(g, keys[i], 16);
+            CHECK(phase_of(g) == PG_PHASE_TITLE); /* 2e appui : tout sauter */
             CHECK(pg_intro_done(g) == 1);
             /* La touche toujours tenue ne démarre pas la partie. */
             step(g, keys[i], 16);
@@ -1504,6 +1576,7 @@ static void test_intro_skip(void) {
     }
     /* Après l'intro, la touche Entrée lance la partie comme avant. */
     g = new_game(20);
+    press(g, PG_KEY_ANY);
     press(g, PG_KEY_ANY);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     press(g, PG_KEY_OK);
@@ -1683,7 +1756,8 @@ static void test_ai_basics(void) {
 
 static void test_ai_menu_toggle(void) {
     PgGame *g = new_game(2);
-    press(g, PG_KEY_ANY);                /* saute l'intro */
+    press(g, PG_KEY_ANY);
+    press(g, PG_KEY_ANY);                /* 2e appui : saute l'intro */
     CHECK(phase_of(g) == PG_PHASE_TITLE && pg_players(g) == 1);
     press(g, PG_KEY_P1_LEFT);
     CHECK(pg_players(g) == 2 && phase_of(g) == PG_PHASE_TITLE);
@@ -1861,7 +1935,8 @@ static void test_full_solo_match_ends(void) {
 /* ====================== v2 : règles, physique, IA, touches, mondes, musique ====================== */
 
 static void to_title(PgGame *g) {
-    press(g, PG_KEY_ANY);
+    press(g, PG_KEY_ANY); /* tableau suivant */
+    if (phase_of(g) == PG_PHASE_INTRO) press(g, PG_KEY_ANY); /* tout sauter */
     CHECK(phase_of(g) == PG_PHASE_TITLE);
 }
 
@@ -2384,7 +2459,9 @@ static void test_pad(void) {
     CHECK(pg_pad_mask(g, NAN, INFINITY, 0) == 0);
     CHECK(pg_pad_mask(g, 0, 0, PG_PAD_MENU) == (PG_KEY_PAUSE | PG_KEY_ANY));
     CHECK(pg_pad_mask(g, 0, 0, PG_PAD_B) == (PG_KEY_BACK | PG_KEY_ANY));
-    /* Intro sautée par un bouton, puis navigation et Valider au menu. */
+    /* Intro : 1er bouton = tableau suivant, 2e = quitter, puis navigation. */
+    step(g, 0, 16);
+    step(g, pg_pad_mask(g, 0, 0, PG_PAD_A), 16);
     step(g, 0, 16);
     step(g, pg_pad_mask(g, 0, 0, PG_PAD_A), 16);
     step(g, 0, 16);
@@ -3524,11 +3601,13 @@ int main(void) {
     test_audio();
     test_glyph_fold();
     test_intro_skip();
+    test_replay_intro();
     test_tournament();
     test_noc_pick();
     test_crowd_support();
     test_scene_boxes();
     test_audio_blips();
+    test_intro_stems();
     test_audio_ui_menu();
     test_audio_serve_count();
     test_audio_crowd();

@@ -107,6 +107,7 @@ final class GameView: MTKView {
         if let saved = UserDefaults.standard.string(forKey: GameView.prefsKey) {
             _ = saved.withCString { pg_prefs_load(game, $0) }
         }
+        pg_audio_intro_arm(1)
         audio = SpeakerAudio(game: game)
         lastTime = CACurrentMediaTime()
         /* Manettes : Bluetooth ou USB, branchées avant ou pendant la partie. */
@@ -465,6 +466,11 @@ final class GameView: MTKView {
             }
             if event.keyCode == 53, !event.isARepeat, quitAllowed() { openQuit(); return }
         }
+        if game != nil, event.isARepeat {
+            var bv = PgView()
+            pg_view(game, &bv)
+            if bv.phase == PG_PHASE_INTRO { return }
+        }
         held.insert(event.keyCode)
     }
 
@@ -632,6 +638,9 @@ final class GameView: MTKView {
             if debugGap { debugGap = false } else { inject = debugQueue.removeFirst() | UInt32(PG_KEY_ANY); debugGap = true }
         }
         pg_game_tick(game, quitOwns ? 0 : (kp | inject | mouseMask(keyboardOrPad: kp)), Int32(dt * 1000))
+        if pg_menu_take_intro_replay(game) != 0 {
+            held.removeAll()
+        }
         /* « Quitter » (menu initial) ou « Quitter le jeu » (pause) : confirmation existante, Échap = Non. */
         if pg_pause_take_quit_request(game) != 0 { openQuit(escBack: true) }
         /* « Tournoi des nations » (menu principal) : même écran que la touche T. */
@@ -822,7 +831,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
         view.clearColor = MTLClearColor(red: 0.02, green: 0.03, blue: 0.06, alpha: 1)
-        view.preferredFramesPerSecond = 60
+        view.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         view.renderer = renderer
         view.delegate = self
         view.boot()
@@ -841,6 +850,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
         window.delegate = self
         view.hostWindow = window
         window.center()
+        let hz = window.screen?.maximumFramesPerSecond ?? RenderQuality.current.preferredFPS
+        view.preferredFramesPerSecond = min(RenderQuality.current.preferredFPS, max(60, hz))
         window.makeKeyAndOrderFront(nil)
         view.window?.makeFirstResponder(view)
         if #available(macOS 14.0, *) {

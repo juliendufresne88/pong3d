@@ -224,6 +224,16 @@ extension MetalRenderer {
         /* Chaise d'arbitre (côté filet) + tableau */
         cubes.append(inst(trs(hx + 1.4, 1.4, 0, 0.7, 2.8, 0.7), wall * 0.6, 1, role: 2, env: 0.16))
         glow.append(inst(trs(0, bv.court_ht + 1.6, 0, 3.2, 1.0, 0.12), acc, 0.7, glow: 0.8))
+        if RenderQuality.current == .hardAsFuck {
+            let stripe = flagColor(String(cString: pg_arena_flag(Int32(ai))))
+            let hw = bv.court_wid * 0.5
+            for k in 0..<6 {
+                let y = 0.08 + Float(k) * 0.07
+                let col = k % 2 == 0 ? stripe : SIMD3<Float>(0.92, 0.92, 0.94)
+                cubes.append(inst(trs(0, y, bv.court_len * 0.5 + 0.15, hw * 1.6, 0.035, 0.08), col, 1, glow: 0.05))
+                cubes.append(inst(trs(0, y, -bv.court_len * 0.5 - 0.15, hw * 1.6, 0.035, 0.08), col, 1, glow: 0.05))
+            }
+        }
         /* Chatoiement du portail sur le bord droit ouvert */
         let pulse = 0.5 + 0.5 * sin(t * 2)
         trans.append(inst(trs(L * 0.45, H * 0.45, 0, 0.2, H * 0.9, D * 0.85),
@@ -261,8 +271,17 @@ extension MetalRenderer {
         }
         if pg_opt_get(game, Int32(PG_OPT_CAMEO_OZZY)) != 0 {
             let x: Float = bv.court_wid * 0.5 + 2.0
-            cubes.append(inst(trs(x, y + 0.7, z, 0.6, 0.85, 0.3), SIMD3<Float>(0.08, 0.08, 0.1), 1))
+            let leather = SIMD3<Float>(0.10, 0.07, 0.06)
+            cubes.append(inst(trs(x, y + 0.72, z, 0.62, 0.9, 0.34), leather, 1, glow: 0.02))
+            cubes.append(inst(trs(x, y + 0.95, z + 0.16, 0.18, 0.22, 0.04), leather * 1.4, 1))
             cubes.append(inst(trs(x, y + 1.4, z, 0.32, 0.35, 0.32), SIMD3<Float>(0.25, 0.2, 0.18), 1))
+            if RenderQuality.current == .hardAsFuck {
+                for k in 0..<10 {
+                    let w = sin(t * 5.5 + Float(k) * 0.7) * 0.03
+                    cubes.append(inst(trs(x + w, y + 1.62 - Float(k) * 0.045, z - 0.12, 0.07, 0.09, 0.06),
+                                     SIMD3<Float>(0.04, 0.03, 0.03), 1))
+                }
+            }
             glow.append(inst(trs(x, y + 1.4, z + 0.18, 0.28, 0.08, 0.08), SIMD3<Float>(0.3, 0.15, 0.05), 0.6, glow: 0.4)) /* lunettes */
             /* Croix + serpent */
             glow.append(inst(trs(x, y + 0.95, z + 0.2, 0.08, 0.28, 0.04), SIMD3<Float>(0.8, 0.8, 0.85), 0.9, glow: 0.6))
@@ -330,7 +349,10 @@ extension MetalRenderer {
         let smash = hit > 0 ? hit * 0.4 : 0
         let y = o.y + walk + smash
         /* Corps fil de fer : boîtes minces bicolores (look des aperçus). */
-        glow.append(inst(trs(o.x, y + h * 0.55, o.z, 0.45 * scale, 0.55 * h, 0.22 * scale), neon, 0.9, glow: 0.7))
+        var torso = inst(trs(o.x, y + h * 0.55, o.z, 0.45 * scale, 0.55 * h, 0.22 * scale), neon, 0.9, glow: 0.7)
+        torso.extra.z = Float(id)
+        glow.append(torso)
+        charBatch.append(torso)
         glow.append(inst(trs(o.x, y + h * 0.95, o.z, 0.28 * scale, 0.28 * scale, 0.28 * scale), acc, 0.9, glow: 0.8))
         /* Bras et jambes, un peu animés */
         let swing = sin(t * 5 + yaw) * 0.25 * scale + smash

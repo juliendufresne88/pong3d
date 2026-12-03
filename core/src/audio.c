@@ -19,7 +19,9 @@
  * feuilletage du briefing. Ils passent par les voix d'effet (donc SFX_VOL
  * et la sourdine) et n'entrent pas dans la file visuelle.
  * Lit de foule : bruit filtré, hors banque de voix, plafonné, lissé.
- * Sans voix active (intro, aucun évènement), le rendu est du silence exact.
+ * Sans pg_audio_intro_arm(1), l'intro reste un silence exact (tests).
+ * Armé : stems Krackhead (logo minéral, puis sub / rockstar / batterie / foule),
+ * puis fondu equal-power 1,5 s vers le menu, ou 180 ms si l'intro est sautée.
  * pg_audio_trigger et pg_audio_render tournent sur le même fil ; seule
  * pg_audio_read peut tourner sur le fil audio. */
 #include "internal.h"
@@ -378,6 +380,114 @@ static void pg_crowd_level(PgGame *g, float sfx_gain, float *target, float *pan)
     *pan = share;
 }
 
+/* ---------------------------------------------------------------- intro Krackhead */
+
+static int kr_arm = 0;
+static int kr_was = 0;
+static int kr_skip = 0;
+static float kr_env = 0.0f;
+static float kr_fade = 1.0f;
+static float kr_last_p = 0.0f;
+static float kr_hp = 0.0f, kr_mid = 0.0f, kr_lp = 0.0f;
+static double kr_sub_ph = 0.0, kr_saw_ph = 0.0;
+static uint32_t kr_rng = 0xC0FFEE11u;
+
+void pg_audio_intro_arm(int on) {
+    kr_arm = on ? 1 : 0;
+    if (!kr_arm) {
+        kr_env = 0.0f;
+        kr_fade = 1.0f;
+        kr_was = 0;
+    }
+}
+
+static float kr_noise(void) {
+    kr_rng = kr_rng * 1664525u + 1013904223u;
+    return (float)(kr_rng >> 8) * (1.0f / 8388608.0f) - 1.0f;
+}
+
+static float kr_onepole(float *state, float x, float hz, float inv_sr) {
+    float a = 1.0f - expf(-6.2831853f * hz * inv_sr);
+    if (a < 0.0f) a = 0.0f;
+    if (a > 1.0f) a = 1.0f;
+    *state += a * (x - *state);
+    return *state;
+}
+
+/* Échantillon d'intro, déjà panoramiqué. music_k : gain musique pendant le fondu. */
+static void kr_mix(const PgGame *g, float inv_sr, float *l, float *r, float *music_k) {
+    float t, u, lu, n, shard, mid, pan, s, subf, open, crowd, saw, drum, fb, beat;
+    float il, ir, intro_k, dur, p;
+    int ch, intro;
+    *music_k = 1.0f;
+    if (!kr_arm || !g || pg_opt_get(g, PG_OPT_MUTE)) return;
+    intro = g->phase == PG_PHASE_INTRO;
+    if (intro) {
+        kr_was = 1;
+        kr_env = 1.0f;
+        kr_fade = 0.0f;
+        kr_last_p = pg_intro_progress(g);
+        intro_k = 1.0f;
+        *music_k = 0.0f;
+    } else if (kr_env > 0.0f) {
+        if (kr_was) {
+            kr_was = 0;
+            kr_skip = kr_last_p < 0.97f;
+            kr_fade = 0.0f;
+        }
+        dur = kr_skip ? 0.180f : 1.5f;
+        kr_fade += inv_sr / dur;
+        if (kr_fade > 1.0f) kr_fade = 1.0f;
+        p = kr_fade;
+        intro_k = cosf(p * 1.5707963f);
+        *music_k = sinf(p * 1.5707963f);
+        if (kr_fade >= 1.0f) kr_env = 0.0f;
+    } else {
+        return;
+    }
+    t = kr_last_p;
+    if (intro) t = pg_intro_progress(g);
+    u = t * (float)PG_INTRO_LINES;
+    ch = (int)u;
+    if (ch < 0) ch = 0;
+    if (ch >= PG_INTRO_LINES) ch = PG_INTRO_LINES - 1;
+    lu = u - (float)ch;
+    if (lu < 0.0f) lu = 0.0f;
+    if (lu > 1.0f) lu = 1.0f;
+    n = kr_noise();
+    if (ch == 0) {
+        /* Éclats 2,4–6,8 kHz et corps 800 Hz–1,6 kHz, pan ±0,90 → 0. */
+        kr_onepole(&kr_hp, n, 2400.0f + lu * 4400.0f, inv_sr);
+        shard = n - kr_hp;
+        kr_onepole(&kr_mid, n, 800.0f + lu * 800.0f, inv_sr);
+        mid = n - kr_mid;
+        pan = 0.90f * cosf(lu * 12.0f) * (1.0f - lu);
+        s = (shard * 0.62f + mid * 0.48f) * (0.12f + 0.70f * lu * lu);
+        if (lu > 0.72f) {
+            subf = 48.0f + (lu - 0.72f) * (7.0f / 0.28f);
+            kr_sub_ph += (double)subf * (double)inv_sr;
+            s += sinf((float)(kr_sub_ph * 6.2831853)) * 0.50f * (lu - 0.72f) / 0.28f;
+        }
+        il = s * (0.5f - 0.5f * pan);
+        ir = s * (0.5f + 0.5f * pan);
+    } else {
+        /* Quatre stems : sub, rockstar (scie), batterie, foule (passe-bas 350 Hz → 12 kHz). */
+        open = 350.0f + (12000.0f - 350.0f) * lu;
+        crowd = kr_onepole(&kr_lp, n, open, inv_sr) * 0.28f;
+        kr_sub_ph += 52.0 * (double)inv_sr;
+        s = sinf((float)(kr_sub_ph * 6.2831853)) * 0.30f;
+        kr_saw_ph += (98.0 + (double)ch * 7.0) * (double)inv_sr;
+        saw = (float)(kr_saw_ph - floor(kr_saw_ph));
+        saw = (saw * 2.0f - 1.0f) * 0.10f;
+        beat = lu * 8.0f;
+        fb = beat - floorf(beat);
+        drum = (fb < 0.07f) ? (1.0f - fb / 0.07f) * 0.42f : 0.0f;
+        il = ir = (s + saw + drum + crowd) * (0.85f + 0.15f * (float)ch / 6.0f);
+    }
+    *l += il * intro_k * 0.85f;
+    *r += ir * intro_k * 0.85f;
+}
+
 /* ---------------------------------------------------------------- rendu */
 
 void pg_audio_render(PgGame *g, int sample_rate, int frames) {
@@ -411,7 +521,8 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
     crowd_coeff = 1.0f - expf(-inv_sr / 0.10f);
 
     for (i = 0; i < (unsigned)frames; i++) {
-        float l = 0.0f, r = 0.0f;
+        float l = 0.0f, r = 0.0f, music_k = 1.0f;
+        kr_mix(g, inv_sr, &l, &r, &music_k);
         if (on && g->phase != PG_PHASE_PAUSE) {
             while (g->mus_clock >= g->mus_next) {
                 double len = pg_step_len(g, sample_rate);
@@ -423,7 +534,7 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
         }
         if (on) {
             g->mus_clock += 1.0;
-            for (v = 0; v < PG_MVOICES; v++) pg_voice_mix(&g->mvoice[v], inv_sr, mus_gain, &l, &r);
+            for (v = 0; v < PG_MVOICES; v++) pg_voice_mix(&g->mvoice[v], inv_sr, mus_gain * music_k, &l, &r);
         }
         for (v = 0; v < PG_VOICES; v++) pg_voice_mix(&g->voice[v], inv_sr, sfx_gain, &l, &r);
         /* Lit continu. Gain et cible à 0 : on n'ajoute rien (silence exact). */

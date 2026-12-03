@@ -10,7 +10,7 @@ final class SectionFoule: PongSection {
     let id = "03-foule"
     let replaces: Set<String> = ["crowd"]
 
-    private let budget = 2500
+    private var budget: Int { RenderQuality.current.crowdBudget }
     private var people: [FoulePerson] = []
     private var builtArena = Int.min
     private var builtSeed: UInt32 = 0
@@ -338,7 +338,8 @@ extension SectionFoule {
         if cheer > 0 {
             let share: Float = p.fan == 0 ? crowd.share_l : 1 - crowd.share_l
             if p.fan == cheerSide {
-                let k = min(1, cheer) * (0.55 + 0.9 * share) * (0.8 + 0.4 * ambient)
+                let local = (RenderQuality.current == .hardAsFuck && p.row <= 1) ? Float(1.65) : 1
+                let k = min(1, cheer) * (0.55 + 0.9 * share) * (0.8 + 0.4 * ambient) * local
                 bob += abs(sin(t * 14 + ph)) * 0.28 * k * s
                 armsUp = max(armsUp, 0.55 + 0.45 * min(1, k))
                 oneArm = max(oneArm, 0.2)
@@ -370,6 +371,10 @@ extension SectionFoule {
         }
 
         addCube(&b, c, p.x, torsoY, p.z, torsoW, torsoH, torsoD, p.shirt)
+        if RenderQuality.current == .hardAsFuck && p.lod <= 1 {
+            let sash = campColor[p.fan == 0 ? 0 : 1]
+            addCube(&b, c, p.x, torsoY, p.z + torsoD * 0.55, torsoW * 0.22, torsoH * 0.72, 0.02, sash, glow: 0.04)
+        }
         if p.hasScarf && p.lod <= 2 {
             addCube(&b, c, p.x, hipY + torsoH * 0.85, p.z + 0.01, torsoW * 1.15, 0.06 * s, torsoD * 1.2, campColor[p.fan == 0 ? 0 : 1], glow: 0.05)
         }

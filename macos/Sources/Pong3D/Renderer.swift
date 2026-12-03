@@ -308,15 +308,71 @@ float3 triplanar(texture2d<float> t, float3 p, float3 w, float sc) {
 
 /* Sol, métal ou verre : la couleur d'instance (palette du kit, accent) reste la teinte.
    La texture ne fait que moduler. extra.y = rôle (1 sol, 2 métal, 3 verre), extra.w = gain du reflet. */
+float waxHash(float3 p) {
+    return fract(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453);
+}
+
+fragment float4 waxPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
+    float3 p = i.world * 22.0;
+    float3 n = safeN(i.nrm);
+    float3 micro = float3(waxHash(floor(p)), waxHash(floor(p + 1.7)), waxHash(floor(p + 4.1))) * 2.0 - 1.0;
+    n = safeN(n + micro * 0.65);
+    float3 v = safeN(u.camera.xyz - i.world);
+    float3 l = safeN(u.light.xyz);
+    float ndl = dot(n, l);
+    float wrap = saturate(ndl * 0.35 + 0.65);
+    float ndv = saturate(dot(n, v));
+    float3 h = safeN(l + v);
+    float rough = 0.18 + 0.22 * waxHash(floor(p * 0.5));
+    float spec = pow(saturate(dot(n, h)), mix(48.0, 12.0, rough));
+    float sss = pow(saturate(dot(-l, v)), 2.2) * 0.22;
+    float3 base = float3(0.93, 0.91, 0.86) * (0.86 + 0.14 * waxHash(floor(p)));
+    float3 col = base * (0.22 + wrap * u.lightColor.rgb) + spec * float3(1.0, 0.98, 0.92) * 0.55;
+    col += float3(1.0, 0.86, 0.72) * sss;
+    col += pow(1.0 - ndv, 3.0) * float3(0.85, 0.9, 1.0) * 0.28;
+    return float4(max(col, float3(0.0)), 1.0);
+}
+
+fragment float4 charPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                       texture2d_array<float> faces [[texture(0)]]) {
+    float id = clamp(i.extra.z, 0.0, 29.0);
+    uint slice = uint(id + 0.5);
+    float2 uv = fract(i.world.xy * 1.6);
+    float4 alb = faces.sample(cc0Repeat, uv, slice);
+    float4 orm = faces.sample(cc0Repeat, uv, slice + 30u);
+    float3 n = safeN(i.nrm);
+    float3 l = safeN(u.light.xyz);
+    float wrap = saturate(dot(n, l) * 0.6 + 0.4);
+    float rough = clamp(orm.g, 0.15, 0.95);
+    float3 col = alb.rgb * (0.25 + wrap) * (0.55 + 0.45 * orm.r);
+    col += pow(saturate(dot(n, safeN(l + safeN(u.camera.xyz - i.world)))), mix(8.0, 48.0, 1.0 - rough)) * orm.b * 0.35;
+    return float4(col, i.color.a);
+}
+
 fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
                       texture2d<float> albedoT [[texture(0)]],
                       texture2d<float> normalT [[texture(1)]],
                       texture2d<float> roughT [[texture(2)]],
                       texture2d<float> aoT [[texture(3)]],
                       texture2d<float> metalT [[texture(4)]],
-                      texture2d<float> envMap [[texture(5)]]) {
+                      texture2d<float> envMap [[texture(5)]],
+                      texture2d<float> wearT [[texture(6)]]) {
     float role = i.extra.y;
     float glow = saturate(i.extra.x);
+    /* Verre : une seule lecture UV, pas de triplanaire. */
+    if (role > 2.5) {
+        float2 uv = float2(i.world.x, i.world.y) * 0.18;
+        float wear = wearT.sample(cc0Clamp, uv).r;
+        float3 n = safeN(i.nrm);
+        float3 v = safeN(u.camera.xyz - i.world);
+        float ndv = saturate(dot(n, v));
+        float fres = pow(saturate(1.0 - ndv), 3.0);
+        float3 tint = i.color.rgb;
+        float3 col = tint * (0.15 + fres * 0.85) * (1.0 - wear * 0.55);
+        col += float3(0.85, 0.88, 0.9) * fres * (0.35 + wear);
+        col += wear * float3(0.55, 0.5, 0.45) * 0.45;
+        return float4(max(col, float3(0.0)), i.color.a * (0.35 + fres * 0.5));
+    }
     float sc = (role > 2.5) ? 0.12 : ((role > 1.5) ? 3.5 : 0.20);
     float3 nGeom = safeN(i.nrm);
     float3 axisW = abs(nGeom);
@@ -604,6 +660,8 @@ final class MetalRenderer {
     let introPipeline: MTLRenderPipelineState
     let pbrPipeline: MTLRenderPipelineState
     let uiPipeline: MTLRenderPipelineState
+    var waxPipeline: MTLRenderPipelineState?
+    var charPipeline: MTLRenderPipelineState?
     let depth: MTLDepthStencilState
     let depthRead: MTLDepthStencilState
     let depthOff: MTLDepthStencilState
@@ -611,11 +669,17 @@ final class MetalRenderer {
     let cubeCount: Int
     let sphere: MTLBuffer
     let sphereCount: Int
-    let instances: MTLBuffer
-    let uniforms: MTLBuffer
-    let uiVerts: MTLBuffer
+    let instanceRing: [MTLBuffer]
+    let uniformRing: [MTLBuffer]
+    let uiVertRing: [MTLBuffer]
+    let gpuFrame = DispatchSemaphore(value: 3)
+    var frameSlot = 0
+    var instances: MTLBuffer { instanceRing[frameSlot] }
+    var uniforms: MTLBuffer { uniformRing[frameSlot] }
+    var uiVerts: MTLBuffer { uiVertRing[frameSlot] }
     private let atlas: FontAtlas
-    let cap = 16384
+    let cap = 65536
+    var charBatch: [GPUInstance] = []
     var sections: [PongSection] = []
     var sectionsReplace: Set<String> = []
     var sectionCtx: SectionContext?
@@ -808,14 +872,35 @@ final class MetalRenderer {
         self.sphere = sphere
         self.sphereCount = sn
 
-        guard let instances = device.makeBuffer(length: cap * MemoryLayout<GPUInstance>.stride, options: .storageModeShared),
-              let uniforms = device.makeBuffer(length: MemoryLayout<GPUUniforms>.stride, options: .storageModeShared),
-              let uiVerts = device.makeBuffer(length: uiCap * MemoryLayout<UIVert>.stride, options: .storageModeShared),
+        func ring(_ length: Int) -> [MTLBuffer]? {
+            var out: [MTLBuffer] = []
+            out.reserveCapacity(3)
+            for _ in 0..<3 {
+                guard let b = device.makeBuffer(length: length, options: .storageModeShared) else { return nil }
+                out.append(b)
+            }
+            return out
+        }
+        guard let instanceRing = ring(cap * MemoryLayout<GPUInstance>.stride),
+              let uniformRing = ring(MemoryLayout<GPUUniforms>.stride),
+              let uiVertRing = ring(uiCap * MemoryLayout<UIVert>.stride),
               let atlas = FontAtlas(device: device) else { return nil }
-        self.instances = instances
-        self.uniforms = uniforms
-        self.uiVerts = uiVerts
+        self.instanceRing = instanceRing
+        self.uniformRing = uniformRing
+        self.uiVertRing = uiVertRing
         self.atlas = atlas
+        let waxDesc = MTLRenderPipelineDescriptor()
+        waxDesc.vertexFunction = lib.makeFunction(name: "meshVS")
+        waxDesc.fragmentFunction = lib.makeFunction(name: "waxPS")
+        waxDesc.vertexDescriptor = vd
+        blended(waxDesc, additive: false)
+        waxPipeline = try? device.makeRenderPipelineState(descriptor: waxDesc)
+        let charDesc = MTLRenderPipelineDescriptor()
+        charDesc.vertexFunction = lib.makeFunction(name: "meshVS")
+        charDesc.fragmentFunction = lib.makeFunction(name: "charPS")
+        charDesc.vertexDescriptor = vd
+        blended(charDesc, additive: false)
+        charPipeline = try? device.makeRenderPipelineState(descriptor: charDesc)
         self.rackets = RacketKit(device: device, queue: queue)
         if let r = self.rackets {
             fputs(String(format: "Raquettes 3D : textures procédurales prêtes en %.0f ms\n", r.texMs), stderr)
@@ -824,7 +909,7 @@ final class MetalRenderer {
         planet.setup(device: device)
         TextureLibrary.configure(device: device)
         let kit = SectionKit(device: device, queue: queue, cube: cube, cubeCount: cubeCount,
-                             sphere: sphere, sphereCount: sphereCount, uniforms: uniforms)
+                             sphere: sphere, sphereCount: sphereCount, uniforms: uniformRing[0])
         for sec in PongSectionRegistry.make() {
             if sec.setup(kit) {
                 sections.append(sec)
@@ -1233,18 +1318,19 @@ final class MetalRenderer {
     private func drawIntroOverlay(_ ui: inout [UIVert], bv: PgView, W: Float, H: Float, u: Float,
                                   accent: SIMD3<Float>, accent2: SIMD3<Float>) {
         let t = max(0, bv.time_sec)
-        let line = max(0, bv.intro_line)
-        let local = t - Float(line) * 2.5
-        let fadeIn = min(1, max(0, local / 0.32))
-        let fadeOut = min(1, max(0, (2.2 - local) / 0.36))
-        let a = fadeIn * fadeOut
-        let settle = min(1, max(0, (t - 4.2) / 0.7))
+        let line = Int(max(0, bv.intro_line))
+        let local = t - Float(line) * IntroEpic.lineSec
+        /* Pas de fondu d'entrée : le logo 3D est net dès t = 0. */
+        let fadeOut = min(1, max(0, (IntroEpic.lineSec - 0.35 - local) / 0.35))
+        let a: Float = line <= 0 ? 0 : fadeOut
+        let settle = min(1, max(0, (t - (IntroEpic.total - 1.3)) / 1.0))
         let bar = 82 * u * (1 - settle)
         if bar > 0.5 {
             panel(&ui, 0, 0, W, bar, SIMD4<Float>(0, 0, 0, 0.88))
             panel(&ui, 0, H - bar, W, bar, SIMD4<Float>(0, 0, 0, 0.88))
         }
-        let it = cstr(bv.intro_text)
+        let capI = line < 0 ? 0 : (line >= IntroEpic.captions.count ? IntroEpic.captions.count - 1 : line)
+        let it = line <= 0 ? "" : IntroEpic.captions[capI]
         if a > 0.02 && !it.isEmpty {
             var size: Float = (line <= 0 ? 50 : 80) * u
             let maxW = W * 0.84
@@ -1278,6 +1364,10 @@ final class MetalRenderer {
               let rpd = view.currentRenderPassDescriptor,
               let cmd = queue.makeCommandBuffer(),
               let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
+        gpuFrame.wait()
+        var framePosted = false
+        defer { if !framePosted { gpuFrame.signal() } }
+        charBatch.removeAll(keepingCapacity: true)
 
         var bv = PgView()
         pg_view(game, &bv)
@@ -1394,9 +1484,9 @@ final class MetalRenderer {
                                      vp: mat4(vp), W: W, H: H, accent: accent, accent2: accent2)
         sectionCtx = ctx
         for sec in sections { sec.recolorTable(&tableBoxes, ctx) }
-        for i in tableBoxes {
-            if i.color.w >= 0.999 { opaqueCubes.append(i) } else { transCubes.append(i) }
-        }
+        var playCubes: [GPUInstance] = []
+        var playSpheres: [GPUInstance] = []
+        for i in tableBoxes { playCubes.append(i) }
 
         /* Raquettes : matériau lumineux + halo additif. */
         func whiten(_ c: SIMD3<Float>, _ k: Float) -> SIMD3<Float> { c + (SIMD3<Float>(1, 1, 1) - c) * min(max(k, 0), 1) * 0.8 }
@@ -1405,9 +1495,9 @@ final class MetalRenderer {
         let padR = SIMD3<Float>(bv.paddle_r.0, bv.paddle_r.1, bv.paddle_r.2)
         let colL = whiten(v3(pal.paddle_l), fx.padL), colR = whiten(v3(pal.paddle_r), fx.padR)
         let useRackets = rackets != nil
-        appendTennisRacket(&opaqueCubes, at: padL, size: ps, color: colL, ownPositiveZ: false,
+        appendTennisRacket(&playCubes, at: padL, size: ps, color: colL, ownPositiveZ: false,
                            serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_LEFT), serveMs: bv.serve_ms), side: 0)
-        appendTennisRacket(&opaqueCubes, at: padR, size: ps, color: colR, ownPositiveZ: true,
+        appendTennisRacket(&playCubes, at: padR, size: ps, color: colR, ownPositiveZ: true,
                            serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_RIGHT), serveMs: bv.serve_ms), side: 1)
         let haloK: Float = useRackets ? 0.30 : 1.0
         glow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
@@ -1415,7 +1505,7 @@ final class MetalRenderer {
 
         /* Balle : cuir mat sombre, bandes et grain pour la lire en mouvement. */
         let rad = bv.ball_radius * (1 + 0.35 * fx.ball)
-        appendVisibleBall(&litSpheres, &glow, ball: ball, rad: rad, flash: fx.ball)
+        appendVisibleBall(&playSpheres, &glow, ball: ball, rad: rad, flash: fx.ball)
         let shadowK = max(0.15, 1 - ball.y / 6)
         /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
         if playing {
@@ -1554,26 +1644,56 @@ final class MetalRenderer {
                 courtOn: canPbr && !courtMat.isFallback, metalOn: canPbr && !metalMat.isFallback,
                 glassOn: canPbr && !glassMat.isFallback)
 
-        /* Écriture des instances et dessin. */
+        let introStudio = introOn && bv.intro_line == 0
+        if introStudio {
+            opaqueCubes.removeAll(); litSpheres.removeAll(); transCubes.removeAll(); transSpheres.removeAll()
+            glow.removeAll(); qCubes.removeAll(); qSph.removeAll(); qGlow.removeAll()
+            courtItems.removeAll(); metalItems.removeAll(); glassItems.removeAll()
+            playCubes.removeAll(); playSpheres.removeAll()
+            appendKrackheadLogo(&opaqueCubes, &glow, time: bv.time_sec)
+            let cam = krackheadViewProj(aspect: aspect, time: bv.time_sec)
+            uni.viewProj = cam
+            uni.invViewProj = cam.inverse
+            uni.light = SIMD4<Float>(0.15, 0.85, 0.55, 1)
+            uniforms.contents().copyMemory(from: &uni, byteCount: MemoryLayout<GPUUniforms>.stride)
+        } else if introOn && bv.intro_line > 0 {
+            appendKrackheadAct(&opaqueCubes, &litSpheres, &glow, chapter: Int(bv.intro_line), time: bv.time_sec, accent: accent, accent2: accent2)
+        }
+        let eyeV = SIMD3<Float>(eye[0], eye[1], eye[2])
+        glassItems.sort { a, b in
+            let da = simd_length(SIMD3<Float>(a.model.columns.3.x, a.model.columns.3.y, a.model.columns.3.z) - eyeV)
+            let db = simd_length(SIMD3<Float>(b.model.columns.3.x, b.model.columns.3.y, b.model.columns.3.z) - eyeV)
+            return da > db
+        }
+        if glassItems.count > RenderQuality.current.glassMax {
+            glassItems.removeLast(glassItems.count - RenderQuality.current.glassMax)
+        }
+
+        /* Quota 256 en tête : balle, raquettes, table. Puis le PBR. Le décor ensuite. */
         var all: [GPUInstance] = []
-        var ranges: [(Int, Int)] = []
-        for l in [opaqueCubes, litSpheres, transCubes, transSpheres, glow, qCubes, qSph, qGlow] {
+        func push(_ items: [GPUInstance], _ budget: Int) -> (Int, Int) {
             let start = all.count
-            let room = max(0, cap - start)
-            all.append(contentsOf: l.prefix(room))
-            ranges.append((start, all.count - start))
+            let n = min(budget, items.count, max(0, cap - start))
+            if n > 0 { all.append(contentsOf: items.prefix(n)) }
+            return (start, max(0, all.count - start))
         }
-        func pushCc0(_ items: [GPUInstance]) -> (Int, Int) {
-            let start = all.count
-            let room = max(0, cap - start)
-            all.append(contentsOf: items.prefix(room))
-            return (start, all.count - start)
-        }
-        let rCourt = pushCc0(courtItems.filter { $0.color.w >= 0.999 })
-        let rMetal = pushCc0(metalItems.filter { $0.color.w >= 0.999 })
-        let rCourtT = pushCc0(courtItems.filter { $0.color.w < 0.999 })
-        let rMetalT = pushCc0(metalItems.filter { $0.color.w < 0.999 })
-        let rGlass = pushCc0(glassItems)
+        let rPlayC = push(playCubes, 200)
+        let rPlayS = push(playSpheres, RenderQuality.playReserve - rPlayC.1)
+        let rCourt = push(courtItems.filter { $0.color.w >= 0.999 }, 512)
+        let rMetal = push(metalItems.filter { $0.color.w >= 0.999 }, 512)
+        let rCourtT = push(courtItems.filter { $0.color.w < 0.999 }, 512)
+        let rMetalT = push(metalItems.filter { $0.color.w < 0.999 }, 512)
+        let rGlass = push(glassItems, RenderQuality.current.glassMax)
+        let rOpaque = push(opaqueCubes, cap)
+        let rChar = push(charBatch, 64)
+        let rSph = push(litSpheres, cap)
+        let rTransC = push(transCubes, cap)
+        let rTransS = push(transSpheres, cap)
+        let rGlow = push(glow, RenderQuality.current.glowBudget)
+        let rQC = push(qCubes, 256)
+        let rQS = push(qSph, 256)
+        let rQG = push(qGlow, 256)
+        let ranges = [rOpaque, rSph, rTransC, rTransS, rGlow, rQC, rQS, rQG]
         if !all.isEmpty {
             all.withUnsafeBytes { raw in
                 if let base = raw.baseAddress {
@@ -1582,13 +1702,15 @@ final class MetalRenderer {
             }
         }
 
-        let showIntroHdri = introOn && introHdriTex != nil
+        let showIntroHdri = introOn && introHdriTex != nil && !introStudio
         if showIntroHdri, let tex = introHdriTex {
             enc.setRenderPipelineState(introPipeline)
             enc.setDepthStencilState(depthOff)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
             enc.setFragmentTexture(tex, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        } else if introStudio {
+            /* Studio noir : le logo cireux est la première image, sans ciel procédural. */
         } else if !sectionsReplace.contains("skybg") {
             enc.setRenderPipelineState(bgPipeline)
             enc.setDepthStencilState(depthOff)
@@ -1596,7 +1718,7 @@ final class MetalRenderer {
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
         let sc0 = sectionCtx
-        if !showIntroHdri, let c = sc0 {
+        if !showIntroHdri && !introStudio, let c = sc0 {
             for sec in sections {
                 enc.setDepthStencilState(depthOff)
                 enc.setCullMode(.none)
@@ -1627,16 +1749,29 @@ final class MetalRenderer {
             enc.setFragmentTexture(mat.ao, index: 3)
             enc.setFragmentTexture(mat.metal, index: 4)
             enc.setFragmentTexture(envBound, index: 5)
+            enc.setFragmentTexture(TextureLibrary.wear ?? envBound, index: 6)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: r.1)
         }
         enc.setCullMode(.none)
-        enc.setRenderPipelineState(litPipeline)
+        if introStudio, let wax = waxPipeline {
+            enc.setRenderPipelineState(wax)
+        } else {
+            enc.setRenderPipelineState(litPipeline)
+        }
         enc.setDepthStencilState(depth)
+        drawRange(rPlayC, cube, cubeCount)
         drawRange(ranges[0], cube, cubeCount)
+        if !introStudio, let faces = TextureLibrary.characters, let pipe = charPipeline, rChar.1 > 0 {
+            enc.setRenderPipelineState(pipe)
+            enc.setFragmentTexture(faces, index: 0)
+            drawRange(rChar, cube, cubeCount)
+            enc.setRenderPipelineState(litPipeline)
+        }
         drawPbr(rCourt, courtMat)
         drawPbr(rMetal, metalMat)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
+        drawRange(rPlayS, sphere, sphereCount)
         drawRange(ranges[1], sphere, sphereCount)
         if let c = sc0, !sections.isEmpty {
             for sec in sections {
@@ -1787,7 +1922,7 @@ final class MetalRenderer {
             ui.removeAll(keepingCapacity: true)
             if let (l1, l2) = planet.label() {
                 let a = min(1, (planet.planetAlpha - 0.6) / 0.3)
-                frame(&ui, W * 0.5 - 300 * u, H - 150 * u, 600 * u, 96 * u, SIMD4<Float>(0.02, 0.04, 0.10, 0.78 * a), SIMD4<Float>(accent, a), bv.time_sec)
+                frame(&ui, W * 0.5 - 300 * u, H - 150 * u, 600 * u, 96 * u, SIMD4<Float>(0.02, 0.04, 0.10, 0.78 * a), SIMD4<Float>(accent, a), 2.5 * u)
                 textC(&ui, W * 0.5, H - 132 * u, 34 * u, l1, SIMD4<Float>(1, 1, 1, a))
                 textC(&ui, W * 0.5, H - 88 * u, 22 * u, l2, SIMD4<Float>(0.75, 0.85, 1, a))
             }
@@ -1845,6 +1980,9 @@ final class MetalRenderer {
         }
 
         enc.endEncoding()
+        let gate = gpuFrame
+        cmd.addCompletedHandler { _ in gate.signal() }
+        framePosted = true
         cmd.present(drawable)
         cmd.commit()
     }

@@ -150,8 +150,9 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
     if (dt_ms > 5000) dt_ms = 5000;
     uint32_t edges = keys & ~g->keys_prev;
     if (g->phase == PG_PHASE_INTRO && edges != 0) {
-        /* N'importe quelle touche saute l'intro (et ne fait rien d'autre). */
-        (void)pg_intro_skip(g);
+        /* 1er appui : tableau suivant. 2e appui : tout sauter. Les répétitions
+         * clavier ne créent pas de front (le client ignore isARepeat). */
+        (void)pg_intro_nudge(g);
     } else {
         (void)pg_menu_handle(g, edges);
     }
@@ -190,7 +191,8 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
                 pg_series_game_over(g, g->score_l > g->score_r ? PG_SIDE_LEFT : PG_SIDE_RIGHT);
         }
     }
-    g->keys_prev = keys;
+    g->keys_prev = g->intro_swallow ? 0xFFFFFFFFu : keys;
+    g->intro_swallow = 0;
 }
 
 static const char *pg_side_name(const PgGame *g, int side) {

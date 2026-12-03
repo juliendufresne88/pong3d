@@ -127,9 +127,9 @@ struct VilleGen {
     static let lineLen: Float = 240
     static let tau = Float.pi * 2
     /// Budget du contrat pour 05-ville dans le lot commun (instances par image).
-    static let sharedBudget = 2500
+    static let sharedBudget = 8000
     /// Capacité du tampon propre de la passe « tours ».
-    static let maxBoxes = 4096
+    static let maxBoxes = 8000
     /// Marges des fenêtres (unités) : bord vertical, bas (rez-de-chaussée), haut.
     static let winMargin: Float = 0.45, winBottom: Float = 1.6, winTop: Float = 0.5
 
@@ -655,7 +655,7 @@ final class SectionVille: PongSection {
         guard let g = gen else { return }
         var used = 0
         func add(_ i: GPUInstance, _ l: VilleLayer) {
-            guard used < VilleGen.sharedBudget else { return }  // filet : budget du contrat
+            guard used < RenderQuality.current.cityBudget else { return }
             put(i, l, &b); used += 1
         }
         if pipeline == nil {

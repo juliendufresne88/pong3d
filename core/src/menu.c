@@ -20,7 +20,7 @@
 const char *pg_ui(int id) {
     switch (id) {
     case PG_UI_TITLE: return "Pong 3D";
-    case PG_UI_COMPANY: return "Crackheads Productions";
+    case PG_UI_COMPANY: return "Krackhead Productions";
     case PG_UI_START: return "Appuyez sur Entrée pour jouer";
     case PG_UI_SKIP_HINT: return "Une touche pour passer l'intro";
     case PG_UI_PAUSE: return "Pause";
@@ -83,6 +83,7 @@ static const PgItem kMain[] = {
     {PG_ITEM_PAGE, PG_PAGE_STATS, "Statistiques"},
     {PG_ITEM_PAGE, PG_PAGE_RANKING, "Classement mondial"},
     {PG_ITEM_PAGE, PG_PAGE_ARENA, "Choisir l'arène"},
+    {PG_ITEM_REPLAY_INTRO, 0, "Revoir l'intro"},
     {PG_ITEM_TOURNAMENT, 0, "Tournoi des nations"},
     {PG_ITEM_QUIT, 0, "Quitter"},
 };
@@ -429,6 +430,11 @@ static int pg_title_handle(PgGame *g, uint32_t edges) {
         case PG_ITEM_RESET_BINDS: pg_bind_defaults(g); break;
         case PG_ITEM_RESET_STATS: pg_stats_reset(g); break;
         case PG_ITEM_TOURNAMENT: g->tournament_request = 1; break; /* écran ouvert par le client */
+        case PG_ITEM_REPLAY_INTRO:
+            pg_intro_start(g);
+            g->intro_swallow = 1;          /* Entrée/A tenu ne saute pas le rejeu */
+            g->intro_replay_request = 1;   /* le client vide held */
+            break;
         case PG_ITEM_QUIT: g->quit_request = 1; break; /* confirmation ouverte par le client */
         case PG_ITEM_BACK:
             if (g->menu_page == PG_PAGE_NET && g->net_role == PG_NET_HOST) {
@@ -454,11 +460,7 @@ int pg_menu_handle(PgGame *g, uint32_t edges) {
     if (!g || edges == 0) return 0;
     switch (g->phase) {
     case PG_PHASE_INTRO:
-        if (edges & (PG_KEY_OK | PG_KEY_BACK)) {
-            g->intro_done = 1;
-            g->phase = PG_PHASE_TITLE;
-            return 1;
-        }
+        if (edges & (PG_KEY_OK | PG_KEY_BACK)) return pg_intro_nudge(g);
         return 0;
     case PG_PHASE_TITLE:
         return pg_title_handle(g, edges);
@@ -536,6 +538,11 @@ const char *pg_pause_label(int i) {
 int pg_menu_take_tournament_request(PgGame *g) {
     if (!g || !g->tournament_request) return 0;
     g->tournament_request = 0;
+    return 1;
+}
+int pg_menu_take_intro_replay(PgGame *g) {
+    if (!g || !g->intro_replay_request) return 0;
+    g->intro_replay_request = 0;
     return 1;
 }
 int pg_pause_take_quit_request(PgGame *g) {

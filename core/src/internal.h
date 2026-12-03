@@ -61,6 +61,9 @@ struct PgGame {
     int intro_line;
     int intro_ms;
     int intro_done;
+    int intro_nudges;          /* 0 : prochain front = tableau suivant ; ensuite = tout sauter */
+    int intro_swallow;         /* 1 : le tick courant pose keys_prev à tout-un (rejeu) */
+    int intro_replay_request;  /* 1 : le client Mac vide les touches tenues */
 
     uint32_t keys_prev;
 
@@ -151,5 +154,6 @@ void pg_rally_point(PgGame *g);
 void pg_menu_to_main(PgGame *g);
 /* 0 au premier instant de l'intro, 1 à la fin (et hors intro). */
 float pg_intro_progress(const PgGame *g);
+int pg_intro_nudge(PgGame *g);
 
 #endif

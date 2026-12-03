@@ -49,6 +49,8 @@ enum TextureLibrary {
     nonisolated(unsafe) private static var flat: (albedo: MTLTexture, normal: MTLTexture, rough: MTLTexture, ao: MTLTexture, metal: MTLTexture)?
     nonisolated(unsafe) static private(set) var sampler: MTLSamplerState?
     nonisolated(unsafe) static private(set) var neutralEnv: MTLTexture?
+    nonisolated(unsafe) static private(set) var wear: MTLTexture?
+    nonisolated(unsafe) static private(set) var characters: MTLTexture?
     nonisolated(unsafe) static private(set) var root: String = ""
     nonisolated(unsafe) static private(set) var hdriRoot: String = ""
 
@@ -64,7 +66,11 @@ enum TextureLibrary {
         roots.append(cwd + "/../assets/textures-cc0")
         root = roots.first { FileManager.default.fileExists(atPath: $0 + "/index.json") } ?? roots.last!
         let sibling = URL(fileURLWithPath: root).deletingLastPathComponent().appendingPathComponent("hdri-cc0").path
-        let hdriCandidates = [sibling, NSHomeDirectory() + "/Pong3D/assets/hdri-cc0", cwd + "/assets/hdri-cc0"]
+        var hdriCandidates: [String] = []
+        if let r = Bundle.main.resourceURL {
+            hdriCandidates.append(r.appendingPathComponent("hdri-cc0").path)
+        }
+        hdriCandidates.append(contentsOf: [sibling, NSHomeDirectory() + "/Pong3D/assets/hdri-cc0", cwd + "/assets/hdri-cc0"])
         hdriRoot = hdriCandidates.first { FileManager.default.fileExists(atPath: $0 + "/index.json") } ?? sibling
         let sd = MTLSamplerDescriptor()
         sd.minFilter = .linear; sd.magFilter = .linear; sd.mipFilter = .linear
@@ -72,7 +78,14 @@ enum TextureLibrary {
         sampler = dev.makeSamplerState(descriptor: sd)
         flat = (solid(dev, 0xFF9A9A9A), solid(dev, 0xFFFF8080), solid(dev, 0xFFB0B0B0), solid(dev, 0xFFFFFFFF), solid(dev, 0xFF000000))
         neutralEnv = solid(dev, 0xFF3A3A3A)
+        wear = makeWear(dev)
         loadAliases()
+        let devForChars = dev
+        DispatchQueue.global(qos: .utility).async {
+            if let atlas = makeCharacters(devForChars) {
+                characters = atlas
+            }
+        }
     }
 
     /// Matériaux présents sur le disque (dossiers avec albedo.jpg).
@@ -199,13 +212,22 @@ enum TextureLibrary {
         guard FileManager.default.fileExists(atPath: path), let loader else { return nil }
         let opts: [MTKTextureLoader.Option: Any] = [.SRGB: srgb, .generateMipmaps: true, .allocateMipmaps: true,
                                                     .textureStorageMode: MTLStorageMode.private.rawValue]
-        return try? loader.newTexture(URL: URL(fileURLWithPath: path), options: opts)
+        guard let tex = try? loader.newTexture(URL: URL(fileURLWithPath: path), options: opts) else { return nil }
+        return tex
     }
 
     /// Couleur unie avec toute la chaîne de mipmaps : les samplers PBR filtrent les niveaux.
     private static func solid(_ dev: MTLDevice, _ argb: UInt32) -> MTLTexture {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 4, height: 4, mipmapped: true)
-        let t = dev.makeTexture(descriptor: d)!
+        guard let t = dev.makeTexture(descriptor: d) else {
+            let one = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1, height: 1, mipmapped: false)
+            guard let tiny = dev.makeTexture(descriptor: one) else {
+                preconditionFailure("Metal a refusé une texture 1×1")
+            }
+            var px = argb
+            tiny.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &px, bytesPerRow: 4)
+            return tiny
+        }
         var size = 4
         var level = 0
         while size >= 1 {
@@ -215,6 +237,91 @@ enum TextureLibrary {
             size /= 2
             level += 1
         }
+        return t
+    }
+
+    /// Carte d'usure 1024² partagée (impacts + rayures). 0 = propre, 1 = marqué.
+    private static func makeWear(_ dev: MTLDevice) -> MTLTexture? {
+        let n = 1024
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: n, height: n, mipmapped: false)
+        d.usage = [.shaderRead]
+        d.storageMode = .shared
+        guard let t = dev.makeTexture(descriptor: d) else { return nil }
+        var px = [UInt8](repeating: 0, count: n * n)
+        for k in 0..<48 {
+            let cx = (k * 97 + 13) % n
+            let cy = (k * 57 + 29) % n
+            let rad = 6 + (k % 5) * 4
+            for y in (cy - rad)..<(cy + rad) {
+                for x in (cx - rad)..<(cx + rad) where x >= 0 && y >= 0 && x < n && y < n {
+                    let dx = x - cx, dy = y - cy
+                    if dx * dx + dy * dy < rad * rad { px[y * n + x] = 220 }
+                }
+            }
+        }
+        for y in stride(from: 40, to: n, by: 70) {
+            for x in 0..<n {
+                let j = (x / 17 + y) % 11
+                if j < 2 { px[y * n + x] = 140 }
+            }
+        }
+        px.withUnsafeBytes { raw in
+            if let base = raw.baseAddress {
+                t.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: 0, withBytes: base, bytesPerRow: n)
+            }
+        }
+        t.label = "verre-usure"
+        return t
+    }
+
+    /// 30 personnages : tranches 0…29 albédo, 30…59 ORM. Un seul texture2d_array.
+    private static func makeCharacters(_ dev: MTLDevice) -> MTLTexture? {
+        let s = 128, slices = 60
+        let d = MTLTextureDescriptor()
+        d.textureType = .type2DArray
+        d.pixelFormat = .rgba8Unorm
+        d.width = s
+        d.height = s
+        d.arrayLength = slices
+        d.mipmapLevelCount = 1
+        d.usage = [.shaderRead]
+        d.storageMode = .shared
+        guard let t = dev.makeTexture(descriptor: d) else { return nil }
+        var px = [UInt8](repeating: 255, count: s * s * 4)
+        let pals: [(UInt8, UInt8, UInt8)] = [
+            (20, 50, 160), (200, 30, 40), (0, 120, 60), (240, 200, 40), (120, 40, 160),
+            (10, 10, 20), (180, 90, 40), (230, 230, 230), (40, 80, 40), (160, 20, 20)
+        ]
+        for slice in 0..<slices {
+            let orm = slice >= 30
+            let id = slice % 30
+            let pal = pals[id % pals.count]
+            for y in 0..<s {
+                for x in 0..<s {
+                    let i = (y * s + x) * 4
+                    if orm {
+                        let rough: UInt8 = (id % 3 == 0) ? 70 : 170
+                        px[i] = 230
+                        px[i + 1] = rough
+                        px[i + 2] = (id % 5 == 0) ? 200 : 20
+                        px[i + 3] = 255
+                    } else {
+                        let stripe = ((x + y) / (4 + id % 5)) % 2 == 0
+                        px[i] = stripe ? pal.0 : 230
+                        px[i + 1] = stripe ? pal.1 : 220
+                        px[i + 2] = stripe ? pal.2 : 210
+                        px[i + 3] = 255
+                    }
+                }
+            }
+            px.withUnsafeBytes { raw in
+                if let base = raw.baseAddress {
+                    t.replace(region: MTLRegionMake2D(0, 0, s, s), mipmapLevel: 0, slice: slice,
+                              withBytes: base, bytesPerRow: s * 4, bytesPerImage: s * s * 4)
+                }
+            }
+        }
+        t.label = "persos-30"
         return t
     }
 }

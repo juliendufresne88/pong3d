@@ -354,7 +354,8 @@ void pg_prefs_clear_dirty(PgGame *g);
 /* Menus à pages (écran titre) */
 enum { PG_PAGE_MAIN = 0, PG_PAGE_MODE, PG_PAGE_RULES, PG_PAGE_WORLD, PG_PAGE_CONTROLS, PG_PAGE_OPTIONS, PG_PAGE_STATS, PG_PAGE_NET, PG_PAGE_PADDLE, PG_PAGE_CAMEOS, PG_PAGE_RANKING, PG_PAGE_ARENA, PG_PAGE_COUNT };
 enum { PG_ITEM_PLAY = 0, PG_ITEM_PAGE, PG_ITEM_OPTION, PG_ITEM_BIND, PG_ITEM_RESET_BINDS, PG_ITEM_RESET_STATS, PG_ITEM_STAT, PG_ITEM_WORLD, PG_ITEM_BACK, PG_ITEM_NET, PG_ITEM_PADDLE, PG_ITEM_INFO, PG_ITEM_QUIT /* « Quitter » : lève pg_pause_take_quit_request */,
-       PG_ITEM_TOURNAMENT /* « Tournoi des nations » : lève pg_menu_take_tournament_request */ };
+       PG_ITEM_TOURNAMENT /* « Tournoi des nations » : lève pg_menu_take_tournament_request */,
+       PG_ITEM_REPLAY_INTRO /* « Revoir l'intro » : relance l'intro, la touche tenue ne saute pas */ };
 int pg_menu_page(const PgGame *g);
 const char *pg_menu_page_title(int page);
 int pg_menu_count(const PgGame *g);
@@ -401,6 +402,11 @@ int pg_pause_cursor(const PgGame *g);
 int pg_pause_set_cursor(PgGame *g, int i);
 const char *pg_pause_label(int i);
 int pg_menu_take_tournament_request(PgGame *g); /* 1 une seule fois quand « Tournoi des nations » est validé au menu principal */
+int pg_menu_take_intro_replay(PgGame *g); /* 1 une seule fois : le client vide les touches tenues */
+/* 7 actes × 4 s. Le client Mac aligne le spectacle et les stems sur ces constantes. */
+#define PG_INTRO_LINE_MS 4000
+#define PG_INTRO_LINES   7
+void pg_audio_intro_arm(int on); /* 1 : stems Krackhead (sinon silence d'intro, pour les tests) */
 int pg_pause_take_quit_request(PgGame *g); /* 1 une seule fois par demande (pause ou bouton « Quitter » du menu) */
 
 /* NULL : nombre de sommets d'une sphère UV (stacks x slices). */
