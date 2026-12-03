@@ -108,6 +108,7 @@ final class GameView: MTKView {
     var lastSave = CACurrentMediaTime()
     var fx = FeedbackFX()
     var matchHeld: Float = 0
+    var gfxPhase = -1
     var rallyHits = 0
     var aces = 0
     var aceSet = 0
