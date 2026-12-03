@@ -2,7 +2,7 @@
 
 | Composant | Où | Licence | Obligation |
 |---|---|---|---|
-| Cœur Pong 3D (`core-snapshot/`) | tous les builds | code du projet (Crackhead Productions) | — |
+| Cœur Pong 3D (`core-snapshot/`) | tous les builds | code du projet (Krackhead Productions) | — |
 | Client portable (`src/main.c`, `src/glload.h`, `src/glibc_*`) | tous les builds | code du projet | — |
 | **SDL 2.30.9** (libsdl.org) | `SDL2.dll` (Windows), lié en statique (Linux), Homebrew (validation Mac) | **zlib** | Aucune attribution obligatoire dans le jeu ; ne pas présenter une version modifiée comme l'originale ; garder l'avis de licence dans les sources redistribuées. Texte : https://github.com/libsdl-org/SDL/blob/release-2.30.9/LICENSE.txt |
 | Runtime GCC (libgcc) lié en statique, Windows | `Pong3D*.exe` | GPLv3 + **GCC Runtime Library Exception** | Aucune obligation pour un binaire compilé avec GCC. |

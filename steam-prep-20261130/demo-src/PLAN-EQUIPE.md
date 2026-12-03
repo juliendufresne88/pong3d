@@ -52,7 +52,7 @@ Même mécanisme que Bloc-Fugeur 3D : phase `PG_PHASE_INTRO` au lancement,
 lignes chronométrées, saut par Entrée / Espace. Textes figés :
 
 - titre : `Pong 3D`
-- entreprise : `Crackhead Productions`
+- entreprise : `Krackhead Productions`
 
 Remplacer le placeholder (zoom / rotation) par la vraie intro, sans copier
 les gros médias de Bloc-Fugeur.

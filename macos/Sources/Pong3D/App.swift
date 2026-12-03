@@ -98,6 +98,7 @@ final class GameView: MTKView {
     var fsUserExit = false
     weak var hostWindow: NSWindow?
     var net: NetPlay?
+    var logoKeysPrev: UInt32 = 0
 
     func boot() {
         var seed = UInt32(Date().timeIntervalSince1970) & 0x7FFFFFFF
@@ -631,7 +632,22 @@ final class GameView: MTKView {
         if !quitOwns, !debugQueue.isEmpty {
             if debugGap { debugGap = false } else { inject = debugQueue.removeFirst() | UInt32(PG_KEY_ANY); debugGap = true }
         }
-        pg_game_tick(game, quitOwns ? 0 : (kp | inject | mouseMask(keyboardOrPad: kp)), Int32(dt * 1000))
+        var tickKeys: UInt32 = quitOwns ? 0 : (kp | inject | mouseMask(keyboardOrPad: kp))
+        if renderer.krackhead.presenting && !quitOwns {
+            let raw = mask() | padMask()
+            let edges = raw & ~logoKeysPrev
+            logoKeysPrev = raw
+            if edges != 0 || pendingClick {
+                var phaseView = PgView()
+                pg_view(game, &phaseView)
+                renderer.krackhead.dismiss()
+                pendingClick = false
+                tickKeys = phaseView.phase == PG_PHASE_INTRO ? (edges != 0 ? edges : UInt32(PG_KEY_ANY)) : 0
+            } else {
+                tickKeys = 0
+            }
+        }
+        pg_game_tick(game, tickKeys, Int32(dt * 1000))
         /* « Quitter » (menu initial) ou « Quitter le jeu » (pause) : confirmation existante, Échap = Non. */
         if pg_pause_take_quit_request(game) != 0 { openQuit(escBack: true) }
         /* « Tournoi des nations » (menu principal) : même écran que la touche T. */
@@ -822,7 +838,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
         view.clearColor = MTLClearColor(red: 0.02, green: 0.03, blue: 0.06, alpha: 1)
-        view.preferredFramesPerSecond = 60
+        view.preferredFramesPerSecond = 120
         view.renderer = renderer
         view.delegate = self
         view.boot()

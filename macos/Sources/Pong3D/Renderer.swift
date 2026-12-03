@@ -622,6 +622,8 @@ final class MetalRenderer {
     var quit = QuitDialog()
     let fireworks = FireworksShow()
     let planet = PlanetTravel()
+    let krackhead = KrackheadLogo()
+    private var logoRing = 0
     weak var tournament: TournamentController?
     var bevelFrames = true
     var depthResetPipeline: MTLRenderPipelineState?
@@ -822,6 +824,7 @@ final class MetalRenderer {
         }
         fireworks.setup(device: device)
         planet.setup(device: device)
+        krackhead.setup(device: device)
         TextureLibrary.configure(device: device)
         let kit = SectionKit(device: device, queue: queue, cube: cube, cubeCount: cubeCount,
                              sphere: sphere, sphereCount: sphereCount, uniforms: uniforms)
@@ -1273,11 +1276,52 @@ final class MetalRenderer {
 
     // MARK: dessin
 
+    /// Acte 0 : logo 3D dès la première image. Pas de ciel, pas de cartouche, pas de fondu 0,32 s.
+    private func drawKrackheadOpening(view: MTKView, rpd: MTLRenderPassDescriptor, cmd: MTLCommandBuffer,
+                                      drawable: MTLDrawable, fx: FeedbackFX) {
+        rpd.colorAttachments[0].clearColor = MTLClearColor(red: 0.01, green: 0.012, blue: 0.02, alpha: 1)
+        rpd.colorAttachments[0].loadAction = .clear
+        guard let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
+        let W = Float(view.drawableSize.width)
+        let H = Float(view.drawableSize.height)
+        krackhead.encode(enc, aspect: W / max(H, 1), ring: logoRing)
+        logoRing = (logoRing + 1) % 3
+        if krackhead.showSkipHint {
+            var ui: [UIVert] = []
+            let u = H / 900
+            textC(&ui, W * 0.5, H - 36 * u, 16 * u, cstr(pg_ui(Int32(PG_UI_SKIP_HINT))),
+                  SIMD4<Float>(0.78, 0.82, 0.90, 0.78))
+            if !ui.isEmpty {
+                let n = min(ui.count, uiCap)
+                ui.withUnsafeBytes { raw in
+                    if let base = raw.baseAddress {
+                        uiVerts.contents().copyMemory(from: base, byteCount: n * MemoryLayout<UIVert>.stride)
+                    }
+                }
+                var screen = SIMD2<Float>(W, H)
+                enc.setRenderPipelineState(uiPipeline)
+                enc.setDepthStencilState(depthOff)
+                enc.setVertexBuffer(uiVerts, offset: 0, index: 0)
+                enc.setVertexBytes(&screen, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+                enc.setFragmentTexture(atlas.texture, index: 0)
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: n)
+            }
+        }
+        enc.endEncoding()
+        cmd.present(drawable)
+        cmd.commit()
+        krackhead.advance(fx.dt)
+    }
+
     func draw(view: MTKView, game: UnsafeMutablePointer<PgGame>, fx: FeedbackFX = FeedbackFX()) {
         guard let drawable = view.currentDrawable,
               let rpd = view.currentRenderPassDescriptor,
-              let cmd = queue.makeCommandBuffer(),
-              let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
+              let cmd = queue.makeCommandBuffer() else { return }
+        if krackhead.presenting {
+            drawKrackheadOpening(view: view, rpd: rpd, cmd: cmd, drawable: drawable, fx: fx)
+            return
+        }
+        guard let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
 
         var bv = PgView()
         pg_view(game, &bv)

@@ -20,7 +20,7 @@
 const char *pg_ui(int id) {
     switch (id) {
     case PG_UI_TITLE: return "Pong 3D";
-    case PG_UI_COMPANY: return "Crackhead Productions";
+    case PG_UI_COMPANY: return "Krackhead Productions";
     case PG_UI_START: return "Appuyer sur Entrée pour commencer";
     case PG_UI_SKIP_HINT: return "Une touche pour passer l'intro";
     case PG_UI_PAUSE: return "Pause";
