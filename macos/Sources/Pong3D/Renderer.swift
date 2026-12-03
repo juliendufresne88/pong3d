@@ -806,6 +806,12 @@ final class MetalRenderer {
     var arenaSlide: Float = 1
     var arenaSlideDir: Float = 1
     var arenaSlideClock: Float = 0
+    /* Compte à rebours visuel aligné sur l'audio : 3, 2, 1, puis GO au lancer. */
+    var serveCountWasLive = false
+    var serveGoUntil: Float = -1
+    /* Histoire d'arène tirée une fois par salle, pas à chaque image. */
+    var storyArenaCached = Int.min
+    var storyArenaLine = ""
     /* Transitions entre écrans de menu (glissement + fondu, horloge murale : indépendant du FPS). */
     static let navDuration: Double = 0.32
     var navKey = -1
@@ -1411,6 +1417,53 @@ final class MetalRenderer {
         text(&ui, rx - measure(s, size, f), y, size, s, c, f)
     }
 
+    /// Réduit puis coupe avec une ellipse pour tenir dans `maxW`.
+    func fitted(_ s: String, _ size: Float, _ maxW: Float, _ f: FontKind = .body) -> (String, Float) {
+        if s.isEmpty || maxW <= 4 { return (s, size) }
+        var sz = size
+        let floor = max(8, size * 0.62)
+        while sz > floor + 0.2 && measure(s, sz, f) > maxW { sz *= 0.9 }
+        if measure(s, sz, f) <= maxW { return (s, sz) }
+        let ell = "…"
+        var t = s
+        while t.count > 1 && measure(t + ell, sz, f) > maxW { t.removeLast() }
+        while let last = t.last, last == " " || last == "," || last == "·" || last == "-" || last == "—" {
+            t.removeLast()
+        }
+        if t.isEmpty { return (ell, sz) }
+        return (t + ell, sz)
+    }
+
+    func textFit(_ ui: inout [UIVert], _ x: Float, _ y: Float, _ size: Float, _ s: String, _ c: SIMD4<Float>,
+                 _ f: FontKind = .body, maxWidth: Float) {
+        let (t, sz) = fitted(s, size, maxWidth, f)
+        if t.isEmpty { return }
+        text(&ui, x, y, sz, t, c, f)
+    }
+
+    func textCFit(_ ui: inout [UIVert], _ cx: Float, _ y: Float, _ size: Float, _ s: String, _ c: SIMD4<Float>,
+                  _ f: FontKind = .body, maxWidth: Float) {
+        let (t, sz) = fitted(s, size, maxWidth, f)
+        if t.isEmpty { return }
+        textC(&ui, cx, y, sz, t, c, f)
+    }
+
+    /// 3 au-dessus de 1500 ms, 2 jusqu'à 1000, 1 jusqu'au lancer, GO ensuite. Même paliers que l'audio.
+    func serveCountdownLabel(_ ms: Int32) -> String {
+        if ms > 1500 { return "3" }
+        if ms > 1000 { return "2" }
+        if ms > 0 { return "1" }
+        return "GO"
+    }
+
+    func arenaStoryLine(_ index: Int) -> String {
+        if index != storyArenaCached {
+            storyArenaCached = index
+            storyArenaLine = StoryBook.arene(index)
+        }
+        return storyArenaLine
+    }
+
     /// Titre lumineux : halo en couleur d'accent puis texte.
     func glowTitle(_ ui: inout [UIVert], _ cx: Float, _ y: Float, _ size: Float, _ s: String,
                            _ a: SIMD3<Float>, _ b: SIMD3<Float>, _ pulse: Float) {
@@ -1908,6 +1961,10 @@ final class MetalRenderer {
             panel(&ui, 0, 0, W, H, SIMD4<Float>(fx.color, min(fx.flash, 1) * 0.28))
         }
 
+        if bv.phase != PG_PHASE_PLAY && bv.phase != PG_PHASE_PAUSE {
+            serveCountWasLive = false
+            serveGoUntil = -1
+        }
         var navStart = ui.count
         if bv.phase == PG_PHASE_INTRO {
             drawIntroOverlay(&ui, bv: bv, W: W, H: H, u: u, accent: accent, accent2: accent2)
@@ -1959,9 +2016,17 @@ final class MetalRenderer {
                 text(&ui, 30 * u, H - 90 * u, 34 * u * pulse, "\(cstr(pg_ui(Int32(PG_UI_RALLY)))) \(bv.rally)", B4, .title)
             }
             if bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0 {
-                let beatMs = max(1, (Int(PG_SERVE_HOLD_MS) + 2) / 3)
-                let n = max(1, (Int(bv.serve_ms) + beatMs - 1) / beatMs)
-                textC(&ui, W * 0.5, H * 0.46, 72 * u, "\(cstr(pg_ui(Int32(PG_UI_SERVE))))  \(n)", white, .title)
+                serveCountWasLive = true
+                serveGoUntil = -1
+                textC(&ui, W * 0.5, H * 0.46, 72 * u, serveCountdownLabel(bv.serve_ms), white, .title)
+            } else if bv.phase == PG_PHASE_PLAY && serveCountWasLive {
+                if serveGoUntil < 0 { serveGoUntil = bv.time_sec + 0.45 }
+                if bv.time_sec < serveGoUntil {
+                    textC(&ui, W * 0.5, H * 0.46, 72 * u, "GO", white, .title)
+                } else {
+                    serveCountWasLive = false
+                    serveGoUntil = -1
+                }
             }
             if bv.phase == PG_PHASE_PLAY {
                 textR(&ui, W - 26 * u, H - 50 * u, 20 * u, "\(pgActionKeys(game, 9)) : menu   ·   \(pgActionKeys(game, 8)) : pause", dimText)

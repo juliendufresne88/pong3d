@@ -169,12 +169,12 @@ private func fouleBanner(_ c: SectionContext) -> SIMD3<Float> {
     if r.contains("yucat") || r.contains("jalisco") || r.contains("oaxaca") || r.contains("mexico") || r.contains("león") || r.contains("leon") {
         return SIMD3(0.10, 0.45, 0.22)
     }
-    switch c.flag {
+    switch c.flag.uppercased() {
     case "US": return SIMD3(0.10, 0.22, 0.55)
     case "MX": return SIMD3(0.10, 0.45, 0.22)
     case "RU": return SIMD3(0.15, 0.25, 0.70)
     case "CA": return SIMD3(0.75, 0.12, 0.16)
-    case "QC": return SIMD3(0.10, 0.28, 0.62)
+    case "QC", "QUE": return SIMD3(0.10, 0.28, 0.62)
     default:
         let h = fouleHash(c.seed, 0xF1A6)
         return SIMD3(0.25 + 0.6 * fouleU(h), 0.2 + 0.5 * fouleU(h &+ 9), 0.2 + 0.6 * fouleU(h &+ 17))

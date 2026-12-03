@@ -457,8 +457,12 @@ final class GameView: MTKView {
             case "point": pg_debug_force_score(game, pg_opt_get(game, Int32(PG_OPT_SIDE)))
             case "over": pg_debug_force_over(game)
             case "quitask": openQuit()
-            case "quitnoc":   /* quitnoc QUE : force le pays du pongiste (captures) */
-                if w.count > 1 { let code = String(w[1]); for i in 0..<Int(pg_noc_count()) where String(cString: pg_noc_code(Int32(i))) == code { renderer.quit.noc = i } }
+            case "quitnoc":   /* quitnoc QUE (ou QC, même délégation) : force le pays du pongiste */
+                if w.count > 1 {
+                    var code = String(w[1]).uppercased()
+                    if code == "QC" { code = "QUE" }
+                    for i in 0..<Int(pg_noc_count()) where String(cString: pg_noc_code(Int32(i))) == code { renderer.quit.noc = i }
+                }
             case "tour": tourCtl.screen = tourCtl.started ? .bracket : .setup
             case "tourpick": tourCtl.pick = max(0, min(tourCtl.size - 1, Int(n)))
             case "tourstart": tourCtl.begin()
@@ -494,7 +498,8 @@ final class GameView: MTKView {
                         out += "hdri \(nm) -> ABSENT (repli ciel procédural)\n"
                     }
                 }
-                out += "histoires=\(StoryBook.source) exemple=\(StoryBook.pick(category: "situation", key: "balle-de-match"))\n"
+                out += "histoires=\(StoryBook.source) exemple=\(StoryBook.pick(category: "situation", key: "balle-de-match")) qc=\(StoryBook.pays("QC").isEmpty ? "non" : "oui")\n"
+                out += "culture=\(CultureBook.source) pays=\(CultureBook.countryCount) arenes=\(CultureBook.arenaCount) qc=\(CultureBook.card(code: "QC")?.ballFxName ?? "")\n"
                 if let p = AppPaths.capturePath("textures-check.txt") { try? out.write(toFile: p, atomically: true, encoding: .utf8) }
             case "arenasel": pg_arena_set_choice(game, n - 1) /* 1..27, 0 = auto */
             case "quitsel": renderer.quit.sel = n == 0 ? 0 : 1
