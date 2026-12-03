@@ -1,13 +1,14 @@
 #!/bin/bash
 # Construit Pong 3D.app sans ouvrir Xcode.
 # Prérequis : Xcode Command Line Tools (swiftc + Metal).
-# v2 : l'ancienne application n'est jamais effacée ; elle est déplacée dans
+# L'ancienne application n'est jamais effacée : elle est déplacée dans
 # macos/.previous-builds/ (une copie déjà ouverte continue de tourner).
 #
 # Le paquet emporte textures PBR, hdri-cc0, planète, textes, intro, icône
 # et polices. Si `xcrun metal` est là, les nuanceurs deviennent default.metallib.
 # reject_kraken bloque le build si le terme interdit est dans le code ou les textes.
 # La signature ad hoc est ensuite contrôlée par codesign --verify --deep --strict.
+# Toutes les ressources sont copiées AVANT la signature. Rien n'est ajouté après.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

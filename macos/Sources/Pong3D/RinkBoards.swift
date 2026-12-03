@@ -162,6 +162,7 @@ final class SectionRinkBoards: PongSection {
         desc.vertexDescriptor = vd
         desc.colorAttachments[0].pixelFormat = k.colorFormat
         desc.depthAttachmentPixelFormat = k.depthFormat
+        desc.rasterSampleCount = k.sampleCount
         desc.colorAttachments[0].isBlendingEnabled = true
         desc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
         desc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha

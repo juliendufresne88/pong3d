@@ -210,13 +210,14 @@ final class CharacterKit {
         d.vertexFunction = lib.makeFunction(name: "castVS")
         d.fragmentFunction = lib.makeFunction(name: "castPS")
         d.vertexDescriptor = vd
-        d.colorAttachments[0].pixelFormat = .bgra8Unorm
-        d.depthAttachmentPixelFormat = .depth32Float
-        d.colorAttachments[0].isBlendingEnabled = true
-        d.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
-        d.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-        d.colorAttachments[0].sourceAlphaBlendFactor = .one
-        d.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        RenderTarget.apply(d)
+        if let ca = d.colorAttachments[0] {
+            ca.isBlendingEnabled = true
+            ca.sourceRGBBlendFactor = .sourceAlpha
+            ca.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            ca.sourceAlphaBlendFactor = .one
+            ca.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        }
         do { pipeline = try device.makeRenderPipelineState(descriptor: d) }
         catch {
             fputs("Pipeline personnages : \(error)\n", stderr)

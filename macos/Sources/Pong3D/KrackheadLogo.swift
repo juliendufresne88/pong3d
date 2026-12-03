@@ -209,7 +209,7 @@ fragment half4 logoWaxPS(LogoOut i [[stage_in]],
               + half(rim) * half3(u.rimColor.rgb);
 
     float3 R = reflect(-V, n);
-    half3 env = ibl.sample(iblS, half3(R), level(float(rough) * 5.0)).rgb;
+    half3 env = half3(ibl.sample(iblS, float3(R), level(float(rough) * 5.0)).rgb);
     col += env * half(F) * half(0.35 + 0.65 * coat);
 
     // Resolve ACES (Narkowicz) : le drawable courant est bgra8, pas encore rgba16Float.
@@ -533,8 +533,7 @@ private enum KrackheadMesh {
                                     letter: Float, depth: Float, bevel: Float, step: Float,
                                     verts: inout [KVert], indices: inout [UInt16]) {
         var xf = CGAffineTransform(translationX: pen, y: baseline)
-        let path = CTFontCreatePathForGlyph(face, glyph, &xf)
-        guard !path.isEmpty else { return }
+        guard let path = CTFontCreatePathForGlyph(face, glyph, &xf), !path.isEmpty else { return }
         var sink = PathSink()
         path.applyWithBlock { elem in
             let e = elem.pointee
@@ -901,10 +900,8 @@ final class KrackheadLogo {
                 d.vertexFunction = lib.makeFunction(name: vs)
                 d.fragmentFunction = lib.makeFunction(name: ps)
                 if vertex { d.vertexDescriptor = vd }
-                d.colorAttachments[0].pixelFormat = .bgra8Unorm
-                d.depthAttachmentPixelFormat = .depth32Float
-                if blend != 0 {
-                    let ca = d.colorAttachments[0]
+                RenderTarget.apply(d)
+                if blend != 0, let ca = d.colorAttachments[0] {
                     ca.isBlendingEnabled = true
                     if blend == 1 {
                         ca.sourceRGBBlendFactor = .one

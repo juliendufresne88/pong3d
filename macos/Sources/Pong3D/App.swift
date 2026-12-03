@@ -56,6 +56,7 @@ final class SpeakerAudio: @unchecked Sendable {
     func fill(_ queue: AudioQueueRef, _ buf: AudioQueueBufferRef) {
         let n = frames
         let ptr = buf.pointee.mAudioData.assumingMemoryBound(to: Float.self)
+        if Bench.enabled, Int(pg_audio_queued(game)) < n { Bench.noteUnderrun() }
         _ = pg_audio_read(game, ptr, Int32(n))
         director.mix(into: ptr, frames: n)
         var i = 0
@@ -111,6 +112,8 @@ final class GameView: MTKView {
     var fpsFrames = 0
     var fpsT0: Double = 0
     var lastSave = CACurrentMediaTime()
+    var msAccum = 0.0
+    var benchArena = Int.min
     var fx = FeedbackFX()
     /* Souris / trackpad */
     var mousePix = SIMD2<Float>(-1, -1)
@@ -147,6 +150,8 @@ final class GameView: MTKView {
         if let saved = UserDefaults.standard.string(forKey: GameView.prefsKey) {
             _ = saved.withCString { pg_prefs_load(game, $0) }
         }
+        /* Benchmark : écrase le préréglage sauvé. Défaut C = Hard as Fuck (2). */
+        Bench.applyQuality(game)
         audio = SpeakerAudio(game: game)
         lastTime = CACurrentMediaTime()
         /* Manettes : Bluetooth ou USB, branchées avant ou pendant la partie. */
@@ -764,6 +769,15 @@ final class GameView: MTKView {
         var dt = Float(frameSeconds)
         lastTime = now
         if dt > 0.05 { dt = 0.05 }
+        msAccum += Double(dt) * 1000
+        if msAccum > 50 { msAccum = 50 }
+        let stepMs = Int(msAccum)
+        msAccum -= Double(stepMs)
+        let gfx = Int(pg_opt_get(game, Int32(PG_OPT_GFX)))
+        renderer.gfx = gfx
+        let wantFPS = gfx == Int(PG_GFX_LIGHT) ? 60 : 120
+        if preferredFramesPerSecond != wantFPS { preferredFramesPerSecond = wantFPS }
+        let cpu0 = Bench.enabled ? CACurrentMediaTime() : 0
         renderer.tournament = tourCtl
         let host = window ?? hostWindow
         inputFocused = focus.acceptsKeys && NSApp.isActive && (host?.isKeyWindow ?? false)
@@ -806,8 +820,9 @@ final class GameView: MTKView {
             tourCtl.screen = tourCtl.started ? .bracket : .setup
             held.removeAll()
         }
-        renderer.particlesOn = pg_opt_get(game, Int32(PG_OPT_PARTICLES)) != 0
-        renderer.trailOn = pg_opt_get(game, Int32(PG_OPT_TRAIL)) != 0
+        let hard = gfx >= Int(PG_GFX_HARD)
+        renderer.particlesOn = hard || pg_opt_get(game, Int32(PG_OPT_PARTICLES)) != 0
+        renderer.trailOn = hard || pg_opt_get(game, Int32(PG_OPT_TRAIL)) != 0
         var pal = PgPalette()
         pg_world_palette(pg_opt_get(game, Int32(PG_OPT_WORLD)), &pal)
         let cL = SIMD3<Float>(pal.paddle_l.0, pal.paddle_l.1, pal.paddle_l.2)

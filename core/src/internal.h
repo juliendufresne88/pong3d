@@ -169,6 +169,12 @@ struct PgGame {
     uint8_t *glass_wear;
     int glass_dirty;
     int glass_dx, glass_dy, glass_dw, glass_dh;
+
+
+    /* Dernier point, figé avant pg_rally_point. */
+    int pt_rally;
+    float pt_speed;
+    int pt_game, pt_match, pt_comeback;
 };
 
 void pg_glass_init(PgGame *g);

@@ -51,7 +51,7 @@ struct SectionContext {
     let frameSlot: Int
 
     func trs(_ x: Float, _ y: Float, _ z: Float, _ sx: Float, _ sy: Float, _ sz: Float, ry: Float = 0) -> float4x4 {
-        trsMatrix(x, y, z, 0, ry, 0, sx, sy, sz)
+        pongTRS(x, y, z, sx, sy, sz, ry: ry)
     }
     func inst(_ m: float4x4, _ c: SIMD3<Float>, _ a: Float, glow: Float = 0) -> GPUInstance {
         GPUInstance(model: m, color: SIMD4<Float>(c, a), extra: SIMD4<Float>(glow, 0, 0, 0))

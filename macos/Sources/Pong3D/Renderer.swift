@@ -1129,6 +1129,7 @@ final class MetalRenderer {
             fputs(String(format: "Personnages Hard as Fuck : texture2DArray %d tranches en %.0f ms\n",
                          CharacterDetail.sliceCount, k.texMs), stderr)
         }
+        Bench.shadersMs = max(0, (CACurrentMediaTime() - shaderT0) * 1000 - Bench.procMs)
         fireworks.setup(device: device)
         planet.setup(device: device)
         krackhead.setup(device: device)
@@ -1310,11 +1311,11 @@ final class MetalRenderer {
     // MARK: géométrie
 
     func trs(_ x: Float, _ y: Float, _ z: Float, _ sx: Float, _ sy: Float, _ sz: Float, ry: Float = 0) -> float4x4 {
-        trsAxis(x, y, z, sx, sy, sz, ry: ry)
+        pongTRS(x, y, z, sx, sy, sz, ry: ry)
     }
 
     func trsAxis(_ x: Float, _ y: Float, _ z: Float, _ sx: Float, _ sy: Float, _ sz: Float, rx: Float = 0, ry: Float = 0) -> float4x4 {
-        trsMatrix(x, y, z, rx, ry, 0, sx, sy, sz)
+        pongTRS(x, y, z, sx, sy, sz, rx: rx, ry: ry)
     }
 
     /// Segment lumineux aligné sur a→b (traînée). Le rayon local Z suit le segment.
@@ -2499,6 +2500,12 @@ final class MetalRenderer {
         enc.endEncoding()
         cmd.addCompletedHandler { _ in gate.release() }
         cmd.present(drawable)
+        if Bench.enabled {
+            cmd.addCompletedHandler { buf in
+                let ms = (buf.gpuEndTime - buf.gpuStartTime) * 1000
+                if ms.isFinite, ms >= 0 { Bench.noteGPU(ms) }
+            }
+        }
         cmd.commit()
         submitted = true
         recordFrame(Double(DispatchTime.now().uptimeNanoseconds &- t0) / 1_000_000)

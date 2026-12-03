@@ -49,11 +49,13 @@ final class SectionFoule: PongSection {
         let iG = b.glow.count
         let iT = b.transCubes.count
         used = 0
+        let gfx = Int(pg_opt_get(c.game, Int32(PG_OPT_GFX)))
+        let crowdCap = gfx <= Int(PG_GFX_LIGHT) ? 700 : (gfx == Int(PG_GFX_MEDIUM) ? 1400 : budget)
         for p in people {
-            if used >= budget { break }
+            if used >= crowdCap { break }
             fouleEmit(p, &b, c)
         }
-        if cheer > 0.15 && used + 24 < budget {
+        if cheer > 0.15 && used + 24 < crowdCap {
             fouleSparks(&b, c)
         }
         c.place(&b.opaqueCubes, from: iC)
