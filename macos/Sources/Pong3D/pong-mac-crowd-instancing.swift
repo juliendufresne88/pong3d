@@ -92,7 +92,8 @@ enum CrowdByCountry {
                             raw[n] = block(x + 0.04, fy, z, SIMD3(0.006, 0.10, 0.006), 0, SIMD3(0.75, 0.75, 0.78), 0)
                             n += 1
                             if n < cap {
-                                raw[n] = block(x + 0.07, fy + 0.02, z, SIMD3(0.045, 0.028, 0.004), sin(t * 6 + Float(c)) * local, nation.cloth, local)
+                                let pennant = krackheadFlagPennant(nation.code)
+                                raw[n] = block(x + 0.07, fy + 0.02, z, SIMD3(0.045, 0.028, 0.004), sin(t * 6 + Float(c)) * local, pennant, local)
                                 n += 1
                             }
                         }
