@@ -3,6 +3,7 @@ import AudioToolbox
 import CPong3D
 import Cocoa
 import GameController
+import MacInput
 import MetalKit
 import QuartzCore
 
@@ -122,12 +123,18 @@ final class GameView: MTKView {
     var debugGap = false
     var trackingArea: NSTrackingArea?
     var padObservers: [NSObjectProtocol] = []
-    /* Plein écran : seulement l'option utilisateur. Curseur caché seulement en jeu. */
+    /* Plein écran : seulement l'option utilisateur. Curseur caché seulement en jeu, fenêtre clé. */
     var cursorHidden = false
     var fsBusy = false
     var fsUserExit = false
     /* true quand c'est le jeu (option / Cmd-Ctrl-F) qui demande la bascule ; false = bouton vert macOS ou menu Fenêtre. */
     var fsAppToggle = false
+    var focus = FocusGate()
+    var padGuard = NeutralGuard()
+    var resumeGuard = NeutralGuard()
+    var padOrder: [ObjectIdentifier] = []
+    var padNeutral = true
+    var inputFocused = false
     weak var hostWindow: NSWindow?
     var net: NetPlay?
 
@@ -152,34 +159,95 @@ final class GameView: MTKView {
             fputs("Manette déconnectée : \(name)\n", stderr)
         })
         GCController.shouldMonitorBackgroundEvents = false
+        assertKeyLayout()
     }
 
-    /// État de toutes les manettes « extended gamepad » (DualSense comprise), fusionné.
-    func padMask() -> UInt32 {
-        var sx: Float = 0, sy: Float = 0
-        var b: UInt32 = 0
-        var name = ""
-        for c in GCController.controllers() {
-            guard let gp = c.extendedGamepad else { continue }
-            if name.isEmpty { name = c.vendorName ?? (gp is GCDualSenseGamepad ? "DualSense" : "Manette") }
-            let x = gp.leftThumbstick.xAxis.value, y = gp.leftThumbstick.yAxis.value
-            if abs(x) > abs(sx) { sx = x }
-            if abs(y) > abs(sy) { sy = y }
-            if gp.dpad.up.isPressed { b |= UInt32(PG_PAD_UP) }
-            if gp.dpad.down.isPressed { b |= UInt32(PG_PAD_DOWN) }
-            if gp.dpad.left.isPressed { b |= UInt32(PG_PAD_LEFT) }
-            if gp.dpad.right.isPressed { b |= UInt32(PG_PAD_RIGHT) }
-            if gp.buttonA.isPressed { b |= UInt32(PG_PAD_A) }
-            if gp.buttonB.isPressed { b |= UInt32(PG_PAD_B) }
-            if gp.buttonMenu.isPressed { b |= UInt32(PG_PAD_MENU) }
-            /* L1/R1 : page préc./suiv. dans le feuilletage des arènes uniquement. */
-            if isArenaBrowse() {
-                if gp.leftShoulder.isPressed { b |= UInt32(PG_PAD_LEFT) }
-                if gp.rightShoulder.isPressed { b |= UInt32(PG_PAD_RIGHT) }
-            }
+    /// Les bits Swift doivent rester ceux du cœur (pong3d.h).
+    private func assertKeyLayout() {
+        precondition(GameKey.p1Left == UInt32(PG_KEY_P1_LEFT))
+        precondition(GameKey.p1Right == UInt32(PG_KEY_P1_RIGHT))
+        precondition(GameKey.p1Up == UInt32(PG_KEY_P1_UP))
+        precondition(GameKey.p1Down == UInt32(PG_KEY_P1_DOWN))
+        precondition(GameKey.p2Left == UInt32(PG_KEY_P2_LEFT))
+        precondition(GameKey.p2Right == UInt32(PG_KEY_P2_RIGHT))
+        precondition(GameKey.p2Up == UInt32(PG_KEY_P2_UP))
+        precondition(GameKey.p2Down == UInt32(PG_KEY_P2_DOWN))
+        precondition(GameKey.any == UInt32(PG_KEY_ANY))
+        precondition(PadButtons.a.rawValue == UInt32(PG_PAD_A))
+        precondition(PadButtons.b.rawValue == UInt32(PG_PAD_B))
+        precondition(PadButtons.menu.rawValue == UInt32(PG_PAD_MENU))
+    }
+
+    /// Manettes étendues, dans l'ordre de branchement. Deux DualSense Edge ne se mélangent pas.
+    func readControllers() -> [PadDeviceSample] {
+        let list = GCController.controllers().filter { $0.extendedGamepad != nil }
+        let live = Set(list.map { ObjectIdentifier($0) })
+        padOrder.removeAll { !live.contains($0) }
+        for c in list {
+            let id = ObjectIdentifier(c)
+            if !padOrder.contains(id) { padOrder.append(id) }
         }
-        renderer.padName = name
-        return pg_pad_mask(game, sx, sy, b)
+        return list.compactMap { c -> PadDeviceSample? in
+            guard let gp = c.extendedGamepad else { return nil }
+            var buttons: PadButtons = []
+            if gp.dpad.up.isPressed { buttons.insert(.up) }
+            if gp.dpad.down.isPressed { buttons.insert(.down) }
+            if gp.dpad.left.isPressed { buttons.insert(.left) }
+            if gp.dpad.right.isPressed { buttons.insert(.right) }
+            if gp.buttonA.isPressed { buttons.insert(.a) }
+            if gp.buttonB.isPressed { buttons.insert(.b) }
+            if gp.buttonMenu.isPressed { buttons.insert(.menu) }
+            if gp.leftShoulder.isPressed { buttons.insert(.shoulderL) }
+            if gp.rightShoulder.isPressed { buttons.insert(.shoulderR) }
+            let slot = padOrder.firstIndex(of: ObjectIdentifier(c)) ?? 0
+            let index: Int?
+            switch c.playerIndex {
+            case .index1: index = 1
+            case .index2: index = 2
+            case .indexUnset, .index3, .index4: index = nil
+            @unknown default: index = nil
+            }
+            var vendor = c.vendorName ?? ""
+            if gp is GCDualSenseGamepad, !vendor.lowercased().contains("dualsense"), !vendor.lowercased().contains("edge") {
+                vendor = c.productCategory.lowercased().contains("edge") ? "DualSense Edge" : "DualSense"
+            }
+            let profile = StickProfile.resolve(vendorName: vendor, productCategory: c.productCategory)
+            let stick = MacPad.pickStick(
+                left: RadialStick(x: gp.leftThumbstick.xAxis.value, y: gp.leftThumbstick.yAxis.value),
+                right: RadialStick(x: gp.rightThumbstick.xAxis.value, y: gp.rightThumbstick.yAxis.value),
+                profile: profile
+            )
+            return PadDeviceSample(
+                vendorName: vendor,
+                productCategory: c.productCategory,
+                stick: stick,
+                buttons: buttons,
+                playerIndex: index,
+                slotHint: slot
+            )
+        }
+    }
+
+    /// Une image, un échantillon. Zone morte radiale, P1/P2 séparés, aucun état figé hors focus.
+    func pollPads() -> UInt32 {
+        guard game != nil, renderer != nil else { padNeutral = true; return 0 }
+        var bv = PgView()
+        pg_view(game, &bv)
+        let pages = bv.phase == PG_PHASE_ARENA || (bv.phase == PG_PHASE_TITLE && pg_menu_page(game) == Int32(PG_PAGE_ARENA))
+        let action = MacPad.actions(
+            devices: readControllers(),
+            twoPlayers: pg_players(game) == 2,
+            inPlay: bv.phase == PG_PHASE_PLAY,
+            shouldersTurnPages: pages
+        )
+        renderer.padName = action.label
+        padNeutral = action.neutral
+        if !inputFocused || pg_bind_capturing(game) >= 0 { return 0 }
+        if resumeGuard.blocks(neutral: action.neutral) { return 0 }
+        let face = pg_pad_mask(game, 0, 0, action.face)
+        var m = action.directions | face
+        if action.directions != 0 { m |= UInt32(PG_KEY_ANY) }
+        return m
     }
 
 
@@ -204,12 +272,24 @@ final class GameView: MTKView {
 
     private func trackMouse(_ event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        let bp = convertToBacking(p)
-        let hb = convertToBacking(NSPoint(x: 0, y: bounds.height)).y
-        mousePix = SIMD2<Float>(Float(bp.x), Float(hb - bp.y))
+        mousePix = retinaPixel(viewPoint: p)
         mouseMovedAt = CACurrentMediaTime()
         mouseFresh = true
         mouseInside = true
+    }
+
+    /// Pixel du drawable. `backingScaleFactor` (2 sur le 3456×2234) aligne le clic
+    /// sans le décalage d'origine de `convertToBacking`.
+    func retinaPixel(viewPoint p: NSPoint) -> SIMD2<Float> {
+        let scale = Double(window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
+        let pix = RetinaPointer.drawablePixel(
+            viewX: Double(p.x), viewY: Double(p.y),
+            boundsX: Double(bounds.minX), boundsY: Double(bounds.minY),
+            boundsW: Double(bounds.width), boundsH: Double(bounds.height),
+            drawableW: Double(drawableSize.width), drawableH: Double(drawableSize.height),
+            backingScaleFactor: scale
+        )
+        return SIMD2<Float>(pix.x, pix.y)
     }
     override func mouseMoved(with event: NSEvent) { trackMouse(event) }
     override func mouseDragged(with event: NSEvent) { trackMouse(event) }
@@ -249,6 +329,12 @@ final class GameView: MTKView {
 
     /// Souris : survol / clic au menu, raquette en jeu. Renvoie les actions à ajouter.
     private func mouseMask(keyboardOrPad: UInt32) -> UInt32 {
+        if !inputFocused {
+            if game != nil { pg_pointer_set(game, 0, 0, 0) }
+            pendingClick = false
+            mouseFresh = false
+            return 0
+        }
         var bv = PgView()
         pg_view(game, &bv)
         var m: UInt32 = 0
@@ -315,6 +401,7 @@ final class GameView: MTKView {
 
     /// Masque d'actions à partir des touches tenues et des liaisons (écran Contrôles).
     func mask() -> UInt32 {
+        guard inputFocused else { return 0 }
         let keys = Array(held)
         var bv = PgView()
         pg_view(game, &bv)
@@ -411,7 +498,7 @@ final class GameView: MTKView {
                 if let p = AppPaths.capturePath("textures-check.txt") { try? out.write(toFile: p, atomically: true, encoding: .utf8) }
             case "arenasel": pg_arena_set_choice(game, n - 1) /* 1..27, 0 = auto */
             case "quitsel": renderer.quit.sel = n == 0 ? 0 : 1
-            case "quitno": renderer.quit.open = false
+            case "quitno": closeQuit()
             case "bevel": renderer.bevelFrames = n != 0
             /* Menus 30 nov. : navigation injectée (une action par front), page, capture de touche, fenêtre. */
             case "nav":
@@ -504,6 +591,7 @@ final class GameView: MTKView {
             }
             if event.keyCode == 53, !event.isARepeat, quitAllowed() { openQuit(); return }
         }
+        guard focus.acceptsKeys else { return }
         held.insert(event.keyCode)
     }
 
@@ -559,7 +647,7 @@ final class GameView: MTKView {
         }
     }
     /// Manette sur les écrans du tournoi + suivi des résultats. true = l'écran a la main.
-    func pumpTour() -> Bool {
+    func pumpTour(pad pm: UInt32) -> Bool {
         var bv = PgView()
         pg_view(game, &bv)
         if bv.phase != lastPhaseTour {
@@ -575,7 +663,6 @@ final class GameView: MTKView {
             lastPhaseTour = bv.phase
         }
         guard tourCtl.screen != .closed else { return false }
-        let pm = padMask()
         let e = pm & ~prevPadTour
         prevPadTour = pm
         func has(_ b: Int32) -> Bool { e & UInt32(b) != 0 }
@@ -607,20 +694,25 @@ final class GameView: MTKView {
         renderer.quit.sel = 1
         renderer.quit.openedAt = CACurrentMediaTime()
         held.removeAll()
+        padGuard.arm()
         revealCursor()
+    }
+    func closeQuit() {
+        renderer.quit.open = false
+        padGuard.disarm()
     }
     func confirmQuit() {
         savePrefs()
         NSApp.terminate(nil)
     }
     func chooseQuit() {
-        if renderer.quit.sel == 0 { confirmQuit() } else { renderer.quit.open = false }
+        if renderer.quit.sel == 0 { confirmQuit() } else { closeQuit() }
     }
     func handleQuitKey(_ event: NSEvent) {
         if event.isARepeat { return }
         switch event.keyCode {
         case 53:                                                 /* second Échap = quitter (menu principal) */
-            if renderer.quit.escBack { renderer.quit.open = false } else { confirmQuit() }
+            if renderer.quit.escBack { closeQuit() } else { confirmQuit() }
         case 123, 0, 124, 2, 48: renderer.quit.sel = 1 - renderer.quit.sel /* ← → (ou A/D, Tab) */
         case 36, 76, 49: chooseQuit()                            /* Entrée, Entrée pavé, Espace */
         case 31, 16: renderer.quit.sel = 0; chooseQuit()         /* O / Y = Oui */
@@ -629,8 +721,12 @@ final class GameView: MTKView {
         }
     }
     /// Manette + souris pendant le dialogue. Renvoie true si le dialogue a la main cette image.
-    func pumpQuit() -> Bool {
-        let pm = padMask()
+    func pumpQuit(pad pmIn: UInt32) -> Bool {
+        var pm = pmIn
+        /* padGuard : stick ou bouton encore tenu à l'ouverture ne change pas Oui/Non. */
+        if renderer.quit.open, inputFocused, padGuard.blocks(neutral: padNeutral) {
+            pm = 0
+        }
         let edges = pm & ~prevPadQuit
         prevPadQuit = pm
         if !renderer.quit.open {
@@ -640,7 +736,7 @@ final class GameView: MTKView {
         let lr = UInt32(PG_KEY_P1_LEFT | PG_KEY_P1_RIGHT | PG_KEY_P2_LEFT | PG_KEY_P2_RIGHT)
         if edges & lr != 0 { renderer.quit.sel = 1 - renderer.quit.sel }
         if edges & UInt32(PG_KEY_OK) != 0 { chooseQuit() }
-        if edges & UInt32(PG_KEY_BACK) != 0 { if renderer.quit.escBack { renderer.quit.open = false } else { confirmQuit() } }
+        if edges & UInt32(PG_KEY_BACK) != 0 { if renderer.quit.escBack { closeQuit() } else { confirmQuit() } }
         for (i, r) in renderer.quit.rects where mousePix.x >= r.x && mousePix.x <= r.x + r.z && mousePix.y >= r.y && mousePix.y <= r.y + r.w {
             if mouseFresh { renderer.quit.sel = i }
             if pendingClick { renderer.quit.sel = i; chooseQuit() }
@@ -663,10 +759,14 @@ final class GameView: MTKView {
         lastTime = now
         if dt > 0.05 { dt = 0.05 }
         renderer.tournament = tourCtl
-        let quitOwns = pumpQuit() || pumpTour() || renderer.planet.active
-        var kp = quitOwns ? 0 : (mask() | padMask())
+        let host = window ?? hostWindow
+        inputFocused = focus.acceptsKeys && NSApp.isActive && (host?.isKeyWindow ?? false)
+        if !NSApp.isActive, !held.isEmpty { held.removeAll() }
+        let pad = pollPads()
+        let quitOwns = pumpQuit(pad: pad) || pumpTour(pad: pad) || renderer.planet.active
+        var kp = quitOwns ? 0 : (mask() | pad)
         /* Page précédente (116) / Page suivante (121) : une arène à la fois. */
-        if !quitOwns && isArenaBrowse() {
+        if !quitOwns && inputFocused && isArenaBrowse() {
             if held.contains(116) { kp |= UInt32(PG_KEY_P1_LEFT | PG_KEY_P2_LEFT) }
             if held.contains(121) { kp |= UInt32(PG_KEY_P1_RIGHT | PG_KEY_P2_RIGHT) }
         }
@@ -834,7 +934,8 @@ final class GameView: MTKView {
         preferredFramesPerSecond = r.profile.framesPerSecond(screen: window?.screen ?? NSScreen.main)
     }
 
-    /// Plein écran = option utilisateur uniquement (tous les états). Curseur caché seulement en PLAY.
+    /// Plein écran = option utilisateur uniquement (tous les états).
+    /// Curseur capturé seulement en jeu, fenêtre clé, app au premier plan.
     func syncPlayPresentation() {
         guard game != nil, let w = window ?? hostWindow else { return }
         var bv = PgView()
@@ -848,7 +949,13 @@ final class GameView: MTKView {
             fsAppToggle = true
             requestFullScreenToggle(w)
         }
-        if playing {
+        let capture = CursorPolicy.capture(
+            appActive: NSApp.isActive && focus.appActive,
+            windowKey: w.isKeyWindow && focus.windowKey,
+            playing: playing,
+            fullscreenBusy: fsBusy
+        )
+        if capture {
             if !cursorHidden {
                 NSCursor.hide()
                 cursorHidden = true
@@ -887,6 +994,52 @@ final class GameView: MTKView {
         }
     }
 
+    /// C2 : tout lâcher tout de suite. C3 : à la reprise, seulement le clavier réel.
+    func noteFocusLost(app: Bool) {
+        if app { focus.appActive = false } else { focus.windowKey = false }
+        held = StuckKeys.onResign()
+        pendingClick = false
+        mouseFresh = false
+        mouseInside = false
+        mouseMovedAt = 0
+        if game != nil { pg_pointer_set(game, 0, 0, 0) }
+        revealCursor()
+        if app { resumeGuard.arm() }
+    }
+
+    func noteFocusGained(app: Bool) {
+        if app { focus.appActive = true } else { focus.windowKey = true }
+        guard focus.acceptsKeys, NSApp.isActive else {
+            held = StuckKeys.onResign()
+            return
+        }
+        held = StuckKeys.onResume(physicalDown: physicalKeys())
+        if app { resumeGuard.arm() }
+    }
+
+    func physicalKeys() -> Set<UInt16> {
+        var down = Set<UInt16>()
+        for code in 0..<256 {
+            let key = UInt16(code)
+            if CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key)) {
+                down.insert(key)
+            }
+        }
+        return down
+    }
+
+    /// Sortie réelle (bouton vert, geste, option). L'option suit la fenêtre : pas de ré-entrée différée.
+    func completeFullscreenExit() {
+        let wasOn = game != nil && pg_opt_get(game, Int32(PG_OPT_FULLSCREEN)) != 0
+        let decision = FullscreenExit.windowDidExitFullScreen(optionOn: wasOn, busy: fsBusy, userExit: fsUserExit)
+        if wasOn, game != nil, !decision.optionOn {
+            _ = pg_opt_set(game, Int32(PG_OPT_FULLSCREEN), 0)
+        }
+        fsBusy = decision.busy
+        fsUserExit = decision.userExit
+        revealCursor()
+    }
+
     func writeFsCheck(tag: String) {
         guard let path = AppPaths.capturePath("fs-check.txt"), let w = window ?? hostWindow else { return }
         var bv = PgView()
@@ -920,6 +1073,7 @@ final class GameView: MTKView {
         if cursorHidden {
             NSCursor.unhide()
             cursorHidden = false
+            CGAssociateMouseAndMouseCursorPosition(boolean_t(1))
         }
     }
 
@@ -941,14 +1095,10 @@ final class GameView: MTKView {
         let gy = scr.frame.maxY - p.y
         CGWarpMouseCursorPosition(CGPoint(x: p.x, y: gy))
         CGAssociateMouseAndMouseCursorPosition(boolean_t(1))
-        /* Met à jour la projection souris après le recadrage. */
-        if let cv = w.contentView {
-            let loc = w.convertPoint(fromScreen: p)
-            let bp = cv.convertToBacking(cv.convert(loc, from: nil))
-            let hb = cv.convertToBacking(NSPoint(x: 0, y: cv.bounds.height)).y
-            mousePix = SIMD2<Float>(Float(bp.x), Float(hb - bp.y))
-            mouseInside = true
-        }
+        /* Même projection que le trackpad : drawable, pas l'origine du backing. */
+        let loc = convert(w.convertPoint(fromScreen: p), from: nil)
+        mousePix = retinaPixel(viewPoint: loc)
+        mouseInside = true
     }
 }
 
@@ -1034,21 +1184,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
     }
     func windowWillEnterFullScreen(_ notification: Notification) { view?.fsBusy = true }
     func windowDidEnterFullScreen(_ notification: Notification) { view?.fullScreenChanged(entered: true) }
-    func windowWillExitFullScreen(_ notification: Notification) { view?.fsBusy = true }
+    func windowWillExitFullScreen(_ notification: Notification) {
+        view?.fsBusy = true
+        view?.revealCursor()
+    }
     func windowDidExitFullScreen(_ notification: Notification) {
-        /* Sortie demandée par l'utilisateur (bouton vert, menu Fenêtre) : l'option passe à « Non », on ne ré-entre pas. */
         view?.fullScreenChanged(entered: false)
+        view?.completeFullscreenExit()
+    }
+    func windowDidResignKey(_ notification: Notification) {
+        if view?.fsBusy == true { return }
+        view?.noteFocusLost(app: false)
+    }
+    func windowDidBecomeKey(_ notification: Notification) {
+        view?.noteFocusGained(app: false)
     }
     func windowWillClose(_ notification: Notification) { view?.revealCursor() }
-    func windowDidMiniaturize(_ notification: Notification) { view?.held.removeAll() }
-    func windowDidResignKey(_ notification: Notification) { view?.held.removeAll() }
+    func windowDidMiniaturize(_ notification: Notification) { view?.noteFocusLost(app: false) }
 
     func applicationDidResignActive(_ notification: Notification) {
-        view?.held.removeAll()
-        view?.revealCursor()
-        /* Ne pas quitter le plein écran. */
+        view?.noteFocusLost(app: true)
     }
     func applicationDidBecomeActive(_ notification: Notification) {
+        view?.noteFocusGained(app: true)
         view?.reapplyFullscreenIfNeeded()
     }
 

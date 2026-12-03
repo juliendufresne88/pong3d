@@ -18,9 +18,13 @@ let package = Package(
                 .headerSearchPath("include")
             ]
         ),
+        .target(
+            name: "MacInput",
+            path: "macos/Sources/MacInput"
+        ),
         .executableTarget(
             name: "Pong3D",
-            dependencies: ["CPong3D"],
+            dependencies: ["CPong3D", "MacInput"],
             path: "macos/Sources/Pong3D",
             linkerSettings: [
                 .linkedFramework("Metal"),
@@ -32,6 +36,11 @@ let package = Package(
                 .linkedFramework("GameController"),
                 .linkedFramework("Network"),
             ]
+        ),
+        .testTarget(
+            name: "MacInputTests",
+            dependencies: ["MacInput"],
+            path: "macos/Tests/MacInputTests"
         ),
     ],
     cLanguageStandard: .c11
