@@ -299,11 +299,52 @@ fragment float4 introSkyPS(BgOut i [[stage_in]], constant Uniforms &u [[buffer(1
     return float4(max(col, float3(0.0)), 1.0);
 }
 
-float3 triplanar(texture2d<float> t, float3 p, float3 w, float sc) {
-    float3 x = t.sample(cc0Repeat, p.zy * sc).rgb;
-    float3 y = t.sample(cc0Repeat, p.xz * sc).rgb;
-    float3 z = t.sample(cc0Repeat, p.xy * sc).rgb;
-    return x * w.x + y * w.y + z * w.z;
+/* Projection par plan : coordonnées et dérivées calculées une fois par pixel, hors branche (échantillonnage par gradient).
+   Face quasi axiale (poids dominant > 0,9) : un seul plan, 1 lecture par texture au lieu de 3. */
+struct Tp {
+    float2 uv[3];
+    float2 dx[3];
+    float2 dy[3];
+    float3 w;
+    int mode;   // 0 triplanaire, 1 plan YZ (x), 2 plan XZ (y), 3 plan XY (z)
+};
+Tp makeTp(float3 p, float3 w, float sc) {
+    Tp t;
+    t.uv[0] = p.zy * sc; t.uv[1] = p.xz * sc; t.uv[2] = p.xy * sc;
+    for (int k = 0; k < 3; k++) { t.dx[k] = dfdx(t.uv[k]); t.dy[k] = dfdy(t.uv[k]); }
+    t.w = w;
+    t.mode = w.x > 0.9 ? 1 : (w.y > 0.9 ? 2 : (w.z > 0.9 ? 3 : 0));
+    return t;
+}
+float3 tpSample(texture2d<float> tex, Tp t) {
+    if (t.mode == 1) return tex.sample(cc0Repeat, t.uv[0], gradient2d(t.dx[0], t.dy[0])).rgb;
+    if (t.mode == 2) return tex.sample(cc0Repeat, t.uv[1], gradient2d(t.dx[1], t.dy[1])).rgb;
+    if (t.mode == 3) return tex.sample(cc0Repeat, t.uv[2], gradient2d(t.dx[2], t.dy[2])).rgb;
+    float3 x = tex.sample(cc0Repeat, t.uv[0], gradient2d(t.dx[0], t.dy[0])).rgb;
+    float3 y = tex.sample(cc0Repeat, t.uv[1], gradient2d(t.dx[1], t.dy[1])).rgb;
+    float3 z = tex.sample(cc0Repeat, t.uv[2], gradient2d(t.dx[2], t.dy[2])).rgb;
+    return x * t.w.x + y * t.w.y + z * t.w.z;
+}
+/* Normale « whiteout » : la normale tangente de chaque plan est ramenée dans le repère monde de ce plan, puis mélangée. */
+float3 tpNormal(texture2d<float> tex, Tp t, float3 ng, float strength) {
+    float3 nx = float3(0.0), ny = float3(0.0), nz = float3(0.0);
+    bool useX = t.mode == 0 || t.mode == 1, useY = t.mode == 0 || t.mode == 2, useZ = t.mode == 0 || t.mode == 3;
+    if (useX) {
+        float3 tn = tex.sample(cc0Repeat, t.uv[0], gradient2d(t.dx[0], t.dy[0])).rgb * 2.0 - 1.0;
+        float3 b = float3(tn.xy * strength + ng.zy, abs(tn.z) * ng.x);
+        nx = b.zyx;
+    }
+    if (useY) {
+        float3 tn = tex.sample(cc0Repeat, t.uv[1], gradient2d(t.dx[1], t.dy[1])).rgb * 2.0 - 1.0;
+        float3 b = float3(tn.xy * strength + ng.xz, abs(tn.z) * ng.y);
+        ny = b.xzy;
+    }
+    if (useZ) {
+        float3 tn = tex.sample(cc0Repeat, t.uv[2], gradient2d(t.dx[2], t.dy[2])).rgb * 2.0 - 1.0;
+        nz = float3(tn.xy * strength + ng.xy, abs(tn.z) * ng.z);
+    }
+    float3 w = t.mode == 0 ? t.w : float3(t.mode == 1 ? 1.0 : 0.0, t.mode == 2 ? 1.0 : 0.0, t.mode == 3 ? 1.0 : 0.0);
+    return safeN(nx * w.x + ny * w.y + nz * w.z);
 }
 
 /* Sol, métal ou verre : la couleur d'instance (palette du kit, accent) reste la teinte.
@@ -321,12 +362,12 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float3 nGeom = safeN(i.nrm);
     float3 axisW = abs(nGeom);
     axisW = axisW / max(axisW.x + axisW.y + axisW.z, 1e-4);
-    float3 alb = triplanar(albedoT, i.world, axisW, sc);
-    float3 nMap = triplanar(normalT, i.world, axisW, sc) * 2.0 - 1.0;
-    float3 n = safeN(nGeom + float3(nMap.x, nMap.z, nMap.y) * 0.35);
-    float roughS = dot(triplanar(roughT, i.world, axisW, sc), float3(0.3333));
-    float ao = clamp(dot(triplanar(aoT, i.world, axisW, sc), float3(0.3333)), 0.0, 1.0);
-    float metalness = clamp(dot(triplanar(metalT, i.world, axisW, sc), float3(0.3333)), 0.0, 1.0);
+    Tp tp = makeTp(i.world, axisW, sc);
+    float3 alb = tpSample(albedoT, tp);
+    float3 n = tpNormal(normalT, tp, nGeom, 0.35);
+    float roughS = dot(tpSample(roughT, tp), float3(0.3333));
+    float ao = clamp(dot(tpSample(aoT, tp), float3(0.3333)), 0.0, 1.0);
+    float metalness = clamp(dot(tpSample(metalT, tp), float3(0.3333)), 0.0, 1.0);
     float luma = max(dot(alb, float3(0.2126, 0.7152, 0.0722)), 0.05);
     float3 rel = clamp(alb / luma, 0.30, 2.2);
     float3 tint = i.color.rgb;
@@ -388,6 +429,17 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     return float4(max(col, float3(0.0)), i.color.a);
 }
 """
+
+/// Translation / rotation / échelle sans allocation tas : `pg_mat4_trs` écrit 16 flottants colonne par colonne, comme `float4x4`.
+@inline(__always)
+func trsMatrix(_ x: Float, _ y: Float, _ z: Float, _ rx: Float, _ ry: Float, _ rz: Float,
+               _ sx: Float, _ sy: Float, _ sz: Float) -> float4x4 {
+    var m = float4x4()
+    withUnsafeMutablePointer(to: &m) {
+        $0.withMemoryRebound(to: Float.self, capacity: 16) { pg_mat4_trs($0, x, y, z, rx, ry, rz, sx, sy, sz) }
+    }
+    return m
+}
 
 func mat4(_ m: [Float]) -> float4x4 {
     return float4x4(
@@ -603,6 +655,7 @@ final class MetalRenderer {
     let bgPipeline: MTLRenderPipelineState
     let introPipeline: MTLRenderPipelineState
     let pbrPipeline: MTLRenderPipelineState
+    let pbrOpaquePipeline: MTLRenderPipelineState
     let uiPipeline: MTLRenderPipelineState
     let depth: MTLDepthStencilState
     let depthRead: MTLDepthStencilState
@@ -611,11 +664,16 @@ final class MetalRenderer {
     let cubeCount: Int
     let sphere: MTLBuffer
     let sphereCount: Int
-    let instances: MTLBuffer
-    let uniforms: MTLBuffer
-    let uiVerts: MTLBuffer
+    /* Anneaux de 3 tampons : le GPU lit encore la trame N-1 pendant que le CPU écrit la trame N (voir FrameRing). */
+    private let instancesRing: RingBuffer
+    private let uniformsRing: RingBuffer
+    private let uiVertsRing: RingBuffer
+    var instances: MTLBuffer { instancesRing.current }
+    var uniforms: MTLBuffer { uniformsRing.current }
+    var uiVerts: MTLBuffer { uiVertsRing.current }
     private let atlas: FontAtlas
-    let cap = 16384
+    /* Tampon d'instances : 65 536 (6 Mo par tranche) ; le plafond de 16 384 effaçait sol, métal et verre PBR dans les arènes denses. */
+    let cap = 65536
     var sections: [PongSection] = []
     var sectionsReplace: Set<String> = []
     var sectionCtx: SectionContext?
@@ -626,11 +684,7 @@ final class MetalRenderer {
     var bevelFrames = true
     var depthResetPipeline: MTLRenderPipelineState?
     var depthAlwaysWrite: MTLDepthStencilState?
-    var wirePipeline: MTLRenderPipelineState?
     var rackets: RacketKit?
-    var starPipeline: MTLRenderPipelineState?
-    var portraits: [Int: NSImage] = [:]
-    var flagImgs: [String: NSImage] = [:]
     var loadShown: Double = 0
     let uiCap = 60000
 
@@ -668,6 +722,7 @@ final class MetalRenderer {
     var navHeaderEnd = -1      /* fin de l'en-tête fixe (titre PONG 3D) dans ui, posé par drawMenu */
     var navLastBody: [UIVert] = []
     var navStaticHeader = false
+    private var navScratch: [UIVert] = []
 
     init?(device: MTLDevice) {
         self.device = device
@@ -736,6 +791,8 @@ final class MetalRenderer {
         pbrDesc.fragmentFunction = lib.makeFunction(name: "pbrPS")
         pbrDesc.vertexDescriptor = vd
         blended(pbrDesc, additive: false)
+        let pbrOpaqueDesc = pbrDesc.copy() as! MTLRenderPipelineDescriptor
+        pbrOpaqueDesc.colorAttachments[0].isBlendingEnabled = false
 
         let drDesc = MTLRenderPipelineDescriptor()
         drDesc.vertexFunction = lib.makeFunction(name: "bgVS")
@@ -767,6 +824,7 @@ final class MetalRenderer {
             bgPipeline = try device.makeRenderPipelineState(descriptor: bgDesc)
             introPipeline = try device.makeRenderPipelineState(descriptor: introDesc)
             pbrPipeline = try device.makeRenderPipelineState(descriptor: pbrDesc)
+            pbrOpaquePipeline = try device.makeRenderPipelineState(descriptor: pbrOpaqueDesc)
             uiPipeline = try device.makeRenderPipelineState(descriptor: uiDesc)
         } catch {
             fputs("Pipeline Metal : \(error)\n", stderr)
@@ -808,23 +866,21 @@ final class MetalRenderer {
         self.sphere = sphere
         self.sphereCount = sn
 
-        guard let instances = device.makeBuffer(length: cap * MemoryLayout<GPUInstance>.stride, options: .storageModeShared),
-              let uniforms = device.makeBuffer(length: MemoryLayout<GPUUniforms>.stride, options: .storageModeShared),
-              let uiVerts = device.makeBuffer(length: uiCap * MemoryLayout<UIVert>.stride, options: .storageModeShared),
+        guard let instances = RingBuffer(device: device, length: cap * MemoryLayout<GPUInstance>.stride, label: "instances"),
+              let uniforms = RingBuffer(device: device, length: MemoryLayout<GPUUniforms>.stride, label: "uniforms"),
+              let uiVerts = RingBuffer(device: device, length: uiCap * MemoryLayout<UIVert>.stride, label: "ui"),
               let atlas = FontAtlas(device: device) else { return nil }
-        self.instances = instances
-        self.uniforms = uniforms
-        self.uiVerts = uiVerts
+        self.instancesRing = instances
+        self.uniformsRing = uniforms
+        self.uiVertsRing = uiVerts
         self.atlas = atlas
-        self.rackets = RacketKit(device: device, queue: queue)
-        if let r = self.rackets {
-            fputs(String(format: "Raquettes 3D : textures procédurales prêtes en %.0f ms\n", r.texMs), stderr)
-        }
+        /* RacketKit (9 textures 1024² + mipmaps bloquants) n'est jamais dessiné : on ne l'instancie pas
+         * tant que `rackets?.draw` n'est pas branché, ce qui libère la VRAM et le démarrage (P0-10 / P1-7). */
         fireworks.setup(device: device)
         planet.setup(device: device)
         TextureLibrary.configure(device: device)
         let kit = SectionKit(device: device, queue: queue, cube: cube, cubeCount: cubeCount,
-                             sphere: sphere, sphereCount: sphereCount, uniforms: uniforms)
+                             sphere: sphere, sphereCount: sphereCount, uniforms: uniforms.bufs[0])
         for sec in PongSectionRegistry.make() {
             if sec.setup(kit) {
                 sections.append(sec)
@@ -952,9 +1008,7 @@ final class MetalRenderer {
     }
 
     func trsAxis(_ x: Float, _ y: Float, _ z: Float, _ sx: Float, _ sy: Float, _ sz: Float, rx: Float = 0, ry: Float = 0) -> float4x4 {
-        var m = [Float](repeating: 0, count: 16)
-        m.withUnsafeMutableBufferPointer { pg_mat4_trs($0.baseAddress, x, y, z, rx, ry, 0, sx, sy, sz) }
-        return mat4(m)
+        trsMatrix(x, y, z, rx, ry, 0, sx, sy, sz)
     }
 
     /// Segment lumineux aligné sur a→b (traînée). Le rayon local Z suit le segment.
@@ -1181,6 +1235,7 @@ final class MetalRenderer {
                       _ f: FontKind = .body, shadow: Bool = true) -> Float {
         let k = size / Float(FontAtlas.px)
         if shadow {
+            ui.reserveCapacity(ui.count + s.utf8.count * 12)
             let o = max(1.5, size * 0.05)
             text(&ui, x + o, y + o, size, s, SIMD4<Float>(0, 0, 0, c.w * 0.55), f, shadow: false)
         }
@@ -1278,6 +1333,7 @@ final class MetalRenderer {
               let rpd = view.currentRenderPassDescriptor,
               let cmd = queue.makeCommandBuffer(),
               let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
+        FrameRing.begin(cmd)
 
         var bv = PgView()
         pg_view(game, &bv)
@@ -1556,24 +1612,28 @@ final class MetalRenderer {
 
         /* Écriture des instances et dessin. */
         var all: [GPUInstance] = []
+        all.reserveCapacity(min(cap, 24576))
         var ranges: [(Int, Int)] = []
-        for l in [opaqueCubes, litSpheres, transCubes, transSpheres, glow, qCubes, qSph, qGlow] {
+        var truncated = 0
+        func pushLot(_ items: [GPUInstance]) -> (Int, Int) {
             let start = all.count
             let room = max(0, cap - start)
-            all.append(contentsOf: l.prefix(room))
-            ranges.append((start, all.count - start))
-        }
-        func pushCc0(_ items: [GPUInstance]) -> (Int, Int) {
-            let start = all.count
-            let room = max(0, cap - start)
+            if items.count > room { truncated += items.count - room }
             all.append(contentsOf: items.prefix(room))
             return (start, all.count - start)
         }
-        let rCourt = pushCc0(courtItems.filter { $0.color.w >= 0.999 })
-        let rMetal = pushCc0(metalItems.filter { $0.color.w >= 0.999 })
-        let rCourtT = pushCc0(courtItems.filter { $0.color.w < 0.999 })
-        let rMetalT = pushCc0(metalItems.filter { $0.color.w < 0.999 })
-        let rGlass = pushCc0(glassItems)
+        /* Surfaces PBR du match d'abord : si le tampon débordait, ce sont les décors plats qui sauteraient. */
+        let rCourt = pushLot(courtItems.filter { $0.color.w >= 0.999 })
+        let rMetal = pushLot(metalItems.filter { $0.color.w >= 0.999 })
+        let rCourtT = pushLot(courtItems.filter { $0.color.w < 0.999 })
+        let rMetalT = pushLot(metalItems.filter { $0.color.w < 0.999 })
+        let rGlass = pushLot(glassItems)
+        for l in [opaqueCubes, litSpheres, transCubes, transSpheres, glow, qCubes, qSph, qGlow] {
+            ranges.append(pushLot(l))
+        }
+        #if DEBUG
+        if truncated > 0 { fputs("Renderer : \(truncated) instances tronquées (cap \(cap))\n", stderr) }
+        #endif
         if !all.isEmpty {
             all.withUnsafeBytes { raw in
                 if let base = raw.baseAddress {
@@ -1589,7 +1649,7 @@ final class MetalRenderer {
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
             enc.setFragmentTexture(tex, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        } else if !sectionsReplace.contains("skybg") {
+        } else if !sectionsReplace.contains("skybg"), !(sectionCtx.map { c in sections.contains { $0.coversSkyOpaque(c) } } ?? false) {
             enc.setRenderPipelineState(bgPipeline)
             enc.setDepthStencilState(depthOff)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
@@ -1614,9 +1674,9 @@ final class MetalRenderer {
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count, instanceCount: r.1)
         }
         let envBound = envTex ?? TextureLibrary.neutralEnv
-        func drawPbr(_ r: (Int, Int), _ mat: PongMaterial) {
+        func drawPbr(_ r: (Int, Int), _ mat: PongMaterial, opaque: Bool = false) {
             guard r.1 > 0, let envBound else { return }
-            enc.setRenderPipelineState(pbrPipeline)
+            enc.setRenderPipelineState(opaque ? pbrOpaquePipeline : pbrPipeline)
             enc.setVertexBuffer(cube, offset: 0, index: 0)
             enc.setVertexBuffer(uniforms, offset: 0, index: 1)
             enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
@@ -1633,8 +1693,8 @@ final class MetalRenderer {
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         drawRange(ranges[0], cube, cubeCount)
-        drawPbr(rCourt, courtMat)
-        drawPbr(rMetal, metalMat)
+        drawPbr(rCourt, courtMat, opaque: true)
+        drawPbr(rMetal, metalMat, opaque: true)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         drawRange(ranges[1], sphere, sphereCount)
@@ -1787,7 +1847,7 @@ final class MetalRenderer {
             ui.removeAll(keepingCapacity: true)
             if let (l1, l2) = planet.label() {
                 let a = min(1, (planet.planetAlpha - 0.6) / 0.3)
-                frame(&ui, W * 0.5 - 300 * u, H - 150 * u, 600 * u, 96 * u, SIMD4<Float>(0.02, 0.04, 0.10, 0.78 * a), SIMD4<Float>(accent, a), bv.time_sec)
+                frame(&ui, W * 0.5 - 300 * u, H - 150 * u, 600 * u, 96 * u, SIMD4<Float>(0.02, 0.04, 0.10, 0.78 * a), SIMD4<Float>(accent, a), 2.5 * u)
                 textC(&ui, W * 0.5, H - 132 * u, 34 * u, l1, SIMD4<Float>(1, 1, 1, a))
                 textC(&ui, W * 0.5, H - 88 * u, 22 * u, l2, SIMD4<Float>(0.75, 0.85, 1, a))
             }
@@ -2045,24 +2105,59 @@ extension MetalRenderer {
             navDepth = depth
             navT0 = now
         }
-        navLastIn = Array(ui[start...])
-        navLastBody = Array(ui[split...])
+        /* Copies dans des tableaux réutilisés : pas d'allocation par image une fois la transition finie. */
+        navLastIn.removeAll(keepingCapacity: true)
+        navLastIn.append(contentsOf: ui[start...])
+        navLastBody.removeAll(keepingCapacity: true)
+        navLastBody.append(contentsOf: ui[split...])
         let animFrom = navStaticHeader ? split : start
-        let fresh = Array(ui[animFrom...])
         var p = min(1, max(0, (now - navT0) / MetalRenderer.navDuration))
         if navHold >= 0 { p = min(1, navHold) }
-        guard p < 1 else { navOut = []; return }
+        guard p < 1 else { if !navOut.isEmpty { navOut = [] }; return }
+        let fresh = ui[animFrom...]
         let t = Float(p)
         let e = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
         let slide = 140 * u
         let inDx = navDir * (1 - e) * slide
         let outDx = -navDir * e * slide
-        var out: [UIVert] = []
-        out.reserveCapacity(navOut.count + fresh.count)
-        for var v in navOut { v.pos.x += outDx; v.col.w *= (1 - e); out.append(v) }
-        for var v in fresh { v.pos.x += inDx; v.col.w *= e; out.append(v) }
+        navScratch.removeAll(keepingCapacity: true)
+        navScratch.reserveCapacity(navOut.count + fresh.count)
+        for var v in navOut { v.pos.x += outDx; v.col.w *= (1 - e); navScratch.append(v) }
+        for var v in fresh { v.pos.x += inDx; v.col.w *= e; navScratch.append(v) }
         ui.removeSubrange(animFrom...)
-        ui.append(contentsOf: out)
+        ui.append(contentsOf: navScratch)
         menuRows = menuRows.map { ($0.0, SIMD4<Float>($0.1.x + inDx, $0.1.y, $0.1.z, $0.1.w)) }
     }
+}
+
+/// Synchronisation CPU/GPU : trois trames en vol au plus, un tampon par trame.
+/// `begin` attend qu'une tranche se libère, passe à la suivante et la rend à la fin de la commande GPU.
+enum FrameRing {
+    static let count = 3
+    nonisolated(unsafe) private(set) static var slot = 0
+    private static let semaphore = DispatchSemaphore(value: count)
+
+    static func begin(_ cmd: MTLCommandBuffer) {
+        semaphore.wait()
+        slot = (slot + 1) % count
+        cmd.addCompletedHandler { _ in semaphore.signal() }
+    }
+}
+
+/// Un tampon partagé par tranche de `FrameRing` ; `current` est celui que le CPU peut écrire pour la trame en cours.
+final class RingBuffer {
+    let bufs: [MTLBuffer]
+    var current: MTLBuffer { bufs[FrameRing.slot] }
+
+    init?(device: MTLDevice, length: Int, label: String = "") {
+        var b: [MTLBuffer] = []
+        for i in 0..<FrameRing.count {
+            guard let x = device.makeBuffer(length: length, options: .storageModeShared) else { return nil }
+            x.label = label.isEmpty ? nil : "\(label)#\(i)"
+            b.append(x)
+        }
+        bufs = b
+    }
+
+    func contents() -> UnsafeMutableRawPointer { current.contents() }
 }

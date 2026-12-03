@@ -37,7 +37,8 @@ final class PlanetTravel {
     private var depthOff: MTLDepthStencilState?
     private var earth: MTLTexture?
     private var sampler: MTLSamplerState?
-    private var ubuf: MTLBuffer?
+    private var ubufRing: RingBuffer?
+    private var ubuf: MTLBuffer? { ubufRing?.current }
 
     // MARK: géographie
 
@@ -181,12 +182,10 @@ final class PlanetTravel {
             sd.sAddressMode = .repeat; sd.tAddressMode = .clampToEdge
             sd.maxAnisotropy = 8
             sampler = device.makeSamplerState(descriptor: sd)
-            ubuf = device.makeBuffer(length: MemoryLayout<PlanetU>.stride, options: .storageModeShared)
+            ubufRing = RingBuffer(device: device, length: MemoryLayout<PlanetU>.stride, label: "planete")
             let loader = MTKTextureLoader(device: device)
             let opts: [MTKTextureLoader.Option: Any] = [.SRGB: false, .generateMipmaps: true, .allocateMipmaps: true]
-            var urls: [URL] = []
-            if let r = Bundle.main.resourceURL { urls.append(r.appendingPathComponent("planete/terre-3840.jpg")) }
-            urls.append(URL(fileURLWithPath: NSHomeDirectory() + "/Pong3D/assets/planete/terre-3840.jpg"))
+            let urls = AppPaths.assetDirs("planete").map { URL(fileURLWithPath: $0 + "/terre-3840.jpg") }
             for u in urls where FileManager.default.fileExists(atPath: u.path) {
                 if let t = try? loader.newTexture(URL: u, options: opts) { earth = t; break }
             }

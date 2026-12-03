@@ -99,7 +99,7 @@ static void drain_events(PgGame *g) {
 static void test_strings(void) {
     int i;
     CHECK(strcmp(pg_intro_title(), "Pong 3D") == 0);
-    CHECK(strcmp(pg_intro_company(), "Crackheads Productions") == 0);
+    CHECK(strcmp(pg_intro_company(), "Krackhead Productions") == 0);
     CHECK(strcmp(pg_ui(PG_UI_TITLE), pg_intro_title()) == 0);
     CHECK(strcmp(pg_ui(PG_UI_COMPANY), pg_intro_company()) == 0);
     for (i = 0; i < PG_UI_COUNT; i++) {
@@ -2545,7 +2545,7 @@ static void test_v2_aim(void) {
     }
     CHECK(d < 0.30f);
     /* Options présentes. */
-    CHECK(pg_opt_default(PG_OPT_FULLSCREEN) == 1 && pg_opt_default(PG_OPT_AIM) == 1);
+    CHECK(pg_opt_default(PG_OPT_FULLSCREEN) == 0 && pg_opt_default(PG_OPT_AIM) == 1);
     CHECK(pg_opt_text(PG_OPT_AIM, 1)[0] != 0 && pg_opt_text(PG_OPT_FULLSCREEN, 1)[0] != 0);
     pg_game_destroy(g);
 }
@@ -2665,6 +2665,58 @@ static void test_net_protocol(void) {
     CHECK(pg_net_room_decode(code, ip, 32, &port));
     CHECK(strcmp(ip, "192.168.1.20") == 0 && port == 47474);
     CHECK(pg_net_room_decode("10.0.0.8:47474", ip, 32, &port) && port == 47474 && strcmp(ip, "10.0.0.8") == 0);
+    {
+        PgGame *h = new_game(5), *c = new_game(5);
+        PgNetInput li, hostile;
+        PgNetSnap bad;
+        float x0;
+        /* Entrée locale du client : flèches J1 -> bits J2, pointeur et personnage transmis. */
+        c->ptr_on = 1; c->ptr_x = 0.75f; c->ptr_y = 0.5f;
+        pg_net_local_input(c, PG_KEY_P1_LEFT | PG_KEY_P1_UP | PG_KEY_PAUSE | PG_KEY_OK, &li);
+        CHECK(li.keys == (PG_KEY_P2_LEFT | PG_KEY_P2_UP));
+        CHECK(li.ptr_on == 1 && fabsf(li.paddle_x - 0.75f) < 1e-6f && fabsf(li.paddle_y - 0.5f) < 1e-6f);
+        CHECK(li.char_id >= 0 && li.char_id < PG_CHAR_COUNT);
+        c->ptr_on = 0;
+        pg_net_local_input(c, PG_KEY_P2_RIGHT, &li);
+        CHECK(li.keys == PG_KEY_P2_RIGHT && li.ptr_on == 0 && li.paddle_x == 0.0f);
+        /* Entrée hostile : jamais hors bornes ni touches de l'hôte. */
+        pg_net_set_role(h, PG_NET_HOST);
+        h->char_id[1] = 4;
+        memset(&hostile, 0, sizeof(hostile));
+        hostile.keys = 0xFFFFu; hostile.char_id = -1; hostile.ptr_on = 1;
+        hostile.paddle_x = NAN; hostile.paddle_y = 1.0f;
+        pg_net_set_remote_input(h, &hostile);
+        CHECK(h->char_id[1] == 4 && (h->net_remote_keys & ~PG_NET_REMOTE_KEYS) == 0);
+        CHECK(h->net_remote_ptr == 0);
+        hostile.char_id = 100000;
+        pg_net_set_remote_input(h, &hostile);
+        CHECK(h->char_id[1] == 4);
+        hostile.char_id = 9; hostile.paddle_x = 1.0f; hostile.keys = 0;
+        pg_net_set_remote_input(h, &hostile);
+        CHECK(h->char_id[1] == 9 && h->net_remote_ptr == 1);
+        /* Le client reçoit les phases arène / briefing / transit de l'hôte, et rejette le reste. */
+        memset(&bad, 0, sizeof(bad));
+        pg_net_set_role(c, PG_NET_CLIENT);
+        bad.phase = PG_PHASE_ARENA; pg_net_apply_snap(c, &bad); CHECK(c->phase == PG_PHASE_ARENA);
+        bad.phase = PG_PHASE_BRIEFING; pg_net_apply_snap(c, &bad); CHECK(c->phase == PG_PHASE_BRIEFING);
+        bad.phase = PG_PHASE_TRANSIT; pg_net_apply_snap(c, &bad); CHECK(c->phase == PG_PHASE_TRANSIT);
+        bad.phase = 99; pg_net_apply_snap(c, &bad); CHECK(c->phase == PG_PHASE_TRANSIT);
+        bad.phase = PG_PHASE_PLAY; bad.char_l = 250; bad.char_r = 3; pg_net_apply_snap(c, &bad);
+        CHECK(c->char_id[0] < PG_CHAR_COUNT && c->char_id[1] == 3);
+        /* Hôte : la souris du client (suivi 1:1) déplace la raquette droite. */
+        pg_opt_set(h, PG_OPT_PLAYERS, 2);
+        pg_net_set_peer(h, 1);
+        pg_match_start(h, 1);
+        h->phase = PG_PHASE_PLAY;
+        x0 = h->paddle_r[0];
+        memset(&hostile, 0, sizeof(hostile));
+        hostile.ptr_on = 1; hostile.paddle_x = x0 + 0.6f; hostile.paddle_y = h->paddle_r[1];
+        pg_net_set_remote_input(h, &hostile);
+        pg_game_tick(h, 0, 16);
+        CHECK(fabsf(h->paddle_r[0] - (x0 + 0.6f)) < 0.2f && h->paddle_r[0] > x0);
+        pg_game_destroy(c);
+        pg_game_destroy(h);
+    }
     err[0] = 0;
     CHECK(pg_net_loopback_test(10000, 80, 2, err, 128));
     if (err[0]) fprintf(stderr, "loopback: %s\n", err);

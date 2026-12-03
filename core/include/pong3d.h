@@ -487,6 +487,10 @@ const char *pg_paddle_model_stats(int model); /* tampon court, stats affichées 
 
 /* Réseau (protocole hôte-autorité, pas de serveur public) */
 enum { PG_NET_OFF = 0, PG_NET_HOST = 1, PG_NET_CLIENT = 2, PG_NET_VERSION = 1, PG_NET_PORT_DEFAULT = 47474 };
+enum {
+    PG_NET_P1_MOVE = 0x0Fu, PG_NET_P2_MOVE = 0xF0u,
+    PG_NET_REMOTE_KEYS = 0xF0u
+};
 typedef struct PgNetInput {
     uint32_t seq, keys;
     float paddle_x, paddle_y;
@@ -524,6 +528,8 @@ int pg_net_room_decode(const char *code, char *ip, int ip_cap, int *port);
 void pg_net_capture_snap(const PgGame *g, PgNetSnap *s);
 void pg_net_apply_snap(PgGame *g, const PgNetSnap *s);
 void pg_net_set_remote_input(PgGame *g, const PgNetInput *in);
+/* Entrée du client réseau : touches (bits J2), pointeur, personnage et modèle de raquette. seq : à renseigner par l'appelant. */
+void pg_net_local_input(const PgGame *g, uint32_t keys, PgNetInput *in);
 void pg_net_set_role(PgGame *g, int role);
 int pg_net_role(const PgGame *g);
 int pg_net_ping_ms(const PgGame *g);

@@ -190,7 +190,8 @@ final class SectionEtoiles: PongSection {
     var replaces: Set<String> { ["stars"] }
 
     private var pipeline: MTLRenderPipelineState?
-    private var frameBuf: MTLBuffer?
+    private var frameRing: RingBuffer?
+    private var frameBuf: MTLBuffer? { frameRing?.current }
 
     func setup(_ k: SectionKit) -> Bool {
         let opts = MTLCompileOptions()
@@ -224,11 +225,11 @@ final class SectionEtoiles: PongSection {
             fputs("Section 04-etoiles : pipeline : \(error)\n", stderr)
             return false
         }
-        guard let buf = k.device.makeBuffer(length: MemoryLayout<EtoilesFrame>.stride, options: .storageModeShared) else {
+        guard let buf = RingBuffer(device: k.device, length: MemoryLayout<EtoilesFrame>.stride, label: "etoiles") else {
             fputs("Section 04-etoiles : tampon d'image refusé\n", stderr)
             return false
         }
-        frameBuf = buf
+        frameRing = buf
         return true
     }
 

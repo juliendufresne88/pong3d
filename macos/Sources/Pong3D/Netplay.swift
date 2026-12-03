@@ -21,7 +21,7 @@ final class NetPlay {
     private var lastRx: Double = 0
     private var gameRef: UnsafeMutablePointer<PgGame>?
 
-    func tick(game: UnsafeMutablePointer<PgGame>, dt: Float) {
+    func tick(game: UnsafeMutablePointer<PgGame>, dt: Float, keys: UInt32 = 0) {
         gameRef = game
         _ = dt
         let act = Int(pg_net_menu_action(game))
@@ -39,13 +39,13 @@ final class NetPlay {
         if now - lastPing > 1, let c = conn {
             var buf = [UInt8](repeating: 0, count: 16)
             let n = buf.withUnsafeMutableBytes { raw in
-                pg_net_pack_ping(raw.bindMemory(to: UInt8.self).baseAddress, 16, UInt32(now * 1000), 0)
+                pg_net_pack_ping(raw.bindMemory(to: UInt8.self).baseAddress, 16, NetPlay.clockMs(now), 0)
             }
             if n > 0 { send(c, buf, Int(n)) }
             lastPing = now
         }
         if role == Int(PG_NET_CLIENT), now - lastSend > 1.0 / 60.0 {
-            sendInput(game)
+            sendInput(game, keys: keys)
             lastSend = now
         }
         if role == Int(PG_NET_HOST), now - lastSnap > 1.0 / 45.0 {
@@ -70,7 +70,10 @@ final class NetPlay {
 
     private func startHost(_ game: UnsafeMutablePointer<PgGame>) {
         stopBrowse()
-        let port = NWEndpoint.Port(rawValue: NetPlay.defaultPort)!
+        guard let port = NWEndpoint.Port(rawValue: NetPlay.defaultPort) else {
+            pg_net_set_role(game, Int32(PG_NET_OFF))
+            return
+        }
         let params = NWParameters.udp
         params.includePeerToPeer = true
         do {
@@ -147,8 +150,12 @@ final class NetPlay {
     private func join(_ addr: String, game: UnsafeMutablePointer<PgGame>) {
         let parts = addr.split(separator: ":")
         let host = parts.first.map(String.init) ?? addr
-        let port = UInt16(parts.dropFirst().first.map(String.init) ?? "") ?? NetPlay.defaultPort
-        let c = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: .udp)
+        let rawPort = UInt16(parts.dropFirst().first.map(String.init) ?? "") ?? NetPlay.defaultPort
+        guard !host.isEmpty, rawPort > 0, let port = NWEndpoint.Port(rawValue: rawPort) else {
+            fputs("Netplay : adresse ou port invalide « \(addr) »\n", stderr)
+            return
+        }
+        let c = NWConnection(host: NWEndpoint.Host(host), port: port, using: .udp)
         c.stateUpdateHandler = { [weak self] st in
             Task { @MainActor in
                 guard let self, let game = self.gameRef else { return }
@@ -183,7 +190,6 @@ final class NetPlay {
             }
         }
         c.start(queue: .main)
-        receive(c)
     }
 
     private func sendHello(_ c: NWConnection) {
@@ -192,12 +198,11 @@ final class NetPlay {
         if n > 0 { send(c, buf, Int(n)) }
     }
 
-    private func sendInput(_ game: UnsafeMutablePointer<PgGame>) {
+    private func sendInput(_ game: UnsafeMutablePointer<PgGame>, keys: UInt32) {
         guard let c = conn else { return }
         var inp = PgNetInput()
-        inp.seq = seq; seq += 1
-        inp.char_id = Int32(pg_char_id(game, Int32(PG_SIDE_RIGHT)))
-        inp.paddle_model = pg_opt_get(game, Int32(PG_OPT_PADDLE_MODEL))
+        pg_net_local_input(game, keys, &inp)
+        inp.seq = seq; seq &+= 1
         var buf = [UInt8](repeating: 0, count: 64)
         let n = withUnsafePointer(to: &inp) { p in
             buf.withUnsafeMutableBytes { pg_net_pack_input($0.bindMemory(to: UInt8.self).baseAddress, 64, p) }
@@ -250,8 +255,8 @@ final class NetPlay {
             } else if typ == 6 {
                 var tms: UInt32 = 0, pong: Int32 = 0
                 if pg_net_unpack_ping(p, n, &tms, &pong) != 0 {
-                    let now = UInt32(CACurrentMediaTime() * 1000)
-                    if now >= tms { pg_net_set_ping(game, Int32(now - tms)) }
+                    let now = NetPlay.clockMs(CACurrentMediaTime())
+                    pg_net_set_ping(game, Int32(clamping: now &- tms))
                 }
             } else if typ == 1, isHost { /* HELLO */
                 var w = PgNetWelcome()
@@ -273,14 +278,28 @@ final class NetPlay {
         c.send(content: Data(buf.prefix(n)), completion: .contentProcessed { _ in })
     }
 
+    /// Horloge en millisecondes tronquée sur 32 bits (le paquet de ping n'en porte pas plus) : jamais de trap, soustraction modulaire côté appelant.
+    nonisolated static func clockMs(_ t: Double) -> UInt32 {
+        UInt32(truncatingIfNeeded: Int64(t * 1000))
+    }
+
+    /// Dernier motif de déconnexion (affiché par l'interface au besoin).
+    private(set) var lastDisconnectReason: String?
+
     func disconnect(_ game: UnsafeMutablePointer<PgGame>, reason: String?) {
-        _ = reason
+        lastDisconnectReason = reason
+        if let reason { fputs("Netplay : \(reason)\n", stderr) }
         if let c = conn {
             var buf = [UInt8](repeating: 0, count: 16)
             let k = buf.withUnsafeMutableBytes { pg_net_pack_bye($0.bindMemory(to: UInt8.self).baseAddress, 16) }
-            if k > 0 { send(c, buf, Int(k)) }
+            if k > 0 {
+                /* Le BYE doit partir avant l'annulation : on ferme à la fin de l'envoi. */
+                c.send(content: Data(buf.prefix(Int(k))), completion: .contentProcessed { _ in c.cancel() })
+            } else {
+                c.cancel()
+            }
         }
-        conn?.cancel(); conn = nil
+        conn = nil
         listener?.cancel(); listener = nil
         stopBrowse()
         pg_net_set_role(game, Int32(PG_NET_OFF))
@@ -296,11 +315,11 @@ final class NetPlay {
         defer { freeifaddrs(ifaddr) }
         var p: UnsafeMutablePointer<ifaddrs>? = first
         while let q = p {
-            if q.pointee.ifa_addr.pointee.sa_family == UInt8(AF_INET) {
+            if let sa = q.pointee.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET) {
                 let name = String(cString: q.pointee.ifa_name)
                 if name != "lo0" {
                     var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                    getnameinfo(q.pointee.ifa_addr, socklen_t(q.pointee.ifa_addr.pointee.sa_len),
+                    getnameinfo(sa, socklen_t(sa.pointee.sa_len),
                                 &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)
                     let ip = host.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
                     if !ip.hasPrefix("127.") { addr = ip; break }

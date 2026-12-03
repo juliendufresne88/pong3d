@@ -17,7 +17,8 @@ final class SpeakerAudio: @unchecked Sendable {
     let game: UnsafeMutablePointer<PgGame>
     var queue: AudioQueueRef?
     let rate = 48000
-    let frames = 2048
+    /* 3 × 512 trames = 32 ms dans la file CoreAudio ; remplissage cible 1 500 trames (~31 ms) au lieu de ~295 ms. */
+    let frames = 512
 
     init(game: UnsafeMutablePointer<PgGame>) {
         self.game = game
@@ -53,7 +54,7 @@ final class SpeakerAudio: @unchecked Sendable {
     }
 
     func pump() {
-        let target = rate / 6
+        let target = rate / 32
         let have = Int(pg_audio_queued(game))
         if have < target {
             pg_audio_render(game, Int32(rate), Int32(target - have))
@@ -96,6 +97,8 @@ final class GameView: MTKView {
     var cursorHidden = false
     var fsBusy = false
     var fsUserExit = false
+    /* true quand c'est le jeu (option / Cmd-Ctrl-F) qui demande la bascule ; false = bouton vert macOS ou menu Fenêtre. */
+    var fsAppToggle = false
     weak var hostWindow: NSWindow?
     var net: NetPlay?
 
@@ -297,10 +300,18 @@ final class GameView: MTKView {
             125: UInt32(PG_KEY_P1_DOWN), 126: UInt32(PG_KEY_P1_UP),
             36: UInt32(PG_KEY_OK), 76: UInt32(PG_KEY_OK), 53: UInt32(PG_KEY_BACK),
         ]
-        let other = keys.filter { fixed[$0] == nil }
+        let xSkip = skipsWithX()
+        let other = keys.filter { fixed[$0] == nil && !(xSkip && $0 == 7) }
         var m = other.withUnsafeBufferPointer { pg_bind_mask(game, $0.baseAddress, Int32($0.count)) }
         for k in keys { if let f = fixed[k] { m |= f | UInt32(PG_KEY_ANY) } }
+        if xSkip, keys.contains(7) { m |= UInt32(PG_KEY_OK) | UInt32(PG_KEY_ANY) }
         return m
+    }
+
+    private func skipsWithX() -> Bool {
+        var bv = PgView()
+        pg_view(game, &bv)
+        return bv.phase == PG_PHASE_BRIEFING || bv.phase == PG_PHASE_TRANSIT || bv.phase == PG_PHASE_ARENA
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -309,9 +320,9 @@ final class GameView: MTKView {
      * Le fichier est vidé une fois lu. */
     var debugPollT: Double = 0
     func pollDebugCommands(now: Double) {
+        guard let path = AppPaths.capturePath("debug-cmd.txt") else { return }
         if now - debugPollT < 0.3 { return }
         debugPollT = now
-        let path = "/Users/juliendufresne/Pong3D/captures/debug-cmd.txt"
         guard let s = try? String(contentsOfFile: path, encoding: .utf8),
               !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         try? "".write(toFile: path, atomically: true, encoding: .utf8)
@@ -354,18 +365,18 @@ final class GameView: MTKView {
                 var out = "racine=\(TextureLibrary.root)\n"
                 for nm in TextureLibrary.names + ["gradins-test", "mur-gratte-ciel", "inexistant-zzz",
                                                   "parquet-gymnase", "acier-brosse-argent", "verre-nuit", "onyx"] {
-                    let m = TextureLibrary.material(nm)
+                    let m = TextureLibrary.material(nm, wait: true)
                     out += "\(nm) -> \(m.source) \(m.albedo.width)x\(m.albedo.height) mips=\(m.albedo.mipmapLevelCount) repli=\(m.isFallback)\n"
                 }
                 for nm in TextureLibrary.hdriNames + ["hdri-stade", "hdri-absent"] {
-                    if let h = TextureLibrary.hdri(nm) {
+                    if let h = TextureLibrary.hdri(nm, wait: true) {
                         out += "hdri \(nm) -> \(h.width)x\(h.height)\n"
                     } else {
                         out += "hdri \(nm) -> ABSENT (repli ciel procédural)\n"
                     }
                 }
                 out += "histoires=\(StoryBook.source) exemple=\(StoryBook.pick(category: "situation", key: "balle-de-match"))\n"
-                try? out.write(toFile: NSHomeDirectory() + "/Pong3D/captures/textures-check.txt", atomically: true, encoding: .utf8)
+                if let p = AppPaths.capturePath("textures-check.txt") { try? out.write(toFile: p, atomically: true, encoding: .utf8) }
             case "arenasel": pg_arena_set_choice(game, n - 1) /* 1..27, 0 = auto */
             case "quitsel": renderer.quit.sel = n == 0 ? 0 : 1
             case "quitno": renderer.quit.open = false
@@ -389,7 +400,7 @@ final class GameView: MTKView {
                 }
             case "winid":
                 let num = (window ?? hostWindow)?.windowNumber ?? -1
-                try? "\(num)\n".write(toFile: NSHomeDirectory() + "/Pong3D/captures/winid.txt", atomically: true, encoding: .utf8)
+                if let p = AppPaths.capturePath("winid.txt") { try? "\(num)\n".write(toFile: p, atomically: true, encoding: .utf8) }
             default: break
             }
         }
@@ -419,7 +430,8 @@ final class GameView: MTKView {
             }
             if event.keyCode == 28 { /* 8 : ouvre le menu des arènes au numéro du fichier arena-goto.txt */
                 pg_menu_open_arena(game)
-                if let s = try? String(contentsOfFile: "/Users/juliendufresne/Pong3D/captures/arena-goto.txt", encoding: .utf8),
+                if let p = AppPaths.capturePath("arena-goto.txt"),
+                   let s = try? String(contentsOfFile: p, encoding: .utf8),
                    let n = Int(s.trimmingCharacters(in: .whitespacesAndNewlines)) {
                     pg_arena_goto(game, Int32(n))
                 }
@@ -435,15 +447,10 @@ final class GameView: MTKView {
                 return
             }
         }
-        /* X, pendant le briefing ou la plongée, saute comme Entrée. */
-        if game != nil, event.keyCode == 7 {
-            var bv = PgView()
-            pg_view(game, &bv)
-            if bv.phase == PG_PHASE_BRIEFING || bv.phase == PG_PHASE_TRANSIT || bv.phase == PG_PHASE_ARENA {
-                held.insert(UInt16(PG_KEY_OK == 0 ? 36 : 36)) /* Entrée déjà liée ; on pose aussi ANY via held Return */
-                held.insert(36)
-                return
-            }
+        /* X, pendant le briefing ou la plongée, saute comme Entrée (mask() le traduit tant que X est tenue). */
+        if game != nil, event.keyCode == 7, skipsWithX() {
+            held.insert(7)
+            return
         }
         if game != nil, pg_bind_capturing(game) >= 0 {
             /* Écran Contrôles : la prochaine touche devient la nouvelle liaison (Échap annule). */
@@ -611,6 +618,10 @@ final class GameView: MTKView {
         return true
     }
     override func keyUp(with event: NSEvent) { held.remove(event.keyCode) }
+    override func resignFirstResponder() -> Bool {
+        held.removeAll()
+        return super.resignFirstResponder()
+    }
 
     func frame() {
         guard game != nil, renderer != nil, audio != nil else { return }
@@ -699,7 +710,7 @@ final class GameView: MTKView {
         pg_audio_set_crowd(game, &crowd)
         audio.pump()
         fx.beat = pg_audio_beat(game)
-        net?.tick(game: game, dt: dt)
+        net?.tick(game: game, dt: dt, keys: quitOwns ? 0 : kp)
         fpsFrames += 1
         if now - fpsT0 >= 2.0 {
             let fps = Double(fpsFrames) / (now - fpsT0)
@@ -708,7 +719,7 @@ final class GameView: MTKView {
             let cs = PongCrowdSupport.last
             let line = String(format: "fps=%.1f dt_ms=%.1f foule_g=%.3f base_g=%.3f ferveur=%.2f pop=%.2f\n", fps, Double(dt) * 1000,
                               cs.share_l, cs.base_l, cs.intensity, cs.popularity)
-            try? line.data(using: .utf8)?.write(to: URL(fileURLWithPath: "/Users/juliendufresne/Pong3D/captures/fps.txt"))
+            if let p = AppPaths.capturePath("fps.txt") { try? line.data(using: .utf8)?.write(to: URL(fileURLWithPath: p)) }
         }
         pollDebugCommands(now: now)
         renderer.draw(view: self, game: game, fx: fx)
@@ -730,7 +741,8 @@ final class GameView: MTKView {
         if !fsBusy, wantFS != isFS {
             fsBusy = true
             fsUserExit = !wantFS
-            w.toggleFullScreen(nil)
+            fsAppToggle = true
+            requestFullScreenToggle(w)
         }
         if playing {
             if !cursorHidden {
@@ -743,13 +755,41 @@ final class GameView: MTKView {
         }
     }
 
+    /// La bascule part après la fin de `draw(in:)` : jamais de changement de fenêtre au milieu d'une image.
+    private func requestFullScreenToggle(_ w: NSWindow) {
+        DispatchQueue.main.async { [weak self, weak w] in
+            guard let self, let w else { return }
+            let wantFS = self.game != nil && pg_opt_get(self.game, Int32(PG_OPT_FULLSCREEN)) != 0
+            if w.styleMask.contains(.fullScreen) == wantFS {
+                self.fsBusy = false
+                self.fsAppToggle = false
+                return
+            }
+            w.toggleFullScreen(nil)
+        }
+    }
+
+    /// Sortie / entrée demandée par l'utilisateur via macOS : l'option suit, le jeu ne force rien.
+    func fullScreenChanged(entered: Bool) {
+        let appRequested = fsAppToggle
+        fsAppToggle = false
+        fsBusy = false
+        fsUserExit = false
+        guard game != nil, !appRequested else { return }
+        let want: Int32 = entered ? 1 : 0
+        if pg_opt_get(game, Int32(PG_OPT_FULLSCREEN)) != want {
+            _ = pg_opt_set(game, Int32(PG_OPT_FULLSCREEN), want)
+            savePrefs()
+        }
+    }
+
     func writeFsCheck(tag: String) {
-        guard let w = window ?? hostWindow else { return }
+        guard let path = AppPaths.capturePath("fs-check.txt"), let w = window ?? hostWindow else { return }
         var bv = PgView()
         pg_view(game, &bv)
         let isFS = w.styleMask.contains(.fullScreen)
         let line = "\(tag) isFS=\(isFS ? 1 : 0) phase=\(bv.phase) opt=\(pg_opt_get(game, Int32(PG_OPT_FULLSCREEN)))\n"
-        let url = URL(fileURLWithPath: "/Users/juliendufresne/Pong3D/captures/fs-check.txt")
+        let url = URL(fileURLWithPath: path)
         if let data = line.data(using: .utf8) {
             if FileManager.default.fileExists(atPath: url.path),
                let old = try? Data(contentsOf: url) {
@@ -766,7 +806,8 @@ final class GameView: MTKView {
         let isFS = w.styleMask.contains(.fullScreen)
         if wantFS, !isFS, !fsBusy, !fsUserExit {
             fsBusy = true
-            w.toggleFullScreen(nil)
+            fsAppToggle = true
+            requestFullScreenToggle(w)
         }
         syncPlayPresentation()
     }
@@ -851,9 +892,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        view?.revealCursor()
+        guard let view else { return }
+        view.revealCursor()
         NSApp.presentationOptions = []
-        view?.savePrefs()
+        view.savePrefs()
+        if let game = view.game {
+            if pg_net_role(game) != Int32(PG_NET_OFF) {
+                view.net?.disconnect(game, reason: nil)
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.08))   /* laisse partir le paquet BYE */
+            }
+            view.audio?.shutdown()
+            view.game = nil
+            pg_game_destroy(game)
+        }
     }
 
     func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions) -> NSApplication.PresentationOptions {
@@ -861,16 +912,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
         return [.fullScreen, .hideDock, .hideMenuBar]
     }
     func windowWillEnterFullScreen(_ notification: Notification) { view?.fsBusy = true }
-    func windowDidEnterFullScreen(_ notification: Notification) { view?.fsBusy = false; view?.fsUserExit = false }
+    func windowDidEnterFullScreen(_ notification: Notification) { view?.fullScreenChanged(entered: true) }
     func windowWillExitFullScreen(_ notification: Notification) { view?.fsBusy = true }
     func windowDidExitFullScreen(_ notification: Notification) {
-        view?.fsBusy = false
-        /* Si l'option est encore allumée, une perte de focus ou une bannière a fait sortir : on rentre. */
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.view?.reapplyFullscreenIfNeeded() }
+        /* Sortie demandée par l'utilisateur (bouton vert, menu Fenêtre) : l'option passe à « Non », on ne ré-entre pas. */
+        view?.fullScreenChanged(entered: false)
     }
     func windowWillClose(_ notification: Notification) { view?.revealCursor() }
+    func windowDidMiniaturize(_ notification: Notification) { view?.held.removeAll() }
+    func windowDidResignKey(_ notification: Notification) { view?.held.removeAll() }
 
     func applicationDidResignActive(_ notification: Notification) {
+        view?.held.removeAll()
         view?.revealCursor()
         /* Ne pas quitter le plein écran. */
     }

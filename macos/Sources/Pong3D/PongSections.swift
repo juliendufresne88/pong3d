@@ -47,9 +47,7 @@ struct SectionContext {
     let uniforms: MTLBuffer
 
     func trs(_ x: Float, _ y: Float, _ z: Float, _ sx: Float, _ sy: Float, _ sz: Float, ry: Float = 0) -> float4x4 {
-        var m = [Float](repeating: 0, count: 16)
-        m.withUnsafeMutableBufferPointer { pg_mat4_trs($0.baseAddress, x, y, z, 0, ry, 0, sx, sy, sz) }
-        return mat4(m)
+        trsMatrix(x, y, z, 0, ry, 0, sx, sy, sz)
     }
     func inst(_ m: float4x4, _ c: SIMD3<Float>, _ a: Float, glow: Float = 0) -> GPUInstance {
         GPUInstance(model: m, color: SIMD4<Float>(c, a), extra: SIMD4<Float>(glow, 0, 0, 0))
@@ -87,6 +85,8 @@ protocol PongSection: AnyObject {
     func append(_ b: inout SectionBatches, _ c: SectionContext)
     func recolorTable(_ boxes: inout [GPUInstance], _ c: SectionContext)
     func drawSky(_ enc: MTLRenderCommandEncoder, _ c: SectionContext)
+    /// Vrai si `drawSky` recouvre tout l'écran de façon opaque : le fond plein écran du moteur est alors inutile.
+    func coversSkyOpaque(_ c: SectionContext) -> Bool
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext)
     func drawAdditive(_ enc: MTLRenderCommandEncoder, _ c: SectionContext)
     func drawUI(_ ui: inout [UIVert], _ c: SectionContext)
@@ -98,6 +98,7 @@ extension PongSection {
     func append(_ b: inout SectionBatches, _ c: SectionContext) {}
     func recolorTable(_ boxes: inout [GPUInstance], _ c: SectionContext) {}
     func drawSky(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {}
+    func coversSkyOpaque(_ c: SectionContext) -> Bool { false }
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {}
     func drawAdditive(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {}
     func drawUI(_ ui: inout [UIVert], _ c: SectionContext) {}

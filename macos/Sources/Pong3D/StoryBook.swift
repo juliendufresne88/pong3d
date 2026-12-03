@@ -18,9 +18,10 @@ enum StoryBook {
 
     private static func load() {
         if !loadedFrom.isEmpty { return }
-        var paths = [NSHomeDirectory() + "/Pong3D/contrib/alpha-1.0/A1-histoires/stories.json",
-                     NSHomeDirectory() + "/Pong3D/assets/text/stories.json"]
-        if let r = Bundle.main.resourceURL { paths.append(r.appendingPathComponent("text/stories.json").path) }
+        var paths = AppPaths.assetDirs("text").map { $0 + "/stories.json" }
+        #if DEBUG
+        paths.insert(NSHomeDirectory() + "/Pong3D/contrib/alpha-1.0/A1-histoires/stories.json", at: 0)
+        #endif
         for p in paths {
             guard let d = FileManager.default.contents(atPath: p),
                   let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }

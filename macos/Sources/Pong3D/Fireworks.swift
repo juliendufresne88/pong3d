@@ -68,8 +68,10 @@ private struct FwEvent { var t: Float; var kind: Int; var pos: SIMD3<Float>; var
 
 final class FireworksShow {
     private var pipe: MTLRenderPipelineState?
-    private var buf: MTLBuffer?
-    private var ubuf: MTLBuffer?
+    private var bufRing: RingBuffer?
+    private var buf: MTLBuffer? { bufRing?.current }
+    private var ubufRing: RingBuffer?
+    private var ubuf: MTLBuffer? { ubufRing?.current }
     private var depthRead: MTLDepthStencilState?
     private let cap = 14000
     private var parts: [FwPart] = []
@@ -103,8 +105,8 @@ final class FireworksShow {
             d.colorAttachments[0].sourceAlphaBlendFactor = .zero
             d.colorAttachments[0].destinationAlphaBlendFactor = .one
             pipe = try device.makeRenderPipelineState(descriptor: d)
-            buf = device.makeBuffer(length: cap * MemoryLayout<FwGPU>.stride, options: .storageModeShared)
-            ubuf = device.makeBuffer(length: MemoryLayout<FwU>.stride, options: .storageModeShared)
+            bufRing = RingBuffer(device: device, length: cap * MemoryLayout<FwGPU>.stride, label: "feux")
+            ubufRing = RingBuffer(device: device, length: MemoryLayout<FwU>.stride, label: "feux-u")
             let rd = MTLDepthStencilDescriptor()
             rd.depthCompareFunction = .lessEqual /* 02/12 : les gerbes respectent la profondeur (derrière le décor, jamais par-dessus) */
             rd.isDepthWriteEnabled = false
