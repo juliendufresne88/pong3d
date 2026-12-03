@@ -190,6 +190,7 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
                 pg_series_game_over(g, g->score_l > g->score_r ? PG_SIDE_LEFT : PG_SIDE_RIGHT);
         }
     }
+    pg_intro_settle_tick(g, dt_ms);
     g->keys_prev = keys;
 }
 

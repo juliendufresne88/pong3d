@@ -253,6 +253,7 @@ static void pg_voice_mix(PgVoice *vo, float inv_sr, float gain, float *l, float 
 
 int pg_audio_music_on(const PgGame *g) {
     if (!g) return 0;
+    /* Intro : silence exact du cœur. La bande-son est dans AudioDirector.swift. */
     if (g->phase == PG_PHASE_INTRO) return 0;
     if (pg_opt_get(g, PG_OPT_MUTE)) return 0;
     return pg_opt_get(g, PG_OPT_MUSIC_VOL) > 0;

@@ -178,6 +178,15 @@ void pg_scene_camera(const PgGame *g, float eye[3], float target[3], float up[3]
             intro = 1;
             zoom = pg_intro_zoom(g);
             spin = pg_intro_spin(g);
+        } else if (g->intro_settle_ms > 0 && g->intro_settle_total > 0) {
+            /* Saut d'intro : on part de la pose en cours et on se pose sur le menu. */
+            float u = 1.0f - (float)g->intro_settle_ms / (float)g->intro_settle_total;
+            float s = u * u * (3.0f - 2.0f * u);
+            if (s < 0.0f) s = 0.0f;
+            if (s > 1.0f) s = 1.0f;
+            intro = 1;
+            zoom = g->intro_settle_zoom + (1.0f - g->intro_settle_zoom) * s;
+            spin = g->intro_settle_spin * (1.0f - s);
         }
         cam = pg_opt_get(g, PG_OPT_CAMERA);
         side = pg_opt_get(g, PG_OPT_SIDE);

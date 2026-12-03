@@ -48,6 +48,7 @@ final class SpeakerAudio: @unchecked Sendable {
         let n = frames
         let ptr = buf.pointee.mAudioData.assumingMemoryBound(to: Float.self)
         _ = pg_audio_read(game, ptr, Int32(n))
+        AudioDirector.shared.mix(into: ptr, frames: n, rate: rate)
         buf.pointee.mAudioDataByteSize = UInt32(n * 8)
         AudioQueueEnqueueBuffer(queue, buf, 0, nil)
     }
@@ -697,6 +698,7 @@ final class GameView: MTKView {
          * au cœur avant la pompe, pour que le lit audio suive la même intensité. */
         var crowd = PongCrowdSupport.compute(game: game, bv: bv, host: Int(pg_arena_current(game)))
         pg_audio_set_crowd(game, &crowd)
+        AudioDirector.shared.sync(game)
         audio.pump()
         fx.beat = pg_audio_beat(game)
         net?.tick(game: game, dt: dt)

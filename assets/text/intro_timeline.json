@@ -1,0 +1,211 @@
+{
+    "studio": "Krackhead Productions",
+    "titre_final": "PONG 3D \u2014 \u00c9dition Hard as Fuck",
+    "duree_totale_sec": 114,
+    "skippable": true,
+    "skip_hint": "Une touche pour passer l'intro",
+    "skip_hint_debut_s": 4,
+    "notes": "Textes pr\u00eats pour intro.c / Swift. Ar\u00e8nes et roster ancr\u00e9s sur core/src/arenas.c et core/src/characters.c (main). Ozzy est l'arbitre au bord du filet, pas un 31e joueur. Nom de studio unique : Krackhead Productions.",
+    "plans": [
+        {
+            "id": "p01",
+            "acte": "Plan 1 \u2014 Logo",
+            "debut_s": 0,
+            "fin_s": 10,
+            "titre_ecran": "Krackhead Productions",
+            "sous_titre": "",
+            "camera_visuel": "0:00-0:02 \u00e9cran noir fixe. 0:02-0:08 : sous un faisceau de lumi\u00e8re froide, petites roches blanches type cire concass\u00e9e qui s'assemblent en bas-relief pour former le logo Krackhead Productions ; travelling bas ras des lettres, poussi\u00e8re blanche en suspension, ombres port\u00e9es sur une table \u00e0 peine devin\u00e9e. 0:08-0:10 : une balle de ping-pong rebondit sur le K puis sur le P, fait vibrer les lettres, \u00e9clats de cire, ralenti d'un quart de seconde, la balle file hors champ. Indication discr\u00e8te d\u00e8s 0:04 en bas d'\u00e9cran.",
+            "ambiance": "Silence tendu, puis cliquetis sec de pierre, souffle court, deux clacs de balle, r\u00e9sonance des lettres, un bas qui s'\u00e9veille."
+        },
+        {
+            "id": "p02",
+            "acte": "Acte I \u2014 L'\u00e9tincelle du Tournoi mondial",
+            "debut_s": 10,
+            "fin_s": 17,
+            "titre_ecran": "\u00c7a part d'un gymnase.",
+            "sous_titre": "Parquet de bois. Une table. Une balle.",
+            "camera_visuel": "On d\u00e9bouche dans le gymnase de bois du Qu\u00e9bec (ar\u00e8ne 19, kit hockey) : \u00e9rable us\u00e9, bancs rouges, \u00e9mail fatigu\u00e9. Une seule table au centre. Cam\u00e9ra \u00e0 l'\u00e9paule, basse, le long des bancs, ras de la table. Porte entrouverte vers un sous-sol, table plus petite, radio oubli\u00e9e : l'origine du sport.",
+            "ambiance": "Rebond feutr\u00e9 sur l'\u00e9rable, rumeur de vestiaire, n\u00e9on qui gr\u00e9sille."
+        },
+        {
+            "id": "p03",
+            "acte": "Acte I \u2014 L'\u00e9tincelle du Tournoi mondial",
+            "debut_s": 17,
+            "fin_s": 24,
+            "titre_ecran": "Les tables chauffent.",
+            "sous_titre": "Plus un jeu de sous-sol.",
+            "camera_visuel": "Grue vers le plan large : d'autres salles s'allument autour du gymnase (centre communautaire, ar\u00e9na de prairie, loft californien, hacienda). Les tables se multiplient, les balles partent ensemble, air qui tremble au-dessus des plateaux. La cam\u00e9ra traverse le toit : le gymnase n'est plus qu'une pi\u00e8ce parmi un chapelet de salles dans la nuit.",
+            "ambiance": "Rebonds superpos\u00e9s, salle qui se remplit, souffle plus large, stade qui s'\u00e9veille."
+        },
+        {
+            "id": "p04",
+            "acte": "Acte I \u2014 L'\u00e9tincelle du Tournoi mondial",
+            "debut_s": 24,
+            "fin_s": 30,
+            "titre_ecran": "Le Tournoi mondial.",
+            "sous_titre": "109 nations. 27 ar\u00e8nes.",
+            "camera_visuel": "Mosa\u00efque-monde stylis\u00e9e : 27 points lumineux pour les ar\u00e8nes officielles, 109 lueurs plus petites pour les nations qui regardent. Portail de brume qui relie les salles. La cam\u00e9ra plonge vers le chapelet d'ar\u00e8nes.",
+            "ambiance": "Horizon qui s'ouvre, basse tenue, foule encore lointaine, promesse d'orage."
+        },
+        {
+            "id": "p05",
+            "acte": "Acte II \u2014 Tour du monde des ar\u00e8nes",
+            "debut_s": 30,
+            "fin_s": 34,
+            "titre_ecran": "Qu\u00e9bec",
+            "sous_titre": "Gymnase de bois. Bancs rouges.",
+            "camera_visuel": "Plong\u00e9e dans l'ar\u00e8ne 19, Qu\u00e9bec. Esprit ar\u00e9na, bancs rouges, \u00e9rable us\u00e9, foule d\u00e9j\u00e0 debout (tuques, vestes de hockey). Faisceau type patinoire sur la table. Travelling rapide le long de la bande.",
+            "ambiance": "Foule chaude, bois qui claque, \u00e9cho d'ar\u00e9na."
+        },
+        {
+            "id": "p06",
+            "acte": "Acte II \u2014 Tour du monde des ar\u00e8nes",
+            "debut_s": 34,
+            "fin_s": 38,
+            "titre_ecran": "Phares et c\u00f4tes",
+            "sous_titre": "L'Atlantique veille encore.",
+            "camera_visuel": "Nouvelle-\u00c9cosse (ar\u00e8ne 24) : salle maritime de bois, filets, rustines, faisceau de phare qui rentre par les fen\u00eatres. Terre-Neuve (ar\u00e8ne 27) : planches us\u00e9es, embruns fig\u00e9s, brouillard atlantique. Travellings lat\u00e9raux, d'autres feux de c\u00f4te en sentinelles au loin.",
+            "ambiance": "Vent sal\u00e9, corne de brume lointaine, bois gonfl\u00e9, faisceau r\u00e9gulier d'un phare."
+        },
+        {
+            "id": "p07",
+            "acte": "Acte II \u2014 Tour du monde des ar\u00e8nes",
+            "debut_s": 38,
+            "fin_s": 42,
+            "titre_ecran": "Nuits d'Am\u00e9rique",
+            "sous_titre": "Toits, briques, n\u00e9ons.",
+            "camera_visuel": "Montage nuit, coupes franches. New York (ar\u00e8ne 1) : toit de Manhattan, lumi\u00e8res clignotantes, b\u00e9ton us\u00e9, vibration du m\u00e9tro. Illinois (ar\u00e8ne 6) : entrep\u00f4t de briques du South Side, rails au sol. Californie (ar\u00e8ne 3) : loft de Venice Beach, n\u00e9ons fatigu\u00e9s, brume. Floride (ar\u00e8ne 5) : hall art d\u00e9co de Miami, eau aux chevilles, palmiers. Cam\u00e9ra urbaine, un peu trop proche de la foule.",
+            "ambiance": "Ville la nuit, m\u00e9tro sous les pieds, n\u00e9on, foule serr\u00e9e."
+        },
+        {
+            "id": "p08",
+            "acte": "Acte II \u2014 Tour du monde des ar\u00e8nes",
+            "debut_s": 42,
+            "fin_s": 46,
+            "titre_ecran": "Mexique",
+            "sous_titre": "De la pierre maya au b\u00e9ton de la CDMX.",
+            "camera_visuel": "Yucat\u00e1n (ar\u00e8ne 9) : fronton de calcaire maya, glyphes. Jalisco (ar\u00e8ne 10) : cour d'hacienda, tuiles, palmiers. Mexico (ar\u00e8ne 11) : complexe brutaliste de la CDMX, b\u00e9ton, graffitis, n\u00e9ons, altitude. Nuevo Le\u00f3n (ar\u00e8ne 12) : halle d'acier de Monterrey. Oaxaca (ar\u00e8ne 13) : salle coloniale rose et or, fig\u00e9e en f\u00eate. Cam\u00e9ra plus ample, plus fi\u00e8re.",
+            "ambiance": "F\u00eate qui porte, cuivres lointains, chaleur de pierre, ville haute."
+        },
+        {
+            "id": "p09",
+            "acte": "Acte II \u2014 Tour du monde des ar\u00e8nes",
+            "debut_s": 46,
+            "fin_s": 50,
+            "titre_ecran": "Russie",
+            "sous_titre": "Du givre aux lustres de la N\u00e9va.",
+            "camera_visuel": "Sib\u00e9rie (ar\u00e8ne 14) : palais des sports sovi\u00e9tique, givre aux vitres. Moscou (ar\u00e8ne 15) : palais olympique, marbre us\u00e9, or terni, gradins rouges. Saint-P\u00e9tersbourg (ar\u00e8ne 16) : club imp\u00e9rial de la N\u00e9va, lustres allum\u00e9s. Tatarstan (ar\u00e8ne 17) : ar\u00e9na de Kazan, public d\u00e9j\u00e0 l\u00e0. Oural (ar\u00e8ne 18) : club d'usine, t\u00f4les, lampes jaunes. Cam\u00e9ra d'abord solennelle, puis plus brute sur l'usine.",
+            "ambiance": "Hall immense, silence de givre, puis rumeur d'usine et d'ar\u00e9na."
+        },
+        {
+            "id": "p10",
+            "acte": "Acte II \u2014 Tour du monde des ar\u00e8nes",
+            "debut_s": 50,
+            "fin_s": 54,
+            "titre_ecran": "Routes du Sud et des cimes",
+            "sous_titre": "Adobe, orage, air mince, lierre.",
+            "camera_visuel": "Arizona (ar\u00e8ne 2) : gymnase d'adobe, poussi\u00e8re, soleil conserv\u00e9. Texas (ar\u00e8ne 4) : honky-tonk, bois verni, ciel d'orage rouge. Colorado (ar\u00e8ne 8) : centre de montagne, air rar\u00e9fi\u00e9, bois brut. Massachusetts (ar\u00e8ne 7) : gymnase de lierre et de parquet noble. Quatre battements, lumi\u00e8res tr\u00e8s distinctes.",
+            "ambiance": "Poussi\u00e8re, enseigne qui grince, vent de montagne, parquet ancien."
+        },
+        {
+            "id": "p11",
+            "acte": "Acte II \u2014 Tour du monde des ar\u00e8nes",
+            "debut_s": 54,
+            "fin_s": 58,
+            "titre_ecran": "D'un oc\u00e9an \u00e0 l'autre",
+            "sous_titre": "Neuf salles canadiennes. Une m\u00eame table.",
+            "camera_visuel": "Colombie-Britannique (ar\u00e8ne 20) : pavillon de c\u00e8dre, pluie sur les vitres. Ontario (ar\u00e8ne 21) : centre communautaire, linol\u00e9um, casiers. Alberta (ar\u00e8ne 22) : gymnase de prairie, traces de glace. Manitoba (ar\u00e8ne 23) : halle de village, chaises pliantes. Nouveau-Brunswick (ar\u00e8ne 25) : centre bilingue, drapeaux jumel\u00e9s. Saskatchewan (ar\u00e8ne 26) : gymnase c\u00e9r\u00e9alier, silo dans la baie. La cam\u00e9ra relie les salles comme un train de nuit, puis se cale sur une table unique.",
+            "ambiance": "Pluie de l'Ouest, fluorescent, froid de prairie, foule qui se l\u00e8ve."
+        },
+        {
+            "id": "p12",
+            "acte": "Acte III \u2014 Les personnages cultes",
+            "debut_s": 58,
+            "fin_s": 64,
+            "titre_ecran": "Wyatt Calloway",
+            "sous_titre": "Le premier de la liste. L'Ouest dans le sang.",
+            "camera_visuel": "Plan h\u00e9ro\u00efque, contre-plong\u00e9e douce. Wyatt Calloway (joueur 0, Ouest des \u00c9tats-Unis) : fedora, cardigan et foulard, cheveux longs, raquette violette, marche raide, m\u00e2choire serr\u00e9e. Il d\u00e9voile son revers signature, le turnaround backhand. Fond ambre et cyan. La cam\u00e9ra se cale sur l'\u0153il.",
+            "ambiance": "Pas mesur\u00e9s, souffle de western moderne, tension calme."
+        },
+        {
+            "id": "p13",
+            "acte": "Acte III \u2014 Les personnages cultes",
+            "debut_s": 64,
+            "fin_s": 70,
+            "titre_ecran": "Le Qu\u00e9bec entre dans la place.",
+            "sous_titre": "Lavoie, Bouchard, Desrosiers, Fortin.",
+            "camera_visuel": "Retour au gymnase de bois. \u00c9tienne Lavoie (casquette, cheveux longs, veston, lob), M\u00e9lodie Bouchard (bandeau, long manteau, sourire en coin), Ga\u00eblle Desrosiers (tuque, veston et bretelles), Thibault Fortin (chignon, double boutonnage, service d\u00e9j\u00e0 en l'air). Arc de cam\u00e9ra autour des quatre, drapeaux du Qu\u00e9bec et bancs rouges en fond.",
+            "ambiance": "Foule d'ar\u00e9na qui reconna\u00eet les siens, clameur chaleureuse, bois qui vibre."
+        },
+        {
+            "id": "p14",
+            "acte": "Acte III \u2014 Les personnages cultes",
+            "debut_s": 70,
+            "fin_s": 76,
+            "titre_ecran": "Trente l\u00e9gendes. Une table.",
+            "sous_titre": "Des \u00c9tats-Unis au Mexique, de la Russie au Canada.",
+            "camera_visuel": "Galerie vive du roster de characters.c : Sierra Maddox (smash), Itzel Montoya et Rodrigo Valdivia, Ximena Carrillo, Yelena Voronova et Dmitri Kovalev, Anatoly Sokolov, Mirra Zhdanova, Hartley Pemberton, Aisling Bannerman, Lachlan Whitcombe, Priya Sandhu-Whitlock, Tamsin Redfern, Marguerite Strand, plus \u00e9clairs de Jolene, Tanner, Prescott, Lorraine, Winston, Dominic, Emiliano, Citlali, Tatyana, Brynn, Callum. Carrousel des 27 salles en fond. La cam\u00e9ra finit sur la table vue du filet, place vide de l'arbitre.",
+            "ambiance": "Montage serr\u00e9, percussions, cris de gradins qui changent de langue \u00e0 chaque coupe."
+        },
+        {
+            "id": "p15",
+            "acte": "Acte III \u2014 Les personnages cultes",
+            "debut_s": 76,
+            "fin_s": 84,
+            "titre_ecran": "Ozzy",
+            "sous_titre": "L'arbitre. Le dernier mot. Le show.",
+            "camera_visuel": "Blackout d'un battement, contre-jour de sc\u00e8ne. Ozzy entre au bout de la table \u2014 pas un 31e joueur, l'arbitre au bord du filet. D\u00e9marche de showman, \u00e9nergie rock et m\u00e9tal, silhouette culte, veste sombre, projecteurs au sol. Il s'arr\u00eate au filet, fait sauter une balle, regarde les deux camps, penche la t\u00eate, s'appr\u00eate \u00e0 mettre le jeu en marche \u00e0 sa mani\u00e8re. Plan serr\u00e9 sur l'\u0153il, puis sur la balle. Entr\u00e9e propre, \u00e9nergie de sc\u00e8ne seulement.",
+            "ambiance": "Entr\u00e9e \u00e9lectrique, riff de sc\u00e8ne tenu, foule qui hurle le nom, puis silence de respect juste avant le service."
+        },
+        {
+            "id": "p16",
+            "acte": "Acte IV \u2014 La mont\u00e9e de tension",
+            "debut_s": 84,
+            "fin_s": 90,
+            "titre_ecran": "\u00c7a s'emballe.",
+            "sous_titre": "Plus personne ne respire trop fort.",
+            "camera_visuel": "Long \u00e9change d'abord dans\u00e9 (Wyatt contre \u00c9tienne ou Yelena), cam\u00e9ra qui bascule d'un bout \u00e0 l'autre, de plus en plus courte. Ralenti d'une fraction, puis acc\u00e9l\u00e9ration. Sueurs, m\u00e2choires, semelles. Surimpression l\u00e9g\u00e8re des 27 salles, comme si le monde jouait le m\u00eame point.",
+            "ambiance": "Rebonds qui se rapprochent, souffle des joueurs, foule qui retient le cri."
+        },
+        {
+            "id": "p17",
+            "acte": "Acte IV \u2014 La mont\u00e9e de tension",
+            "debut_s": 90,
+            "fin_s": 96,
+            "titre_ecran": "Les cris du c\u0153ur.",
+            "sous_titre": "La foule n'est plus dans les si\u00e8ges.",
+            "camera_visuel": "Coupes visages et gradins : Sierra apr\u00e8s un smash, M\u00e9lodie et son cri du c\u0153ur, Itzel qui rit trop fort, Anatoly de glace, Marguerite et son cri de bataille. Foule debout, tuques, vestes, costumes, drapeaux des 109 nations. Ozzy suit la balle sans cligner.",
+            "ambiance": "Clameur de stade, voix nues, bois et m\u00e9tal qui r\u00e9pondent, tension qui ne redescend pas."
+        },
+        {
+            "id": "p18",
+            "acte": "Acte IV \u2014 La mont\u00e9e de tension",
+            "debut_s": 96,
+            "fin_s": 102,
+            "titre_ecran": "Plus que le point.",
+            "sous_titre": "La balle laisse des feux. Le c\u0153ur suit.",
+            "camera_visuel": "La balle laisse des tra\u00een\u00e9es cyan, magenta, or selon les raquettes. Ralentis d'impact, \u00e9tincelles sur le bois. Cam\u00e9ra coll\u00e9e \u00e0 la sph\u00e8re, puis poing, regard, pulsation l\u00e9g\u00e8re de plus en plus serr\u00e9e sur l'image. Balle de match sentie, sans score affich\u00e9. Dernier smash, le cadre tremble, d\u00e9part en blanc chaud.",
+            "ambiance": "Battements de plus en plus proches, tra\u00een\u00e9es aigu\u00ebs, impact final qui ouvre l'acte suivant."
+        },
+        {
+            "id": "p19",
+            "acte": "Acte V \u2014 L'esprit Hard as Fuck et le titre final",
+            "debut_s": 102,
+            "fin_s": 108,
+            "titre_ecran": "PONG 3D",
+            "sous_titre": "\u00c9dition Hard as Fuck",
+            "camera_visuel": "Les 27 ar\u00e8nes, les 30 joueurs et Ozzy au filet sont aspir\u00e9s vers un m\u00eame axe. Contrapong\u00e9e violente. Le titre s'assemble, plus gros et plus dur, pendant qu'une pluie d'\u00e9clats de roche blanche (m\u00eame mati\u00e8re que le logo du studio) traverse le cadre. Table incandescente en fond. Courte orbitation, arr\u00eat net au centre.",
+            "ambiance": "Impact, souffle, tenuta large, comme une porte qui s'ouvre \u00e0 fond."
+        },
+        {
+            "id": "p20",
+            "acte": "Acte V \u2014 L'esprit Hard as Fuck et le titre final",
+            "debut_s": 108,
+            "fin_s": 114,
+            "titre_ecran": "PONG 3D \u2014 \u00c9dition Hard as Fuck",
+            "sous_titre": "Krackhead Productions",
+            "camera_visuel": "Sous le titre, le logo Krackhead Productions se replace, plus petit, en roches blanches, stable. Un tout dernier rebond de balle, tout bas. La cam\u00e9ra se pose sur le cadre du menu principal (zoom calme, plus de spin) pour un fondu direct sans saut d'image, comme pr\u00e9vu dans intro.c. L'indication de skip dispara\u00eet avec l'intro.",
+            "ambiance": "R\u00e9sonance qui retombe, last hit de balle, silence juste assez long pour laisser la place au menu."
+        }
+    ]
+}

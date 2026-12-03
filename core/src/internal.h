@@ -61,6 +61,11 @@ struct PgGame {
     int intro_line;
     int intro_ms;
     int intro_done;
+    /* Après un saut : la caméra rejoint le menu sans à-coup. */
+    int intro_settle_ms;
+    int intro_settle_total;
+    float intro_settle_zoom;
+    float intro_settle_spin;
 
     uint32_t keys_prev;
 
@@ -151,5 +156,7 @@ void pg_rally_point(PgGame *g);
 void pg_menu_to_main(PgGame *g);
 /* 0 au premier instant de l'intro, 1 à la fin (et hors intro). */
 float pg_intro_progress(const PgGame *g);
+#define PG_INTRO_SETTLE_MS 420
+void pg_intro_settle_tick(PgGame *g, int dt_ms);
 
 #endif
