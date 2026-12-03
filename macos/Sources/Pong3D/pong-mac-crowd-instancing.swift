@@ -77,7 +77,8 @@ enum CrowdByCountry {
                         n += 1
                     }
                     if parts >= 6 {
-                        raw[n] = block(x, y + 0.22 + hop, z + side * 0.03, SIMD3(0.09, 0.018, 0.012), yaw, nation.trim, 0.15 + local * 0.7)
+                        let scarf = krackheadScarfColor(nation.code)
+                        raw[n] = block(x, y + 0.22 + hop, z + side * 0.03, SIMD3(0.09, 0.018, 0.012), yaw, scarf, 0.15 + local * 0.7)
                         n += 1
                         let flag = (c & 3) == 0
                         if flag && n < cap {
