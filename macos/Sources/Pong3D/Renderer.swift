@@ -440,6 +440,7 @@ struct FeedbackFX {
     var beat: Float = 0
     var dt: Float = 0
     var matchHeld: Float = 0
+    var rallyHits: Int = 0
 }
 
 private struct Particle {
@@ -1940,6 +1941,7 @@ final class MetalRenderer {
             }
             if bv.phase == PG_PHASE_PLAY {
                 textR(&ui, W - 26 * u, H - 50 * u, 20 * u, "\(pgActionKeys(game, 9)) : menu   ·   \(pgActionKeys(game, 8)) : pause", dimText)
+                text(&ui, 30 * u, H - 132 * u, 28 * u, krackheadRallyHud(fx.rallyHits), white)
             }
 
             if bv.phase == PG_PHASE_PAUSE {

@@ -108,6 +108,7 @@ final class GameView: MTKView {
     var lastSave = CACurrentMediaTime()
     var fx = FeedbackFX()
     var matchHeld: Float = 0
+    var rallyHits = 0
     /* Souris / trackpad */
     var mousePix = SIMD2<Float>(-1, -1)
     var mouseMovedAt: Double = 0
@@ -735,12 +736,14 @@ final class GameView: MTKView {
             let a = Int(pg_event_a(game))
             if type == PG_EVT_HIT {
                 if a == PG_SIDE_LEFT {
+                    rallyHits = krackheadRallyHit(rallyHits)
                     fx.padL = 1; fx.ball = 1
                     renderer.impact(at: ballPos, color: cL, power: 1.05)
                     renderer.noteStringHit(side: 0, ball: ballPos,
                                            paddle: SIMD3<Float>(bv.paddle_l.0, bv.paddle_l.1, bv.paddle_l.2),
                                            ownPositiveZ: false)
                 } else if a == PG_SIDE_RIGHT {
+                    rallyHits = krackheadRallyHit(rallyHits)
                     fx.padR = 1; fx.ball = 1
                     renderer.impact(at: ballPos, color: cR, power: 1.05)
                     renderer.noteStringHit(side: 1, ball: ballPos,
@@ -754,6 +757,7 @@ final class GameView: MTKView {
                     }
                 }
             } else if type == PG_EVT_SCORE {
+                rallyHits = 0
                 fx.flash = 1
                 if wasMatch { matchHeld = 1 }
                 let c = a == PG_SIDE_LEFT ? cL : cR
@@ -761,6 +765,7 @@ final class GameView: MTKView {
                 let z = a == PG_SIDE_LEFT ? bv.court_len * 0.5 : -bv.court_len * 0.5
                 renderer.impact(at: SIMD3<Float>(ballPos.x, max(ballPos.y, 1), z), color: c, power: 2.1)
             } else if type == PG_EVT_GAMEOVER {
+                rallyHits = 0
                 fx.flash = 1.6
                 fx.color = SIMD3<Float>(1.0, 0.85, 0.3)
                 for k in 0..<5 {
@@ -774,6 +779,7 @@ final class GameView: MTKView {
             matchHeld = krackheadMatchPulse(held: matchHeld, dt: dt)
         }
         fx.matchHeld = matchHeld
+        fx.rallyHits = rallyHits
         fx.padL = max(0, fx.padL - dt * 5)
         fx.padR = max(0, fx.padR - dt * 5)
         fx.ball = max(0, fx.ball - dt * 6)
