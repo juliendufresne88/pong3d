@@ -160,6 +160,11 @@ typedef struct PgView {
     const char *name_l;     /* "Vous", "Ordinateur", "Joueur 1"... */
     const char *name_r;
     int serve_ms;           /* > 0 : balle au centre, service dans serve_ms ms */
+    int intro_act;          /* acte courant de l'intro (0..PG_INTRO_ACT_COUNT-1) */
+    float intro_progress;   /* progression globale 0..1 */
+    float intro_act_progress; /* progression dans l'acte courant 0..1 */
+    int intro_skip_armed;   /* 1 si la confirmation de saut est armée */
+    const char *intro_subtitle; /* sous-titre narratif courant */
 } PgView;
 
 typedef struct PgVert {
@@ -211,15 +216,34 @@ void pg_ball_get(const PgGame *g, float pos[3], float vel[3], float *radius);
 void pg_ball_set(PgGame *g, const float pos[3], const float vel[3]);
 
 /* --- Intro (Madame Proprette Kosinski) --- */
+enum {
+    PG_INTRO_ACT_STUDIO = 0, /* Krackhead Productions — cire blanche concassée */
+    PG_INTRO_ACT_CITY,       /* An 2682 — La Cité cybernétique */
+    PG_INTRO_ACT_ARENAS,     /* Les 27 salles — Le grand service */
+    PG_INTRO_ACT_LEAGUE,     /* La Ligue — 30 prodiges & Ozzy */
+    PG_INTRO_ACT_WORLDS,     /* Cinq mondes en résonance */
+    PG_INTRO_ACT_TITLE,      /* Pong 3D — ouverture sur le menu */
+    PG_INTRO_ACT_COUNT
+};
 void pg_intro_start(PgGame *g);
 void pg_intro_tick(PgGame *g, int dt_ms);
 int pg_intro_done(const PgGame *g);
-/* Saute l'intro (n'importe quelle touche). Renvoie 1 si l'intro était en cours, sinon 0. */
+/* Saute l'intro (appel explicite). Renvoie 1 si l'intro était en cours, sinon 0. */
 int pg_intro_skip(PgGame *g);
 int pg_intro_line(const PgGame *g);
+int pg_intro_act(const PgGame *g);
+int pg_intro_act_count(void);
+float pg_intro_progress(const PgGame *g);
+float pg_intro_act_progress(const PgGame *g);
+int pg_intro_duration_ms(void);
+int pg_intro_elapsed_ms(const PgGame *g);
 float pg_intro_zoom(const PgGame *g);
 float pg_intro_spin(const PgGame *g);
 const char *pg_intro_text(const PgGame *g);
+const char *pg_intro_act_title(int act);
+const char *pg_intro_subtitle(const PgGame *g);
+int pg_intro_can_skip(const PgGame *g);
+int pg_intro_skip_armed(const PgGame *g);
 const char *pg_intro_title(void);
 const char *pg_intro_company(void);
 

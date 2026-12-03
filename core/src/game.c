@@ -56,6 +56,7 @@ PgGame *pg_game_create(uint32_t seed) {
     pg_ball_init(g);
     pg_physics_init(g);
     g->mus_world = -1;
+    g->intro_cue_act = -1;
     /* Intro au lancement, même mécanisme de phases que Bloc-Fugeur 3D. */
     pg_intro_start(g);
     return g;
@@ -149,9 +150,9 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
     if (dt_ms < 0) dt_ms = 0;
     if (dt_ms > 5000) dt_ms = 5000;
     uint32_t edges = keys & ~g->keys_prev;
-    if (g->phase == PG_PHASE_INTRO && edges != 0) {
-        /* N'importe quelle touche saute l'intro (et ne fait rien d'autre). */
-        (void)pg_intro_skip(g);
+    if (g->phase == PG_PHASE_INTRO) {
+        /* Délai de grâce puis double-appui confirmé pour passer l'intro. */
+        (void)pg_intro_handle_key(g, edges);
     } else {
         (void)pg_menu_handle(g, edges);
     }
@@ -231,6 +232,7 @@ void pg_view(const PgGame *g, PgView *out) {
     if (!out) return;
     memset(out, 0, sizeof(*out));
     out->intro_text = "";
+    out->intro_subtitle = "";
     out->speech_text = "";
     out->result_text = "";
     out->name_l = "";
@@ -277,6 +279,11 @@ void pg_view(const PgGame *g, PgView *out) {
     out->name_l = pg_side_name(g, PG_SIDE_LEFT);
     out->name_r = pg_side_name(g, PG_SIDE_RIGHT);
     out->serve_ms = g->serve_ms;
+    out->intro_act = pg_intro_act(g);
+    out->intro_progress = pg_intro_progress(g);
+    out->intro_act_progress = pg_intro_act_progress(g);
+    out->intro_skip_armed = pg_intro_skip_armed(g);
+    out->intro_subtitle = pg_intro_subtitle(g);
     if (g->phase == PG_PHASE_OVER) {
         out->winner = (g->score_l > g->score_r) ? PG_SIDE_LEFT : PG_SIDE_RIGHT;
         out->result_text = pg_result_text(g, out->winner);

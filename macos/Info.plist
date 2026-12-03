@@ -7,7 +7,7 @@
     <key>CFBundleExecutable</key>
     <string>Pong-3D</string>
     <key>CFBundleIdentifier</key>
-    <string>ca.crackheads.pong3d</string>
+    <string>ca.krackhead.pong3d</string>
     <key>CFBundleName</key>
     <string>Pong 3D</string>
     <key>CFBundleDisplayName</key>
