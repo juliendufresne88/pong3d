@@ -816,10 +816,8 @@ final class MetalRenderer {
         self.uniforms = uniforms
         self.uiVerts = uiVerts
         self.atlas = atlas
-        self.rackets = RacketKit(device: device, queue: queue)
-        if let r = self.rackets {
-            fputs(String(format: "Raquettes 3D : textures procédurales prêtes en %.0f ms\n", r.texMs), stderr)
-        }
+        /* RacketKit (9 textures 1024² + mipmaps bloquants) n'est jamais dessiné : on ne l'instancie pas
+         * tant que `rackets?.draw` n'est pas branché, ce qui libère la VRAM et le démarrage (P0-10 / P1-7). */
         fireworks.setup(device: device)
         planet.setup(device: device)
         TextureLibrary.configure(device: device)

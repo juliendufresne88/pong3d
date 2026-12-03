@@ -2545,7 +2545,7 @@ static void test_v2_aim(void) {
     }
     CHECK(d < 0.30f);
     /* Options présentes. */
-    CHECK(pg_opt_default(PG_OPT_FULLSCREEN) == 1 && pg_opt_default(PG_OPT_AIM) == 1);
+    CHECK(pg_opt_default(PG_OPT_FULLSCREEN) == 0 && pg_opt_default(PG_OPT_AIM) == 1);
     CHECK(pg_opt_text(PG_OPT_AIM, 1)[0] != 0 && pg_opt_text(PG_OPT_FULLSCREEN, 1)[0] != 0);
     pg_game_destroy(g);
 }

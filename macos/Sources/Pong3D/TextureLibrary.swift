@@ -56,15 +56,10 @@ enum TextureLibrary {
         if device != nil { return }
         device = dev
         loader = MTKTextureLoader(device: dev)
-        var roots: [String] = []
-        if let r = Bundle.main.resourceURL { roots.append(r.appendingPathComponent("textures-cc0").path) }
-        roots.append(NSHomeDirectory() + "/Pong3D/assets/textures-cc0")
-        let cwd = FileManager.default.currentDirectoryPath
-        roots.append(cwd + "/assets/textures-cc0")
-        roots.append(cwd + "/../assets/textures-cc0")
+        let roots = AppPaths.assetDirs("textures-cc0")
         root = roots.first { FileManager.default.fileExists(atPath: $0 + "/index.json") } ?? roots.last!
         let sibling = URL(fileURLWithPath: root).deletingLastPathComponent().appendingPathComponent("hdri-cc0").path
-        let hdriCandidates = [sibling, NSHomeDirectory() + "/Pong3D/assets/hdri-cc0", cwd + "/assets/hdri-cc0"]
+        let hdriCandidates = [sibling] + AppPaths.assetDirs("hdri-cc0")
         hdriRoot = hdriCandidates.first { FileManager.default.fileExists(atPath: $0 + "/index.json") } ?? sibling
         let sd = MTLSamplerDescriptor()
         sd.minFilter = .linear; sd.magFilter = .linear; sd.mipFilter = .linear
@@ -170,12 +165,14 @@ enum TextureLibrary {
         if let s = try? String(contentsOfFile: root + "/aliases.txt", encoding: .utf8) {
             ingestAliases(s)
         }
+        #if DEBUG
         let base = NSHomeDirectory() + "/Pong3D/contrib/"
         for p in ["alpha-1.0/A3-arenes-tables-x2/textures-wishlist.txt", "sections-20261130/06-phare/textures-wishlist.txt",
                   "alpha-1.0/06-phare/textures-wishlist.txt", "alpha-1.0/A2-ville-aretes/textures-wishlist.txt", "alpha-1.0/A1-histoires/textures-wishlist.txt"] {
             guard let s = try? String(contentsOfFile: base + p, encoding: .utf8) else { continue }
             ingestAliases(s)
         }
+        #endif
     }
 
     private static func ingestAliases(_ s: String) {

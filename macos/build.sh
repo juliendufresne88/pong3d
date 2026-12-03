@@ -16,6 +16,15 @@ cp .build/release/Pong3D "$APP/Contents/MacOS/Pong-3D"
 cp macos/Info.plist "$APP/Contents/Info.plist"
 # Polices OFL (Audiowide, Exo 2) et leurs licences.
 cp assets/fonts/*.ttf assets/fonts/OFL-*.txt "$APP/Contents/Resources/fonts/"
+# Ressources chargées au runtime (Bundle.main.resourceURL) : matériaux CC0, HDRI, planète, histoires.
+for d in textures-cc0 hdri-cc0 planete text; do
+    if [ -d "assets/$d" ]; then
+        rm -rf "$APP/Contents/Resources/$d"
+        cp -R "assets/$d" "$APP/Contents/Resources/$d"
+    else
+        echo "Avertissement : assets/$d introuvable, le jeu utilisera ses replis procéduraux." >&2
+    fi
+done
 chmod +x "$APP/Contents/MacOS/Pong-3D"
 echo "Application prête : $APP"
 echo "Lancement : open \"$APP\""

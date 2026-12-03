@@ -412,11 +412,11 @@ final class SectionCielEspace: PongSection {
             roots.append(r.appendingPathComponent("A5-ciel-espace"))
             roots.append(r.appendingPathComponent("planete"))
         }
-        let home = NSHomeDirectory()
-        roots.append(URL(fileURLWithPath: home + "/Pong3D/contrib/alpha-1.0/A5-ciel-espace-x2/textures"))
-        let cwd = fm.currentDirectoryPath
-        roots.append(URL(fileURLWithPath: cwd + "/contrib/alpha-1.0/A5-ciel-espace-x2/textures"))
-        roots.append(URL(fileURLWithPath: home + "/Pong3D/assets/planete"))
+        for d in AppPaths.assetDirs("planete") { roots.append(URL(fileURLWithPath: d)) }
+        #if DEBUG
+        roots.append(URL(fileURLWithPath: NSHomeDirectory() + "/Pong3D/contrib/alpha-1.0/A5-ciel-espace-x2/textures"))
+        roots.append(URL(fileURLWithPath: fm.currentDirectoryPath + "/contrib/alpha-1.0/A5-ciel-espace-x2/textures"))
+        #endif
 
         func first(_ names: [String]) -> MTLTexture? {
             for root in roots {
