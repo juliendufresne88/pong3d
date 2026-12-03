@@ -1,27 +1,41 @@
-/* Intégration / cœur : Master-Bait — anneau audio, blips et musique procédurale (v2).
+/* Intégration / cœur : Master-Bait — anneau audio, quatre bus, musique procédurale.
  *
  * Aucun fichier audio, aucun échantillon : tout est synthétisé ici.
+ * L'intro « Krackhead Productions » est côté client (AudioDirector.swift) :
+ * le cœur reste un silence exact pendant PG_PHASE_INTRO.
  *
- * Effets (voix « voice ») déclenchés par les évènements du jeu :
- *   PG_EVT_HIT a = 0/1 : raquette (carré, panoramique selon le côté)
- *   PG_EVT_HIT a = 2   : mur / sol / plafond (triangle grave, court)
+ * Quatre bus, sommés dans l'anneau stéréo :
+ *   1. SFX — impacts de jeu. Raquette = cire concassée (choc sourd + bruit
+ *      étouffé). Mur / sol / plafond = verre (bruit brillant + tintement).
+ *      Les impacts HIT plafonnent vers 0,45.
+ *   2. Musique — deux platines (deck A / B), crossfade equal-power au
+ *      changement de monde. Bus plafonné vers 0,25. Lissage de gain seulement
+ *      ici : la sourdine retombe à zéro exact, sans traîne.
+ *   3. Foule — lit continu (CrowdBed) + réaction courte (CrowdReact).
+ *      Spatialisé par pays : le camp local (même code pays que la salle) est
+ *      à ×1,35. Le lit est plafonné à 0,16 (-16 dBFS).
+ *   4. Voix — cris des 30 personnages (côté du frappeur) et répliques
+ *      synthétiques de l'arbitre Ozzy (personnage du jeu, pas une voix réelle).
+ *
+ * A1 : en pause le séquenceur et l'horloge sont gelés ensemble. À la reprise
+ * on recale la prochaine double-croche, sans rejouer le temps manqué.
+ * A10 : pg_audio_capture lit rally / vitesse / balle de jeu / balle de match /
+ * remontée avant que pg_rally_point remette le rallye à zéro.
+ * A13 : le tempo passe par pg_audio_bpm.
+ *
+ * Effets historiques (voix « voice ») :
+ *   PG_EVT_HIT a = 0/1 : raquette, panoramique selon le côté
+ *   PG_EVT_HIT a = 2   : mur / sol / plafond
  *   PG_EVT_SCORE       : glissando montant (triangle)
  *   PG_EVT_GAMEOVER    : chute grave (dent de scie + carré)
  *
- * Musique (voix « mvoice ») : séquenceur à doubles-croches, un thème original
- * par monde (tempo, gamme, suite d'accords, rythmes de batterie, timbres).
- * Les mélodies sont générées par un hachage déterministe (monde, mesure, pas) :
- * aucune œuvre existante n'est reprise. Batterie : grosse caisse = sinus en
- * glissando, caisse claire / charleston = bruit filtré.
- * Musique coupée pendant l'intro, plus douce en pause ; volumes musique et
- * effets (0..10) et sourdine viennent des options.
- * Sons d'interface (pg_audio_ui) : clics de menu, compte à rebours de service,
- * feuilletage du briefing. Ils passent par les voix d'effet (donc SFX_VOL
- * et la sourdine) et n'entrent pas dans la file visuelle.
- * Lit de foule : bruit filtré, hors banque de voix, plafonné, lissé.
+ * Musique coupée pendant l'intro, plus douce en pause ; volumes et sourdine
+ * viennent des options. Sons d'interface : voix d'effet (SFX_VOL, sourdine).
  * Sans voix active (intro, aucun évènement), le rendu est du silence exact.
- * pg_audio_trigger et pg_audio_render tournent sur le même fil ; seule
- * pg_audio_read peut tourner sur le fil audio. */
+ * pg_audio_trigger et pg_audio_render : même fil. Seule pg_audio_read peut
+ * tourner sur le fil audio.
+ * Latence de lecture : le client macOS tient des tampons de 512 trames et
+ * un anneau d'environ rate/20 (< 60 ms). Le cœur ne choisit pas ce tampon. */
 #include "internal.h"
 
 #include <math.h>
@@ -29,6 +43,8 @@
 
 enum { PG_WAVE_SINE = 0, PG_WAVE_SQUARE, PG_WAVE_TRI, PG_WAVE_SAW, PG_WAVE_NOISE, PG_WAVE_HNOISE, PG_WAVE_PULSE };
 enum { PG_ENV_PERC = 0, PG_ENV_PAD = 1, PG_ENV_PLUCK = 2 };
+#define PG_DECK_N (PG_MVOICES / 2)
+#define PG_CROWD_CAP 0.16f /* -16 dBFS : test_audio_crowd exige un pic <= 0,20 */
 
 /* ---------------------------------------------------------------- thèmes */
 
@@ -120,28 +136,137 @@ static void pg_voice_start(PgGame *g, int wave, float f0, float f1, float dur, f
     pg_voice_set(pg_pick(g->voice, PG_VOICES), wave, PG_ENV_PERC, f0, f1, dur, gain, pan, 0.002f);
 }
 
-static void pg_mus(PgGame *g, int wave, int env, float f0, float f1, float dur, float gain, float pan, float attack) {
-    pg_voice_set(pg_pick(g->mvoice, PG_MVOICES), wave, env, f0, f1, dur, gain, pan, attack);
+static void pg_mus_bank(PgVoice *bank, int wave, int env, float f0, float f1, float dur, float gain, float pan, float attack) {
+    pg_voice_set(pg_pick(bank, PG_DECK_N), wave, env, f0, f1, dur, gain, pan, attack);
+}
+
+static void pg_crowd_locals(const PgGame *g, int *local_l, int *local_r) {
+    const char *host, *sl, *sr;
+    int cl, cr, n, al, ar;
+    *local_l = 0;
+    *local_r = 0;
+    if (!g) return;
+    host = pg_arena_country_code(pg_arena_current(g));
+    cl = pg_char_id(g, PG_SIDE_LEFT);
+    cr = pg_char_id(g, PG_SIDE_RIGHT);
+    n = pg_char_count();
+    al = (cl >= 0 && cl < n) ? pg_arena_for_char(cl) : -1;
+    ar = (cr >= 0 && cr < n) ? pg_arena_for_char(cr) : -1;
+    sl = pg_arena_country_code(al);
+    sr = pg_arena_country_code(ar);
+    if (!host || !host[0]) return;
+    if (sl && sl[0] && strcmp(host, sl) == 0) *local_l = 1;
+    if (sr && sr[0] && strcmp(host, sr) == 0) *local_r = 1;
+}
+
+void pg_audio_capture(PgGame *g, int type, int a, int b) {
+    int prev_l, prev_r, need, win_l, win_r;
+    float sp;
+    if (!g) return;
+    prev_l = g->score_l;
+    prev_r = g->score_r;
+    /* Le score du point est déjà compté : on décrit l'échange qui vient de se jouer. */
+    if ((type == PG_EVT_SCORE || type == PG_EVT_GAMEOVER) && b > 0) {
+        if (a == PG_SIDE_LEFT) prev_l = b - 1;
+        else if (a == PG_SIDE_RIGHT) prev_r = b - 1;
+    }
+    sp = sqrtf(g->ball_vel[0] * g->ball_vel[0] + g->ball_vel[1] * g->ball_vel[1] + g->ball_vel[2] * g->ball_vel[2]);
+    if (!isfinite(sp)) sp = 0.0f;
+    win_l = pg_rules_is_win(g, prev_l + 1, prev_r);
+    win_r = pg_rules_is_win(g, prev_r + 1, prev_l);
+    need = pg_series_needed(g);
+    if (need < 1) need = 1;
+    g->aud_rally = g->rally;
+    g->aud_speed = sp;
+    g->aud_game_point = (win_l || win_r) ? 1 : 0;
+    g->aud_match_point = ((win_l && g->games_l + 1 >= need) || (win_r && g->games_r + 1 >= need)) ? 1 : 0;
+    g->aud_comeback = (prev_r - prev_l >= 3 || prev_l - prev_r >= 3) ? 1 : 0;
+    g->aud_have = 1;
+}
+
+/* Cri du personnage qui frappe. Court, panoramiqué, sous le choc de 0,45. */
+static void pg_cry(PgGame *g, int side) {
+    int id, n;
+    float pan, f, g0;
+    const PgCharInfo *info;
+    if (!g || (side != PG_SIDE_LEFT && side != PG_SIDE_RIGHT)) return;
+    id = pg_char_id(g, side);
+    n = pg_char_count();
+    if (id < 0 || id >= n) id = 0;
+    info = pg_char_get(id);
+    pan = side == PG_SIDE_LEFT ? -0.62f : 0.62f;
+    f = 196.0f + (float)((id * 53) % 280);
+    if (info && info->body.height > 1.02f) f *= 0.82f;
+    g0 = (g->aud_have && g->aud_rally >= 6) ? 0.15f : 0.11f;
+    pg_voice_set(pg_pick(g->vvoice, 4), PG_WAVE_SAW, PG_ENV_PERC, f, f * 0.55f, 0.16f, g0, pan, 0.003f);
+    pg_voice_set(pg_pick(g->vvoice, 4), PG_WAVE_SINE, PG_ENV_PERC, f * 2.02f, f * 1.40f, 0.12f, g0 * 0.45f, pan, 0.003f);
+}
+
+/* Arbitre Ozzy (personnage du jeu) : aboiement synthétique, pas une voix réelle. */
+static void pg_ozzy(PgGame *g, float gain) {
+    float f, g2;
+    if (!g || gain <= 0.0f || !pg_opt_get(g, PG_OPT_CAMEO_OZZY)) return;
+    f = 110.0f;
+    if (g->aud_have) {
+        if (g->aud_match_point) f = 90.0f;
+        else if (g->aud_game_point) f = 128.0f;
+        else if (g->aud_comeback) f = 146.0f;
+        else if (g->aud_rally >= 8) f = 136.0f;
+    }
+    g2 = gain;
+    if (g->aud_have && g->aud_match_point) g2 *= 1.15f;
+    if (g2 > 0.14f) g2 = 0.14f;
+    pg_voice_set(pg_pick(g->vvoice, 4), PG_WAVE_SAW, PG_ENV_PERC, f, f * 0.72f, 0.32f, g2, 0.0f, 0.006f);
+    pg_voice_set(pg_pick(g->vvoice, 4), PG_WAVE_NOISE, PG_ENV_PERC, 1.0f, 1.0f, 0.10f, g2 * 0.30f, 0.0f, 0.003f);
+}
+
+/* CrowdReact : courte, seulement en jeu, coupée si l'intensité poussée est nulle. */
+static void pg_crowd_react(PgGame *g, int side) {
+    float inten, gain, pan;
+    int ll, lr, disc, wave;
+    if (!g || g->phase != PG_PHASE_PLAY) return;
+    inten = g->crowd_have ? g->crowd_ext.intensity : 0.0f;
+    if (inten < 0.02f) return;
+    pg_crowd_locals(g, &ll, &lr);
+    pan = (side == PG_SIDE_LEFT) ? -0.40f : 0.40f;
+    gain = 0.10f * inten;
+    if ((side == PG_SIDE_LEFT && ll) || (side == PG_SIDE_RIGHT && lr)) gain *= 1.35f;
+    if (gain > PG_CROWD_CAP) gain = PG_CROWD_CAP;
+    disc = pg_crowd_discipline_for_model(pg_opt_get(g, PG_OPT_PADDLE_MODEL));
+    wave = (disc == PG_DISC_PINGPONG || disc == PG_DISC_BADMINTON) ? PG_WAVE_HNOISE : PG_WAVE_NOISE;
+    pg_voice_set(pg_pick(g->creact, 2), wave, PG_ENV_PERC, 1.0f, 1.0f, 0.26f, gain, pan, 0.002f);
 }
 
 void pg_audio_trigger(PgGame *g, int type, int a, int b) {
+    float dur;
     (void)b;
     if (!g) return;
     switch (type) {
     case PG_EVT_HIT:
-        if (a == PG_SIDE_LEFT)
-            pg_voice_start(g, PG_WAVE_SQUARE, 560.0f, 600.0f, 0.09f, 0.20f, -0.5f);
-        else if (a == PG_SIDE_RIGHT)
-            pg_voice_start(g, PG_WAVE_SQUARE, 640.0f, 680.0f, 0.09f, 0.20f, 0.5f);
-        else
-            pg_voice_start(g, PG_WAVE_TRI, 300.0f, 250.0f, 0.06f, 0.28f, 0.0f);
+        dur = (g->aud_have && g->aud_speed > 16.0f) ? 0.055f : 0.075f;
+        if (a == PG_SIDE_LEFT || a == PG_SIDE_RIGHT) {
+            float pan = a == PG_SIDE_LEFT ? -0.55f : 0.55f;
+            float f0 = a == PG_SIDE_LEFT ? 210.0f : 240.0f;
+            /* Cire concassée : choc sourd + bruit étouffé. Gain d'impact ~0,45. */
+            pg_voice_start(g, PG_WAVE_TRI, f0, f0 * 0.45f, dur, 0.45f, pan);
+            pg_voice_start(g, PG_WAVE_NOISE, 1.0f, 1.0f, dur * 0.7f, 0.16f, pan);
+            pg_cry(g, a);
+        } else {
+            /* Verre : bruit brillant + tintement court. */
+            pg_voice_start(g, PG_WAVE_HNOISE, 1.0f, 1.0f, 0.055f, 0.30f, 0.0f);
+            pg_voice_start(g, PG_WAVE_TRI, 1680.0f, 980.0f, 0.08f, 0.18f, 0.0f);
+        }
         break;
     case PG_EVT_SCORE:
         pg_voice_start(g, PG_WAVE_TRI, 440.0f, 880.0f, 0.32f, 0.30f, a == PG_SIDE_LEFT ? -0.4f : 0.4f);
+        pg_ozzy(g, 0.10f);
+        pg_crowd_react(g, a);
         break;
     case PG_EVT_GAMEOVER:
         pg_voice_start(g, PG_WAVE_SAW, 330.0f, 80.0f, 0.90f, 0.20f, 0.0f);
         pg_voice_start(g, PG_WAVE_SQUARE, 165.0f, 55.0f, 0.90f, 0.10f, 0.0f);
+        pg_ozzy(g, 0.12f);
+        pg_crowd_react(g, a);
         break;
     default:
         break;
@@ -263,39 +388,60 @@ static int pg_world_cur(const PgGame *g) {
     return (w >= 0 && w < PG_WORLD_COUNT) ? w : 0;
 }
 
-static double pg_step_len(const PgGame *g, int sr) {
-    return (double)sr * 60.0 / (double)pg_world_bpm(pg_world_cur(g)) / 4.0;
+float pg_audio_bpm(const PgGame *g) {
+    if (!g) return 120.0f;
+    return pg_world_bpm(pg_world_cur(g));
 }
 
-static void pg_mus_step(PgGame *g, int sr) {
-    int w = pg_world_cur(g);
-    const PgTheme *t = &kTheme[w];
-    int s = g->mus_step & 15, bar = g->mus_step >> 4;
-    int deg = t->prog[bar & 3];
-    uint16_t bit = (uint16_t)(0x8000u >> s);
-    float step_s = (float)(pg_step_len(g, sr) / (double)sr);
-    float dg = t->drum_gain;
+void pg_audio_set_external_music(PgGame *g, int on) {
+    if (!g) return;
+    g->music_ext = on ? 1 : 0;
+    if (g->music_ext) g->mus_smooth = 0.0f;
+}
 
-    if (t->kick & bit) pg_mus(g, PG_WAVE_SINE, PG_ENV_PERC, 150.0f, 42.0f, 0.24f, 0.55f * dg, 0.0f, 0.001f);
+static double pg_step_len_w(int world, int sr) {
+    float bpm = pg_world_bpm(world);
+    if (!(bpm >= 30.0f)) bpm = pg_audio_bpm(NULL);
+    return (double)sr * 60.0 / (double)bpm / 4.0;
+}
+
+static void pg_mus_step_deck(PgGame *g, int sr, int deck) {
+    int w = g->deck_world[deck];
+    const PgTheme *t;
+    int s, bar, deg;
+    uint16_t bit;
+    float step_s, dg;
+    PgVoice *bank;
+    if (w < 0 || w >= PG_WORLD_COUNT) return;
+    t = &kTheme[w];
+    bank = g->mvoice + deck * PG_DECK_N;
+    s = g->deck_step[deck] & 15;
+    bar = g->deck_step[deck] >> 4;
+    deg = t->prog[bar & 3];
+    bit = (uint16_t)(0x8000u >> s);
+    step_s = (float)(pg_step_len_w(w, sr) / (double)sr);
+    dg = t->drum_gain;
+
+    if (t->kick & bit) pg_mus_bank(bank, PG_WAVE_SINE, PG_ENV_PERC, 150.0f, 42.0f, 0.24f, 0.55f * dg, 0.0f, 0.001f);
     if (t->snare & bit) {
-        pg_mus(g, PG_WAVE_NOISE, PG_ENV_PERC, 1.0f, 1.0f, 0.16f, 0.22f * dg, 0.05f, 0.001f);
-        pg_mus(g, PG_WAVE_TRI, PG_ENV_PERC, 210.0f, 160.0f, 0.08f, 0.16f * dg, 0.0f, 0.001f);
+        pg_mus_bank(bank, PG_WAVE_NOISE, PG_ENV_PERC, 1.0f, 1.0f, 0.16f, 0.22f * dg, 0.05f, 0.001f);
+        pg_mus_bank(bank, PG_WAVE_TRI, PG_ENV_PERC, 210.0f, 160.0f, 0.08f, 0.16f * dg, 0.0f, 0.001f);
     }
-    if (t->hat & bit) pg_mus(g, PG_WAVE_HNOISE, PG_ENV_PERC, 1.0f, 1.0f, 0.035f, 0.14f * dg, 0.25f, 0.001f);
-    if (t->ohat & bit) pg_mus(g, PG_WAVE_HNOISE, PG_ENV_PERC, 1.0f, 1.0f, 0.20f, 0.10f * dg, -0.25f, 0.001f);
+    if (t->hat & bit) pg_mus_bank(bank, PG_WAVE_HNOISE, PG_ENV_PERC, 1.0f, 1.0f, 0.035f, 0.14f * dg, 0.25f, 0.001f);
+    if (t->ohat & bit) pg_mus_bank(bank, PG_WAVE_HNOISE, PG_ENV_PERC, 1.0f, 1.0f, 0.20f, 0.10f * dg, -0.25f, 0.001f);
 
     /* Basse */
     if (t->bass & bit) {
         int n = pg_scale_note(t, deg) - 24;
         if (t->bass_oct && (s & 1)) n += 12;
-        pg_mus(g, t->bass_wave, PG_ENV_PLUCK, pg_midi_hz(n), pg_midi_hz(n), step_s * 1.8f, t->bass_gain, 0.0f, 0.003f);
+        pg_mus_bank(bank, t->bass_wave, PG_ENV_PLUCK, pg_midi_hz(n), pg_midi_hz(n), step_s * 1.8f, t->bass_gain, 0.0f, 0.003f);
     }
     /* Nappe : accord (fondamentale, tierce, quinte) sur toute la mesure. */
     if (s == 0) {
         int k;
         for (k = 0; k < 3; k++) {
             int n = pg_scale_note(t, deg + 2 * k) - 12 + (k == 2 ? 0 : 0);
-            pg_mus(g, t->pad_wave, PG_ENV_PAD, pg_midi_hz(n), pg_midi_hz(n), step_s * 16.0f, t->pad_gain,
+            pg_mus_bank(bank, t->pad_wave, PG_ENV_PAD, pg_midi_hz(n), pg_midi_hz(n), step_s * 16.0f, t->pad_gain,
                    (float)(k - 1) * 0.4f, 0.02f);
         }
     }
@@ -308,10 +454,57 @@ static void pg_mus_step(PgGame *g, int sr) {
             static const int tones[6] = {0, 2, 4, 7, 9, 4};
             int n = pg_scale_note(t, deg + tones[(h >> 8) % 6]) + ((h >> 12) % 4 == 0 ? 12 : 0);
             float len = step_s * (float)(1 + (int)((h >> 16) % 3));
-            pg_mus(g, t->lead_wave, PG_ENV_PLUCK, pg_midi_hz(n), pg_midi_hz(n), len, t->lead_gain,
+            pg_mus_bank(bank, t->lead_wave, PG_ENV_PLUCK, pg_midi_hz(n), pg_midi_hz(n), len, t->lead_gain,
                    ((float)((h >> 20) % 5) - 2.0f) * 0.15f, 0.004f);
         }
     }
+}
+
+static float pg_eq_gain(float xf, int deck) {
+    float t = xf;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    t *= 1.57079632679f;
+    return deck == 0 ? cosf(t) : sinf(t);
+}
+
+static void pg_deck_follow(PgGame *g) {
+    int w = pg_world_cur(g);
+    int cur = g->deck_tgt & 1;
+    int other;
+    g->deck_tgt = cur;
+    if (g->deck_world[cur] < 0) {
+        g->deck_world[cur] = w;
+        g->deck_step[cur] = 0;
+        g->deck_next[cur] = g->mus_clock;
+        g->deck_xf = (float)cur;
+        return;
+    }
+    if (g->deck_world[cur] == w) return;
+    other = 1 - cur;
+    g->deck_world[other] = w;
+    g->deck_step[other] = 0;
+    g->deck_next[other] = g->mus_clock;
+    memset(g->mvoice + other * PG_DECK_N, 0, sizeof(PgVoice) * (size_t)PG_DECK_N);
+    g->deck_tgt = other;
+}
+
+/* Au plus deux doubles-croches par échantillon, puis on jette le retard (A1). */
+static void pg_deck_run(PgGame *g, int deck, int sr) {
+    int guard = 0;
+    int w;
+    if (deck < 0 || deck > 1) return;
+    w = g->deck_world[deck];
+    if (w < 0 || w >= PG_WORLD_COUNT) return;
+    while (g->mus_clock >= g->deck_next[deck] && guard < 2) {
+        double len = pg_step_len_w(w, sr);
+        float sw = kTheme[w].swing;
+        pg_mus_step_deck(g, sr, deck);
+        g->deck_next[deck] += len * ((g->deck_step[deck] & 1) ? (1.0 - (double)sw) : (1.0 + (double)sw));
+        g->deck_step[deck] = (g->deck_step[deck] + 1) & 0xFFFF;
+        guard++;
+    }
+    if (guard == 2 && g->mus_clock > g->deck_next[deck]) g->deck_next[deck] = g->mus_clock;
 }
 
 /* ---------------------------------------------------------------- foule */
@@ -370,6 +563,7 @@ static void pg_crowd_level(PgGame *g, float sfx_gain, float *target, float *pan)
     } else {
         t *= sfx_gain * kCrowdCeil;
     }
+    if (t > PG_CROWD_CAP) t = PG_CROWD_CAP;
     /* share_l élevé : un peu plus à gauche. Écart plafonné à ±0,15. */
     share = (0.5f - share) * 0.30f;
     if (share > 0.15f) share = 0.15f;
@@ -382,7 +576,7 @@ static void pg_crowd_level(PgGame *g, float sfx_gain, float *target, float *pan)
 
 void pg_audio_render(PgGame *g, int sample_rate, int frames) {
     unsigned wr, rd, used, room, i, idx;
-    int v, on;
+    int v, on, paused, local_l, local_r;
     float inv_sr, sfx_gain, mus_gain, crowd_target, crowd_pan, crowd_coeff;
     if (!g || frames <= 0) return;
     if (sample_rate < 8000) sample_rate = 48000;
@@ -396,39 +590,75 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
 
     sfx_gain = pg_opt_get(g, PG_OPT_MUTE) ? 0.0f : (float)pg_opt_get(g, PG_OPT_SFX_VOL) / 10.0f;
     on = pg_audio_music_on(g);
-    mus_gain = on ? (float)pg_opt_get(g, PG_OPT_MUSIC_VOL) / 10.0f * 0.45f : 0.0f;
+    /* Bus musique plafonné à ~0,25 (A11). La sourdine et music_ext coupent net. */
+    mus_gain = on ? (float)pg_opt_get(g, PG_OPT_MUSIC_VOL) / 10.0f * 0.25f : 0.0f;
     if (g->phase == PG_PHASE_PAUSE) mus_gain *= 0.35f;
-    if (on && g->mus_world != pg_world_cur(g)) {
-        g->mus_world = pg_world_cur(g);
-        g->mus_step = 0;
-        g->mus_next = g->mus_clock;
+    if (g->music_ext) mus_gain = 0.0f;
+    paused = (g->phase == PG_PHASE_PAUSE);
+    if (paused) {
+        g->mus_paused = 1;
+    } else if (g->mus_paused) {
+        /* A1 : le temps gelé ne se rattrape pas en rafale à la reprise. */
+        if (g->mus_clock > g->deck_next[0]) g->deck_next[0] = g->mus_clock;
+        if (g->mus_clock > g->deck_next[1]) g->deck_next[1] = g->mus_clock;
+        g->mus_paused = 0;
     }
     if (!on) {
         for (v = 0; v < PG_MVOICES; v++) g->mvoice[v].on = 0;
+        g->deck_world[0] = g->deck_world[1] = -1;
+        g->deck_tgt = 0;
+        g->deck_xf = 0.0f;
+        g->mus_smooth = 0.0f;
         g->mus_world = -1;
+    } else {
+        pg_deck_follow(g);
+        g->mus_world = pg_world_cur(g);
     }
     pg_crowd_level(g, sfx_gain, &crowd_target, &crowd_pan);
+    pg_crowd_locals(g, &local_l, &local_r);
     crowd_coeff = 1.0f - expf(-inv_sr / 0.10f);
 
     for (i = 0; i < (unsigned)frames; i++) {
         float l = 0.0f, r = 0.0f;
-        if (on && g->phase != PG_PHASE_PAUSE) {
-            while (g->mus_clock >= g->mus_next) {
-                double len = pg_step_len(g, sample_rate);
-                float sw = kTheme[pg_world_cur(g)].swing;
-                pg_mus_step(g, sample_rate);
-                g->mus_next += len * ((g->mus_step & 1) ? (1.0 - sw) : (1.0 + sw));
-                g->mus_step = (g->mus_step + 1) & 0xFFFF;
+        float mus_l = 0.0f, mus_r = 0.0f;
+        if (on && !paused) {
+            float target = (float)g->deck_tgt;
+            float step = inv_sr / 0.60f;
+            if (g->deck_xf < target) {
+                g->deck_xf += step;
+                if (g->deck_xf > target) g->deck_xf = target;
+            } else if (g->deck_xf > target) {
+                g->deck_xf -= step;
+                if (g->deck_xf < target) g->deck_xf = target;
             }
+            pg_deck_run(g, 0, sample_rate);
+            pg_deck_run(g, 1, sample_rate);
+            g->mus_clock += 1.0;
+        }
+        if (on && !g->music_ext) {
+            float k = 1.0f - expf(-inv_sr / 0.05f);
+            g->mus_smooth += (mus_gain - g->mus_smooth) * k;
+        } else if (!on || g->music_ext) {
+            g->mus_smooth = 0.0f;
         }
         if (on) {
-            g->mus_clock += 1.0;
-            for (v = 0; v < PG_MVOICES; v++) pg_voice_mix(&g->mvoice[v], inv_sr, mus_gain, &l, &r);
+            float a0 = pg_eq_gain(g->deck_xf, 0) * g->mus_smooth;
+            float a1 = pg_eq_gain(g->deck_xf, 1) * g->mus_smooth;
+            for (v = 0; v < PG_DECK_N; v++) pg_voice_mix(&g->mvoice[v], inv_sr, a0, &mus_l, &mus_r);
+            for (v = 0; v < PG_DECK_N; v++) pg_voice_mix(&g->mvoice[PG_DECK_N + v], inv_sr, a1, &mus_l, &mus_r);
+            if (mus_l > 0.25f) mus_l = 0.25f;
+            if (mus_l < -0.25f) mus_l = -0.25f;
+            if (mus_r > 0.25f) mus_r = 0.25f;
+            if (mus_r < -0.25f) mus_r = -0.25f;
+            l += mus_l;
+            r += mus_r;
         }
         for (v = 0; v < PG_VOICES; v++) pg_voice_mix(&g->voice[v], inv_sr, sfx_gain, &l, &r);
-        /* Lit continu. Gain et cible à 0 : on n'ajoute rien (silence exact). */
+        for (v = 0; v < 4; v++) pg_voice_mix(&g->vvoice[v], inv_sr, sfx_gain, &l, &r);
+        for (v = 0; v < 2; v++) pg_voice_mix(&g->creact[v], inv_sr, sfx_gain, &l, &r);
+        /* Lit continu. Gain et cible à 0 : on n'ajoute rien (silence exact, y compris MUTE). */
         if (!(g->crowd_gain == 0.0f && crowd_target == 0.0f)) {
-            float n, s, lp;
+            float n, s, lp, gl, gr, sl, sr;
             if (g->crowd_ns == 0u) g->crowd_ns = 0xC0A0D001u;
             g->crowd_ns ^= g->crowd_ns << 13;
             g->crowd_ns ^= g->crowd_ns >> 17;
@@ -443,8 +673,18 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
             s = lp * 1.35f;
             s *= 0.82f + 0.18f * sinf(6.28318530718f * g->crowd_hp);
             s *= g->crowd_gain;
-            l += s * (crowd_pan > 0.0f ? 1.0f - crowd_pan : 1.0f);
-            r += s * (crowd_pan < 0.0f ? 1.0f + crowd_pan : 1.0f);
+            gl = crowd_pan > 0.0f ? 1.0f - crowd_pan : 1.0f;
+            gr = crowd_pan < 0.0f ? 1.0f + crowd_pan : 1.0f;
+            if (local_l) gl *= 1.35f;
+            if (local_r) gr *= 1.35f;
+            sl = s * gl;
+            sr = s * gr;
+            if (sl > PG_CROWD_CAP) sl = PG_CROWD_CAP;
+            if (sl < -PG_CROWD_CAP) sl = -PG_CROWD_CAP;
+            if (sr > PG_CROWD_CAP) sr = PG_CROWD_CAP;
+            if (sr < -PG_CROWD_CAP) sr = -PG_CROWD_CAP;
+            l += sl;
+            r += sr;
         }
         if (l > 1.0f) l = 1.0f;
         if (l < -1.0f) l = -1.0f;
@@ -460,7 +700,7 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
 float pg_audio_beat(PgGame *g) {
     double spb, played, ph;
     if (!g || g->mus_sr < 8000 || !pg_audio_music_on(g)) return 0.0f;
-    spb = (double)g->mus_sr * 60.0 / (double)pg_world_bpm(pg_world_cur(g));
+    spb = (double)g->mus_sr * 60.0 / (double)pg_audio_bpm(g);
     played = g->mus_clock - (double)pg_audio_queued(g);
     if (played < 0.0) played = 0.0;
     ph = fmod(played, spb) / spb;

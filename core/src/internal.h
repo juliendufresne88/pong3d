@@ -88,12 +88,29 @@ struct PgGame {
     int quit_request;    /* 1 : le client doit ouvrir « Êtes-vous sûr de vouloir quitter ? » */
     char menu_txt[PG_MENU_MAX][64];
 
-    /* musique */
+    /* musique — deux platines (crossfade equal-power). mvoice est coupé en deux. */
     PgVoice mvoice[PG_MVOICES];
     double mus_clock, mus_next;
     int mus_step;
     int mus_world;
     int mus_sr;
+    int mus_paused;       /* A1 : 1 pendant la pause, pour recaler sans rafale */
+    float mus_smooth;     /* lissage du bus musique seulement */
+    int music_ext;        /* 1 : le client macOS joue la musique (pas de double) */
+    int deck_tgt;         /* 0 ou 1, platine qui monte */
+    float deck_xf;        /* 0 = platine 0, 1 = platine 1 */
+    int deck_world[2];
+    int deck_step[2];
+    double deck_next[2];
+    /* A10 : contexte du point, capturé avant pg_rally_point. */
+    int aud_have;
+    int aud_rally;
+    float aud_speed;
+    int aud_game_point;
+    int aud_match_point;
+    int aud_comeback;
+    PgVoice vvoice[4];    /* cris des personnages + répliques d'Ozzy */
+    PgVoice creact[2];    /* réaction de foule (hors lit continu) */
 
     PgEvent ev[PG_EV_CAP];
     int ev_h;
@@ -143,6 +160,8 @@ uint32_t pg_rng(PgGame *g);
 void pg_emit_event(PgGame *g, int type, int a, int b);
 /* Déclenche le son associé à un évènement (appelé par pg_emit_event). */
 void pg_audio_trigger(PgGame *g, int type, int a, int b);
+/* A10 : rally, vitesse, balle de jeu / de match, remontée — avant pg_rally_point. */
+void pg_audio_capture(PgGame *g, int type, int a, int b);
 /* Franchissements du délai de service : 1500 ms, 1000 ms, et 0 (GO). */
 void pg_audio_serve_tick(PgGame *g, int prev_ms, int new_ms);
 void pg_settings_init(PgGame *g);

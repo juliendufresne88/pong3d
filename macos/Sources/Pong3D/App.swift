@@ -13,11 +13,14 @@ private func aqCallback(_ user: UnsafeMutableRawPointer?, _ queue: AudioQueueRef
 
 /// Fil audio : `fill` tourne sur le fil AudioQueue, `pump` sur le fil principal.
 /// Le tampon PCM est protégé par l'anneau C (un producteur, un consommateur).
+/// Latence : 512 trames (10,7 ms) × 3 tampons = 32 ms, anneau tenu à rate/20 = 50 ms.
+/// Les deux budgets sont sous 60 ms (l'ancien couple 2048 / rate/6 dépassait 160 ms).
 final class SpeakerAudio: @unchecked Sendable {
     let game: UnsafeMutablePointer<PgGame>
     var queue: AudioQueueRef?
     let rate = 48000
-    let frames = 2048
+    let frames = 512
+    let director = AudioDirector()
 
     init(game: UnsafeMutablePointer<PgGame>) {
         self.game = game
@@ -35,7 +38,11 @@ final class SpeakerAudio: @unchecked Sendable {
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
         AudioQueueNewOutput(&fmt, aqCallback, selfPtr, nil, nil, 0, &queue)
         guard let queue else { return }
-        pg_audio_render(game, 48000, Int32(frames * 3))
+        /* La musique du cœur est coupée : les platines Swift la remplacent. */
+        pg_audio_set_external_music(game, 1)
+        let prime = frames * 3
+        pg_audio_render(game, 48000, Int32(prime))
+        director.render(game: game, rate: rate, frames: prime)
         for _ in 0..<3 {
             var buf: AudioQueueBufferRef?
             AudioQueueAllocateBuffer(queue, UInt32(frames * 8), &buf)
@@ -48,15 +55,30 @@ final class SpeakerAudio: @unchecked Sendable {
         let n = frames
         let ptr = buf.pointee.mAudioData.assumingMemoryBound(to: Float.self)
         _ = pg_audio_read(game, ptr, Int32(n))
+        director.mix(into: ptr, frames: n)
+        var i = 0
+        while i < n * 2 {
+            var s = ptr[i]
+            if s > 1 { s = 1 }
+            if s < -1 { s = -1 }
+            ptr[i] = s
+            i += 1
+        }
         buf.pointee.mAudioDataByteSize = UInt32(n * 8)
         AudioQueueEnqueueBuffer(queue, buf, 0, nil)
     }
 
     func pump() {
-        let target = rate / 6
+        pg_audio_set_external_music(game, 1)
+        let target = rate / 20
         let have = Int(pg_audio_queued(game))
         if have < target {
             pg_audio_render(game, Int32(rate), Int32(target - have))
+        }
+        director.render(game: game, rate: rate, frames: target)
+        if director.takeResumeKick(), let queue {
+            /* A1 : si la file s'était tue, on la relance. Déjà en marche : on ignore l'erreur. */
+            AudioQueueStart(queue, nil)
         }
     }
 
