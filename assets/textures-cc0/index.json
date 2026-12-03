@@ -1078,5 +1078,176 @@
    "rough"
   ],
   "use": "gratte-ciel (triplanaire)"
+ },
+ "acier-brosse-argent": {
+  "source": "ambientCG",
+  "id": "Metal009",
+  "title": "Metal 009",
+  "authors": [
+   "ambientCG (Lennart Demes)"
+  ],
+  "url": "https://ambientcg.com/a/Metal009",
+  "api": "https://ambientcg.com/api/v2/full_json?id=Metal009&include=downloadData",
+  "license": "CC0 1.0",
+  "maps": [
+   "albedo",
+   "metal",
+   "normal",
+   "rough"
+  ],
+  "use": "structures, poteaux",
+  "runtime": "JPEG 1k, côté max 1024, master 1k non commité"
+ },
+ "alu-brosse": {
+  "source": "ambientCG",
+  "id": "Metal051A",
+  "title": "Metal 051 A",
+  "authors": [
+   "ambientCG (Lennart Demes)"
+  ],
+  "url": "https://ambientcg.com/a/Metal051A",
+  "api": "https://ambientcg.com/api/v2/full_json?id=Metal051A&include=downloadData",
+  "license": "CC0 1.0",
+  "maps": [
+   "albedo",
+   "metal",
+   "normal",
+   "rough"
+  ],
+  "use": "plafonds, salles soignées",
+  "runtime": "JPEG 1k, côté max 1024, master 1k non commité"
+ },
+ "acier-brosse": {
+  "source": "ambientCG",
+  "id": "Metal011",
+  "title": "Metal 011",
+  "authors": [
+   "ambientCG (Lennart Demes)"
+  ],
+  "url": "https://ambientcg.com/a/Metal011",
+  "api": "https://ambientcg.com/api/v2/full_json?id=Metal011&include=downloadData",
+  "license": "CC0 1.0",
+  "maps": [
+   "albedo",
+   "metal",
+   "normal",
+   "rough"
+  ],
+  "use": "halles industrielles",
+  "runtime": "JPEG 1k, côté max 1024, master 1k non commité"
+ },
+ "verre-nuit": {
+  "source": "ambientCG",
+  "id": "Facade011",
+  "title": "Facade 011",
+  "authors": [
+   "ambientCG (Lennart Demes)"
+  ],
+  "url": "https://ambientcg.com/a/Facade011",
+  "api": "https://ambientcg.com/api/v2/full_json?id=Facade011&include=downloadData",
+  "license": "CC0 1.0",
+  "maps": [
+   "albedo",
+   "metal",
+   "normal",
+   "rough"
+  ],
+  "use": "portail, verre urbain",
+  "runtime": "JPEG 1k, côté max 1024, master 1k non commité"
+ },
+ "onyx": {
+  "source": "ambientCG",
+  "id": "Onyx006",
+  "title": "Onyx 006",
+  "authors": [
+   "ambientCG (Lennart Demes)"
+  ],
+  "url": "https://ambientcg.com/a/Onyx006",
+  "api": "https://ambientcg.com/api/v2/full_json?id=Onyx006&include=downloadData",
+  "license": "CC0 1.0",
+  "maps": [
+   "albedo",
+   "normal",
+   "rough"
+  ],
+  "use": "énergie, verre décoratif",
+  "runtime": "JPEG 1k, côté max 1024, master 1k non commité"
+ },
+ "parquet-gymnase": {
+  "source": "Poly Haven",
+  "id": "herringbone_parquet",
+  "title": "Herringbone Parquet",
+  "authors": [
+   "Jenelle van Heerden",
+   "Sergej Majboroda"
+  ],
+  "url": "https://polyhaven.com/a/herringbone_parquet",
+  "api": "https://api.polyhaven.com/files/herringbone_parquet",
+  "license": "CC0 1.0",
+  "maps": [
+   "albedo",
+   "ao",
+   "normal",
+   "rough"
+  ],
+  "use": "sols de gymnase",
+  "runtime": "JPEG 1k, côté max 1024, master 1k non commité"
+ },
+ "asphalte-piste": {
+  "source": "Poly Haven",
+  "id": "asphalt_track",
+  "title": "Asphalt Track",
+  "authors": [
+   "Dimitrios Savva"
+  ],
+  "url": "https://polyhaven.com/a/asphalt_track",
+  "api": "https://api.polyhaven.com/files/asphalt_track",
+  "license": "CC0 1.0",
+  "maps": [
+   "albedo",
+   "ao",
+   "normal",
+   "rough"
+  ],
+  "use": "sols de piste",
+  "runtime": "JPEG 1k, côté max 1024, master 1k non commité"
+ },
+ "piste-bleue": {
+  "source": "Poly Haven",
+  "id": "running_track",
+  "title": "Running Track",
+  "authors": [
+   "Dimitrios Savva",
+   "Rico Cilliers"
+  ],
+  "url": "https://polyhaven.com/a/running_track",
+  "api": "https://api.polyhaven.com/files/running_track",
+  "license": "CC0 1.0",
+  "maps": [
+   "albedo",
+   "ao",
+   "normal",
+   "rough"
+  ],
+  "use": "piste caoutchouc bleue",
+  "runtime": "JPEG 1k, côté max 1024, master 1k non commité"
+ },
+ "caoutchouc-gym": {
+  "source": "ambientCG",
+  "id": "Rubber001",
+  "title": "Rubber 001",
+  "authors": [
+   "ambientCG (Lennart Demes)"
+  ],
+  "url": "https://ambientcg.com/a/Rubber001",
+  "api": "https://ambientcg.com/api/v2/full_json?id=Rubber001&include=downloadData",
+  "license": "CC0 1.0",
+  "maps": [
+   "albedo",
+   "normal",
+   "rough"
+  ],
+  "use": "sol de gym caoutchouc",
+  "runtime": "JPEG 1k, côté max 1024, master 1k non commité"
  }
 }

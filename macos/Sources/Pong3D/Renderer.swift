@@ -15,6 +15,9 @@ private let shaderSrc = """
 #include <metal_stdlib>
 using namespace metal;
 
+constexpr sampler cc0Repeat(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
+constexpr sampler cc0Clamp(filter::linear, address::clamp_to_edge);
+
 struct Uniforms {
     float4x4 viewProj;
     float4 camera;
@@ -27,6 +30,8 @@ struct Uniforms {
     float4 accent;
     float4 accent2;
     float4 screen;     // largeur, hauteur, rapport, 0
+    float4x4 invViewProj;
+    float4 cc0;        // x = 1 si un HDRI de reflet est lié
 };
 struct Instance {
     float4x4 model;
@@ -267,6 +272,121 @@ fragment float4 uiPS(UIOut i [[stage_in]], texture2d<float> font [[texture(0)]])
     float a = i.uv.x < -0.5 ? 1.0 : font.sample(s, i.uv).r;
     return float4(i.col.rgb, i.col.a * a);
 }
+
+float2 equirectUV(float3 d) {
+    float2 e;
+    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return e;
+}
+
+/* Intro : photo d'arène teintée par la palette. Le motif procédural reste le repli (bgPS). */
+fragment float4 introSkyPS(BgOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                           texture2d<float> envMap [[texture(0)]]) {
+    float2 uv = i.uv;
+    float2 ndc = float2(uv.x * 2.0 - 1.0, uv.y * 2.0 - 1.0);
+    float4 worldH = u.invViewProj * float4(ndc, 1.0, 1.0);
+    float3 dir = safeN(worldH.xyz / max(worldH.w, 1e-5) - u.camera.xyz);
+    float3 env = envMap.sample(cc0Clamp, equirectUV(dir)).rgb;
+    float luma = max(dot(env, float3(0.2126, 0.7152, 0.0722)), 0.05);
+    float3 rel = clamp(env / luma, 0.25, 2.4);
+    float3 grade = mix(u.bgBottom.rgb, u.bgTop.rgb, saturate(uv.y));
+    float3 tinted = grade * rel;
+    tinted = mix(tinted, tinted * 0.65 + u.accent.rgb * 0.22 + u.accent2.rgb * 0.13, 0.28);
+    float3 col = mix(grade, tinted, 0.78);
+    float2 vq = uv - 0.5;
+    col *= 1.0 - dot(vq, vq) * 0.45;
+    return float4(max(col, float3(0.0)), 1.0);
+}
+
+float3 triplanar(texture2d<float> t, float3 p, float3 w, float sc) {
+    float3 x = t.sample(cc0Repeat, p.zy * sc).rgb;
+    float3 y = t.sample(cc0Repeat, p.xz * sc).rgb;
+    float3 z = t.sample(cc0Repeat, p.xy * sc).rgb;
+    return x * w.x + y * w.y + z * w.z;
+}
+
+/* Sol, métal ou verre : la couleur d'instance (palette du kit, accent) reste la teinte.
+   La texture ne fait que moduler. extra.y = rôle (1 sol, 2 métal, 3 verre), extra.w = gain du reflet. */
+fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                      texture2d<float> albedoT [[texture(0)]],
+                      texture2d<float> normalT [[texture(1)]],
+                      texture2d<float> roughT [[texture(2)]],
+                      texture2d<float> aoT [[texture(3)]],
+                      texture2d<float> metalT [[texture(4)]],
+                      texture2d<float> envMap [[texture(5)]]) {
+    float role = i.extra.y;
+    float glow = saturate(i.extra.x);
+    float sc = (role > 2.5) ? 0.12 : ((role > 1.5) ? 3.5 : 0.20);
+    float3 nGeom = safeN(i.nrm);
+    float3 axisW = abs(nGeom);
+    axisW = axisW / max(axisW.x + axisW.y + axisW.z, 1e-4);
+    float3 alb = triplanar(albedoT, i.world, axisW, sc);
+    float3 nMap = triplanar(normalT, i.world, axisW, sc) * 2.0 - 1.0;
+    float3 n = safeN(nGeom + float3(nMap.x, nMap.z, nMap.y) * 0.35);
+    float roughS = dot(triplanar(roughT, i.world, axisW, sc), float3(0.3333));
+    float ao = clamp(dot(triplanar(aoT, i.world, axisW, sc), float3(0.3333)), 0.0, 1.0);
+    float metalness = clamp(dot(triplanar(metalT, i.world, axisW, sc), float3(0.3333)), 0.0, 1.0);
+    float luma = max(dot(alb, float3(0.2126, 0.7152, 0.0722)), 0.05);
+    float3 rel = clamp(alb / luma, 0.30, 2.2);
+    float3 tint = i.color.rgb;
+    float3 base = tint;
+    if (role > 2.5) {
+        base = mix(tint, tint * rel, 0.40);
+        metalness = max(metalness, 0.65);
+        roughS = min(roughS, 0.35);
+    } else if (role > 1.5) {
+        base = tint * mix(float3(1.0), rel, 0.70);
+        base *= mix(1.0, ao, 0.45);
+        metalness = max(metalness, 0.55);
+    } else {
+        base = tint * mix(float3(1.0), rel, 0.55);
+        base *= mix(1.0, ao, 0.60);
+        metalness *= 0.15;
+    }
+    float3 v = safeN(u.camera.xyz - i.world);
+    float3 l = safeN(u.light.xyz);
+    float ndl = dot(n, l);
+    float wrap = saturate(ndl * 0.62 + 0.38);
+    float ndv = saturate(dot(n, v));
+    float3 h = safeN(l + v);
+    float ndh = saturate(dot(n, h));
+    float rough = clamp(mix(roughS, mix(0.52, 0.16, glow), 0.25), 0.05, 0.95);
+    if (i.color.a < 0.95 && role > 2.5) rough = min(rough, 0.30);
+    float a2 = rough * rough;
+    float den = ndh * ndh * (a2 - 1.0) + 1.0;
+    float D = a2 / max(3.14159265 * den * den, 1e-4);
+    float kk = rough + 1.0;
+    kk = (kk * kk) * 0.125;
+    float Gv = ndv / max(ndv * (1.0 - kk) + kk, 1e-4);
+    float Gl = saturate(ndl) / max(saturate(ndl) * (1.0 - kk) + kk, 1e-4);
+    float3 f0 = mix(float3(0.04), base, metalness);
+    float fres = pow(saturate(1.0 - ndv), 5.0);
+    float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * 0.11) * u.lightColor.rgb;
+    float rim = pow(saturate(1.0 - ndv), 2.4);
+    float amb = max(u.params.x, 0.34);
+    float3 hemi = mix(u.bgBottom.rgb, u.bgTop.rgb, n.y * 0.5 + 0.5);
+    float3 lc = u.lightColor.rgb;
+    float pulse = 0.75 + 0.5 * u.params.z;
+    float fillL = saturate(dot(n, safeN(v + float3(0.0, 0.8, 0.0)))) * 0.22;
+    float3 diff = base * (amb * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - amb * 0.55) + lc * fillL);
+    float3 col = diff + spec
+               + rim * 0.26 * mix(base, u.accent.rgb, 0.42)
+               + rim * 0.08 * u.accent2.rgb
+               + base * glow * 0.62 * pulse;
+    float3 refl = reflect(-v, n);
+    float3 env = envMap.sample(cc0Clamp, equirectUV(refl)).rgb;
+    col += env * f0 * (1.0 - rough) * i.extra.w * u.cc0.x;
+    float contact = saturate(i.world.y / 1.35);
+    float edge = saturate(length(i.world.xz) / 24.0);
+    float shade = mix(mix(0.86, 1.0, contact), 1.0, glow);
+    shade *= mix(1.0, mix(0.84, 1.0, glow), edge * edge);
+    col *= shade;
+    float dist = length(u.camera.xyz - i.world);
+    float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
+    col = mix(col, u.fog.rgb, fogA * (1.0 - saturate(glow * 0.85)));
+    return float4(max(col, float3(0.0)), i.color.a);
+}
 """
 
 func mat4(_ m: [Float]) -> float4x4 {
@@ -290,6 +410,8 @@ struct GPUUniforms {
     var accent: SIMD4<Float>
     var accent2: SIMD4<Float>
     var screen: SIMD4<Float>
+    var invViewProj: float4x4
+    var cc0: SIMD4<Float>
 }
 
 struct GPUInstance {
@@ -479,6 +601,8 @@ final class MetalRenderer {
     let litPipeline: MTLRenderPipelineState
     let glowPipeline: MTLRenderPipelineState
     let bgPipeline: MTLRenderPipelineState
+    let introPipeline: MTLRenderPipelineState
+    let pbrPipeline: MTLRenderPipelineState
     let uiPipeline: MTLRenderPipelineState
     let depth: MTLDepthStencilState
     let depthRead: MTLDepthStencilState
@@ -601,6 +725,18 @@ final class MetalRenderer {
         bgDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
         bgDesc.depthAttachmentPixelFormat = .depth32Float
 
+        let introDesc = MTLRenderPipelineDescriptor()
+        introDesc.vertexFunction = lib.makeFunction(name: "bgVS")
+        introDesc.fragmentFunction = lib.makeFunction(name: "introSkyPS")
+        introDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
+        introDesc.depthAttachmentPixelFormat = .depth32Float
+
+        let pbrDesc = MTLRenderPipelineDescriptor()
+        pbrDesc.vertexFunction = lib.makeFunction(name: "meshVS")
+        pbrDesc.fragmentFunction = lib.makeFunction(name: "pbrPS")
+        pbrDesc.vertexDescriptor = vd
+        blended(pbrDesc, additive: false)
+
         let drDesc = MTLRenderPipelineDescriptor()
         drDesc.vertexFunction = lib.makeFunction(name: "bgVS")
         drDesc.fragmentFunction = lib.makeFunction(name: "bgPS")
@@ -629,6 +765,8 @@ final class MetalRenderer {
             litPipeline = try device.makeRenderPipelineState(descriptor: litDesc)
             glowPipeline = try device.makeRenderPipelineState(descriptor: glowDesc)
             bgPipeline = try device.makeRenderPipelineState(descriptor: bgDesc)
+            introPipeline = try device.makeRenderPipelineState(descriptor: introDesc)
+            pbrPipeline = try device.makeRenderPipelineState(descriptor: pbrDesc)
             uiPipeline = try device.makeRenderPipelineState(descriptor: uiDesc)
         } catch {
             fputs("Pipeline Metal : \(error)\n", stderr)
@@ -979,8 +1117,24 @@ final class MetalRenderer {
         }
     }
 
-    func inst(_ m: float4x4, _ c: SIMD3<Float>, _ a: Float, glow: Float = 0) -> GPUInstance {
-        GPUInstance(model: m, color: SIMD4<Float>(c, a), extra: SIMD4<Float>(glow, 0, 0, 0))
+    /// `role` : 0 couleur plate, 1 sol sportif, 2 métal brossé, 3 verre. Ignoré si la texture manque.
+    func inst(_ m: float4x4, _ c: SIMD3<Float>, _ a: Float, glow: Float = 0, role: Float = 0, env: Float = 0) -> GPUInstance {
+        GPUInstance(model: m, color: SIMD4<Float>(c, a), extra: SIMD4<Float>(glow, role, 0, env))
+    }
+
+    /// Retire les instances marquées d'un lot. Si le matériau n'est pas chargé, elles restent dans le lot plat.
+    private func peelCc0(_ src: inout [GPUInstance], court: inout [GPUInstance], metal: inout [GPUInstance],
+                         glass: inout [GPUInstance], courtOn: Bool, metalOn: Bool, glassOn: Bool) {
+        var keep: [GPUInstance] = []
+        keep.reserveCapacity(src.count)
+        for i in src {
+            let r = i.extra.y
+            if courtOn && r > 0.5 && r < 1.5 { court.append(i) }
+            else if metalOn && r >= 1.5 && r < 2.5 { metal.append(i) }
+            else if glassOn && r >= 2.5 && r < 3.5 { glass.append(i) }
+            else { keep.append(i) }
+        }
+        src = keep
     }
 
     // MARK: texte
@@ -1180,10 +1334,16 @@ final class MetalRenderer {
             }
         }
 
-        lastViewProj = mat4(vp)
+        let vpMat = mat4(vp)
+        lastViewProj = vpMat
         menuRows.removeAll()
+        let introOn = bv.phase == PG_PHASE_INTRO
+        let kitNow = Int(pg_arena_kit(pg_arena_current(game)))
+        let introHdriTex = introOn ? TextureLibrary.hdri(Cc0Pack.introName(line: Int(bv.intro_line), time: bv.time_sec)) : nil
+        let arenaHdriTex = TextureLibrary.hdri(Cc0Pack.arenaHdri(kit: kitNow))
+        let envTex = introHdriTex ?? arenaHdriTex
         var uni = GPUUniforms(
-            viewProj: mat4(vp),
+            viewProj: vpMat,
             camera: SIMD4<Float>(eye[0], eye[1], eye[2], 1),
             light: SIMD4<Float>(ldir[0], ldir[1], ldir[2], 1),
             params: SIMD4<Float>(amb, bv.time_sec, beat, Float(bv.world)),
@@ -1193,7 +1353,9 @@ final class MetalRenderer {
             bgBottom: SIMD4<Float>(simd_min(v3(pal.bg_bottom) * 1.55 + SIMD3<Float>(0.025, 0.03, 0.05), SIMD3<Float>(repeating: 1)), 1),
             accent: SIMD4<Float>(accent, 1),
             accent2: SIMD4<Float>(accent2, 1),
-            screen: SIMD4<Float>(W, H, aspect, sectionsReplace.contains("stars") ? 1 : 0)
+            screen: SIMD4<Float>(W, H, aspect, sectionsReplace.contains("stars") ? 1 : 0),
+            invViewProj: vpMat.inverse,
+            cc0: SIMD4<Float>(envTex == nil ? 0 : 1, introOn ? 1 : 0, 0, 0)
         )
         uniforms.contents().copyMemory(from: &uni, byteCount: MemoryLayout<GPUUniforms>.stride)
 
@@ -1377,6 +1539,21 @@ final class MetalRenderer {
         var qCubes: [GPUInstance] = [], qSph: [GPUInstance] = [], qGlow: [GPUInstance] = []
         appendCryingPlayer(&qCubes, &qSph, &qGlow, eye: SIMD3<Float>(eye[0], eye[1], eye[2]), tgt: SIMD3<Float>(tgt[0], tgt[1], tgt[2]))
 
+        /* Sol, métal et verre CC0 : retirés du lot plat seulement si le JPEG est là. */
+        let courtMat = TextureLibrary.material(Cc0Pack.court(kit: kitNow))
+        let metalMat = TextureLibrary.material(Cc0Pack.metal(kit: kitNow))
+        let glassMat = TextureLibrary.material(Cc0Pack.glass(world: Int(bv.world), kit: kitNow))
+        let canPbr = TextureLibrary.neutralEnv != nil
+        var courtItems: [GPUInstance] = []
+        var metalItems: [GPUInstance] = []
+        var glassItems: [GPUInstance] = []
+        peelCc0(&opaqueCubes, court: &courtItems, metal: &metalItems, glass: &glassItems,
+                courtOn: canPbr && !courtMat.isFallback, metalOn: canPbr && !metalMat.isFallback,
+                glassOn: canPbr && !glassMat.isFallback)
+        peelCc0(&transCubes, court: &courtItems, metal: &metalItems, glass: &glassItems,
+                courtOn: canPbr && !courtMat.isFallback, metalOn: canPbr && !metalMat.isFallback,
+                glassOn: canPbr && !glassMat.isFallback)
+
         /* Écriture des instances et dessin. */
         var all: [GPUInstance] = []
         var ranges: [(Int, Int)] = []
@@ -1386,6 +1563,17 @@ final class MetalRenderer {
             all.append(contentsOf: l.prefix(room))
             ranges.append((start, all.count - start))
         }
+        func pushCc0(_ items: [GPUInstance]) -> (Int, Int) {
+            let start = all.count
+            let room = max(0, cap - start)
+            all.append(contentsOf: items.prefix(room))
+            return (start, all.count - start)
+        }
+        let rCourt = pushCc0(courtItems.filter { $0.color.w >= 0.999 })
+        let rMetal = pushCc0(metalItems.filter { $0.color.w >= 0.999 })
+        let rCourtT = pushCc0(courtItems.filter { $0.color.w < 0.999 })
+        let rMetalT = pushCc0(metalItems.filter { $0.color.w < 0.999 })
+        let rGlass = pushCc0(glassItems)
         if !all.isEmpty {
             all.withUnsafeBytes { raw in
                 if let base = raw.baseAddress {
@@ -1394,14 +1582,21 @@ final class MetalRenderer {
             }
         }
 
-        if !sectionsReplace.contains("skybg") {
+        let showIntroHdri = introOn && introHdriTex != nil
+        if showIntroHdri, let tex = introHdriTex {
+            enc.setRenderPipelineState(introPipeline)
+            enc.setDepthStencilState(depthOff)
+            enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
+            enc.setFragmentTexture(tex, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        } else if !sectionsReplace.contains("skybg") {
             enc.setRenderPipelineState(bgPipeline)
             enc.setDepthStencilState(depthOff)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
         let sc0 = sectionCtx
-        if let c = sc0 {
+        if !showIntroHdri, let c = sc0 {
             for sec in sections {
                 enc.setDepthStencilState(depthOff)
                 enc.setCullMode(.none)
@@ -1418,10 +1613,30 @@ final class MetalRenderer {
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count, instanceCount: r.1)
         }
+        let envBound = envTex ?? TextureLibrary.neutralEnv
+        func drawPbr(_ r: (Int, Int), _ mat: PongMaterial) {
+            guard r.1 > 0, let envBound else { return }
+            enc.setRenderPipelineState(pbrPipeline)
+            enc.setVertexBuffer(cube, offset: 0, index: 0)
+            enc.setVertexBuffer(uniforms, offset: 0, index: 1)
+            enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
+            enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
+            enc.setFragmentTexture(mat.albedo, index: 0)
+            enc.setFragmentTexture(mat.normal, index: 1)
+            enc.setFragmentTexture(mat.rough, index: 2)
+            enc.setFragmentTexture(mat.ao, index: 3)
+            enc.setFragmentTexture(mat.metal, index: 4)
+            enc.setFragmentTexture(envBound, index: 5)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: r.1)
+        }
         enc.setCullMode(.none)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         drawRange(ranges[0], cube, cubeCount)
+        drawPbr(rCourt, courtMat)
+        drawPbr(rMetal, metalMat)
+        enc.setRenderPipelineState(litPipeline)
+        enc.setDepthStencilState(depth)
         drawRange(ranges[1], sphere, sphereCount)
         if let c = sc0, !sections.isEmpty {
             for sec in sections {
@@ -1435,6 +1650,9 @@ final class MetalRenderer {
         enc.setDepthStencilState(depthRead)
         drawRange(ranges[2], cube, cubeCount)
         drawRange(ranges[3], sphere, sphereCount)
+        drawPbr(rCourtT, courtMat)
+        drawPbr(rMetalT, metalMat)
+        drawPbr(rGlass, glassMat)
         enc.setRenderPipelineState(glowPipeline)
         drawRange(ranges[4], sphere, sphereCount)
         if let c = sc0 {

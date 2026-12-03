@@ -62,3 +62,14 @@ plastique           ambientcg:Plastic010              objets, sièges
 filet               ambientcg:Net002A                 filet de table (opacité)
 tissu-carbone       ambientcg:Fabric004               raquettes (aspect carbone)
 facade-verre        ambientcg:Facade001               gratte-ciel (triplanaire)
+
+# Pack PBR CC0 (sols sportifs, métal brossé, verre). HDRI : fetch_pack_pbr.py. Pas de Textures.com.
+acier-brosse-argent  ambientcg:Metal009               structures, poteaux
+alu-brosse           ambientcg:Metal051A              plafonds, salles soignées
+acier-brosse         ambientcg:Metal011               halles industrielles
+verre-nuit           ambientcg:Facade011              portail, verre urbain
+onyx                 ambientcg:Onyx006                énergie, verre décoratif
+parquet-gymnase      polyhaven:herringbone_parquet    sols de gymnase
+asphalte-piste       polyhaven:asphalt_track          sols de piste
+piste-bleue          polyhaven:running_track          piste caoutchouc bleue
+caoutchouc-gym       ambientcg:Rubber001              sol de gym caoutchouc
