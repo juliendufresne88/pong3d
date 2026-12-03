@@ -179,6 +179,30 @@ int pg_crowd_fan_side(unsigned seed, int index, float base_l) {
     return u < base_l ? PG_SIDE_LEFT : PG_SIDE_RIGHT;
 }
 
+float pg_crowd_local_agitation(int host, int arena_l, int arena_r, int side) {
+    float al, ar;
+    if (side != PG_SIDE_LEFT && side != PG_SIDE_RIGHT) return 1.0f;
+    al = pg_crowd_affinity(host, arena_l);
+    ar = pg_crowd_affinity(host, arena_r);
+    if (al == ar) return 1.0f;
+    if (side == PG_SIDE_LEFT) return (al > ar) ? PG_CROWD_LOCAL_AGITATION : 1.0f;
+    return (ar > al) ? PG_CROWD_LOCAL_AGITATION : 1.0f;
+}
+
+void pg_crowd_local_mix(int host, int arena_l, int arena_r, float share_l, float *loud, float *pan_share) {
+    float gL, gR, s, wL, wR, sum;
+    gL = pg_crowd_local_agitation(host, arena_l, arena_r, PG_SIDE_LEFT);
+    gR = pg_crowd_local_agitation(host, arena_l, arena_r, PG_SIDE_RIGHT);
+    s = share_l;
+    if (s < 0.0f) s = 0.0f;
+    if (s > 1.0f) s = 1.0f;
+    wL = s * gL;
+    wR = (1.0f - s) * gR;
+    sum = wL + wR;
+    if (loud) *loud = (sum > 0.0f) ? sum : 1.0f;
+    if (pan_share) *pan_share = (sum > 0.0f) ? (wL / sum) : 0.5f;
+}
+
 /* Coordonnées réelles (degrés) de la ville de chaque salle, pour la vue planète. */
 static const float kGeo[PG_ARENA_COUNT][2] = {
     {40.71f,-74.01f}, {33.45f,-112.07f}, {34.05f,-118.24f}, {29.76f,-95.37f}, {25.79f,-80.13f},

@@ -39,7 +39,7 @@ struct Uniforms {
 struct Instance {
     float4x4 model;
     float4 color;
-    float4 extra;      // x lueur
+    float4 extra;      // x lueur, y rôle CC0, z foule (type*32 + motif), w matière ou texture de cheveux
 };
 struct VIn {
     float3 pos [[attribute(0)]];
@@ -108,6 +108,137 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
                + rim * 0.08 * u.accent2.rgb
                + base * glow * 0.62 * pulse;
     /* Profondeur : contact au sol et bords. Les néons (lueur) gardent leur éclat. */
+    float contact = saturate(i.world.y / 1.35);
+    float edge = saturate(length(i.world.xz) / 24.0);
+    float shade = mix(mix(0.86, 1.0, contact), 1.0, glow);
+    shade *= mix(1.0, mix(0.84, 1.0, glow), edge * edge);
+    col *= shade;
+    float d = length(u.camera.xyz - i.world);
+    float f = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
+    col = mix(col, u.fog.rgb, f * (1.0 - saturate(glow * 0.85)));
+    return float4(max(col, float3(0.0)), i.color.a);
+}
+
+/* Foule : matière, motif, peau et cheveux dans le nuanceur (extra.z / extra.w).
+   Un seul dessin instancié, sans texture par spectateur : les 40 cœurs restent en ALU. */
+float crowdHash(float3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+float crowdMask(float3 p, float pat) {
+    if (pat < 0.5) return 1.0;
+    if (pat < 1.5) return 0.72 + 0.28 * step(0.5, fract(p.y * 7.0));
+    if (pat < 2.5) {
+        float a = step(0.55, fract(p.y * 6.0));
+        float b = step(0.55, fract(p.z * 6.0));
+        return 0.62 + 0.38 * max(a, b);
+    }
+    if (pat < 3.5) {
+        float2 c = fract(p.yz * 8.0) - 0.5;
+        return 0.70 + 0.30 * smoothstep(0.22, 0.05, length(c));
+    }
+    if (pat < 4.5) return 0.75 + 0.25 * saturate(sin(p.y * 14.0) * sin(p.z * 14.0));
+    if (pat < 5.5) {
+        float d = abs(fract(p.y * 5.0) - 0.5) + abs(fract(p.z * 5.0) - 0.5);
+        return 0.65 + 0.35 * step(0.55, d);
+    }
+    if (pat < 6.5) return 0.70 + 0.30 * sin(p.y * 9.0 + sin(p.z * 4.0));
+    if (pat < 7.5) return 0.60 + 0.40 * step(0.32, abs(fract(p.y * 4.0 + p.z * 4.0) - 0.5));
+    if (pat < 8.5) {
+        float c = step(0.5, fract(p.y * 8.0)) * step(0.5, fract(p.z * 8.0));
+        return 0.55 + 0.45 * c;
+    }
+    return 0.68 + 0.32 * smoothstep(0.2, 0.05, abs(fract(p.y * 6.0 + p.z * 2.0) - 0.5));
+}
+float crowdRough(float kind, float mat) {
+    if (kind > 2.5) {
+        if (mat < 1.5) return 0.32;
+        if (mat < 2.5) return 0.46;
+        if (mat < 3.5) return 0.58;
+        if (mat < 4.5) return 0.74;
+        return 0.62;
+    }
+    if (kind > 1.5) return 0.50;
+    if (mat < 1.5) return 0.78;
+    if (mat < 2.5) return 0.88;
+    if (mat < 3.5) return 0.64;
+    if (mat < 4.5) return 0.34;
+    if (mat < 5.5) return 0.22;
+    if (mat < 6.5) return 0.82;
+    if (mat < 7.5) return 0.55;
+    if (mat < 8.5) return 0.42;
+    if (mat < 9.5) return 0.90;
+    return 0.38;
+}
+
+fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
+    float z = max(i.extra.z, 0.0);
+    float kind = floor(z * (1.0 / 32.0));
+    float pat = z - kind * 32.0;
+    float mat = i.extra.w;
+    float3 n = safeN(i.nrm);
+    float3 v = safeN(u.camera.xyz - i.world);
+    float3 l = safeN(u.light.xyz);
+    float glow = saturate(i.extra.x);
+    float3 base = i.color.rgb;
+    float roughIn = 0.55;
+    if (kind > 2.5) {
+        float freq = 14.0 + mat * 6.0;
+        float strand = abs(fract(i.world.y * freq + sin(i.world.x * (2.0 + mat)) * 0.35) - 0.5);
+        float strandZ = abs(fract(i.world.z * freq * 0.65) - 0.5);
+        float m = smoothstep(0.42, 0.05, min(strand, strandZ));
+        base *= 0.62 + 0.50 * m;
+        if (mat > 4.5) base = mix(base, i.color.rgb * 0.85, 0.65);
+        roughIn = crowdRough(kind, mat);
+    } else if (kind > 1.5) {
+        float pore = crowdHash(floor(i.world * 70.0));
+        base *= 0.94 + 0.08 * pore;
+        base += float3(0.06, 0.015, 0.01) * saturate(0.55 - dot(n, l));
+        roughIn = 0.50;
+    } else {
+        float weave = crowdHash(floor(i.world * float3(40.0, 48.0, 40.0)));
+        base *= crowdMask(i.world, pat) * (0.90 + 0.12 * weave);
+        if (mat > 2.5 && mat < 3.5) {
+            float tw = abs(fract((i.world.y + i.world.z) * 18.0) - 0.5);
+            base *= 0.86 + 0.20 * smoothstep(0.25, 0.02, tw);
+        }
+        if (mat > 8.5 && mat < 9.5) base *= 0.75 + 0.35 * crowdHash(floor(i.world * 12.0));
+        roughIn = crowdRough(kind, mat);
+    }
+    float ndl = dot(n, l);
+    float wrap = saturate(ndl * 0.62 + 0.38);
+    float ndv = saturate(dot(n, v));
+    float3 h = safeN(l + v);
+    float ndh = saturate(dot(n, h));
+    float rough = clamp(mix(roughIn, mix(0.52, 0.16, glow), 0.25), 0.06, 0.95);
+    float a2 = rough * rough;
+    float den = ndh * ndh * (a2 - 1.0) + 1.0;
+    float D = a2 / max(3.14159265 * den * den, 1e-4);
+    float kk = rough + 1.0;
+    kk = (kk * kk) * 0.125;
+    float Gv = ndv / max(ndv * (1.0 - kk) + kk, 1e-4);
+    float Gl = saturate(ndl) / max(saturate(ndl) * (1.0 - kk) + kk, 1e-4);
+    float3 f0 = mix(float3(0.04), base, saturate(glow * 0.35 + (kind > 2.5 ? 0.12 : 0.0)));
+    float fres = pow(saturate(1.0 - ndv), 5.0);
+    float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * 0.11) * u.lightColor.rgb;
+    if (kind > 2.5) {
+        float3 tangent = safeN(float3(0.2 * sin(mat), 1.0, 0.15));
+        float th = dot(tangent, h);
+        float aniso = pow(saturate(1.0 - th * th), mix(28.0, 6.0, saturate(mat / 5.0)));
+        spec += base * aniso * 0.35 * u.lightColor.rgb;
+    }
+    float rim = pow(saturate(1.0 - ndv), 2.4);
+    float a = max(u.params.x, 0.34);
+    float3 hemi = mix(u.bgBottom.rgb, u.bgTop.rgb, n.y * 0.5 + 0.5);
+    float3 lc = u.lightColor.rgb;
+    float pulse = 0.75 + 0.5 * u.params.z;
+    float fillL = saturate(dot(n, safeN(v + float3(0.0, 0.8, 0.0)))) * 0.22;
+    float3 diff = base * (a * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - a * 0.55) + lc * fillL);
+    float3 col = diff + spec
+               + rim * 0.26 * mix(base, u.accent.rgb, 0.42)
+               + rim * 0.08 * u.accent2.rgb
+               + base * glow * 0.62 * pulse;
     float contact = saturate(i.world.y / 1.35);
     float edge = saturate(length(i.world.xz) / 24.0);
     float shade = mix(mix(0.86, 1.0, contact), 1.0, glow);
@@ -735,6 +866,7 @@ final class MetalRenderer {
     let device: MTLDevice
     let queue: MTLCommandQueue
     let litPipeline: MTLRenderPipelineState
+    let crowdPipeline: MTLRenderPipelineState
     let glowPipeline: MTLRenderPipelineState
     let bgPipeline: MTLRenderPipelineState
     let introPipeline: MTLRenderPipelineState
@@ -838,7 +970,7 @@ final class MetalRenderer {
         self.cap = profile.instanceCap
         GfxProfile.current = profile
         RenderTarget.configure(profile, device: device)
-        guard let queue = sharedQueue ?? device.makeCommandQueue() else { return nil }
+        guard let queue = sharedQueue ?? device.makeCommandQueue(maxCommandBufferCount: InstanceBudget.framesInFlight) else { return nil }
         self.queue = queue
         guard let loaded = MetalShaderLibrary.load(device: device, source: shaderSrc, resourceName: "Pong3D") else {
             return nil
@@ -899,6 +1031,12 @@ final class MetalRenderer {
         let pbrOpaqueDesc = pbrDesc.copy() as! MTLRenderPipelineDescriptor
         pbrOpaqueDesc.colorAttachments[0].isBlendingEnabled = false
 
+        let crowdDesc = MTLRenderPipelineDescriptor()
+        crowdDesc.vertexFunction = lib.makeFunction(name: "meshVS")
+        crowdDesc.fragmentFunction = lib.makeFunction(name: "crowdPS")
+        crowdDesc.vertexDescriptor = vd
+        blended(crowdDesc, additive: false)
+
         let drDesc = MTLRenderPipelineDescriptor()
         drDesc.vertexFunction = lib.makeFunction(name: "bgVS")
         drDesc.fragmentFunction = lib.makeFunction(name: "bgPS")
@@ -924,6 +1062,7 @@ final class MetalRenderer {
 
         do {
             litPipeline = try device.makeRenderPipelineState(descriptor: litDesc)
+            crowdPipeline = try device.makeRenderPipelineState(descriptor: crowdDesc)
             glowPipeline = try device.makeRenderPipelineState(descriptor: glowDesc)
             bgPipeline = try device.makeRenderPipelineState(descriptor: bgDesc)
             introPipeline = try device.makeRenderPipelineState(descriptor: introDesc)
@@ -1377,6 +1516,44 @@ final class MetalRenderer {
         src = keep
     }
 
+    /// `extra.z > 0` : spectateur (matière, motif, peau ou cheveux). Le reste reste sur le pipeline plat.
+    private func splitCrowd(_ items: [GPUInstance]) -> (plain: [GPUInstance], crowd: [GPUInstance]) {
+        var plain: [GPUInstance] = []
+        var crowd: [GPUInstance] = []
+        plain.reserveCapacity(items.count)
+        for item in items {
+            if item.extra.z > 0.5 { crowd.append(item) } else { plain.append(item) }
+        }
+        return (plain, crowd)
+    }
+
+    /// Priorité d'abord, sur toutes les voies, puis le reste dans la limite `cap - max(priorité, 256)`.
+    private func packInstances(_ lanes: [([GPUInstance], [GPUInstance])], into buf: MTLBuffer) -> [(Int, Int)] {
+        let kept = InstanceBudget.admit(lanes.map { InstanceLane(priorityCount: $0.0.count, restCount: $0.1.count) })
+        var all: [GPUInstance] = []
+        var total = 0
+        for lane in lanes { total += lane.0.count + lane.1.count }
+        all.reserveCapacity(min(cap, total))
+        var ranges: [(Int, Int)] = []
+        ranges.reserveCapacity(lanes.count)
+        for (i, lane) in lanes.enumerated() {
+            let start = all.count
+            let pk = kept[i].priorityKept
+            let rk = kept[i].restKept
+            if pk > 0 { all.append(contentsOf: lane.0.prefix(pk)) }
+            if rk > 0 { all.append(contentsOf: lane.1.prefix(rk)) }
+            ranges.append((start, all.count - start))
+        }
+        if !all.isEmpty {
+            all.withUnsafeBytes { raw in
+                if let base = raw.baseAddress {
+                    buf.contents().copyMemory(from: base, byteCount: all.count * MemoryLayout<GPUInstance>.stride)
+                }
+            }
+        }
+        return ranges
+    }
+
     // MARK: texte
 
     func cstr(_ p: UnsafePointer<CChar>?) -> String {
@@ -1734,8 +1911,17 @@ final class MetalRenderer {
         var charCubes: [GPUInstance] = []
         var charTrans: [GPUInstance] = []
         var ballShell: [GPUInstance] = []
-        let detailedCast = CharacterDetail.hardAsFuck && castKit != nil
+        let detailedCast = castKit != nil
         let arenaNow = Int(pg_arena_current(game))
+        opaqueCubes.reserveCapacity(16000)
+        litSpheres.reserveCapacity(8000)
+        glow.reserveCapacity(4000)
+        /* Priorité : la balle, les raquettes et la table. La foule ne peut pas prendre ces slots. */
+        var priorityOpaque: [GPUInstance] = []
+        var priorityTrans: [GPUInstance] = []
+        var prioritySpheres: [GPUInstance] = []
+        var priorityTransSpheres: [GPUInstance] = []
+        var priorityGlow: [GPUInstance] = []
 
         var sceneBoxes = [PgSceneBox](repeating: PgSceneBox(), count: 32)
         let nBoxes = Int(sceneBoxes.withUnsafeMutableBufferPointer { pg_scene_boxes(game, $0.baseAddress, 32) })
@@ -1750,11 +1936,12 @@ final class MetalRenderer {
                                      vp: mat4(vp), W: W, H: H, accent: accent, accent2: accent2)
         sectionCtx = ctx
         for sec in sections { sec.recolorTable(&tableBoxes, ctx) }
-        /* Les bandes LNH remplacent les deux murs translucides et leurs rails. */
+        /* Les bandes LNH remplacent les deux murs translucides et leurs rails.
+           La table reste prioritaire : la foule ne peut pas prendre ses slots. */
         let rinkOn = sections.contains { $0.id == "rink-lnh" }
         for (k, i) in tableBoxes.enumerated() {
             if rinkOn && RinkScene.hidesBox(k) { continue }
-            if i.color.w >= 0.999 { opaqueCubes.append(i) } else { transCubes.append(i) }
+            if i.color.w >= 0.999 { priorityOpaque.append(i) } else { priorityTrans.append(i) }
         }
 
         /* Raquettes : matériau lumineux + halo additif. */
@@ -1764,17 +1951,17 @@ final class MetalRenderer {
         let padR = SIMD3<Float>(bv.paddle_r.0, bv.paddle_r.1, bv.paddle_r.2)
         let colL = whiten(v3(pal.paddle_l), fx.padL), colR = whiten(v3(pal.paddle_r), fx.padR)
         let useRackets = rackets != nil
-        appendTennisRacket(&opaqueCubes, at: padL, size: ps, color: colL, ownPositiveZ: false,
+        appendTennisRacket(&priorityOpaque, at: padL, size: ps, color: colL, ownPositiveZ: false,
                            serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_LEFT), serveMs: bv.serve_ms), side: 0)
-        appendTennisRacket(&opaqueCubes, at: padR, size: ps, color: colR, ownPositiveZ: true,
+        appendTennisRacket(&priorityOpaque, at: padR, size: ps, color: colR, ownPositiveZ: true,
                            serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_RIGHT), serveMs: bv.serve_ms), side: 1)
         let haloK: Float = useRackets ? 0.30 : 1.0
-        glow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
-        glow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * fx.padR) * haloK))
+        priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
+        priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * fx.padR) * haloK))
 
         /* Balle : coque texturée par salle, ou cuir mat si le tableau n'est pas là. */
         let rad = bv.ball_radius * (1 + 0.35 * fx.ball)
-        appendVisibleBall(&litSpheres, &glow, &ballShell, ball: ball, rad: rad, flash: fx.ball,
+        appendVisibleBall(&prioritySpheres, &priorityGlow, &ballShell, ball: ball, rad: rad, flash: fx.ball,
                           arena: arenaNow, detailed: detailedCast)
         let shadowK = max(0.15, 1 - ball.y / 6)
         /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
@@ -1782,9 +1969,9 @@ final class MetalRenderer {
             let toB = simd_normalize(ball - SIMD3<Float>(eye[0], eye[1], eye[2]))
             let cp = ball + toB * rad * 1.25
             let d = rad * 2.75
-            transSpheres.append(inst(trs(cp.x, cp.y, cp.z, d, d, d), SIMD3<Float>(0.02, 0.02, 0.05), 0.62))
+            priorityTransSpheres.append(inst(trs(cp.x, cp.y, cp.z, d, d, d), SIMD3<Float>(0.02, 0.02, 0.05), 0.62))
         }
-        transSpheres.append(inst(trs(ball.x, 0.012, ball.z, rad * 2.6, 0.01, rad * 2.6), SIMD3<Float>(0, 0, 0), 0.45 * shadowK))
+        priorityTransSpheres.append(inst(trs(ball.x, 0.012, ball.z, rad * 2.6, 0.01, rad * 2.6), SIMD3<Float>(0, 0, 0), 0.45 * shadowK))
         appendCeilingStrip(&glow, bv: bv, accent: accent)
         if trail.count > 2 {
             if detailedCast {
@@ -1930,10 +2117,21 @@ final class MetalRenderer {
                 courtOn: canPbr && !courtMat.isFallback, metalOn: canPbr && !metalMat.isFallback,
                 glassOn: canPbr && !glassMat.isFallback)
 
-        /* Écriture des instances et dessin. */
+        peelCc0(&priorityOpaque, court: &courtItems, metal: &metalItems, glass: &glassItems,
+                courtOn: canPbr && !courtMat.isFallback, metalOn: canPbr && !metalMat.isFallback,
+                glassOn: canPbr && !glassMat.isFallback)
+        peelCc0(&priorityTrans, court: &courtItems, metal: &metalItems, glass: &glassItems,
+                courtOn: canPbr && !courtMat.isFallback, metalOn: canPbr && !metalMat.isFallback,
+                glassOn: canPbr && !glassMat.isFallback)
+        let op = splitCrowd(opaqueCubes)
+        let sp = splitCrowd(litSpheres)
+        let tc = splitCrowd(transCubes)
+        let ts = splitCrowd(transSpheres)
+        let gl = splitCrowd(glow)
+
+        /* Priorité (balle, raquettes, table, persos) avant la foule. 256 slots restent au jeu. */
         var all: [GPUInstance] = []
-        all.reserveCapacity(min(cap, 24576))
-        var ranges: [(Int, Int)] = []
+        all.reserveCapacity(min(cap, 65536))
         var truncated = 0
         func pushLot(_ items: [GPUInstance]) -> (Int, Int) {
             let start = all.count
@@ -1942,7 +2140,6 @@ final class MetalRenderer {
             all.append(contentsOf: items.prefix(room))
             return (start, all.count - start)
         }
-        /* Surfaces PBR du match d'abord : si le tampon débordait, ce sont les décors plats qui sauteraient. */
         let rCourt = pushLot(courtItems.filter { $0.color.w >= 0.999 })
         let rMetal = pushLot(metalItems.filter { $0.color.w >= 0.999 })
         let rCourtT = pushLot(courtItems.filter { $0.color.w < 0.999 })
@@ -1951,9 +2148,28 @@ final class MetalRenderer {
         let rChar = pushLot(charCubes)
         let rCharT = pushLot(charTrans)
         let rBall = pushLot(ballShell)
-        for l in [opaqueCubes, litSpheres, transCubes, transSpheres, glow, qCubes, qSph, qGlow] {
-            ranges.append(pushLot(l))
+        let rPlayOpaque = pushLot(priorityOpaque + op.plain)
+        let rPlaySph = pushLot(prioritySpheres + sp.plain)
+        let rPlayTrans = pushLot(priorityTrans + tc.plain)
+        let rPlayTransS = pushLot(priorityTransSpheres + ts.plain)
+        let rPlayGlow = pushLot(priorityGlow + gl.plain)
+        var restLeft = max(0, cap - max(all.count, InstanceBudget.priorityReserve))
+        func pushRest(_ items: [GPUInstance]) -> (Int, Int) {
+            let start = all.count
+            let n = min(items.count, restLeft)
+            if items.count > n { truncated += items.count - n }
+            if n > 0 { all.append(contentsOf: items.prefix(n)) }
+            restLeft -= n
+            return (start, n)
         }
+        let rCrowdC = pushRest(op.crowd)
+        let rCrowdS = pushRest(sp.crowd)
+        let rCrowdT = pushRest(tc.crowd)
+        let rCrowdTS = pushRest(ts.crowd)
+        let rCrowdG = pushRest(gl.crowd)
+        let rQCubes = pushRest(qCubes)
+        let rQSph = pushRest(qSph)
+        let rQGlow = pushRest(qGlow)
         #if DEBUG
         if truncated > 0 { fputs("Renderer : \(truncated) instances tronquées (cap \(cap))\n", stderr) }
         #endif
@@ -1964,6 +2180,7 @@ final class MetalRenderer {
                 }
             }
         }
+
 
         let showIntroHdri = introOn && introHdriTex != nil
         /* Monde Espace : cielPS opaque recouvre tout l'écran. Dessiner bgPS avant serait un fragment plein écran jeté. */
@@ -1994,7 +2211,7 @@ final class MetalRenderer {
             guard r.1 > 0 else { return }
             enc.setVertexBuffer(mesh, offset: 0, index: 0)
             enc.setVertexBuffer(uniforms, offset: 0, index: 1)
-            enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
+            enc.setVertexBuffer(gpuInstances, offset: r.0 * stride, index: 2)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count, instanceCount: r.1)
         }
@@ -2004,7 +2221,7 @@ final class MetalRenderer {
             enc.setRenderPipelineState(opaque ? pbrOpaquePipeline : pbrPipeline)
             enc.setVertexBuffer(cube, offset: 0, index: 0)
             enc.setVertexBuffer(uniforms, offset: 0, index: 1)
-            enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
+            enc.setVertexBuffer(gpuInstances, offset: r.0 * stride, index: 2)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
             enc.setFragmentTexture(mat.albedo, index: 0)
             enc.setFragmentTexture(mat.normal, index: 1)
@@ -2027,11 +2244,17 @@ final class MetalRenderer {
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         drawRange(ranges[0], cube, cubeCount)
+        drawRange(rPlayOpaque, cube, cubeCount)
+        enc.setRenderPipelineState(crowdPipeline)
+        drawRange(rCrowdC, cube, cubeCount)
         drawPbr(rCourt, courtMat, opaque: true)
         drawPbr(rMetal, metalMat, opaque: true)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
-        drawRange(ranges[1], sphere, sphereCount)
+        drawRange(rPlaySph, sphere, sphereCount)
+        enc.setRenderPipelineState(crowdPipeline)
+        drawRange(rCrowdS, sphere, sphereCount)
+        enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rChar.0 * stride,
                       count: rChar.1, mesh: cube, meshVerts: cubeCount)
@@ -2048,15 +2271,23 @@ final class MetalRenderer {
             enc.setCullMode(.none)
         }
         enc.setDepthStencilState(depthRead)
-        drawRange(ranges[2], cube, cubeCount)
-        drawRange(ranges[3], sphere, sphereCount)
+        enc.setRenderPipelineState(litPipeline)
+        drawRange(rPlayTrans, cube, cubeCount)
+        enc.setRenderPipelineState(crowdPipeline)
+        drawRange(rCrowdT, cube, cubeCount)
+        enc.setRenderPipelineState(litPipeline)
+        drawRange(rPlayTransS, sphere, sphereCount)
+        enc.setRenderPipelineState(crowdPipeline)
+        drawRange(rCrowdTS, sphere, sphereCount)
         drawPbr(rCourtT, courtMat)
         drawPbr(rMetalT, metalMat)
         drawPbr(rGlass, glassMat)
         enc.setDepthStencilState(depthRead)
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rCharT.0 * stride,
                       count: rCharT.1, mesh: cube, meshVerts: cubeCount)
-        drawGlow(ranges[4])
+        drawGlow(rPlayGlow)
+        enc.setRenderPipelineState(glowPipeline)
+        drawRange(rCrowdG, sphere, sphereCount)
         if let c = sc0 {
             for sec in sections where !debugMuted.contains(sec.id) {
                 enc.setDepthStencilState(depthRead)
@@ -2235,10 +2466,9 @@ final class MetalRenderer {
             }
             enc.setRenderPipelineState(litPipeline)
             enc.setDepthStencilState(depth)
-            drawRange(ranges[5], cube, cubeCount)
-            drawRange(ranges[6], sphere, sphereCount)
-            enc.setDepthStencilState(depthRead)
-            drawGlow(ranges[7])
+            drawRange(rQCubes, cube, cubeCount)
+            drawRange(rQSph, sphere, sphereCount)
+            drawGlow(rQGlow)
             let off = min(ui.count, uiCap)
             let n2 = min(uiTop.count, uiCap - off)
             if n2 > 0 {

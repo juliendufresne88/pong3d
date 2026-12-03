@@ -3,15 +3,22 @@ import Foundation
 import Metal
 import simd
 
-/// Foule détaillée des gradins (section 03). Procédural, aucun asset.
+/// Foule culturelle des gradins (section 03), dix fois plus nombreuse.
+/// Vêtements, matières, motifs, peau et cheveux dépendent de la nation et de la région.
+/// Le camp local est 1,35× plus agité que l'adversaire (`PG_CROWD_LOCAL_AGITATION`).
 /// Remplace la foule « boîte unique » de `appendArenaRoom` (`replaces = ["crowd"]`).
-/// Les bancs et le mur restent ceux de la salle intégrée.
 final class SectionFoule: PongSection {
     let id = "03-foule"
     let replaces: Set<String> = ["crowd"]
 
-    /* Instances par image : 900 / 2 500 / 12 000 selon le palier Graphismes. */
-    private var budget: Int { GfxProfile.current.crowdBudget }
+    /// Hard as Fuck : plafond culturel (65 536 − 256). Les paliers plus légers restent sur leur budget.
+    private var budget: Int {
+        let ceiling = max(0, GfxProfile.current.instanceCap - InstanceBudget.priorityReserve)
+        if GfxProfile.current.crowdFullDetail {
+            return min(ceiling, max(GfxProfile.current.crowdBudget, InstanceBudget.crowdCeiling))
+        }
+        return min(ceiling, GfxProfile.current.crowdBudget)
+    }
     private var people: [FoulePerson] = []
     private var builtArena = Int.min
     private var builtSeed: UInt32 = 0
@@ -21,15 +28,12 @@ final class SectionFoule: PongSection {
     private var cheer: Float = 0
     private var cheerSide: Int = 0
     private var used = 0
-    /* crowdSupport : part figée pour la partie, allégeance de chaque spectateur (hash), couleurs des camps. */
     private var crowd = PgCrowdOut(share_l: 0.5, base_l: 0.5, intensity: 0.3, popularity: 0.4)
     private var lockedBase: Float = -1
     private var fansFor: Float = -2
-    /* Camps (salle de chaque joueur) des allégeances en place : deux matchs à part égale changent quand même d'écharpes. */
-    private var fansCamps: (Int32, Int32) = (-9, -9)
-    private var culture: FouleCulture = .none
     private var ambient: Float = 0
     private var campColor: [SIMD3<Float>] = [SIMD3(0.9, 0.2, 0.2), SIMD3(0.2, 0.4, 0.9)]
+    private var agSide: [Float] = [1, 1]
 
     func setup(_ k: SectionKit) -> Bool {
         _ = k
@@ -59,18 +63,21 @@ final class SectionFoule: PongSection {
     }
 }
 
-// MARK: - Personne (données stables par arène)
-
 private struct FoulePerson {
     var x, yBench, z: Float
     var row: Int
     var kind: UInt8
     var scale: Float
-    var skin, shirt, pants, trim: SIMD3<Float>
+    var skin, hair, shirt, pants, outer: SIMD3<Float>
+    var hairTex: Int
+    var material: Int
+    var pattern: Int
+    var pantsMaterial: Int
+    var hat: Int
     var phase: Float
-    var hasHat, hasFlag, hasSign, hasScarf: Bool
+    var hasOuter, hasFlag, hasSign, hasScarf: Bool
     var lod: Int
-    var fan: Int = 0      /* camp soutenu (PG_SIDE_LEFT / PG_SIDE_RIGHT), fixe pendant la partie */
+    var fan: Int = 0
 }
 
 private enum FouleKind {
@@ -83,8 +90,6 @@ private enum FouleKind {
     static let jumper: UInt8 = 6
     static let waver: UInt8 = 7
 }
-
-// MARK: - Hash déterministe, palettes, géométrie des gradins
 
 private func fouleHash(_ a: UInt32, _ b: UInt32) -> UInt32 {
     var x = a &+ b &* 0x9E3779B9
@@ -103,116 +108,6 @@ private func fouleU(_ h: UInt32) -> Float {
 private func fouleMix(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
     a + (b - a) * t
 }
-
-private func fouleSkin(_ u: Float) -> SIMD3<Float> {
-    let tones: [SIMD3<Float>] = [
-        SIMD3(0.95, 0.82, 0.72),
-        SIMD3(0.90, 0.74, 0.60),
-        SIMD3(0.83, 0.64, 0.48),
-        SIMD3(0.72, 0.52, 0.36),
-        SIMD3(0.58, 0.38, 0.26),
-        SIMD3(0.45, 0.28, 0.18),
-        SIMD3(0.32, 0.20, 0.14),
-        SIMD3(0.22, 0.14, 0.10)
-    ]
-    let x = u * Float(tones.count - 1)
-    let i = Int(x)
-    let t = x - Float(i)
-    return fouleMix(tones[i], tones[min(i + 1, tones.count - 1)], t)
-}
-
-private func fouleCloth(_ u: Float, accent: SIMD3<Float>, banner: SIMD3<Float>) -> SIMD3<Float> {
-    let base: [SIMD3<Float>] = [
-        SIMD3(0.82, 0.14, 0.16),
-        SIMD3(0.12, 0.28, 0.72),
-        SIMD3(0.12, 0.55, 0.28),
-        SIMD3(0.90, 0.72, 0.12),
-        SIMD3(0.95, 0.95, 0.92),
-        SIMD3(0.12, 0.12, 0.14),
-        SIMD3(0.85, 0.40, 0.10),
-        SIMD3(0.45, 0.18, 0.55),
-        SIMD3(0.10, 0.62, 0.62),
-        SIMD3(0.55, 0.22, 0.18),
-        SIMD3(0.20, 0.22, 0.38),
-        SIMD3(0.75, 0.75, 0.70)
-    ]
-    if u < 0.22 { return fouleMix(banner, accent, 0.25 + u) }
-    if u < 0.34 { return accent }
-    let i = Int(u * 17) % base.count
-    return base[i]
-}
-
-private func foulePants(_ u: Float, shirt: SIMD3<Float>) -> SIMD3<Float> {
-    if u < 0.18 { return shirt * 0.55 }
-    let dark: [SIMD3<Float>] = [
-        SIMD3(0.12, 0.13, 0.16),
-        SIMD3(0.18, 0.20, 0.28),
-        SIMD3(0.22, 0.16, 0.12),
-        SIMD3(0.10, 0.18, 0.16),
-        SIMD3(0.30, 0.30, 0.32)
-    ]
-    return dark[Int(u * 11) % dark.count]
-}
-
-/// Couleur dominante des tenues : la plus saturée du drapeau de la salle (palette 08-tables), sinon repli par région.
-private func fouleBanner(_ c: SectionContext) -> SIMD3<Float> {
-    var best: SIMD3<Float>?
-    var bs: Float = 0.25
-    for col in PongFlagPalette.colors(c.arena) {
-        let sat = max(col.x, max(col.y, col.z)) - min(col.x, min(col.y, col.z))
-        if sat > bs { bs = sat; best = col }
-    }
-    if let best { return best }
-    let r = c.region.lowercased()
-    if r.contains("québec") || r.contains("quebec") { return SIMD3(0.10, 0.28, 0.62) }
-    if r.contains("texas") { return SIMD3(0.10, 0.22, 0.55) }
-    if r.contains("yucat") || r.contains("jalisco") || r.contains("oaxaca") || r.contains("mexico") || r.contains("león") || r.contains("leon") {
-        return SIMD3(0.10, 0.45, 0.22)
-    }
-    switch c.flag.uppercased() {
-    case "US": return SIMD3(0.10, 0.22, 0.55)
-    case "MX": return SIMD3(0.10, 0.45, 0.22)
-    case "RU": return SIMD3(0.15, 0.25, 0.70)
-    case "CA": return SIMD3(0.75, 0.12, 0.16)
-    case "QC", "QUE": return SIMD3(0.10, 0.28, 0.62)
-    default:
-        let h = fouleHash(c.seed, 0xF1A6)
-        return SIMD3(0.25 + 0.6 * fouleU(h), 0.2 + 0.5 * fouleU(h &+ 9), 0.2 + 0.6 * fouleU(h &+ 17))
-    }
-}
-
-/// Culture du pays hôte, pour les couvre-chefs des gradins.
-private enum FouleCulture {
-    case none, usa, mexico, canada, russia
-    init(flag: String, region: String) {
-        let r = region.lowercased()
-        switch flag {
-        case "MX": self = .mexico
-        case "CA", "QC": self = .canada
-        case "RU": self = .russia
-        case "US": self = .usa
-        default:
-            if r.contains("québec") || r.contains("quebec") { self = .canada } else { self = .none }
-        }
-    }
-}
-
-/// Même hall que `appendArenaRoom` (L=32, D=36, 5 rangées).
-private enum FouleHall {
-    static let L: Float = 32
-    static let D: Float = 36
-    static let rows = 5
-    static func benchX(_ r: Int) -> Float { -L * 0.5 + 1.2 + Float(r) * 0.35 }
-    static func benchY(_ r: Int) -> Float { Float(r) * 0.7 + 0.4 }
-    static func step(_ r: Int) -> Float {
-        if r < 2 { return 0.42 }
-        if r == 2 { return 0.52 }
-        if r == 3 { return 0.64 }
-        return 0.82
-    }
-}
-
-// MARK: - Construction et réactions
 
 extension SectionFoule {
     fileprivate func fouleUpdateCheer(_ c: SectionContext) {
@@ -237,33 +132,34 @@ extension SectionFoule {
         fouleUpdateSupport(c)
     }
 
-    /// Soutien : calcul déterministe (C), part figée à l'entrée en jeu, allégeances par hash.
     fileprivate func fouleUpdateSupport(_ c: SectionContext) {
         if c.arena < 0 { return }
         crowd = PongCrowdSupport.compute(game: c.game, bv: c.bv, host: c.arena)
+        let inp = PongCrowdSupport.input(game: c.game, bv: c.bv, host: c.arena)
+        agSide[0] = pg_crowd_local_agitation(inp.host_arena, inp.arena_l, inp.arena_r, 0)
+        agSide[1] = pg_crowd_local_agitation(inp.host_arena, inp.arena_l, inp.arena_r, 1)
         let inMatch = c.phase == PG_PHASE_PLAY || c.phase == PG_PHASE_PAUSE || c.phase == PG_PHASE_OVER
         if !inMatch || lockedBase < 0 { lockedBase = crowd.base_l }
-        let inp = PongCrowdSupport.input(game: c.game, bv: c.bv, host: c.arena)
-        if abs(fansFor - lockedBase) > 0.0001 || inp.arena_l != fansCamps.0 || inp.arena_r != fansCamps.1 {
-            fouleAssignFans(c, inp)
-        }
+        if abs(fansFor - lockedBase) > 0.0001 { fouleAssignFans(c) }
         let target: Float = (c.phase == PG_PHASE_PLAY) ? crowd.intensity : crowd.intensity * 0.5
         let k = min(1, ((c.dt > 0 && c.dt < 0.1) ? c.dt : 1.0 / 60.0) * 1.5)
         ambient += (target - ambient) * k
     }
 
-    fileprivate func fouleAssignFans(_ c: SectionContext, _ inp: PgCrowdIn) {
+    fileprivate func fouleAssignFans(_ c: SectionContext) {
         fansFor = lockedBase
-        fansCamps = (inp.arena_l, inp.arena_r)
+        let inp = PongCrowdSupport.input(game: c.game, bv: c.bv, host: c.arena)
         let seed = c.seed ^ UInt32(bitPattern: (inp.arena_l &* 97) &+ (inp.arena_r &* 31))
         for i in people.indices { people[i].fan = Int(pg_crowd_fan_side(seed, Int32(i), lockedBase)) }
         let fallbackL = c.accent, fallbackR = c.accent2
         let pl = inp.arena_l >= 0 ? PongFlagPalette.colors(Int(inp.arena_l)) : []
         let pr = inp.arena_r >= 0 ? PongFlagPalette.colors(Int(inp.arena_r)) : []
         func vivid(_ p: [SIMD3<Float>], _ fb: SIMD3<Float>) -> SIMD3<Float> {
-            /* couleur la plus saturée du drapeau (évite le blanc) */
             var best = fb, bs: Float = -1
-            for col in p { let s = max(col.x, max(col.y, col.z)) - min(col.x, min(col.y, col.z)); if s > bs { bs = s; best = col } }
+            for col in p {
+                let s = max(col.x, max(col.y, col.z)) - min(col.x, min(col.y, col.z))
+                if s > bs { bs = s; best = col }
+            }
             return best
         }
         campColor = [vivid(pl, fallbackL), vivid(pr, fallbackR)]
@@ -275,63 +171,57 @@ extension SectionFoule {
         builtArena = c.arena
         builtSeed = c.seed
         fansFor = -2
-        fansCamps = (-9, -9)
-        culture = FouleCulture(flag: c.flag, region: c.region)
         people.removeAll(keepingCapacity: true)
-        let banner = fouleBanner(c)
-        let gfx = GfxProfile.current
-        let z0 = -FouleHall.D * 0.3
-        let z1 = FouleHall.D * 0.3
-        for r in 0..<FouleHall.rows {
-            /* Hard as Fuck : rangs plus serrés ; Léger : plus clairsemés. */
-            let step = FouleHall.step(r) * gfx.crowdSpacing
-            let xRow = FouleHall.benchX(r)
-            let yRow = FouleHall.benchY(r)
-            var z = z0 + step * 0.5
-            var slot = 0
-            while z < z1 {
-                let h0 = fouleHash(c.seed, UInt32(r * 4096 &+ slot * 17))
-                let h1 = fouleHash(h0, 0xC0FF)
-                let h2 = fouleHash(h0, 0xEE11)
-                let u0 = fouleU(h0)
-                let u1 = fouleU(h1)
-                let u2 = fouleU(h2)
-                var kind: UInt8
-                if u0 < 0.10 { kind = FouleKind.child }
-                else if u0 < 0.22 { kind = FouleKind.sit }
-                else if u0 < 0.32 { kind = FouleKind.tall }
-                else if u0 < 0.42 { kind = FouleKind.stocky }
-                else if u0 < 0.50 { kind = FouleKind.sleeper }
-                else if u0 < 0.62 { kind = FouleKind.jumper }
-                else if u0 < 0.74 { kind = FouleKind.waver }
-                else { kind = FouleKind.stand }
-                var scale: Float = 1
-                if kind == FouleKind.child { scale = 0.62 }
-                else if kind == FouleKind.tall { scale = 1.12 }
-                else if kind == FouleKind.stocky { scale = 1.0 }
-                let shirt = fouleCloth(u1, accent: c.accent, banner: banner)
-                let person = FoulePerson(
-                    x: xRow + (u2 - 0.5) * 0.14,
-                    yBench: yRow,
-                    z: z + (fouleU(h2 &+ 3) - 0.5) * step * 0.32,
-                    row: r,
-                    kind: kind,
-                    scale: scale,
-                    skin: fouleSkin(fouleU(h1 &+ 21)),
-                    shirt: shirt,
-                    pants: foulePants(fouleU(h1 &+ 7), shirt: shirt),
-                    trim: fouleMix(banner, c.accent2, 0.4),
-                    phase: fouleU(h0 &+ 99) * 6.28318,
-                    hasHat: u2 < 0.38 && kind != FouleKind.sleeper,
-                    hasFlag: u2 > 0.72 && r < 3 && kind != FouleKind.sleeper && kind != FouleKind.child,
-                    hasSign: u2 > 0.90 && r == 0,
-                    hasScarf: u2 > 0.55 && u2 < 0.70,
-                    lod: gfx.crowdFullDetail ? 0 : (gfx.level == Int(PG_GFX_LIGHT) ? min(r + 1, 4) : r)
-                )
-                people.append(person)
-                z += step
-                slot += 1
-            }
+        let seats = FouleStand.seats()
+        people.reserveCapacity(seats.count)
+        for seat in seats {
+            let h0 = fouleHash(c.seed, UInt32(seat.row * 4096 &+ seat.slot * 17 &+ seat.file * 257))
+            let h1 = fouleHash(h0, 0xC0FF)
+            let h2 = fouleHash(h0, 0xEE11)
+            let u0 = fouleU(h0)
+            let u1 = fouleU(h1)
+            let u2 = fouleU(h2)
+            var kind: UInt8
+            if u0 < 0.10 { kind = FouleKind.child }
+            else if u0 < 0.22 { kind = FouleKind.sit }
+            else if u0 < 0.32 { kind = FouleKind.tall }
+            else if u0 < 0.42 { kind = FouleKind.stocky }
+            else if u0 < 0.50 { kind = FouleKind.sleeper }
+            else if u0 < 0.62 { kind = FouleKind.jumper }
+            else if u0 < 0.74 { kind = FouleKind.waver }
+            else { kind = FouleKind.stand }
+            var scale: Float = 1
+            if kind == FouleKind.child { scale = 0.62 }
+            else if kind == FouleKind.tall { scale = 1.12 }
+            else if kind == FouleKind.stocky { scale = 1.0 }
+            let look = FouleCulture.look(arena: c.arena, uSkin: fouleU(h1 &+ 21), uHair: fouleU(h1 &+ 33),
+                                         uHairTex: fouleU(h2 &+ 11), uOutfit: u1)
+            let wearHat = look.hat != 0 && fouleU(h0 &+ 6) < 0.7 && kind != FouleKind.sleeper
+            let person = FoulePerson(
+                x: seat.x + (u2 - 0.5) * 0.05,
+                yBench: seat.yBench,
+                z: seat.z + (fouleU(h2 &+ 3) - 0.5) * 0.05,
+                row: seat.row,
+                kind: kind,
+                scale: scale,
+                skin: look.skin,
+                hair: look.hair,
+                shirt: look.shirt,
+                pants: look.pants,
+                outer: look.outer,
+                hairTex: look.hairTex,
+                material: look.material,
+                pattern: look.pattern,
+                pantsMaterial: look.pantsMaterial,
+                hat: wearHat ? look.hat : 0,
+                phase: fouleU(h0 &+ 99) * 6.28318,
+                hasOuter: fouleU(h2 &+ 8) < look.outerChance && kind != FouleKind.sleeper,
+                hasFlag: u2 > 0.78 && seat.lod <= 2 && kind != FouleKind.sleeper && kind != FouleKind.child,
+                hasSign: u2 > 0.94 && seat.lod == 0,
+                hasScarf: fouleU(h0 &+ 4) < look.scarfChance && kind != FouleKind.sleeper && kind != FouleKind.child,
+                lod: seat.lod
+            )
+            people.append(person)
         }
     }
 
@@ -339,6 +229,7 @@ extension SectionFoule {
         let t = c.time
         let s = p.scale
         let ph = p.phase
+        let ag = agSide[p.fan == 0 ? 0 : 1]
         let wave = max(0, sin(t * 2.15 - p.z * 0.38 + ph))
         let waveK = wave * wave
         var bob: Float = 0
@@ -366,10 +257,7 @@ extension SectionFoule {
             bob = sin(t * 1.4 + ph) * 0.035 * s
             oneArm = 0.2 * waveK
         }
-        /* Ferveur de fond (intensité du soutien : discipline, ronde, enjeu). */
         bob += abs(sin(t * 3.1 + ph)) * 0.05 * ambient * s
-        /* Réaction aux points selon l'allégeance : les fans du camp qui marque exultent, d'autant plus
-           que leur camp est nombreux ; les autres se taisent (tête basse). */
         if cheer > 0 {
             let share: Float = p.fan == 0 ? crowd.share_l : 1 - crowd.share_l
             if p.fan == cheerSide {
@@ -385,6 +273,12 @@ extension SectionFoule {
                 nod = max(nod, 0.25 * k)
             }
         }
+        /* Amplitude × agitation : le camp local bouge 1,35× plus, le tempo de la ola reste commun. */
+        bob *= ag
+        nod *= ag
+        armsUp = min(1.2, armsUp * ag)
+        oneArm = min(1.2, oneArm * ag)
+
         let sitting = p.kind == FouleKind.sit
         let benchTop = p.yBench + 0.12
         let legH: Float = sitting ? 0.22 * s : 0.32 * s
@@ -395,21 +289,31 @@ extension SectionFoule {
         let torsoY = hipY + torsoH * 0.5
         let headR: Float = 0.11 * s
         let headY = hipY + torsoH + headR * 0.95 - nod * 0.15
+        let pantsPat = (p.pantsMaterial == FouleCloth.wool.rawValue && p.pattern == FoulePattern.plaid.rawValue) ? p.pattern : 0
 
         if p.lod <= 2 && !sitting {
             let legW: Float = 0.07 * s
-            addCube(&b, c, p.x - 0.045 * s, benchTop + legH * 0.5 + bob, p.z, legW, legH, legW, p.pants)
-            addCube(&b, c, p.x + 0.045 * s, benchTop + legH * 0.5 + bob, p.z, legW, legH, legW, p.pants)
+            addCrowd(&b, c, p.x - 0.045 * s, benchTop + legH * 0.5 + bob, p.z, legW, legH, legW, p.pants,
+                     kind: FouleShadeKind.cloth.rawValue, pattern: pantsPat, material: p.pantsMaterial)
+            addCrowd(&b, c, p.x + 0.045 * s, benchTop + legH * 0.5 + bob, p.z, legW, legH, legW, p.pants,
+                     kind: FouleShadeKind.cloth.rawValue, pattern: pantsPat, material: p.pantsMaterial)
         } else if sitting && p.lod <= 2 {
-            addCube(&b, c, p.x + 0.10 * s, benchTop + 0.08 * s + bob, p.z, 0.20 * s, 0.10 * s, 0.12 * s, p.pants)
+            addCrowd(&b, c, p.x + 0.10 * s, benchTop + 0.08 * s + bob, p.z, 0.20 * s, 0.10 * s, 0.12 * s, p.pants,
+                     kind: FouleShadeKind.cloth.rawValue, pattern: pantsPat, material: p.pantsMaterial)
         }
 
-        addCube(&b, c, p.x, torsoY, p.z, torsoW, torsoH, torsoD, p.shirt)
+        addCrowd(&b, c, p.x, torsoY, p.z, torsoW, torsoH, torsoD, p.shirt,
+                 kind: FouleShadeKind.cloth.rawValue, pattern: p.pattern, material: p.material)
+        if p.hasOuter && p.lod <= 2 {
+            addCrowd(&b, c, p.x, torsoY + 0.02 * s, p.z + 0.01, torsoW * 1.12, torsoH * 0.92, torsoD * 1.15, p.outer,
+                     kind: FouleShadeKind.cloth.rawValue, pattern: p.pattern, material: p.material)
+        }
         if p.hasScarf && p.lod <= 2 {
-            addCube(&b, c, p.x, hipY + torsoH * 0.85, p.z + 0.01, torsoW * 1.15, 0.06 * s, torsoD * 1.2, campColor[p.fan == 0 ? 0 : 1], glow: 0.05)
+            let scarf = campColor[p.fan == 0 ? 0 : 1]
+            addCrowd(&b, c, p.x, hipY + torsoH * 0.85, p.z + 0.02, torsoW * 1.15, 0.06 * s, torsoD * 1.25, scarf, glow: 0.05,
+                     kind: FouleShadeKind.cloth.rawValue, pattern: FoulePattern.stripe.rawValue, material: FouleCloth.wool.rawValue)
         }
 
-        /* Bras : le long de la rangée (axe Z), levés selon l'animation. */
         if p.lod <= 2 {
             let armL: Float = 0.28 * s
             let armW: Float = 0.055 * s
@@ -419,68 +323,110 @@ extension SectionFoule {
                 let az = p.z + side * (torsoD * 0.7 + cos(ang) * 0.02)
                 let ax = p.x + 0.02 + raise * 0.08 * s
                 let ah = armL * (0.55 + 0.45 * raise)
-                addCube(&b, c, ax, ay + ah * 0.15, az, armW, ah, armW, p.skin)
+                addCrowd(&b, c, ax, ay + ah * 0.15, az, armW, ah, armW, p.skin,
+                         kind: FouleShadeKind.skin.rawValue)
             }
             arm(-1, raise: max(armsUp, oneArm * 0.25))
-            arm( 1, raise: max(armsUp, oneArm))
+            arm(1, raise: max(armsUp, oneArm))
         }
 
-        if used < budget {
-            used += 1
-            b.litSpheres.append(c.inst(c.trs(p.x, headY, p.z, headR * 2, headR * 2, headR * 2), p.skin, 1, glow: 0.02))
-        }
-        if p.hasHat && p.lod <= 3 {
-            let hat = (p.kind == FouleKind.jumper) ? p.trim : p.shirt * 0.7 + p.trim * 0.3
-            let roll = fouleU(fouleHash(c.seed, UInt32(p.row * 1000) &+ UInt32((p.z + 20) * 10)))
-            fouleHat(p, &b, c, headY: headY, headR: headR, s: s, color: hat, roll: roll)
+        addCrowd(&b, c, p.x, headY, p.z, headR * 2, headR * 2, headR * 2, p.skin, glow: 0.02,
+                 kind: FouleShadeKind.skin.rawValue, sphere: true)
+        emitHair(p, &b, c, headY: headY, headR: headR, s: s)
+
+        if p.hat != 0 && p.lod <= 2 {
+            emitHat(p, &b, c, headY: headY, headR: headR, s: s)
         }
         if p.hasFlag && p.lod <= 2 {
             let poleH: Float = 0.42 * s
             let fx = p.x + 0.16 * s
-            let wave = sin(t * (6 + 8 * cheer) + p.z + ph)
-            addCube(&b, c, fx, headY + 0.05, p.z + 0.10 * s, 0.02, poleH, 0.02, SIMD3(0.25, 0.2, 0.12))
+            let waveF = sin(t * (6 + 8 * cheer) + p.z + ph)
+            addPlain(&b, c, fx, headY + 0.05, p.z + 0.10 * s, 0.02, poleH, 0.02, SIMD3(0.25, 0.2, 0.12))
             let fy = headY + 0.05 + poleH * 0.35
             let fc = campColor[p.fan == 0 ? 0 : 1]
-            addGlow(&b, c, fx + 0.08 + wave * 0.03, fy, p.z + 0.10 * s, 0.18 * s, 0.14 * s, 0.03, fc, 0.35 + 0.4 * (p.fan == cheerSide ? cheer : 0))
+            addGlow(&b, c, fx + 0.08 + waveF * 0.03, fy, p.z + 0.10 * s, 0.18 * s, 0.14 * s, 0.03, fc, 0.35 + 0.4 * (p.fan == cheerSide ? cheer : 0))
         }
         if p.hasSign && p.lod == 0 {
             let sx = p.x + 0.20 * s
             let sy = headY + 0.12 * s + bob
-            addCube(&b, c, sx, sy, p.z, 0.04, 0.22 * s, 0.32 * s, SIMD3(0.95, 0.93, 0.85))
-            addCube(&b, c, sx + 0.01, sy, p.z, 0.03, 0.16 * s, 0.26 * s, p.trim, glow: 0.15)
+            addPlain(&b, c, sx, sy, p.z, 0.04, 0.22 * s, 0.32 * s, SIMD3(0.95, 0.93, 0.85))
+            addPlain(&b, c, sx + 0.01, sy, p.z, 0.03, 0.16 * s, 0.26 * s, p.outer, glow: 0.15)
         }
     }
 
-    /// Couvre-chef selon le pays hôte : sombrero (Mexique), tuque à pompon (Canada / Québec),
-    /// chapka à rabats (Russie), casquette (États-Unis et ailleurs).
-    fileprivate func fouleHat(_ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext,
-                              headY: Float, headR: Float, s: Float, color: SIMD3<Float>, roll: Float) {
-        let top = headY + headR * 0.85
-        switch culture {
-        case .mexico where roll < 0.7:
-            let straw = fouleMix(SIMD3(0.86, 0.72, 0.42), color, 0.25)
-            addCube(&b, c, p.x, top - 0.01 * s, p.z, headR * 4.4, 0.025 * s, headR * 4.4, straw)
-            addCube(&b, c, p.x, top + 0.06 * s, p.z, headR * 1.5, 0.14 * s, headR * 1.5, straw)
-            addCube(&b, c, p.x, top + 0.015 * s, p.z, headR * 1.56, 0.03 * s, headR * 1.56, campColor[p.fan == 0 ? 0 : 1])
-        case .canada where roll < 0.8:
-            let knit = roll < 0.4 ? campColor[p.fan == 0 ? 0 : 1] : color
-            addCube(&b, c, p.x, top + 0.04 * s, p.z, headR * 1.9, 0.13 * s, headR * 1.9, knit)
-            addCube(&b, c, p.x, top - 0.02 * s, p.z, headR * 2.0, 0.04 * s, headR * 2.0, SIMD3(0.95, 0.95, 0.93))
-            if used < budget {
-                used += 1
-                let pr: Float = headR * 0.7
-                b.litSpheres.append(c.inst(c.trs(p.x, top + 0.14 * s, p.z, pr, pr, pr), SIMD3(0.97, 0.97, 0.95), 1))
-            }
-        case .russia where roll < 0.75:
-            let fur = fouleMix(SIMD3(0.30, 0.22, 0.16), SIMD3(0.55, 0.52, 0.48), roll)
-            addCube(&b, c, p.x, top + 0.04 * s, p.z, headR * 2.3, 0.15 * s, headR * 2.3, fur)
-            addCube(&b, c, p.x, headY - headR * 0.1, p.z - headR * 1.05, headR * 1.2, 0.14 * s, 0.05 * s, fur)
-            addCube(&b, c, p.x, headY - headR * 0.1, p.z + headR * 1.05, headR * 1.2, 0.14 * s, 0.05 * s, fur)
+    fileprivate func emitHair(_ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext,
+                              headY: Float, headR: Float, s: Float) {
+        let tex = p.hairTex
+        let dx: Float
+        let dy: Float
+        let dz: Float
+        let lift: Float
+        switch tex {
+        case FouleHairTex.straight.rawValue:
+            dx = headR * 2.05; dy = headR * 0.85; dz = headR * 1.9; lift = headR * 0.55
+        case FouleHairTex.wavy.rawValue:
+            dx = headR * 2.25; dy = headR * 1.25; dz = headR * 2.15; lift = headR * 0.42
+        case FouleHairTex.curly.rawValue:
+            dx = headR * 2.45; dy = headR * 1.65; dz = headR * 2.4; lift = headR * 0.28
+        case FouleHairTex.coily.rawValue:
+            dx = headR * 2.65; dy = headR * 1.95; dz = headR * 2.6; lift = headR * 0.18
         default:
-            addCube(&b, c, p.x, top, p.z, headR * 1.8, 0.07 * s, headR * 1.8, color)
-            if roll < 0.45 {
-                addCube(&b, c, p.x + headR * 0.7, headY + headR * 0.55, p.z, 0.10 * s, 0.03 * s, headR * 1.6, color)
-            }
+            dx = headR * 2.02; dy = headR * 0.42; dz = headR * 2.02; lift = headR * 0.82
+        }
+        addCrowd(&b, c, p.x, headY + lift, p.z, dx, dy, dz, p.hair,
+                 kind: FouleShadeKind.hair.rawValue, material: tex, sphere: true)
+        if tex == FouleHairTex.straight.rawValue && p.lod == 0 {
+            addCrowd(&b, c, p.x, headY - headR * 0.15, p.z - headR * 0.85, headR * 1.3, headR * 1.6, headR * 0.45, p.hair,
+                     kind: FouleShadeKind.hair.rawValue, material: tex)
+        }
+        _ = s
+    }
+
+    fileprivate func emitHat(_ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext,
+                             headY: Float, headR: Float, s: Float) {
+        let simple = p.lod != 0
+        let col = p.outer
+        let cloth = FouleShadeKind.cloth.rawValue
+        if simple {
+            addCrowd(&b, c, p.x, headY + headR * 0.9, p.z, headR * 1.7, 0.08 * s, headR * 1.7, col,
+                     kind: cloth, pattern: p.pattern, material: p.material)
+            return
+        }
+        switch p.hat {
+        case FouleHat.tuque.rawValue:
+            addCrowd(&b, c, p.x, headY + headR * 0.95, p.z, headR * 1.75, 0.18 * s, headR * 1.75, col,
+                     kind: cloth, pattern: FoulePattern.plaid.rawValue, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 1.35, p.z, 0.07 * s, 0.1 * s, 0.07 * s, col,
+                     kind: cloth, material: FouleCloth.wool.rawValue, sphere: true)
+        case FouleHat.brim.rawValue:
+            addCrowd(&b, c, p.x, headY + headR * 0.95, p.z, headR * 1.5, 0.12 * s, headR * 1.5, col,
+                     kind: cloth, material: FouleCloth.cotton.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.55, p.z + headR * 0.15, headR * 2.4, 0.035 * s, headR * 2.2, col,
+                     kind: cloth, material: FouleCloth.leather.rawValue)
+        case FouleHat.ushanka.rawValue:
+            let fur = fouleMix(SIMD3(0.45, 0.32, 0.20), col, 0.25)
+            addCrowd(&b, c, p.x, headY + headR * 0.9, p.z, headR * 1.9, 0.16 * s, headR * 1.9, fur,
+                     kind: cloth, material: FouleCloth.fur.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.15, p.z - headR * 0.7, 0.05 * s, headR * 1.1, 0.08 * s, fur,
+                     kind: cloth, material: FouleCloth.fur.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.15, p.z + headR * 0.7, 0.05 * s, headR * 1.1, 0.08 * s, fur,
+                     kind: cloth, material: FouleCloth.fur.rawValue)
+        case FouleHat.headband.rawValue:
+            addCrowd(&b, c, p.x, headY + headR * 0.15, p.z, headR * 2.15, 0.045 * s, headR * 2.15, col,
+                     kind: cloth, pattern: p.pattern, material: FouleCloth.embroidery.rawValue)
+        case FouleHat.ivy.rawValue:
+            addCrowd(&b, c, p.x, headY + headR * 0.9, p.z, headR * 1.55, 0.07 * s, headR * 1.7, col,
+                     kind: cloth, pattern: FoulePattern.houndstooth.rawValue, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x + headR * 0.15, headY + headR * 0.7, p.z, headR * 0.9, 0.03 * s, headR * 1.5, col,
+                     kind: cloth, material: FouleCloth.wool.rawValue)
+        case FouleHat.beanie.rawValue:
+            addCrowd(&b, c, p.x, headY + headR * 0.95, p.z, headR * 1.7, 0.14 * s, headR * 1.7, col,
+                     kind: cloth, material: FouleCloth.wool.rawValue)
+        default:
+            addCrowd(&b, c, p.x, headY + headR * 0.9, p.z, headR * 1.65, 0.08 * s, headR * 1.65, col,
+                     kind: cloth, material: FouleCloth.cotton.rawValue)
+            addCrowd(&b, c, p.x + headR * 0.55, headY + headR * 0.62, p.z, headR * 0.7, 0.03 * s, headR * 1.5, col,
+                     kind: cloth, material: FouleCloth.cotton.rawValue)
         }
     }
 
@@ -489,8 +435,8 @@ extension SectionFoule {
         var i = 0
         while i < n && used < budget {
             let h = fouleHash(c.seed, UInt32(i) &+ 0x5A17)
-            let z = (fouleU(h) - 0.5) * FouleHall.D * 0.55
-            let x = FouleHall.benchX(i % 3) + 0.4
+            let z = (fouleU(h) - 0.5) * FouleStand.D * 0.55
+            let x = FouleStand.benchX(i % 3) + 0.4
             let y = 3.2 + fouleU(h &+ 4) * 2.2 + (1 - cheer) * 0.4
             let col = (i % 2 == 0) ? c.accent : (cheerSide == 0 ? c.accent : c.accent2)
             let s: Float = 0.08 + 0.06 * fouleU(h &+ 8)
@@ -500,10 +446,25 @@ extension SectionFoule {
         }
     }
 
-    fileprivate func addCube(_ b: inout SectionBatches, _ c: SectionContext,
-                             _ x: Float, _ y: Float, _ z: Float,
-                             _ sx: Float, _ sy: Float, _ sz: Float,
-                             _ rgb: SIMD3<Float>, glow: Float = 0) {
+    fileprivate func addCrowd(_ b: inout SectionBatches, _ c: SectionContext,
+                              _ x: Float, _ y: Float, _ z: Float,
+                              _ sx: Float, _ sy: Float, _ sz: Float,
+                              _ rgb: SIMD3<Float>, glow: Float = 0,
+                              kind: Int, pattern: Int = 0, material: Int = 0,
+                              sphere: Bool = false) {
+        if used >= budget { return }
+        used += 1
+        let shade = FouleCulture.packShade(kind: kind, pattern: pattern, material: material)
+        var g = c.inst(c.trs(x, y, z, sx, sy, sz), rgb, 1, glow: glow)
+        g.extra.z = shade.x
+        g.extra.w = shade.y
+        if sphere { b.litSpheres.append(g) } else { b.opaqueCubes.append(g) }
+    }
+
+    fileprivate func addPlain(_ b: inout SectionBatches, _ c: SectionContext,
+                              _ x: Float, _ y: Float, _ z: Float,
+                              _ sx: Float, _ sy: Float, _ sz: Float,
+                              _ rgb: SIMD3<Float>, glow: Float = 0) {
         if used >= budget { return }
         used += 1
         b.opaqueCubes.append(c.inst(c.trs(x, y, z, sx, sy, sz), rgb, 1, glow: glow))

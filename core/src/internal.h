@@ -159,6 +159,8 @@ struct PgGame {
     float crowd_cheer;  /* clameur : 0,65 au point, 1 à la balle de match, décroît en ~0,9 s */
     int crowd_have;     /* 1 : crowd_ext est fourni par le client */
     PgCrowdOut crowd_ext;
+    int crowd_sides;    /* 1 : crowd_host / crowd_al / crowd_ar fournis par le client */
+    int crowd_host, crowd_al, crowd_ar;
 
     /* Vitre des bandes : impacts du tick en cours, carte d'usure hors du struct
      * (1 Mio, allouée à part pour rester alignée). */
