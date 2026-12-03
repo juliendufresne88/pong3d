@@ -909,7 +909,8 @@ final class GameView: MTKView {
             fadeStart = 0
         }
         let black = onMatch ? krackheadFadeBlack(Float(CACurrentMediaTime() - fadeStart)) : Float(0)
-        if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) || krackheadCursorMatch(match: onMatch, card: duringBlack) || krackheadCursorCredits(onCredits) || krackheadCursorFade(black) {
+        let heldBlack = krackheadHoldBlack(black, key: !held.isEmpty)
+        if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) || krackheadCursorMatch(match: onMatch, card: duringBlack) || krackheadCursorCredits(onCredits) || krackheadCursorFade(black) || krackheadCursorHold(heldBlack) {
             if !cursorHidden {
                 NSCursor.hide()
                 cursorHidden = true
