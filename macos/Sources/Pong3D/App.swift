@@ -134,6 +134,7 @@ final class GameView: MTKView {
     var cursorHidden = false
     var wasPaused = false
     var wasInMenu = false
+    var playFrame = 0
     var fsBusy = false
     var fsUserExit = false
     weak var hostWindow: NSWindow?
@@ -901,6 +902,7 @@ final class GameView: MTKView {
         }
         let inMenu = bv.phase == PG_PHASE_TITLE
         let paused = bv.phase == PG_PHASE_PAUSE
+        let backToMenu = inMenu && !wasInMenu
         let leavingMenu = krackheadCursorLeave(wasInMenu: wasInMenu, inMenu: inMenu)
         wasInMenu = inMenu
         let resumed = playing && wasPaused
@@ -916,6 +918,8 @@ final class GameView: MTKView {
         let heldBlack = krackheadHoldBlack(black, key: !held.isEmpty)
         let lifted = wasHeldBlack && !held.isEmpty
         wasHeldBlack = heldBlack
+        playFrame = krackheadFrameKey(lifted: lifted, frame: playFrame)
+        playFrame = krackheadFrameOnlyMenu(backToMenu: backToMenu, frame: playFrame)
         if krackheadCursorPlay(playing) || krackheadCursorResume(resumed) || krackheadCursorHidden(duringBlack) || krackheadCursorMatch(match: onMatch, card: duringBlack) || krackheadCursorCredits(onCredits) || krackheadCursorFade(black) || krackheadCursorHold(heldBlack) || krackheadCursorMiss(lifted: lifted, inMenu: inMenu) || leavingMenu || krackheadCursorPlayHold(hidden: cursorHidden, inMenu: inMenu, paused: paused) {
             if !cursorHidden {
                 NSCursor.hide()
