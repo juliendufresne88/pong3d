@@ -209,7 +209,7 @@ fragment half4 logoWaxPS(LogoOut i [[stage_in]],
               + half(rim) * half3(u.rimColor.rgb);
 
     float3 R = reflect(-V, n);
-    half3 env = ibl.sample(iblS, half3(R), level(float(rough) * 5.0)).rgb;
+    half3 env = half3(ibl.sample(iblS, float3(R), level(float(rough) * 5.0)).rgb);
     col += env * half(F) * half(0.35 + 0.65 * coat);
 
     // Resolve ACES (Narkowicz) : le drawable courant est bgra8, pas encore rgba16Float.
