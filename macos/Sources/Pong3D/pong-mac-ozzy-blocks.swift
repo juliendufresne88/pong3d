@@ -95,8 +95,11 @@ enum OzzyBlocks {
             return float4(base * (0.35 + 0.9 * ndl) + spec, 1.0);
         }
         if (kind > 1.5) {
-            float sheen = pow(saturate(dot(n, safeN(u.camera.xyz - i.world))), 6.0);
-            return float4(base * (0.4 + ndl) + sheen * 0.25, 1.0);
+            float3 v = safeN(u.camera.xyz - i.world);
+            float sheen = pow(saturate(dot(n, v)), 6.0);
+            float3 hair = base * (0.4 + ndl) + sheen * 0.25;
+            hair += krackheadHairRim(n, v);
+            return float4(hair, 1.0);
         }
         if (kind > 0.5) {
             float3 v = safeN(u.camera.xyz - i.world);
