@@ -1948,6 +1948,8 @@ final class MetalRenderer {
                 text(&ui, 30 * u, H - 166 * u, 22 * u, krackheadAceHud(fx.aces), dimText)
                 text(&ui, 30 * u, H - 192 * u, 22 * u, krackheadLongestHud(fx.longest), dimText)
                 text(&ui, 30 * u, H - 218 * u, 22 * u, krackheadLetHud(fx.lets), dimText)
+                let gfxRow = Int(pg_opt_get(game, Int32(PG_OPT_GFX)))
+                text(&ui, 30 * u, H - 244 * u, 20 * u, krackheadGfxLabel(gfxRow), dimText)
             }
 
             if bv.phase == PG_PHASE_PAUSE {
