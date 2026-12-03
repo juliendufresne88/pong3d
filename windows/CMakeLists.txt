@@ -6,38 +6,17 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-set(PG_CORE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/game.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/scene.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/paddles.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/ball.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/intro.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/physics.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/ai.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/menu.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/font.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/math3d.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/mesh.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/audio.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/settings.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/world.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/pad.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/characters.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/net.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/ranking.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/arenas.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/briefing.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/crowd.c)
+# Le cœur est pong3d.dll (même sources que core/Makefile, tournoi et CNO compris).
+# L'exécutable ne voit que l'en-tête public, pas core/src.
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../core
+    ${CMAKE_CURRENT_BINARY_DIR}/pong3d_core)
 
 add_executable(Pong3D WIN32
     src/main.cpp
     src/renderer_d3d11.cpp
-    src/audio_xaudio.cpp
-    ${PG_CORE})
+    src/audio_xaudio.cpp)
 
 target_include_directories(Pong3D PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 if (MSVC)
@@ -52,9 +31,7 @@ endif()
 # MSVC fournit xaudio2.lib. MinGW-w64 de cette image n'a pas libxaudio2.a
 # (seulement libxaudio2_8.a, qui tire une DLL absente de Windows 10).
 # Dans ce cas le client charge XAudio2Create depuis xaudio2_9.dll.
-# ole32 et uuid restent liés dans les deux cas. tournament.c et noc.c
-# sont dans le Makefile du cœur mais pas ici : rien dans PG_CORE ne les
-# appelle. crowd.c est ajouté quand l'audio s'en sert.
+# ole32 et uuid restent liés dans les deux cas.
 set(PG_WIN_LIBS d3d11 dxgi d3dcompiler ole32 uuid)
 if (MSVC)
     list(APPEND PG_WIN_LIBS xaudio2)
@@ -67,9 +44,16 @@ else()
         message(STATUS "Pong 3D : libxaudio2 introuvable, XAudio2Create via xaudio2_9.dll")
     endif()
 endif()
-target_link_libraries(Pong3D PRIVATE ${PG_WIN_LIBS})
+target_link_libraries(Pong3D PRIVATE pong3d_core ${PG_WIN_LIBS})
 
 set_target_properties(Pong3D PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+# Windows charge pong3d.dll à côté de l'exécutable.
+add_custom_command(TARGET Pong3D POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:pong3d_core>
+        $<TARGET_FILE_DIR:Pong3D>
+    VERBATIM)
 
 message(STATUS "Pong 3D (squelette Windows) : client D3D11 encore en TODO")
