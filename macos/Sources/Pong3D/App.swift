@@ -16,6 +16,7 @@ private func aqCallback(_ user: UnsafeMutableRawPointer?, _ queue: AudioQueueRef
 final class SpeakerAudio: @unchecked Sendable {
     let game: UnsafeMutablePointer<PgGame>
     var queue: AudioQueueRef?
+    private var playing = false
     let rate = 48000
     let frames = 2048
 
@@ -42,6 +43,7 @@ final class SpeakerAudio: @unchecked Sendable {
             if let buf { fill(queue, buf) }
         }
         AudioQueueStart(queue, nil)
+        playing = true
     }
 
     func fill(_ queue: AudioQueueRef, _ buf: AudioQueueBufferRef) {
@@ -52,7 +54,25 @@ final class SpeakerAudio: @unchecked Sendable {
         AudioQueueEnqueueBuffer(queue, buf, 0, nil)
     }
 
+    /// Volume 0 (musique et effets) ou muet : arrêt immédiat. Un cran au-dessus de 0 reste audible.
+    private func wantsSound() -> Bool {
+        if pg_opt_get(game, Int32(PG_OPT_MUTE)) != 0 { return false }
+        return pg_opt_get(game, Int32(PG_OPT_MUSIC_VOL)) > 0 || pg_opt_get(game, Int32(PG_OPT_SFX_VOL)) > 0
+    }
+
     func pump() {
+        guard let queue else { return }
+        if !wantsSound() {
+            if playing {
+                AudioQueueStop(queue, true)
+                playing = false
+            }
+            return
+        }
+        if !playing {
+            AudioQueueStart(queue, nil)
+            playing = true
+        }
         let target = rate / 6
         let have = Int(pg_audio_queued(game))
         if have < target {
@@ -73,9 +93,14 @@ final class SpeakerAudio: @unchecked Sendable {
 final class GameView: MTKView {
     static let prefsKey = "pong3d.prefs"
     var held = Set<UInt16>()
+    var keyScratch: [UInt16] = []
+    var viewCache = PgView()
+    var stickAxis = 0
     var game: UnsafeMutablePointer<PgGame>!
     var renderer: MetalRenderer!
     var audio: SpeakerAudio!
+    let contact = KrackheadContactFrame(space: KrackheadCrowdSpace())
+    let dust = KrackheadDustHiss()
     var lastTime = CACurrentMediaTime()
     var fpsFrames = 0
     var fpsT0: Double = 0
@@ -108,6 +133,8 @@ final class GameView: MTKView {
             _ = saved.withCString { pg_prefs_load(game, $0) }
         }
         audio = SpeakerAudio(game: game)
+        contact.start()
+        dust.start()
         lastTime = CACurrentMediaTime()
         /* Manettes : Bluetooth ou USB, branchées avant ou pendant la partie. */
         let nc = NotificationCenter.default
@@ -120,6 +147,35 @@ final class GameView: MTKView {
             fputs("Manette déconnectée : \(name)\n", stderr)
         })
         GCController.shouldMonitorBackgroundEvents = false
+        captureView()
+    }
+
+    func captureView() {
+        guard game != nil else { return }
+        pg_view(game, &viewCache)
+    }
+
+    /// Fenêtre clé et vue pas déjà first responder : le pont clavier/souris reste local.
+    func claimKeyViewIfNeeded() {
+        guard let w = window ?? hostWindow, w.isKeyWindow else { return }
+        if w.firstResponder !== self { w.makeFirstResponder(self) }
+    }
+
+    /// Menu seulement : seuil 0,5, relâchement 0,35, un seul axe. La raquette en jeu garde le stick brut.
+    func menuStick(x: Float, y: Float) -> (Float, Float) {
+        let ax = abs(x), ay = abs(y)
+        if stickAxis == 1 {
+            if ax < 0.35 { stickAxis = 0 }
+        } else if stickAxis == 2 {
+            if ay < 0.35 { stickAxis = 0 }
+        }
+        if stickAxis == 0 {
+            if ax >= 0.5 && ax >= ay { stickAxis = 1 }
+            else if ay >= 0.5 { stickAxis = 2 }
+        }
+        if stickAxis == 1 { return (x, 0) }
+        if stickAxis == 2 { return (0, y) }
+        return (0, 0)
     }
 
     /// État de toutes les manettes « extended gamepad » (DualSense comprise), fusionné.
@@ -147,16 +203,31 @@ final class GameView: MTKView {
             }
         }
         renderer.padName = name
+        if viewCache.phase == PG_PHASE_PLAY {
+            stickAxis = 0
+        } else {
+            let h = menuStick(x: sx, y: sy)
+            sx = h.0
+            sy = h.1
+        }
         return pg_pad_mask(game, sx, sy, b)
     }
 
 
     private func isArenaBrowse() -> Bool {
         guard game != nil else { return false }
-        var bv = PgView()
-        pg_view(game, &bv)
-        if bv.phase == PG_PHASE_ARENA { return true }
-        return bv.phase == PG_PHASE_TITLE && pg_menu_page(game) == Int32(PG_PAGE_ARENA)
+        if viewCache.phase == PG_PHASE_ARENA { return true }
+        return viewCache.phase == PG_PHASE_TITLE && pg_menu_page(game) == Int32(PG_PAGE_ARENA)
+    }
+
+    /// Une conversion : point fenêtre → pixels du drawable.
+    private func drawablePixels(_ event: NSEvent) -> SIMD2<Float> {
+        let p = convert(event.locationInWindow, from: nil)
+        let bw = max(bounds.width, 1)
+        let bh = max(bounds.height, 1)
+        let sx = drawableSize.width / bw
+        let sy = drawableSize.height / bh
+        return SIMD2<Float>(Float(p.x * sx), Float((bh - p.y) * sy))
     }
 
     // MARK: souris
@@ -171,10 +242,8 @@ final class GameView: MTKView {
     }
 
     private func trackMouse(_ event: NSEvent) {
-        let p = convert(event.locationInWindow, from: nil)
-        let bp = convertToBacking(p)
-        let hb = convertToBacking(NSPoint(x: 0, y: bounds.height)).y
-        mousePix = SIMD2<Float>(Float(bp.x), Float(hb - bp.y))
+        guard let w = window ?? hostWindow, w.isKeyWindow else { return }
+        mousePix = drawablePixels(event)
         mouseMovedAt = CACurrentMediaTime()
         mouseFresh = true
         mouseInside = true
@@ -200,7 +269,7 @@ final class GameView: MTKView {
         let W = Float(drawableSize.width), H = Float(drawableSize.height)
         guard W > 0, H > 0 else { return nil }
         let nx = mousePix.x / W * 2 - 1, ny = 1 - mousePix.y / H * 2
-        let inv = renderer.lastViewProj.inverse
+        let inv = renderer.inverseLastViewProj()
         var a = inv * SIMD4<Float>(nx, ny, 0, 1)
         var b = inv * SIMD4<Float>(nx, ny, 1, 1)
         guard abs(a.w) > 1e-6, abs(b.w) > 1e-6 else { return nil }
@@ -217,8 +286,7 @@ final class GameView: MTKView {
 
     /// Souris : survol / clic au menu, raquette en jeu. Renvoie les actions à ajouter.
     private func mouseMask(keyboardOrPad: UInt32) -> UInt32 {
-        var bv = PgView()
-        pg_view(game, &bv)
+        let bv = viewCache
         var m: UInt32 = 0
         let capturing = pg_bind_capturing(game) >= 0
         let dirs = UInt32(PG_KEY_P1_LEFT | PG_KEY_P1_RIGHT | PG_KEY_P1_UP | PG_KEY_P1_DOWN |
@@ -283,9 +351,10 @@ final class GameView: MTKView {
 
     /// Masque d'actions à partir des touches tenues et des liaisons (écran Contrôles).
     func mask() -> UInt32 {
-        let keys = Array(held)
-        var bv = PgView()
-        pg_view(game, &bv)
+        keyScratch.removeAll(keepingCapacity: true)
+        keyScratch.append(contentsOf: held)
+        let keys = keyScratch
+        let bv = viewCache
         guard bv.phase != PG_PHASE_PLAY else {
             return keys.withUnsafeBufferPointer { pg_bind_mask(game, $0.baseAddress, Int32($0.count)) }
         }
@@ -520,9 +589,8 @@ final class GameView: MTKView {
         }
     }
     /// Manette sur les écrans du tournoi + suivi des résultats. true = l'écran a la main.
-    func pumpTour() -> Bool {
-        var bv = PgView()
-        pg_view(game, &bv)
+    func pumpTour(pad: UInt32) -> Bool {
+        let bv = viewCache
         if bv.phase != lastPhaseTour {
             if bv.phase == PG_PHASE_OVER, tourCtl.pending != nil {
                 celebrate(tourCtl.record(humanWon: Int(bv.winner) == Int(pg_human_side(game))))
@@ -536,7 +604,7 @@ final class GameView: MTKView {
             lastPhaseTour = bv.phase
         }
         guard tourCtl.screen != .closed else { return false }
-        let pm = padMask()
+        let pm = pad
         let e = pm & ~prevPadTour
         prevPadTour = pm
         func has(_ b: Int32) -> Bool { e & UInt32(b) != 0 }
@@ -556,8 +624,7 @@ final class GameView: MTKView {
     /// Échap ouvre le dialogue depuis le menu principal ou la pause (ailleurs, Échap garde son rôle de retour).
     func quitAllowed() -> Bool {
         guard game != nil, pg_bind_capturing(game) < 0 else { return false }
-        var bv = PgView()
-        pg_view(game, &bv)
+        let bv = viewCache
         /* En pause, Échap = reprendre (retour) ; la sortie passe par « Quitter le jeu » du menu de pause. */
         return bv.phase == PG_PHASE_TITLE && pg_menu_page(game) == Int32(PG_PAGE_MAIN)
     }
@@ -590,8 +657,8 @@ final class GameView: MTKView {
         }
     }
     /// Manette + souris pendant le dialogue. Renvoie true si le dialogue a la main cette image.
-    func pumpQuit() -> Bool {
-        let pm = padMask()
+    func pumpQuit(pad: UInt32) -> Bool {
+        let pm = pad
         let edges = pm & ~prevPadQuit
         prevPadQuit = pm
         if !renderer.quit.open {
@@ -614,14 +681,22 @@ final class GameView: MTKView {
 
     func frame() {
         guard game != nil, renderer != nil, audio != nil else { return }
+        claimKeyViewIfNeeded()
         let now = CACurrentMediaTime()
         var dt = Float(now - lastTime)
         lastTime = now
-        if dt < 0 { dt = 0 }
-        if dt > 0.05 { dt = 0.05 }
+        dt = min(max(dt, 0), 0.05)
+        let hz = pg_gfx_mode(game) == Int32(PG_GFX_LIGHT) ? 60 : 120
+        if preferredFramesPerSecond != hz { preferredFramesPerSecond = hz }
+        if pg_gfx_mode(game) == Int32(PG_GFX_HARD_AS_FUCK) {
+            let target = CGSize(width: 3456, height: 2234)
+            if drawableSize != target { drawableSize = target }
+        }
         renderer.tournament = tourCtl
-        let quitOwns = pumpQuit() || pumpTour() || renderer.planet.active
-        var kp = quitOwns ? 0 : (mask() | padMask())
+        let pad = padMask()
+        let quitOwns = pumpQuit(pad: pad) || pumpTour(pad: pad) || renderer.planet.active
+        let key = mask()
+        var kp = quitOwns ? 0 : (key | pad)
         /* Page précédente (116) / Page suivante (121) : une arène à la fois. */
         if !quitOwns && isArenaBrowse() {
             if held.contains(116) { kp |= UInt32(PG_KEY_P1_LEFT | PG_KEY_P2_LEFT) }
@@ -631,7 +706,9 @@ final class GameView: MTKView {
         if !quitOwns, !debugQueue.isEmpty {
             if debugGap { debugGap = false } else { inject = debugQueue.removeFirst() | UInt32(PG_KEY_ANY); debugGap = true }
         }
-        pg_game_tick(game, quitOwns ? 0 : (kp | inject | mouseMask(keyboardOrPad: kp)), Int32(dt * 1000))
+        if !quitOwns { kp |= inject | mouseMask(keyboardOrPad: kp) }
+        pg_game_tick(game, kp, Int32(dt * 1000))
+        captureView()
         /* « Quitter » (menu initial) ou « Quitter le jeu » (pause) : confirmation existante, Échap = Non. */
         if pg_pause_take_quit_request(game) != 0 { openQuit(escBack: true) }
         /* « Tournoi des nations » (menu principal) : même écran que la touche T. */
@@ -646,8 +723,7 @@ final class GameView: MTKView {
         let cL = SIMD3<Float>(pal.paddle_l.0, pal.paddle_l.1, pal.paddle_l.2)
         let cR = SIMD3<Float>(pal.paddle_r.0, pal.paddle_r.1, pal.paddle_r.2)
         let cBall = SIMD3<Float>(pal.ball.0, pal.ball.1, pal.ball.2)
-        var bv = PgView()
-        pg_view(game, &bv)
+        let bv = viewCache
         let ballPos = SIMD3<Float>(bv.ball.0, bv.ball.1, bv.ball.2)
         while pg_poll_event(game) != 0 {
             /* Le son est déclenché par le cœur (audio.c) ; ici, les effets visuels. */
@@ -699,19 +775,27 @@ final class GameView: MTKView {
         pg_audio_set_crowd(game, &crowd)
         audio.pump()
         fx.beat = pg_audio_beat(game)
-        net?.tick(game: game, dt: dt)
-        fpsFrames += 1
-        if now - fpsT0 >= 2.0 {
-            let fps = Double(fpsFrames) / (now - fpsT0)
-            fpsFrames = 0
-            fpsT0 = now
-            let cs = PongCrowdSupport.last
-            let line = String(format: "fps=%.1f dt_ms=%.1f foule_g=%.3f base_g=%.3f ferveur=%.2f pop=%.2f\n", fps, Double(dt) * 1000,
-                              cs.share_l, cs.base_l, cs.intensity, cs.popularity)
-            try? line.data(using: .utf8)?.write(to: URL(fileURLWithPath: "/Users/juliendufresne/Pong3D/captures/fps.txt"))
+        var eye = [Float](repeating: 0, count: 3)
+        var tgt = [Float](repeating: 0, count: 3)
+        var up = [Float](repeating: 0, count: 3)
+        var fov: Float = 50
+        eye.withUnsafeMutableBufferPointer { e in
+            tgt.withUnsafeMutableBufferPointer { t in
+                up.withUnsafeMutableBufferPointer { u in
+                    pg_scene_camera(game, e.baseAddress, t.baseAddress, u.baseAddress, &fov)
+                }
+            }
         }
+        contact.frame(
+            listener: SIMD3<Float>(eye[0], eye[1], eye[2]),
+            ball: ballPos,
+            padA: SIMD3<Float>(bv.paddle_l.0, bv.paddle_l.1, bv.paddle_l.2),
+            padB: SIMD3<Float>(bv.paddle_r.0, bv.paddle_r.1, bv.paddle_r.2),
+            scorePulse: fx.flash
+        )
+        net?.tick(game: game, dt: dt)
         pollDebugCommands(now: now)
-        renderer.draw(view: self, game: game, fx: fx)
+        renderer.draw(view: self, game: game, bv: viewCache, fx: fx)
         syncPlayPresentation()
         if now - lastSave > 1.0 {
             lastSave = now
@@ -722,8 +806,7 @@ final class GameView: MTKView {
     /// Plein écran = option utilisateur uniquement (tous les états). Curseur caché seulement en PLAY.
     func syncPlayPresentation() {
         guard game != nil, let w = window ?? hostWindow else { return }
-        var bv = PgView()
-        pg_view(game, &bv)
+        let bv = viewCache
         let playing = bv.phase == PG_PHASE_PLAY
         let wantFS = pg_opt_get(game, Int32(PG_OPT_FULLSCREEN)) != 0
         let isFS = w.styleMask.contains(.fullScreen)
@@ -797,11 +880,14 @@ final class GameView: MTKView {
         CGWarpMouseCursorPosition(CGPoint(x: p.x, y: gy))
         CGAssociateMouseAndMouseCursorPosition(boolean_t(1))
         /* Met à jour la projection souris après le recadrage. */
-        if let cv = w.contentView {
+        if w.isKeyWindow {
             let loc = w.convertPoint(fromScreen: p)
-            let bp = cv.convertToBacking(cv.convert(loc, from: nil))
-            let hb = cv.convertToBacking(NSPoint(x: 0, y: cv.bounds.height)).y
-            mousePix = SIMD2<Float>(Float(bp.x), Float(hb - bp.y))
+            let local = convert(loc, from: nil)
+            let bw = max(bounds.width, 1)
+            let bh = max(bounds.height, 1)
+            let sx = drawableSize.width / bw
+            let sy = drawableSize.height / bh
+            mousePix = SIMD2<Float>(Float(local.x * sx), Float((bh - local.y) * sy))
             mouseInside = true
         }
     }

@@ -226,6 +226,51 @@ void pg_arena_set_choice(PgGame *g, int sel) {
     g->prefs_dirty = 1;
 }
 
+/* Agitation, sport national, effet de balle. Même ordre que kArenas. */
+static const int kMood[PG_ARENA_COUNT] = {
+    PG_MOOD_LOUD, PG_MOOD_WARM, PG_MOOD_LOUD, PG_MOOD_FRENZIED, PG_MOOD_LOUD, PG_MOOD_LOUD, PG_MOOD_WARM, PG_MOOD_WARM,
+    PG_MOOD_LOUD, PG_MOOD_FRENZIED, PG_MOOD_FRENZIED, PG_MOOD_LOUD, PG_MOOD_WARM,
+    PG_MOOD_CALM, PG_MOOD_LOUD, PG_MOOD_WARM, PG_MOOD_WARM, PG_MOOD_LOUD,
+    PG_MOOD_FRENZIED, PG_MOOD_WARM, PG_MOOD_LOUD, PG_MOOD_LOUD, PG_MOOD_WARM, PG_MOOD_WARM, PG_MOOD_WARM, PG_MOOD_CALM, PG_MOOD_LOUD
+};
+static const int kCulture[PG_ARENA_COUNT] = {
+    PG_CULTURE_BASKET, PG_CULTURE_RODEO, PG_CULTURE_BASKET, PG_CULTURE_FOOTBALL, PG_CULTURE_FOOTBALL, PG_CULTURE_BASEBALL, PG_CULTURE_HOCKEY, PG_CULTURE_SKI,
+    PG_CULTURE_SOCCER, PG_CULTURE_BOXING, PG_CULTURE_SOCCER, PG_CULTURE_SOCCER, PG_CULTURE_SOCCER,
+    PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_SOCCER, PG_CULTURE_HOCKEY,
+    PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_RODEO, PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY
+};
+static const int kBallFx[PG_ARENA_COUNT] = {
+    PG_BALLFX_NEON, PG_BALLFX_DUST, PG_BALLFX_OCEAN, PG_BALLFX_FIRE, PG_BALLFX_PALM, PG_BALLFX_NEON, PG_BALLFX_ICE, PG_BALLFX_SNOW,
+    PG_BALLFX_PALM, PG_BALLFX_FIRE, PG_BALLFX_GOLD, PG_BALLFX_FIRE, PG_BALLFX_GOLD,
+    PG_BALLFX_ICE, PG_BALLFX_SNOW, PG_BALLFX_ICE, PG_BALLFX_GOLD, PG_BALLFX_FIRE,
+    PG_BALLFX_FIRE, PG_BALLFX_OCEAN, PG_BALLFX_ICE, PG_BALLFX_GOLD, PG_BALLFX_SNOW, PG_BALLFX_OCEAN, PG_BALLFX_OCEAN, PG_BALLFX_GOLD, PG_BALLFX_OCEAN
+};
+
+static int pg_prof_at(const int *t, int arena, int fallback) {
+    if (!t || arena < 0 || arena >= PG_ARENA_COUNT) return fallback;
+    return t[arena];
+}
+
+int pg_arena_mood(int arena) { return pg_prof_at(kMood, arena, PG_MOOD_WARM); }
+int pg_arena_culture(int arena) { return pg_prof_at(kCulture, arena, PG_CULTURE_HOCKEY); }
+int pg_arena_ball_fx(int arena) { return pg_prof_at(kBallFx, arena, PG_BALLFX_NEON); }
+
+const char *pg_culture_name(int id) {
+    static const char *n[PG_CULTURE_COUNT] = {
+        "Hockey", "Baseball", "Football", "Basket", "Soccer", "Boxe", "Tennis", "Ski", "Rodéo"
+    };
+    if (id < 0 || id >= PG_CULTURE_COUNT) return "";
+    return n[id];
+}
+
+const char *pg_ball_fx_name(int id) {
+    static const char *n[PG_BALLFX_COUNT] = {
+        "Néon", "Poussière", "Glace", "Feu", "Océan", "Or", "Neige", "Palmier"
+    };
+    if (id < 0 || id >= PG_BALLFX_COUNT) return "";
+    return n[id];
+}
+
 int pg_arena_current(const PgGame *g) {
     int opp, side;
     if (!g) return 0;

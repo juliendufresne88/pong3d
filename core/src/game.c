@@ -18,6 +18,8 @@ uint32_t pg_rng(PgGame *g) {
 
 const char *pg_build_id(void) { return "pong-3d-v2"; }
 
+static void pg_tension_update(PgGame *g);
+
 void pg_emit_event(PgGame *g, int type, int a, int b) {
     if (!g) return;
     if (type == PG_EVT_HIT && (a == PG_SIDE_LEFT || a == PG_SIDE_RIGHT)) {
@@ -186,11 +188,65 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
             }
             if (g->players == 1) pg_ai_limit(g);
             pg_physics_tick(g, dt_ms);
+            pg_tension_update(g);
             if (g->phase == PG_PHASE_OVER)
                 pg_series_game_over(g, g->score_l > g->score_r ? PG_SIDE_LEFT : PG_SIDE_RIGHT);
         }
     }
     g->keys_prev = keys;
+}
+
+static void pg_tension_update(PgGame *g) {
+    int flags = 0, target, sl, sr, d, rose;
+    if (!g) return;
+    if (g->phase != PG_PHASE_PLAY) {
+        g->tension_flags = 0;
+        return;
+    }
+    target = pg_rules_target(g);
+    if (target < 1) target = 1;
+    sl = g->score_l;
+    sr = g->score_r;
+    if (g->rally >= 8) flags |= PG_TENSION_LONG_RALLY;
+    if (sl > 0 && sl == sr) flags |= PG_TENSION_TIED;
+    d = sl - sr;
+    if (d < 0) d = -d;
+    if (d <= 1 && (sl >= target - 1 || sr >= target - 1) && (sl > 0 || sr > 0))
+        flags |= PG_TENSION_MATCH_BALL;
+    rose = flags & ~g->tension_flags;
+    g->tension_flags = flags;
+    g->tension_rise |= rose;
+}
+
+int pg_gfx_mode(const PgGame *g) {
+    int m = pg_opt_get(g, PG_OPT_GFX);
+    if (m < 0 || m >= PG_GFX_COUNT) return PG_GFX_HARD_AS_FUCK;
+    return m;
+}
+
+const char *pg_gfx_name(int mode) {
+    return pg_opt_text(PG_OPT_GFX, mode);
+}
+
+int pg_wall_wear(const PgGame *g, int wall) {
+    if (!g || wall < 0 || wall >= PG_WALL_COUNT) return 0;
+    return g->wall_wear[wall];
+}
+
+void pg_wall_wear_reset(PgGame *g) {
+    int i;
+    if (!g) return;
+    for (i = 0; i < PG_WALL_COUNT; i++) g->wall_wear[i] = 0;
+}
+
+int pg_tension_flags(const PgGame *g) { return g ? g->tension_flags : 0; }
+
+int pg_tension_take(PgGame *g) {
+    int r;
+    if (!g) return 0;
+    r = g->tension_rise;
+    g->tension_rise = 0;
+    return r;
 }
 
 static const char *pg_side_name(const PgGame *g, int side) {

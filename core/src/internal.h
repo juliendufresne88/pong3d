@@ -136,6 +136,11 @@ struct PgGame {
     float crowd_gain;   /* amplitude lissée */
     int crowd_have;     /* 1 : crowd_ext est fourni par le client */
     PgCrowdOut crowd_ext;
+
+    /* Usure des parois et tension d'échange (édition Hard as Fuck). */
+    int wall_wear[PG_WALL_COUNT];
+    int tension_flags;
+    int tension_rise;
 };
 
 

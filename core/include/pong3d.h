@@ -284,7 +284,32 @@ enum {
     PG_OPT_CAMEO_SAMURAI,
     PG_OPT_CAMEO_LUCHADOR,
     PG_OPT_OZZY_SMOKE,  /* 0 / 1 : fumée cartoonesque de l'arbitre */
+    PG_OPT_GFX,         /* PG_GFX_* : Léger, Moyen, Hard as Fuck */
     PG_OPT_COUNT
+};
+/* Modes graphiques. Défaut Mac : Hard as Fuck. Les indices déjà publiés ne bougent pas. */
+enum { PG_GFX_LIGHT = 0, PG_GFX_MEDIUM = 1, PG_GFX_HARD_AS_FUCK = 2, PG_GFX_COUNT = 3 };
+/* Agitation de foule, du plus calme au plus survolté. */
+enum { PG_MOOD_CALM = 0, PG_MOOD_WARM = 1, PG_MOOD_LOUD = 2, PG_MOOD_FRENZIED = 3, PG_MOOD_COUNT = 4 };
+/* Style culturel / sport national de la salle. */
+enum {
+    PG_CULTURE_HOCKEY = 0, PG_CULTURE_BASEBALL, PG_CULTURE_FOOTBALL, PG_CULTURE_BASKET,
+    PG_CULTURE_SOCCER, PG_CULTURE_BOXING, PG_CULTURE_TENNIS, PG_CULTURE_SKI,
+    PG_CULTURE_RODEO, PG_CULTURE_COUNT
+};
+/* Effet de balle (couleur, texture, traînée) propre à la salle. */
+enum {
+    PG_BALLFX_NEON = 0, PG_BALLFX_DUST, PG_BALLFX_ICE, PG_BALLFX_FIRE,
+    PG_BALLFX_OCEAN, PG_BALLFX_GOLD, PG_BALLFX_SNOW, PG_BALLFX_PALM, PG_BALLFX_COUNT
+};
+/* Parois dont on compte les impacts (vitre / fibre de verre, sol, plafond). */
+enum { PG_WALL_SIDE_L = 0, PG_WALL_SIDE_R = 1, PG_WALL_FLOOR = 2, PG_WALL_CEIL = 3, PG_WALL_COUNT = 4 };
+/* Tension d'échange. Bits, pas des évènements de la file pg_poll_event. */
+enum {
+    PG_TENSION_NONE = 0,
+    PG_TENSION_LONG_RALLY = 1,
+    PG_TENSION_TIED = 2,
+    PG_TENSION_MATCH_BALL = 4
 };
 int pg_opt_get(const PgGame *g, int opt);
 int pg_opt_set(PgGame *g, int opt, int value);   /* 1 si la valeur est permise (et appliquée) */
@@ -668,6 +693,19 @@ void pg_crowd_compute(const PgCrowdIn *in, PgCrowdOut *out);
 void pg_audio_set_crowd(PgGame *g, const PgCrowdOut *out);
 int pg_crowd_fan_side(unsigned seed, int index, float base_l);
 int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
+
+/* Édition Hard as Fuck — ajouts, sans changer les signatures déjà publiées. */
+int pg_gfx_mode(const PgGame *g);             /* PG_GFX_* ; défaut HARD_AS_FUCK */
+const char *pg_gfx_name(int mode);
+int pg_arena_mood(int arena);                 /* PG_MOOD_* */
+int pg_arena_culture(int arena);              /* PG_CULTURE_* */
+int pg_arena_ball_fx(int arena);              /* PG_BALLFX_* */
+const char *pg_culture_name(int id);
+const char *pg_ball_fx_name(int id);
+int pg_wall_wear(const PgGame *g, int wall);  /* impacts cumulés, 0 si inconnu */
+void pg_wall_wear_reset(PgGame *g);
+int pg_tension_flags(const PgGame *g);        /* bits PG_TENSION_* en cours */
+int pg_tension_take(PgGame *g);               /* fronts montés depuis le dernier take, puis 0 */
 
 #ifdef __cplusplus
 }

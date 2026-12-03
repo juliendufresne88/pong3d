@@ -205,15 +205,34 @@ static void pg_phys_limit_vel(const PgGame *g, float vel[3]) {
     }
 }
 
-/* Rebonds élastiques murs / sol / plafond. Renvoie 1 s'il y a eu contact. */
+/* Bits : 1 gauche, 2 droite, 4 sol, 8 plafond. Non nul = contact.
+ * Le rebond ne change pas. Un bit n'est posé que si la vitesse se retourne. */
 static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad) {
     float hw = g->court_wid * 0.5f, ht = g->court_ht;
-    int bounced = 0;
-    if (pos[0] < -hw + rad) { pos[0] = -hw + rad; if (vel[0] < 0.0f) vel[0] = -vel[0]; bounced = 1; }
-    else if (pos[0] > hw - rad) { pos[0] = hw - rad; if (vel[0] > 0.0f) vel[0] = -vel[0]; bounced = 1; }
-    if (pos[1] < rad) { pos[1] = rad; if (vel[1] < 0.0f) vel[1] = -vel[1]; bounced = 1; }
-    else if (pos[1] > ht - rad) { pos[1] = ht - rad; if (vel[1] > 0.0f) vel[1] = -vel[1]; bounced = 1; }
-    return bounced;
+    int mask = 0;
+    if (pos[0] < -hw + rad) {
+        pos[0] = -hw + rad;
+        if (vel[0] < 0.0f) { vel[0] = -vel[0]; mask |= 1; }
+    } else if (pos[0] > hw - rad) {
+        pos[0] = hw - rad;
+        if (vel[0] > 0.0f) { vel[0] = -vel[0]; mask |= 2; }
+    }
+    if (pos[1] < rad) {
+        pos[1] = rad;
+        if (vel[1] < 0.0f) { vel[1] = -vel[1]; mask |= 4; }
+    } else if (pos[1] > ht - rad) {
+        pos[1] = ht - rad;
+        if (vel[1] > 0.0f) { vel[1] = -vel[1]; mask |= 8; }
+    }
+    return mask;
+}
+
+static void pg_wall_note_mask(PgGame *g, int mask) {
+    if (!g || !mask) return;
+    if (mask & 1) { if (g->wall_wear[PG_WALL_SIDE_L] < 1000000) g->wall_wear[PG_WALL_SIDE_L]++; }
+    if (mask & 2) { if (g->wall_wear[PG_WALL_SIDE_R] < 1000000) g->wall_wear[PG_WALL_SIDE_R]++; }
+    if (mask & 4) { if (g->wall_wear[PG_WALL_FLOOR] < 1000000) g->wall_wear[PG_WALL_FLOOR]++; }
+    if (mask & 8) { if (g->wall_wear[PG_WALL_CEIL] < 1000000) g->wall_wear[PG_WALL_CEIL]++; }
 }
 
 static void pg_phys_spin_from_paddle(const PgGame *g, int hit, float spin[2]) {
@@ -296,6 +315,7 @@ void pg_physics_tick(PgGame *g, int dt_ms) {
         float dt = remain_s < pg_phys_dt_for(vel) ? remain_s : pg_phys_dt_for(vel);
         remain_s -= dt;
         wall = pg_phys_substep(g, pos, vel, g->ball_spin, rad, dt, &paddle, &scorer);
+        pg_wall_note_mask(g, wall);
         if (wall && !wall_event) {
             pg_emit_event(g, PG_EVT_HIT, PG_PHYS_WALL, 0);
             wall_event = 1;

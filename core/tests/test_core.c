@@ -99,7 +99,8 @@ static void drain_events(PgGame *g) {
 static void test_strings(void) {
     int i;
     CHECK(strcmp(pg_intro_title(), "Pong 3D") == 0);
-    CHECK(strcmp(pg_intro_company(), "Crackheads Productions") == 0);
+    CHECK(strcmp(pg_intro_company(), "Krackhead Productions") == 0);
+    CHECK(strstr(pg_intro_company(), "Kraken") == NULL);
     CHECK(strcmp(pg_ui(PG_UI_TITLE), pg_intro_title()) == 0);
     CHECK(strcmp(pg_ui(PG_UI_COMPANY), pg_intro_company()) == 0);
     for (i = 0; i < PG_UI_COUNT; i++) {
@@ -603,14 +604,25 @@ static void test_intro(void) {
     CHECK(strcmp(v.intro_text, pg_intro_company()) == 0);
     CHECK(pg_intro_done(g) == 0);
     CHECK(pg_intro_line(g) == 0);
-    pg_game_tick(g, 0, 2500);
+    {
+        int guard = 0;
+        while (pg_intro_line(g) == 0 && guard < 40) {
+            pg_game_tick(g, 0, 500);
+            guard++;
+        }
+    }
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_INTRO);
-    CHECK(strcmp(pg_intro_text(g), pg_intro_title()) == 0);
-    CHECK(pg_intro_line(g) == 1);
+    CHECK(pg_intro_line(g) >= 1);
     CHECK(v.intro_zoom >= 0.1f && v.intro_zoom <= 1.0f);
     CHECK(fabsf(v.intro_spin) <= 1.5f);
-    pg_game_tick(g, 0, 2500);
+    {
+        int guard = 0;
+        while (phase_of(g) == PG_PHASE_INTRO && guard < 80) {
+            pg_game_tick(g, 0, 500);
+            guard++;
+        }
+    }
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_TITLE);
     CHECK(pg_intro_done(g) == 1);
@@ -622,9 +634,16 @@ static void test_intro(void) {
     g = new_game(43);
     pg_game_tick(g, 0, 1000000);
     CHECK(pg_debug_check(g) == 0);
-    CHECK(phase_of(g) == PG_PHASE_TITLE);
     pg_view(g, &v);
     CHECK(v.time_sec <= 5.0f);
+    {
+        int guard = 0;
+        while (phase_of(g) == PG_PHASE_INTRO && guard < 40) {
+            pg_game_tick(g, 0, 5000);
+            guard++;
+        }
+    }
+    CHECK(phase_of(g) == PG_PHASE_TITLE);
     pg_game_destroy(g);
     /* dt négatif traité comme zéro. */
     g = new_game(44);
@@ -660,12 +679,12 @@ static void test_intro_camera_lands(void) {
         float eyeI[3], tgtI[3], upI[3], fovI;
         float eyeT[3], tgtT[3], upT[3], fovT;
         float dirI[3], colI[3], ambI, dirT[3], colT[3], ambT;
-        pg_game_tick(g, 0, 2500);
-        pg_game_tick(g, 0, 2490);
-        CHECK(phase_of(g) == PG_PHASE_INTRO);
-        pg_scene_camera(g, eyeI, tgtI, upI, &fovI);
-        pg_scene_light(g, dirI, colI, &ambI);
-        pg_game_tick(g, 0, 20);
+        while (phase_of(g) == PG_PHASE_INTRO) {
+            pg_game_tick(g, 0, 100);
+            if (phase_of(g) != PG_PHASE_INTRO) break;
+            pg_scene_camera(g, eyeI, tgtI, upI, &fovI);
+            pg_scene_light(g, dirI, colI, &ambI);
+        }
         CHECK(phase_of(g) == PG_PHASE_TITLE);
         pg_scene_camera(g, eyeT, tgtT, upT, &fovT);
         pg_scene_light(g, dirT, colT, &ambT);
@@ -3492,6 +3511,51 @@ static void test_audio_crowd(void) {
     pg_game_destroy(g);
 }
 
+static void test_hard_as_fuck(void) {
+    PgGame *g = pg_game_create(7);
+    float pos[3], vel[3];
+    int i, wear, rose;
+    CHECK(pg_gfx_mode(NULL) == PG_GFX_HARD_AS_FUCK);
+    CHECK(pg_gfx_mode(g) == PG_GFX_HARD_AS_FUCK);
+    CHECK(pg_opt_set(g, PG_OPT_GFX, PG_GFX_LIGHT) == 1);
+    CHECK(pg_gfx_mode(g) == PG_GFX_LIGHT && pg_gfx_name(PG_GFX_LIGHT)[0] != 0);
+    CHECK(pg_opt_set(g, PG_OPT_GFX, 9) == 0);
+    CHECK(strcmp(pg_gfx_name(PG_GFX_HARD_AS_FUCK), "Hard as Fuck") == 0);
+    for (i = 0; i < PG_ARENA_COUNT; i++) {
+        int mood = pg_arena_mood(i), cult = pg_arena_culture(i), fx = pg_arena_ball_fx(i);
+        CHECK(mood >= 0 && mood < PG_MOOD_COUNT);
+        CHECK(cult >= 0 && cult < PG_CULTURE_COUNT && pg_culture_name(cult)[0] != 0);
+        CHECK(fx >= 0 && fx < PG_BALLFX_COUNT && pg_ball_fx_name(fx)[0] != 0);
+    }
+    CHECK(pg_arena_mood(-1) == PG_MOOD_WARM);
+    CHECK(pg_arena_culture(3) == PG_CULTURE_FOOTBALL); /* Texas */
+    CHECK(pg_arena_ball_fx(1) == PG_BALLFX_DUST);      /* Arizona */
+    CHECK(pg_arena_mood(9) == PG_MOOD_FRENZIED);       /* Jalisco */
+    CHECK(pg_culture_name(-1)[0] == 0 && pg_ball_fx_name(99)[0] == 0);
+    pg_debug_begin_play(g);
+    pos[0] = 5.6f; pos[1] = 1.2f; pos[2] = 0.0f;
+    vel[0] = 40.0f; vel[1] = 0.0f; vel[2] = 3.0f;
+    pg_ball_set(g, pos, vel);
+    pg_game_tick(g, 0, 40);
+    wear = pg_wall_wear(g, PG_WALL_SIDE_R);
+    CHECK(wear > 0);
+    CHECK(pg_wall_wear(g, PG_WALL_SIDE_L) == 0);
+    pg_wall_wear_reset(g);
+    CHECK(pg_wall_wear(g, PG_WALL_SIDE_R) == 0);
+    CHECK(pg_wall_wear(NULL, 0) == 0 && pg_tension_flags(NULL) == 0 && pg_tension_take(NULL) == 0);
+    /* Égalité et balle de match : fronts, sans passer par pg_poll_event. */
+    g->score_l = 6;
+    g->score_r = 6;
+    g->rally = 8;
+    pg_game_tick(g, 0, 1);
+    rose = pg_tension_take(g);
+    CHECK((pg_tension_flags(g) & PG_TENSION_TIED) != 0);
+    CHECK((pg_tension_flags(g) & PG_TENSION_LONG_RALLY) != 0);
+    CHECK((rose & PG_TENSION_TIED) != 0);
+    CHECK(pg_tension_take(g) == 0);
+    pg_game_destroy(g);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -3535,6 +3599,7 @@ int main(void) {
     test_ai_basics();
     test_ai_menu_toggle();
     test_v2_options();
+    test_hard_as_fuck();
     test_v2_rules();
     test_v2_series_stats();
     test_v2_rally();

@@ -3,14 +3,12 @@
 
 #include <math.h>
 
-/* Même mécanisme que Bloc-Fugeur 3D : phase INTRO au lancement,
- * deux lignes chronométrées, saut par n'importe quelle touche.
+/* Phase INTRO au lancement, lignes chronométrées, saut par n'importe quelle touche.
  *
- * Textes figés :
- *   ligne 0 — "Crackheads Productions"
- *   ligne 1 — "Pong 3D"
+ * La première ligne est le studio. Les suivantes racontent l'histoire,
+ * jusqu'au titre. Le client dessine la ligne 0 en roches de cire.
  *
- * Durée : 2500 ms par ligne (5000 ms au total), puis PG_PHASE_TITLE.
+ * Durée : 4000 ms par ligne, puis PG_PHASE_TITLE.
  * Zoom et rotation sont continus. Les deux courbes ont une dérivée
  * nulle au départ et à l'arrivée, et se posent sur la caméra du menu
  * (zoom = 1, spin = 0) pour qu'il n'y ait pas de saut au titre.
@@ -19,11 +17,24 @@
  * client à partir de ces courbes. Pas de média ici.
  */
 
-#define PG_INTRO_LINE_MS 2500
-#define PG_INTRO_LINES     2
+#define PG_INTRO_LINE_MS 4000
 #define PG_INTRO_PI        3.14159265358979323846f
 
-const char *pg_intro_company(void) { return "Crackheads Productions"; }
+static const char *const kIntroStory[] = {
+    "Krackhead Productions",
+    "Avant le bruit, il y avait une table. Personne ne se souvient qui l'a sciée.",
+    "Une balle blanche a appris les murs par cœur. Chaque impact laisse une cicatrice.",
+    "Les salles ont été volées au monde : un toit de New York, un adobe, une glace.",
+    "Le Texas apporte le feu. Le Québec apporte le cœur. La Sibérie, le silence.",
+    "La foule n'est pas un décor. Elle choisit un camp, et elle s'en souvient.",
+    "Deux raquettes. Une de chaque côté du portail. La vôtre est la plus proche.",
+    "On a appelé ça un jeu, pour que personne n'ait peur d'entrer.",
+    "Pong 3D"
+};
+
+#define PG_INTRO_LINES ((int)(sizeof kIntroStory / sizeof kIntroStory[0]))
+
+const char *pg_intro_company(void) { return kIntroStory[0]; }
 const char *pg_intro_title(void) { return "Pong 3D"; }
 
 static float pg_intro_clampf(float t, float lo, float hi) {
@@ -113,7 +124,10 @@ float pg_intro_spin(const PgGame *g) {
 }
 
 const char *pg_intro_text(const PgGame *g) {
+    int line;
     if (!g || g->phase != PG_PHASE_INTRO) return "";
-    if (g->intro_line <= 0) return pg_intro_company();
-    return pg_intro_title();
+    line = g->intro_line;
+    if (line < 0) line = 0;
+    if (line >= PG_INTRO_LINES) line = PG_INTRO_LINES - 1;
+    return kIntroStory[line];
 }
