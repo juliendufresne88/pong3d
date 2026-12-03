@@ -64,7 +64,9 @@ enum TextureLibrary {
         roots.append(cwd + "/../assets/textures-cc0")
         root = roots.first { FileManager.default.fileExists(atPath: $0 + "/index.json") } ?? roots.last!
         let sibling = URL(fileURLWithPath: root).deletingLastPathComponent().appendingPathComponent("hdri-cc0").path
-        let hdriCandidates = [sibling, NSHomeDirectory() + "/Pong3D/assets/hdri-cc0", cwd + "/assets/hdri-cc0"]
+        var hdriCandidates: [String] = []
+        if let r = Bundle.main.resourceURL { hdriCandidates.append(r.appendingPathComponent("hdri-cc0").path) }
+        hdriCandidates.append(contentsOf: [sibling, NSHomeDirectory() + "/Pong3D/assets/hdri-cc0", cwd + "/assets/hdri-cc0"])
         hdriRoot = hdriCandidates.first { FileManager.default.fileExists(atPath: $0 + "/index.json") } ?? sibling
         let sd = MTLSamplerDescriptor()
         sd.minFilter = .linear; sd.magFilter = .linear; sd.mipFilter = .linear

@@ -413,16 +413,21 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
     for (i = 0; i < (unsigned)frames; i++) {
         float l = 0.0f, r = 0.0f;
         if (on && g->phase != PG_PHASE_PAUSE) {
+            double len = pg_step_len(g, sample_rate);
+            float sw;
+            if (len < 1.0) len = 1.0;
+            /* Après une pause le retard ne doit pas rattraper toute la musique d'un coup. */
+            if (g->mus_clock - g->mus_next > 2.0 * len)
+                g->mus_next = g->mus_clock - 2.0 * len;
             while (g->mus_clock >= g->mus_next) {
-                double len = pg_step_len(g, sample_rate);
-                float sw = kTheme[pg_world_cur(g)].swing;
+                sw = kTheme[pg_world_cur(g)].swing;
                 pg_mus_step(g, sample_rate);
                 g->mus_next += len * ((g->mus_step & 1) ? (1.0 - sw) : (1.0 + sw));
                 g->mus_step = (g->mus_step + 1) & 0xFFFF;
             }
+            g->mus_clock += 1.0;
         }
         if (on) {
-            g->mus_clock += 1.0;
             for (v = 0; v < PG_MVOICES; v++) pg_voice_mix(&g->mvoice[v], inv_sr, mus_gain, &l, &r);
         }
         for (v = 0; v < PG_VOICES; v++) pg_voice_mix(&g->voice[v], inv_sr, sfx_gain, &l, &r);

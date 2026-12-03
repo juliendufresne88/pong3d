@@ -615,7 +615,17 @@ final class MetalRenderer {
     let uniforms: MTLBuffer
     let uiVerts: MTLBuffer
     private let atlas: FontAtlas
-    let cap = 16384
+    /// Plafond M5 Max. Hard as Fuck l'utilise en entier ; Léger / Moyen resserrent au remplissage.
+    let cap = 65536
+    var gfx = Int(PG_GFX_HARD)
+    /// Budget d'instances de cette image. Le match (table, raquettes, balle, CC0) est réservé d'abord.
+    var packCap: Int {
+        switch gfx {
+        case Int(PG_GFX_LIGHT): return 8192
+        case Int(PG_GFX_MEDIUM): return 24576
+        default: return cap
+        }
+    }
     var sections: [PongSection] = []
     var sectionsReplace: Set<String> = []
     var sectionCtx: SectionContext?
@@ -670,6 +680,7 @@ final class MetalRenderer {
     var navStaticHeader = false
 
     init?(device: MTLDevice) {
+        let shaderT0 = CACurrentMediaTime()
         self.device = device
         guard let queue = device.makeCommandQueue() else { return nil }
         self.queue = queue
@@ -818,8 +829,10 @@ final class MetalRenderer {
         self.atlas = atlas
         self.rackets = RacketKit(device: device, queue: queue)
         if let r = self.rackets {
+            Bench.procMs = r.texMs
             fputs(String(format: "Raquettes 3D : textures procédurales prêtes en %.0f ms\n", r.texMs), stderr)
         }
+        Bench.shadersMs = max(0, (CACurrentMediaTime() - shaderT0) * 1000 - Bench.procMs)
         fireworks.setup(device: device)
         planet.setup(device: device)
         TextureLibrary.configure(device: device)
@@ -868,7 +881,8 @@ final class MetalRenderer {
     private func emit(at p: SIMD3<Float>, color: SIMD3<Float>, count: Int, speed: Float, life: Float, size: Float, kind: Int, up: Float) {
         guard particlesOn, count > 0 else { return }
         for _ in 0..<count {
-            if particles.count >= 500 { particles.removeFirst() }
+            let pCap = gfx <= Int(PG_GFX_LIGHT) ? 120 : (gfx == Int(PG_GFX_MEDIUM) ? 320 : 1200)
+            if particles.count >= pCap { particles.removeSubrange(0..<min(particles.count, particles.count - pCap + 1)) }
             let th = rnd() * 6.2831853
             let ph = (rnd() - 0.2) * 2.6
             let s = speed * (0.35 + rnd() * 0.85)
@@ -948,13 +962,11 @@ final class MetalRenderer {
     // MARK: géométrie
 
     func trs(_ x: Float, _ y: Float, _ z: Float, _ sx: Float, _ sy: Float, _ sz: Float, ry: Float = 0) -> float4x4 {
-        trsAxis(x, y, z, sx, sy, sz, ry: ry)
+        pongTRS(x, y, z, sx, sy, sz, ry: ry)
     }
 
     func trsAxis(_ x: Float, _ y: Float, _ z: Float, _ sx: Float, _ sy: Float, _ sz: Float, rx: Float = 0, ry: Float = 0) -> float4x4 {
-        var m = [Float](repeating: 0, count: 16)
-        m.withUnsafeMutableBufferPointer { pg_mat4_trs($0.baseAddress, x, y, z, rx, ry, 0, sx, sy, sz) }
-        return mat4(m)
+        pongTRS(x, y, z, sx, sy, sz, rx: rx, ry: ry)
     }
 
     /// Segment lumineux aligné sur a→b (traînée). Le rayon local Z suit le segment.
@@ -1554,18 +1566,21 @@ final class MetalRenderer {
                 courtOn: canPbr && !courtMat.isFallback, metalOn: canPbr && !metalMat.isFallback,
                 glassOn: canPbr && !glassMat.isFallback)
 
-        /* Écriture des instances et dessin. */
+        /* Écriture des instances et dessin.
+           Quota : le sol / métal / verre CC0, puis le décor. Le plafond Hard as Fuck est 65 536. */
         var all: [GPUInstance] = []
         var ranges: [(Int, Int)] = []
+        let cc0Budget = courtItems.count + metalItems.count + glassItems.count
+        let sceneryCap = max(0, packCap - min(cc0Budget, packCap))
         for l in [opaqueCubes, litSpheres, transCubes, transSpheres, glow, qCubes, qSph, qGlow] {
             let start = all.count
-            let room = max(0, cap - start)
+            let room = max(0, sceneryCap - start)
             all.append(contentsOf: l.prefix(room))
             ranges.append((start, all.count - start))
         }
         func pushCc0(_ items: [GPUInstance]) -> (Int, Int) {
             let start = all.count
-            let room = max(0, cap - start)
+            let room = max(0, packCap - start)
             all.append(contentsOf: items.prefix(room))
             return (start, all.count - start)
         }
@@ -1846,6 +1861,12 @@ final class MetalRenderer {
 
         enc.endEncoding()
         cmd.present(drawable)
+        if Bench.enabled {
+            cmd.addCompletedHandler { buf in
+                let ms = (buf.gpuEndTime - buf.gpuStartTime) * 1000
+                if ms.isFinite, ms >= 0 { Bench.noteGPU(ms) }
+            }
+        }
         cmd.commit()
     }
 

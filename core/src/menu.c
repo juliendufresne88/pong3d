@@ -105,6 +105,7 @@ static const PgItem kControls[] = {
     {PG_ITEM_RESET_BINDS, 0, "Touches par défaut"}, {PG_ITEM_BACK, 0, "Retour"},
 };
 static const PgItem kOptions[] = {
+    {PG_ITEM_OPTION, PG_OPT_GFX, 0},
     {PG_ITEM_OPTION, PG_OPT_MUSIC_VOL, 0}, {PG_ITEM_OPTION, PG_OPT_SFX_VOL, 0}, {PG_ITEM_OPTION, PG_OPT_MUTE, 0},
     {PG_ITEM_OPTION, PG_OPT_PARTICLES, 0}, {PG_ITEM_OPTION, PG_OPT_TRAIL, 0},
     {PG_ITEM_OPTION, PG_OPT_FULLSCREEN, 0}, {PG_ITEM_OPTION, PG_OPT_AIM, 0},

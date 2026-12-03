@@ -17,7 +17,7 @@ final class SpeakerAudio: @unchecked Sendable {
     let game: UnsafeMutablePointer<PgGame>
     var queue: AudioQueueRef?
     let rate = 48000
-    let frames = 2048
+    let frames = 512
 
     init(game: UnsafeMutablePointer<PgGame>) {
         self.game = game
@@ -47,13 +47,14 @@ final class SpeakerAudio: @unchecked Sendable {
     func fill(_ queue: AudioQueueRef, _ buf: AudioQueueBufferRef) {
         let n = frames
         let ptr = buf.pointee.mAudioData.assumingMemoryBound(to: Float.self)
+        if Bench.enabled, Int(pg_audio_queued(game)) < n { Bench.noteUnderrun() }
         _ = pg_audio_read(game, ptr, Int32(n))
         buf.pointee.mAudioDataByteSize = UInt32(n * 8)
         AudioQueueEnqueueBuffer(queue, buf, 0, nil)
     }
 
     func pump() {
-        let target = rate / 6
+        let target = rate / 20
         let have = Int(pg_audio_queued(game))
         if have < target {
             pg_audio_render(game, Int32(rate), Int32(target - have))
@@ -80,6 +81,8 @@ final class GameView: MTKView {
     var fpsFrames = 0
     var fpsT0: Double = 0
     var lastSave = CACurrentMediaTime()
+    var msAccum = 0.0
+    var benchArena = Int.min
     var fx = FeedbackFX()
     /* Souris / trackpad */
     var mousePix = SIMD2<Float>(-1, -1)
@@ -107,6 +110,8 @@ final class GameView: MTKView {
         if let saved = UserDefaults.standard.string(forKey: GameView.prefsKey) {
             _ = saved.withCString { pg_prefs_load(game, $0) }
         }
+        /* Benchmark : écrase le préréglage sauvé. Défaut C = Hard as Fuck (2). */
+        Bench.applyQuality(game)
         audio = SpeakerAudio(game: game)
         lastTime = CACurrentMediaTime()
         /* Manettes : Bluetooth ou USB, branchées avant ou pendant la partie. */
@@ -619,6 +624,15 @@ final class GameView: MTKView {
         lastTime = now
         if dt < 0 { dt = 0 }
         if dt > 0.05 { dt = 0.05 }
+        msAccum += Double(dt) * 1000
+        if msAccum > 50 { msAccum = 50 }
+        let stepMs = Int(msAccum)
+        msAccum -= Double(stepMs)
+        let gfx = Int(pg_opt_get(game, Int32(PG_OPT_GFX)))
+        renderer.gfx = gfx
+        let wantFPS = gfx == Int(PG_GFX_LIGHT) ? 60 : 120
+        if preferredFramesPerSecond != wantFPS { preferredFramesPerSecond = wantFPS }
+        let cpu0 = Bench.enabled ? CACurrentMediaTime() : 0
         renderer.tournament = tourCtl
         let quitOwns = pumpQuit() || pumpTour() || renderer.planet.active
         var kp = quitOwns ? 0 : (mask() | padMask())
@@ -631,7 +645,7 @@ final class GameView: MTKView {
         if !quitOwns, !debugQueue.isEmpty {
             if debugGap { debugGap = false } else { inject = debugQueue.removeFirst() | UInt32(PG_KEY_ANY); debugGap = true }
         }
-        pg_game_tick(game, quitOwns ? 0 : (kp | inject | mouseMask(keyboardOrPad: kp)), Int32(dt * 1000))
+        pg_game_tick(game, quitOwns ? 0 : (kp | inject | mouseMask(keyboardOrPad: kp)), Int32(stepMs))
         /* « Quitter » (menu initial) ou « Quitter le jeu » (pause) : confirmation existante, Échap = Non. */
         if pg_pause_take_quit_request(game) != 0 { openQuit(escBack: true) }
         /* « Tournoi des nations » (menu principal) : même écran que la touche T. */
@@ -639,8 +653,9 @@ final class GameView: MTKView {
             tourCtl.screen = tourCtl.started ? .bracket : .setup
             held.removeAll()
         }
-        renderer.particlesOn = pg_opt_get(game, Int32(PG_OPT_PARTICLES)) != 0
-        renderer.trailOn = pg_opt_get(game, Int32(PG_OPT_TRAIL)) != 0
+        let hard = gfx >= Int(PG_GFX_HARD)
+        renderer.particlesOn = hard || pg_opt_get(game, Int32(PG_OPT_PARTICLES)) != 0
+        renderer.trailOn = hard || pg_opt_get(game, Int32(PG_OPT_TRAIL)) != 0
         var pal = PgPalette()
         pg_world_palette(pg_opt_get(game, Int32(PG_OPT_WORLD)), &pal)
         let cL = SIMD3<Float>(pal.paddle_l.0, pal.paddle_l.1, pal.paddle_l.2)
@@ -712,6 +727,20 @@ final class GameView: MTKView {
         }
         pollDebugCommands(now: now)
         renderer.draw(view: self, game: game, fx: fx)
+        if Bench.enabled {
+            var bvB = PgView()
+            pg_view(game, &bvB)
+            let arena = Int(pg_arena_current(game))
+            let vram = renderer.device.currentAllocatedSize
+            Bench.startupIfNeeded(foreground: NSApp.isActive)
+            Bench.frame(phase: bvB.phase, dtMs: Double(dt) * 1000, cpuMs: (CACurrentMediaTime() - cpu0) * 1000,
+                        drawableW: Int(drawableSize.width), drawableH: Int(drawableSize.height), vram: vram)
+            if benchArena != Int.min && benchArena != arena {
+                Bench.arenaSwitch(from: benchArena, to: arena, stallMs: (CACurrentMediaTime() - cpu0) * 1000, vram: vram)
+            }
+            benchArena = arena
+            Bench.audioIfDue(queuedFrames: Int(pg_audio_queued(game)), rate: audio.rate)
+        }
         syncPlayPresentation()
         if now - lastSave > 1.0 {
             lastSave = now
@@ -822,7 +851,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
         view.clearColor = MTLClearColor(red: 0.02, green: 0.03, blue: 0.06, alpha: 1)
-        view.preferredFramesPerSecond = 60
+        view.preferredFramesPerSecond = 120
         view.renderer = renderer
         view.delegate = self
         view.boot()

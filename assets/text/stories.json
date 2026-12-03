@@ -1,27 +1,1174 @@
 {
-  "_note": { "*": ["Fichier PROVISOIRE minimal (intégrateur). La bible complète vient de Monsieur Bonheur : contrib/alpha-1.0/A1-histoires/stories.json."] },
+  "_note": {
+    "*": [
+      "Bible de la Ligue internationale de ping-pong, alpha 1.0. Monsieur Bonheur, 30 novembre 2026. Français québécois clair et soigné. Toujours lié au jeu. Pas de stéréotype blessant.",
+      "Interface : StoryBook.pick(category:key). Catégories : pays (code CNO), arene (0…26), joueur (index 0…29, plus 0-bio / 0-manie / 0-citation), situation (avant-match, balle-de-match, remontee, defaite, victoire, coupe, planete), news."
+    ]
+  },
   "pays": {
-    "QUE": ["Au Québec, on sert en disant « tiens, mange ça », pis l'arbitre fait semblant de rien entendre.", "La fédération québécoise a homologué la balle de match servie en mitaines."],
-    "CAN": ["Au Canada, on s'excuse avant chaque smash. Deux fois si c'est un let."],
-    "*": ["Une délégation est arrivée avec trois raquettes et un seul lacet. Personne n'ose demander.", "La rumeur dit que leur entraîneur parle aux filets."]
+    "ALG": [
+      "La délégation algérienne a fait homologuer un service exécuté après un verre d'eau, pas avant. Ozzy a levé un sourcil, puis le bras.",
+      "À Alger, on règle la hauteur du filet au millimètre avec une règle d'écolier. Le premier qui la plie paie le café de l'arbitre.",
+      "Leur capitaine note chaque lift dans un carnet de bord. À la troisième page, même les analystes de la ligue viennent copier."
+    ],
+    "ARG": [
+      "Buenos Aires a demandé que le let soit annoncé en chantant. La fédération a dit non, mais le public le fait quand même, juste assez juste.",
+      "Un club argentin entraîne le smash de nuit, fenêtres ouvertes, pour entendre le rebond dans la rue. Les voisins tiennent le score.",
+      "Leur préparateur prétend que la balle tourne plus vite si on la salue avant le service. La ligue a classé ça comme rituel, pas comme triche."
+    ],
+    "AUS": [
+      "Les Australiens emportent toujours une balle de rechange dans une boîte à pêche. Personne n'a encore osé demander pourquoi elle flotte.",
+      "À Melbourne, un club a fait certifier une table dont un pied est plus court, « pour le vent de l'intérieur ». Ozzy mesure les quatre coins, à chaque fois.",
+      "Leur routine d'échauffement compte seize services plongés. Le dix-septième est interdit : trop de ventes de billets trop tôt le matin."
+    ],
+    "AUT": [
+      "Vienne a proposé que les temps morts durent le temps d'une valse. On a retenu trente secondes, mais le public compte en trois temps.",
+      "Un entraîneur autrichien accorde les tensions de revêtement comme un piano. Il a un diapason, et un juge de ligne qui lui donne le la.",
+      "Leur fédération a homologué le « bloc de montagne » : un coup court, fermé, qui revient comme une rampe d'auberge. Ça passe, si ça touche la table."
+    ],
+    "BLR": [
+      "La délégation biélorusse voyage avec une housse de raquette doublée de laine. Ils disent que le bois garde mieux le coup droit.",
+      "À Minsk, on s'entraîne en silence complet pendant les trois premiers jeux. Le quatrième, on a le droit de parler au filet.",
+      "Ils ont demandé une balle d'un gramme plus lourde « pour l'hiver de salle ». Refusé. Ils jouent avec la balle officielle, et un sourire patient."
+    ],
+    "BEL": [
+      "Bruxelles a déposé un mémoire de quatorze pages sur l'angle du service. Ozzy l'a lu. Il s'en sert comme cale sous la table.",
+      "Un club belge sert à tour de rôle en français et en néerlandais. Le score, lui, reste dans les deux colonnes, bien aligné.",
+      "Leur capitaine refuse de changer de gomme en série. « Une raquette, un match, une vérité. » La ligue n'a rien trouvé à redire."
+    ],
+    "BIH": [
+      "Sarajevo a inscrit au règlement intérieur qu'on serre la main avant et après, même en cas de let douteux. Ça a essaimé dans trois salles.",
+      "Leur table de club porte encore les initiales des fondateurs sous le plateau. On n'y touche pas, même pour changer une vis.",
+      "Un jeune pongiste bosniaque a inventé un retour « en pont » : la balle encoche le filet et retombe juste derrière. Il ne le réussit que les soirs de pluie, dit-il."
+    ],
+    "BRA": [
+      "À São Paulo, le public frappe dans ses mains au rythme du service, puis se tait pile au rebond. Les visiteurs trouvent ça plus dur que le lift.",
+      "Un club de Rio entraîne le topspin les pieds dans le sable, puis revient sur le parquet pour « garder le relâchement ». Les chevilles votent contre, les statistiques pour.",
+      "Leur fédération a demandé que la musique de vestiaire soit coupée dès l'appel des joueurs. Accordé. On entend enfin la balle."
+    ],
+    "BUL": [
+      "Sofia aligne les balles de pratique par couleur de tampon, pas par usure. Le choix de la balle de match se vote à main levée.",
+      "Un entraîneur bulgare fait répéter le même bloc une heure. « Quand ça devient ennuyeux, c'est que c'est prêt. » Les recrues le citent sans rire.",
+      "Ils ont proposé un temps mort « thé et recul ». Refusé comme nom, accepté comme trente secondes silencieuses."
+    ],
+    "CMR": [
+      "Yaoundé a fait venir une table officielle par portail, encore dans sa caisse. On l'a déballée en public, vis par vis, comme une cérémonie.",
+      "Leur capitaine parle à sa raquette avant les balles de match, tout bas. Les juges de ligne font semblant de vérifier le filet.",
+      "Un club camerounais note les effets sur un tableau noir, avec des flèches. À la longue, ça ressemble à une carte météo du topspin."
+    ],
+    "CAN": [
+      "Au Canada, on s'excuse avant chaque smash. Deux fois si c'est un let, trois fois si le filet a bougé tout seul.",
+      "Un club d'Ottawa a fait installer un banc de « déneigement de raquette » à l'entrée de la salle, même en juillet. C'est devenu un rituel de concentration.",
+      "La fédération canadienne exige que l'eau des joueurs soit à température de salle, pas froide. « La balle n'aime pas les contrastes. » Ozzy n'a pas commenté."
+    ],
+    "QUE": [
+      "Au Québec, on sert parfois en disant « tiens, mange ça », pis l'arbitre fait semblant de rien entendre, pourvu que la balle soit bonne.",
+      "La fédération québécoise a homologué la balle de match servie en mitaines, une seule fois par hiver, et seulement si les deux camps sont d'accord.",
+      "À Québec, le tableau de pointage a une case pour les « belles longues ». Ça ne compte pas, mais le public l'applaudit plus fort qu'un ace."
+    ],
+    "CHI": [
+      "Santiago s'entraîne dans une salle dont un mur est tout en vitres. Ils disent que ça aide à lire le service. Les pigeons, eux, tiennent le filage.",
+      "Un pongiste chilien pose toujours sa serviette du même côté, parallèle à la ligne de fond. Les juges ont fini par s'aligner aussi, par politesse.",
+      "Leur club a demandé un filet d'un cran plus tendu « pour le vent des Andes, même à l'intérieur ». Mesuré, recalé, retendu à la norme. On a applaudi quand même."
+    ],
+    "CHN": [
+      "La délégation chinoise arrive avec une mallette de gommes numérotées et un protocole de trente secondes. Personne n'est en retard, pas même la balle.",
+      "À Pékin, un centre de ligue filme chaque service au ralenti, puis le classe par « intention ». Les archives pèsent plus lourd que les raquettes.",
+      "Leur capitaine salue le filet avant le premier point, un petit signe, rien de théâtral. Plusieurs salles ont repris le geste, sans le dire."
+    ],
+    "TPE": [
+      "Taipei a présenté une raquette dont le manche porte une gravure trop belle pour un objet de série. La ligue l'a autorisée : le bois est conforme, l'art est bonus.",
+      "Leur échauffement commence par des échanges à deux mètres, tout en contrôle. Le public s'impatiente, puis comprend, pile au premier accéléré.",
+      "Un club de Taipei chinois chronomètre les temps entre les points. Trop court, on respire. Trop long, on sourit à Ozzy, qui a déjà levé le bras."
+    ],
+    "COL": [
+      "Bogotá joue souvent avec la même excuse technique : l'air est plus mince, la balle vole autrement. Les physiciennes de la ligue ont confirmé le premier, pas le second.",
+      "Un club colombien a peint les lignes de la table un peu plus nettes que la norme. Recalé d'un poil, repeint, homologué. On voit enfin où ça tape.",
+      "Leur capitaine range les balles dans un pochon brodé. Si le pochon manque, le match attend. Ça n'est arrivé qu'une fois. On s'en souvient."
+    ],
+    "CGO": [
+      "Brazzaville a envoyé une demande pour que le service soit annoncé à voix haute, même quand le public est petit. Accordé. Ça donne un bel écho.",
+      "Leur table de club a un pied réparé avec une pièce d'un autre meuble. On l'a mesurée : elle est dans la tolérance. On l'a laissée, par respect.",
+      "Un pongiste congolais s'échauffe en comptant à rebours depuis onze. Quand il arrive à zéro, le premier vrai point peut commencer."
+    ],
+    "COD": [
+      "Kinshasa voyage avec deux filets de rechange, pliés comme des drapeaux. « On n'arrête pas un match pour un cordage. » La ligue a pris note.",
+      "Leur entraîneur dessine les schémas d'échange sur le dos de feuilles de pointage. À la fin de la soirée, ça fait un roman en flèches.",
+      "Un club de la RDC a exigé que les chaussures soient essuyées avant d'entrer sur le parquet, même venues d'un portail propre. Règle locale, respectée."
+    ],
+    "CRO": [
+      "Zagreb a fait installer un métronome dans le vestiaire. Il ne sert qu'avant le match, et personne ne le règle plus vite que soixante.",
+      "Leur public a appris à se taire entre le rebond de service et la frappe. Les visiteurs disent que c'est la salle la plus sonore après le point.",
+      "Un pongiste croate essuie toujours le même bord de table, jamais l'autre. Les ramasseurs de balle font le tour par l'autre côté, sans discussion."
+    ],
+    "CUB": [
+      "La Havane envoie parfois une délégation avec plus de raquettes que de joueurs. « On ne sait jamais quel bois va aimer la salle. »",
+      "Leur club s'entraîne au lever du jour, portes ouvertes sur la rue. Les passants tiennent le score à voix basse, comme une confidence.",
+      "Un service cubain très flottant a été filmé sous trois angles. Il est légal. Il est juste insolent de lenteur."
+    ],
+    "CZE": [
+      "Prague a demandé que les chaises d'arbitre aient un petit rebord pour le carnet. On a dit oui. Ozzy pose enfin son crayon à plat.",
+      "Un club tchèque collectionne les balles de match usées, datées au tampon. C'est leur musée. On n'y joue plus, on y passe avant de jouer.",
+      "Leur préparateur parle du « temps de la table » comme d'une météo. Quand il dit que la table est lente, tout le monde serre un peu plus."
+    ],
+    "TCH": [
+      "La délégation historique de Tchécoslovaquie joue sous son ancien sigle, avec l'autorisation de la ligue. Leurs vestes ont deux écussons, soigneusement cousus.",
+      "Ils s'échauffent en silence, puis tapent trois fois le plateau avant le premier service. C'est écrit nulle part, et tout le monde le sait.",
+      "Un archiviste de la ligue a retrouvé un règlement de 1988 annoté à la main. Ils s'en servent comme talisman, pas comme loi."
+    ],
+    "DEN": [
+      "Copenhague a fait valider une routine d'échauffement de onze minutes pile, comme un set. Quand le chronomètre sonne, on serre les mains.",
+      "Un club danois joue avec les fenêtres entrouvertes, même en février. « Pour entendre si le topspin chante. » Le chauffage a une opinion contraire.",
+      "Leur capitaine refuse les balles trop blanches. Il en choisit une « un peu vécue ». Ozzy la inspecte, la trouve réglementaire, et la remet en jeu."
+    ],
+    "DJI": [
+      "Djibouti a inscrit au carnet de voyage que chaque salle nouvelle mérite cinq minutes d'écoute, sans balle. On entend le silence, puis on sert.",
+      "Leur unique housse de rechange circule entre les joueurs comme un relais. Elle a plus de tamponnages que certaines raquettes.",
+      "Un pongiste djiboutien compte ses pas de placement à voix basse. Les juges de ligne ont fini par connaître le chiffre : toujours quatre."
+    ],
+    "DOM": [
+      "Saint-Domingue a demandé que le public puisse frapper des palmas seulement après le point. Accordé. Le rythme est meilleur, et les services aussi.",
+      "Un club dominicain entraînait le service au bord d'une cour, sous un auvent. Ils ont gardé le geste, perdu le soleil, gagné en précision.",
+      "Leur capitaine essuie la balle avec le plat de la main, une fois, jamais deux. C'est devenu un signe que le point va être sérieux."
+    ],
+    "ECU": [
+      "Quito rappelle à chaque visiteur que l'altitude change le vol de la balle. Ils ont un petit graphique, accroché à côté du règlement, bien à jour.",
+      "Un club équatorien a fait sceller les pieds de la table au sol, après un portail un peu brusque. Depuis, plus rien ne danse, sauf les échanges.",
+      "Leur entraîneur nomme les effets par des prénoms. « Attention, c'est un Andrés. » Les nouveaux mettent trois matchs à avoir le lexique."
+    ],
+    "EGY": [
+      "Le Caire aligne les tables de pratique toutes dans le même sens, vers la même fenêtre. « Pour que la lumière raconte la même histoire. »",
+      "Un pongiste égyptien pose sa raquette à plat, jamais sur la tranche, entre les points. Il dit que le bois se repose mieux comme ça.",
+      "Leur fédération a envoyé un long courrier sur la couleur des pare-balles. On a gardé le bleu réglementaire. Le courrier, lui, est encadré au club."
+    ],
+    "EST": [
+      "Tallinn s'entraîne souvent le matin très tôt, quand la salle est encore froide. Ils disent que ça affine le toucher. Les mains, au début, contestent.",
+      "Un club estonien a un tableau où l'on n'écrit que les belles défenses, pas les points. Le classement officiel est ailleurs. Celui-là, on le regarde plus longtemps.",
+      "Leur capitaine parle peu, tape deux fois sa raquette contre sa cuisse, et sert. Les adversaires ont appris à ne plus attendre un discours."
+    ],
+    "FIJ": [
+      "Suva voyage avec une boîte de balles et une petite cloche. La cloche n'annonce que l'échauffement, jamais le match. Ozzy apprécie la distinction.",
+      "Un club fidjien s'entraîne pieds nus sur le parquet d'échauffement, puis remet les souliers pour le jeu. La ligue a vérifié : les souliers, eux, sont obligatoires.",
+      "Leur public arrive avec des éventails, même quand la salle est climatisée. Ça fait une brise de tribunal, très polie, entre les points."
+    ],
+    "FIN": [
+      "Helsinki a demandé que l'on puisse garder une veste d'échauffement jusqu'au premier point. Oui, si elle ne cache pas la couleur de la raquette.",
+      "Un club finlandais chronomètre le silence d'avant-match. Trois minutes, pas une de plus. Après, on a le droit de rire, même d'un let.",
+      "Leur préparateur fait rebondir la balle à hauteur d'œil, vingt fois, avant de la donner à l'arbitre. C'est sa façon de dire qu'elle est bonne."
+    ],
+    "FRA": [
+      "Paris a déposé une motion pour que le vocabulaire des coups soit affiché au mur des salles. On a le lift, le coupé, le bloc, et un astérisque pour le reste.",
+      "Un club français sert le café après le match, jamais avant. « Le poignet d'abord, la tasse ensuite. » Les visiteurs s'y plient, par contagion.",
+      "Leur capitaine discute le let avec une courtoisie de traité. Ozzy l'écoute jusqu'au bout, puis répète le geste, identique, et on reprend."
+    ],
+    "GER": [
+      "Un centre allemand chronomètre le temps de ramassage de balle au dixième près. Trop lent, on s'excuse. Trop vite, on s'excuse aussi, pour l'élégance.",
+      "Leur fédération a publié un guide du revêtement en trois colonnes : autorisé, douteux, va voir Ozzy. Le guide tient dans une poche de vestiaire.",
+      "À Hambourg, on éteint une rangée de lumières pendant l'échauffement, pour « durcir l'œil ». On les rallume pour le match. Règle locale, annoncée d'avance."
+    ],
+    "GHA": [
+      "Accra a fait peindre le nom du club sous le plateau, côté juge, en toutes petites lettres. C'est réglementaire. Ça ressemble à une signature.",
+      "Un pongiste ghanéen s'échauffe en racontant le point d'avant, à voix basse, comme s'il le rejouait. Quand il se tait, c'est que le suivant commence.",
+      "Leur délégation voyage avec un petit banc pliant, juste pour les temps morts. Ils ne s'assoient presque jamais. Le banc, lui, est déjà une habitude."
+    ],
+    "GBR": [
+      "Londres a demandé que l'on annonce le score des deux côtés, même quand le tableau marche. Accordé. L'écho britannique est devenu une marque de salle.",
+      "Un club anglais pose toujours la housse de raquette à gauche de la chaise, jamais à droite. Personne ne sait plus pourquoi. On le fait.",
+      "Leur capitaine offre une balle dédicacée au juge de ligne à la fin d'une série, pas d'un simple match. La ligue a classé ça comme courtoisie, pas comme cadeau."
+    ],
+    "GRE": [
+      "Athènes aligne les chaises des joueurs parfaitement d'équerre avec la table. Un volontaire passe avec une corde. Ça prend une minute. Ça en impose.",
+      "Un club grec a baptisé ses deux côtés de table « mer » et « colline ». Ça n'a aucun effet sur le règlement. Ça en a un sur le moral, disent-ils.",
+      "Leur entraîneur interdit de jurer contre sa propre raquette. On a le droit d'être en colère contre le point, pas contre le bois."
+    ],
+    "GUY": [
+      "Georgetown arrive souvent en avance, pour marcher autour de la table avant que la salle se remplisse. C'est leur reconnaissance de terrain.",
+      "Un club guyanien range les raquettes verticalement, manches vers le haut, comme un présentoir. « Le bois doit respirer. » Personne n'a mesuré l'effet. On respecte l'intention.",
+      "Leur capitaine serre la main de l'adversaire, puis celle de l'arbitre, puis celle du ramasseur, s'il y en a un. L'ordre n'a jamais varié."
+    ],
+    "HON": [
+      "Tegucigalpa a demandé un deuxième tableau de score, visible du fond de la salle. On l'a installé. Les retards d'annonce ont chuté d'un coup.",
+      "Un pongiste hondurien frappe trois petits coups secs sur sa chaussure avant de servir. C'est un métronome personnel. Les micros l'ont adopté.",
+      "Leur club a cousu le règlement en version courte dans la doublure d'une housse. En cas de débat, on a le texte, et un peu de fil qui dépasse."
+    ],
+    "HKG": [
+      "Hong Kong s'entraîne dans des salles très compactes, alors leurs joueurs excellent à l'échange court. En ligue, on leur laisse de la place, et ils s'en servent quand même peu.",
+      "Un club a fait imprimer le plan de placement des chaises au millimètre. Ozzy a souri. Les chaises, depuis, ne bougent plus d'un pouce.",
+      "Leur capitaine change de serviette à chaque set, jamais pendant. C'est écrit dans son carnet, page une, souligné une seule fois."
+    ],
+    "HUN": [
+      "Budapest a proposé que l'on puisse demander à revoir un rebord, une fois par set, sans contestation de caractère. En étude à la ligue. En pratique, on demande poliment.",
+      "Un club hongrois collectionne les filets de différentes années, tous réglementaires. On les sort pour les galas. Le filet du jour, lui, est toujours le neuf.",
+      "Leur entraîneur fait travailler le coup droit en marchant latéralement, comme une phrase longue. Quand la phrase se casse, on recommence la mesure."
+    ],
+    "IND": [
+      "Un centre de New Delhi ouvre les portes une heure avant, rien que pour que les raquettes prennent la température de la salle. Les joueurs attendent dans le corridor, patients.",
+      "Leur fédération a publié un lexique bilingue des termes de service. Depuis, moins de malentendus, et plus de beaux débats sur le toss.",
+      "Un pongiste indien pose toujours la balle sur la table, une seconde, avant de la prendre pour servir. C'est sa façon de la présenter à tout le monde."
+    ],
+    "INA": [
+      "Jakarta a demandé que les pare-balles soient un peu plus hauts derrière les fonds de table, à cause d'un public très proche. Étudié, ajusté, salué.",
+      "Un club indonésien entraîne le push à une vitesse d'escargot, puis double d'un coup. Les visiteurs perdent le fil, puis le point, puis le sourire, puis le sourire revient.",
+      "Leur capitaine salue les quatre coins de la table du regard, pas de la raquette. Ça va plus vite, et ça suffit, dit-il."
+    ],
+    "IRI": [
+      "Téhéran voyage avec un carnet de réglages de raquette, écrit menu. Si une gomme change, une ligne s'ajoute. C'est une comptabilité du toucher.",
+      "Un club iranien s'échauffe sans parler, puis tient un cercle d'une minute avant d'entrer. Le match, ensuite, est d'une politesse très nette.",
+      "Leur fédération a insisté pour que l'eau soit disponible des deux côtés, identique. Détail minuscule. Plus aucune discussion à ce sujet."
+    ],
+    "IRQ": [
+      "Bagdad a envoyé une table de club restaurée, plateau neuf sur un piètement ancien. La ligue l'a mesurée : elle est juste. On l'a photographiée pour les archives.",
+      "Un pongiste irakien compte ses exchanges à voix très basse, en arabe et en chiffres de set. Quand il s'arrête, c'est souvent qu'il a vu le trou.",
+      "Leur délégation arrive avec plus de serviettes que de joueurs. « La concentration transpire. » Personne n'a contesté le principe."
+    ],
+    "ISR": [
+      "Tel-Aviv a demandé que les horaires de pratique soient affichés tôt, pour que chacun puisse s'organiser. La ligue a généralisé l'idée à d'autres délégations.",
+      "Un club israélien filme les services de face et de profil, puis les range par « hauteur de toss ». C'est sec, précis, et étrangement beau.",
+      "Leur capitaine a l'habitude de répéter le score à l'adversaire, juste avant de servir, pour être sûr que tout le monde est dans la même phrase."
+    ],
+    "ITA": [
+      "Rome a proposé que l'on puisse quitter la table pour un lacet, sans que ça compte comme temps mort, une fois par match. En discussion. En attendant, on double les nœuds.",
+      "Un club italien parle de « sauce » pour le topspin lourd. Ce n'est pas dans le règlement. Ça se comprend dès la première balle longue.",
+      "Leur public a appris à attendre la fin du point avant de commenter le geste. Les joueurs, enfin, entendent le rebond."
+    ],
+    "JAM": [
+      "Kingston arrive souvent avec une playlist pour le vestiaire seulement. Dès le seuil de la salle, c'est le silence, et le son de la balle.",
+      "Un pongiste jamaïcain a un service très haut, parfaitement légal, que les débutants regardent monter trop longtemps. Le rebond, lui, n'attend pas.",
+      "Leur club a fixé une règle maison : on ne lance pas la raquette, même après un ace. On la pose. L'ace, déjà, parle assez fort."
+    ],
+    "JPN": [
+      "Tokyo range les balles de pratique dans des plateaux numérotés. Le plateau 1 ne sort que pour l'échauffement officiel. C'est presque une cérémonie.",
+      "Un club japonais s'incline légèrement vers la table, pas vers l'adversaire, avant le premier point. Le respect, disent-ils, commence par l'aire de jeu.",
+      "Leur préparateur change un revêtement comme on tourne une page, sans théâtre. Trois minutes, un contrôle d'épaisseur, et on reprend."
+    ],
+    "JOR": [
+      "Amman a fait installer un petit auvent au-dessus du banc des joueurs, même en salle couverte. « Pour l'idée de l'ombre. » Ça calme, visiblement.",
+      "Un club jordanien entraîne le bloc contre un mur marqué de cibles. Les cibles sont modestes. Les succès, de plus en plus nombreux.",
+      "Leur capitaine arrive toujours avec deux stylos pour la feuille de match. « Un pour écrire, un pour ne pas s'arrêter. »"
+    ],
+    "KAZ": [
+      "Astana (et le reste de la délégation) voyage avec une jauge de filet pliante, même si la salle en a déjà une. On compare les deux. On garde la bonne.",
+      "Un club kazakh s'entraîne parfois en salle très vaste, table toute petite au milieu. Ça force le pas. En ligue, leurs déplacements sont larges et propres.",
+      "Leur public apporte des couvertures sur les gradins, par habitude de climat, et les plie dès que le match commence, par respect du geste."
+    ],
+    "KUW": [
+      "Koweït a demandé que les pauses entre les sets soient vraiment des pauses : pas d'interview, pas de ralenti crié. Accordé dans leurs séries à domicile.",
+      "Un pongiste koweïtien essuie ses semelles à chaque changement de côté, même si le sol est impeccable. C'est un reset, pas un soupçon de poussière.",
+      "Leur club a fait broder le mot « filet » en très petites lettres sur le bord des serviettes. Personne n'a demandé pourquoi. On a souri."
+    ],
+    "LAT": [
+      "Riga chronomètre les échauffements collectifs au plus juste, pour que chacun ait le même nombre de balles. Ça évite les discussions, et ça fait des jambes prêtes.",
+      "Un club letton a un vieux banc dont on n'a jamais changé le bois. On y pose seulement les housses, jamais les pieds. Tradition locale, bien expliquée.",
+      "Leur capitaine parle du « bois franc » pour un coup plat bien touché. Ce n'est pas un matériau. C'est un compliment."
+    ],
+    "LBN": [
+      "Beyrouth a envoyé une demande pour afficher le règlement du service en deux langues, côte à côte. La ligue l'a affichée dans plusieurs sas.",
+      "Un club libanais s'entraîne tard, quand la ville fait moins de bruit. Ils disent que le topspin se entend mieux après vingt-deux heures.",
+      "Leur public apporte parfois des drapeaux tout petits, de poche, et ne les agite qu'entre les points. Les juges de ligne sont reconnaissants."
+    ],
+    "LBA": [
+      "Tripoli voyage avec une trousse de vis de table, au cas où un portail secouerait un plateau. Ça n'est arrivé qu'une fois. La trousse a servi.",
+      "Un pongiste libyen a l'habitude de poser sa raquette sur la chaise, face de coup droit vers le haut, entre les sets. On reconnaît sa place de loin.",
+      "Leur club a écrit au mur : « Le point commence quand la balle quitte la main. » C'est déjà dans le règlement. Ici, on le relit des yeux, chaque soir."
+    ],
+    "LTU": [
+      "Vilnius a proposé un échauffement officiel en dix-huit balles, pas une de plus. On n'a pas figé le chiffre, mais leur délégation s'y tient.",
+      "Un club lituanien note au tableau les « retours courageux », même perdus. Ça change la façon de défendre, disent les jeunes.",
+      "Leur capitaine serre la raquette de l'adversaire, pas seulement la main, si on le lui tend. C'est rare. C'est toujours volontaire."
+    ],
+    "LUX": [
+      "Le Luxembourg, petit en carte, arrive souvent avec une délégation très complète : joueurs, coach, et quelqu'un dont le seul rôle est de vérifier le filet.",
+      "Un club luxembourgeois a fait dorer très légèrement le pied avant de la table, juste assez pour le voir, pas assez pour éblouir. Homologué après trois photos.",
+      "Leur public compte les points à voix basse, en deux langues, ce qui donne un joli murmure de confirmation."
+    ],
+    "MAD": [
+      "Antananarivo a demandé que les balles de pratique et les balles de match ne partagent jamais la même boîte. Depuis, moins de surprises de rebond.",
+      "Un pongiste malgache s'échauffe en dessinant des huits lents avec la balle. Ça a l'air d'un jeu. C'est un travail d'épaule.",
+      "Leur club a une règle : on remercie le ramasseur, même quand c'est un collègue. Ça allonge un peu les soirs. Personne ne s'en plaint."
+    ],
+    "MAS": [
+      "Kuala Lumpur s'entraîne parfois dans une humidité volontairement plus haute, puis redescend au climat de ligue. Ils parlent de « toucher de mousson », sans prétendre que c'est une science.",
+      "Un club malaisien aligne les raquettes sur une étagère selon le jour de la semaine. Le lundi a son bois. On ne mélange pas, par superstition douce.",
+      "Leur capitaine annonce toujours le set comme s'il servait le thé : clairement, calmement, en regardant tout le monde."
+    ],
+    "MDV": [
+      "Malé a fait remarquer que leurs joueurs sont habitués aux salles proches de l'eau, alors le bois travaille autrement. La ligue a ajouté un conseil d'acclimatation au livret.",
+      "Un pongiste maldivien pose la balle dans le creux de sa main quelques secondes, comme pour la laisser se calmer, avant le toss.",
+      "Leur délégation voyage léger : deux raquettes, une jauge, et un sourire de ceux qui ont déjà traversé plus d'eau que de portails."
+    ],
+    "MRI": [
+      "Port-Louis a demandé que l'hymne, s'il y en a un, se termine vraiment avant le premier échange. Accordé. On a entendu des premiers points nettement plus propres.",
+      "Un club mauricien entraîne le service au bord d'une fenêtre, pour garder un horizon. En salle fermée, ils visent le haut du pare-balle, par habitude.",
+      "Leur public applaudt les défenses longues comme des aces. Ça a changé le classement moral, pas le réel, ce qui n'est pas rien."
+    ],
+    "MEX": [
+      "La fédération mexicaine a fait voyager une cloche de club, toute petite, qui n'annonce que le début de l'échauffement. Les salles hôtes la posent près d'Ozzy, par courtoisie.",
+      "Un pongiste mexicain essuie le plateau d'un seul geste, du filet vers lui, jamais l'inverse. C'est son nord.",
+      "À Mexico, on rappelle souvent aux visiteurs de prendre le temps de l'air. Le premier set, ici, est aussi une acclimatation."
+    ],
+    "MDA": [
+      "Chișinău a envoyé un règlement intérieur typographié avec un soin de contrat. On y trouve surtout : soyez à l'heure, et serrez les mains.",
+      "Un club moldave a un parquet un peu chantant. Ils s'en servent pour entendre l'appui. Les visiteurs, les premières minutes, écoutent leurs propres pieds.",
+      "Leur capitaine range la feuille de match dans une pochette rigide. Elle n'a jamais été cornée. C'est devenu une blague, et une fierté."
+    ],
+    "MON": [
+      "Monaco joue dans des salles plus petites qu'on ne l'imagine, alors leurs joueurs savent se faufiler. En ligue, on leur donne de l'espace, et ils le remplissent avec des angles.",
+      "Un club monégasque a fait polir très légèrement le bord de sa table de galas. Contrôle d'éblouissement : passé. Contrôle de vanité : hors juridiction.",
+      "Leur public est peu nombreux et très attentif. On entend les commentaires d'un bout à l'autre, alors ils sont devenus experts en commentaires courts."
+    ],
+    "MGL": [
+      "Oulan-Bator voyage avec une veste d'échauffement plus longue que la moyenne, et la retire toujours au même moment : quand Ozzy s'assoit.",
+      "Un club mongol s'entraîne à de grands déplacements, table au milieu d'une salle trop grande. Leurs relances de fond sont devenues une spécialité.",
+      "Leur capitaine a l'habitude de poser la balle sur le filet, une seconde, s'il la ramasse au milieu — puis de la rendre. C'est un salut, pas un délai."
+    ],
+    "MAR": [
+      "Rabat a demandé que l'on puisse offrir le choix de la balle à l'adversaire une fois, en début de série, par courtoisie. Ce n'est pas obligatoire. Ça se fait souvent.",
+      "Un club marocain s'échauffe en musique très bas, puis coupe pile à l'entrée de l'arbitre. Le silence qui suit a l'air d'un rideau qui se lève.",
+      "Leur entraîneur dessine le schéma de service dans le creux de la main, puis l'efface. « Si ça ne tient pas dans la tête, ça ne tiendra pas sur la table. »"
+    ],
+    "NEP": [
+      "Katmandou rappelle, avec beaucoup de patience, que leurs joueurs sont nés avec moins d'air autour de la balle. Les visiteurs, le premier set, visent trop long.",
+      "Un pongiste népalais s'échauffe en respirant de façon très visible, comme un métronome. Ça calme aussi l'autre côté de la table, souvent.",
+      "Leur club a une jauge de filet attachée à une ficelle rouge. On ne la prête pas. On l'apporte, on mesure, on la range."
+    ],
+    "NED": [
+      "Amsterdam a proposé que les coaches restent assis pendant les échanges, même les beaux. Adopté chez eux. Les visites apprennent vite à regarder la balle, pas le banc.",
+      "Un club néerlandais range les balles dans des pots transparents, par degré d'usure. Choisir sa balle d'échauffement est un petit rite, presque scientifique.",
+      "Leur capitaine dit « plus d'espace » quand il veut dire « moins de frappe ». Les adversaires mettent un jeu à comprendre, et un autre à souffrir un peu."
+    ],
+    "NZL": [
+      "Wellington a l'habitude des salles un peu venteuses chez eux, alors en ligue couverte leurs services sont d'un calme remarquable. Comme une revanche sur le vent.",
+      "Un club néo-zélandais a une règle : on ne parle pas de moutons, ni de rugby, une fois la raquette en main. Seulement de la balle. Ça a clarifié bien des vestiaires.",
+      "Leur public applaudit le premier let aussi bien que le premier point, pour dédramatiser. Ça marche, étrangement."
+    ],
+    "NGR": [
+      "Lagos arrive avec une énergie de vestiaire très haute, puis bascule au silence dès le toss. Le contraste est devenu leur signature, plus encore que tel ou tel coup.",
+      "Un pongiste nigérian a un geste de préparation très ample, puis un service tout petit. Les uns regardent le théâtre, les autres, trop tard, la balle.",
+      "Leur fédération a insisté pour que les horaires de transport entre salles soient publiés tôt. Moins de retards, plus de vrais échauffements."
+    ],
+    "PRK": [
+      "La délégation de Corée du Nord s'entraîne souvent en huis clos, puis arrive en salle avec un plan déjà écrit. Les échanges d'ouverture sont d'une discipline très nette.",
+      "Un de leurs joueurs pose la raquette parfaitement parallèle au bord, entre chaque point. Ce n'est pas dans le règlement. C'est dans leur rythme.",
+      "Ils ont demandé que les retards d'entrée en salle soient signalés de la même façon pour tout le monde. La ligue a rappelé la règle, noire sur blanc."
+    ],
+    "PAK": [
+      "Islamabad a envoyé un livret de courtoisie d'une page, seulement : saluer, attendre le score, ne pas parler pendant le toss. On l'a photocopié ailleurs.",
+      "Un club pakistanais entraîne le service près d'un mur, pour apprendre à viser court sans peur. En match, leurs balles courtes sont d'un toucher très sûr.",
+      "Leur capitaine tient le chronomètre des temps morts comme une relique. Trente secondes, pas trente-et-une."
+    ],
+    "PAR": [
+      "Asunción a fait peindre un tout petit soleil stylisé sous le banc, côté local. Ça n'aide pas le score. Ça aide à retrouver sa chaise.",
+      "Un pongiste paraguayen raconte le point d'avant avec les mains, une seconde, puis s'arrête pile. C'est son ralenti à lui, sans écran.",
+      "Leur club refuse les raquettes posées sur la table pendant les discussions. « La table, c'est pour la balle. » On a adopté ça plus loin qu'on ne le pensait."
+    ],
+    "PER": [
+      "Lima, comme d'autres villes hautes, prévient les visiteurs : le premier set est un dialogue avec l'air. Le deuxième, d'habitude, est un vrai match.",
+      "Un club péruvien a restauré une table ancienne et l'a fait mesurer deux fois. Elle sert aux galas. On y joue plus doucement, par respect du bois.",
+      "Leur public a appris à ne pas siffler les fautes de pied, seulement à les pointer à l'arbitre, s'il les a manquées. Ça reste rare. Ça reste correct."
+    ],
+    "PHI": [
+      "Manille a demandé plus de temps d'accès à la salle le matin des séries. Accordé quand c'est possible. Leurs échauffements y ont gagné en longueur, et en calme.",
+      "Un club philippin chante parfois très bas en se rendant à la table, puis se tait au seuil. Ce n'est pas une provocation. C'est une marche.",
+      "Leur capitaine a une serviette aux bords brodés, réservée aux balles de match. Les autres soirs, une serviette ordinaire suffit."
+    ],
+    "POL": [
+      "Varsovie a publié une note sur l'alignement des pare-balles : droits, stables, sans affiche trop vive derrière le fond. Plusieurs salles ont suivi, pour les yeux.",
+      "Un club polonais s'entraîne au bloc contre des balles très lourdes, puis repasse à la balle officielle. Le contraste rend leurs blocages étonnamment souples.",
+      "Leur public apporte des drapeaux, et les pose sur les genoux dès qu'Ozzy lève la main. Le tissu a appris le règlement."
+    ],
+    "POR": [
+      "Lisbonne a proposé que l'on salue aussi les juges de ligne, pas seulement l'arbitre central. Ça se répand, un peu partout, sans circulaire.",
+      "Un club portugais parle de « vague » pour une série de topspins qui se construisent. Ce n'est pas un terme officiel. On le reconnaît quand ça arrive.",
+      "Leur capitaine arrive en avance pour essayer les deux côtés de la table, même s'il ne choisira qu'après le tirage. C'est de la curiosité professionnelle."
+    ],
+    "PUR": [
+      "San Juan a demandé que la musique d'entrée, s'il y en a une, s'arrête vraiment avant le toss. Oui. On a entendu des premiers services nettement plus propres.",
+      "Un pongiste portoricain a un rire court après les beaux points, y compris ceux qu'il perd. Ça désarme. Ça ne remplace pas le score.",
+      "Leur club a une cloche de vélo, recyclée, pour appeler le prochain match au gymnase. En ligue, ils n'ont plus le droit de s'en servir. Ils la gardent dans le sac, par affection."
+    ],
+    "QAT": [
+      "Doha offre souvent aux visiteurs un créneau d'acclimatation à la salle, lumière et climat compris, la veille. La ligue a cité ça en exemple de protocole hôte.",
+      "Un club qatari a des chaises de joueurs parfaitement identiques, marquées seulement d'une lettre. Moins de discussions. Plus de place pour le jeu.",
+      "Leur capitaine vérifie la jauge du filet lui-même, puis invite l'adversaire à faire de même. C'est rapide, et ça règle les doutes avant qu'ils naissent."
+    ],
+    "ROU": [
+      "Bucarest a un club où l'on accroche encore les feuilles de match de l'année au mur du fond, une fois la série finie. Ça fait une frise de scores, très parlante.",
+      "Un pongiste roumain s'échauffe en frappant des coups tout petits, presque trop petits, puis ouvre d'un coup le jeu. Le contraste est sa signature.",
+      "Leur fédération a insisté pour que les traductions du règlement soient relues par un joueur, pas seulement un linguiste. Depuis, moins de phrases bancales."
+    ],
+    "RUS": [
+      "Moscou voyage avec une mallette d'outils de raquette qui ferait honte à certains ateliers. Le contrôle des épaisseurs y est une formalité, jamais un drame.",
+      "Un club russe s'entraîne parfois en salle froide, puis rejoint la chaleur de ligue. Ils parlent de « réveiller le bois ». Les bois n'ont pas été consultés.",
+      "Leur public, dans les palais, sait se taire d'un coup, comme une porte. Les échanges longs y ont un écho particulier."
+    ],
+    "KSA": [
+      "Riyad a demandé que les horaires de salle respectent clairement les pauses convenues. Publié, affiché, respecté. Les échauffements y ont gagné en sérénité.",
+      "Un club saoudien offre toujours le choix du côté à l'invité, même quand le tirage a déjà parlé — c'est symbolique, et ça se refuse poliment, en souriant.",
+      "Leur capitaine parle peu au banc. Quand il parle, c'est souvent : « Regarde la balle, pas le rang. »"
+    ],
+    "SEN": [
+      "Dakar arrive avec une courtoisie très visible : on salue le personnel de salle autant que les officiels. Ça a essaimé, plus que certains coups signatures.",
+      "Un pongiste sénégalais a un service à la trajectoire très plate, légal, que les uns appellent « vent de mer », même en sous-sol.",
+      "Leur club a une règle : on ne laisse jamais une balle sous la table sans la chercher tout de suite. Le jeu, disent-ils, n'aime pas les oubliés."
+    ],
+    "SRB": [
+      "Belgrade a un public qui connaît les noms des coups. Quand quelqu'un crie « bloc », c'est souvent que c'en était un, vraiment.",
+      "Un club serbe entraîne le flip comme une phrase obligatoire, pas comme une option. Leurs retours de service court ont une réputation qui précède les valises.",
+      "Leur capitaine a l'habitude de tapoter le filet du doigt, une fois, si la balle l'a frôlé. Ce n'est pas une protestation. C'est un constat."
+    ],
+    "SCG": [
+      "La délégation historique de Serbie-et-Monténégro joue sous son ancien sigle, avec l'accord de la ligue. Leurs dossards ont une typographie soigneusement conservée.",
+      "Ils s'échauffent en deux groupes, puis se mélangent pour le dernier rondo de balles. C'est un rituel d'archives, et un bon exercice.",
+      "Un de leurs joueurs porte encore une housse aux anciennes couleurs, raccordée par une pièce neuve. La ligue l'a trouvée conforme, et un peu émouvante."
+    ],
+    "SGP": [
+      "Singapour a publié un protocole d'entrée en salle en cinq lignes, pas une de plus. On l'affiche. On le suit. On joue plus tôt.",
+      "Un club singapourien filme les pieds au service, pas seulement la balle, pour enseigner l'appui. Les fautes de pied y sont devenues rares, et très discutées quand elles arrivent.",
+      "Leur capitaine remercie toujours le juge pour le score, même quand il est contre lui. C'est devenu un réflexe, pas une stratégie."
+    ],
+    "SVK": [
+      "Bratislava a un club où l'on répare les raquettes à une petite table, sous une lampe, comme un atelier d'horloger. Les jeunes y apprennent le silence, et l'épaisseur.",
+      "Un pongiste slovaque s'échauffe en visant uniquement le tiers central de la table, dix minutes. Ensuite seulement, les angles. Ça construit des matchs longs.",
+      "Leur public apporte des cloches toutes petites, et n'a le droit de les user qu'entre les sets. La règle est écrite, et étonnamment respectée."
+    ],
+    "SLO": [
+      "Ljubljana a demandé que les salles de pratique restent ouvertes un peu plus tard la veille des séries. Quand c'est possible, oui. Leurs joueurs aiment le dernier toucher du soir.",
+      "Un club slovène s'entraîne parfois en forêt, avec une table pliante, puis revient au gymnase. Ils parlent de « retrouver le bruit de la balle seule ».",
+      "Leur capitaine a un carnet où il n'écrit que les services de l'adversaire, jamais les siens. C'est une lecture, pas un journal intime."
+    ],
+    "RSA": [
+      "Johannesburg prévient les visiteurs de l'altitude, avec un petit carton dans le casier. C'est courtois, et ça évite le premier set totalement long.",
+      "Un club sud-africain a une tradition : le plus jeune ramasse la première caisse de balles, le plus ancien la range. L'ordre n'a jamais été discuté.",
+      "Leur public chante parfois très bas, entre les points seulement. Dès qu'Ozzy s'apprête à parler, ça retombe, comme un volume qu'on tourne."
+    ],
+    "KOR": [
+      "Séoul aligne des séances de service d'une précision d'horloge. On y compte les toss réussis. On n'y compte pas les discours.",
+      "Un club sud-coréen a un mur de cibles, et un tableau de temps. Les jeunes y passent avant d'avoir le droit aux matchs internes. Ça se voit, ensuite, sur la table.",
+      "Leur capitaine s'incline légèrement vers l'arbitre à l'annonce du dernier set. C'est bref. Ça pose le silence."
+    ],
+    "URS": [
+      "La délégation historique de l'Union soviétique joue sous son sigle d'archives, autorisé par la ligue. Leurs survêtements ont une coupe volontairement d'époque, et des numéros neufs.",
+      "Ils s'échauffent en ligne, au même rythme, puis se dispersent d'un coup vers les tables. C'est un spectacle discret, et un bon placement de pieds.",
+      "Un archiviste a retrouvé une feuille de match de 1988. Ils la transportent dans une pochette, et ne la sortent pas le jour des finales. Superstition d'historiens."
+    ],
+    "ESP": [
+      "Madrid a proposé que l'on puisse demander une balle neuve à 5-5 dans le set décisif, une fois, si les deux camps sont d'accord. En étude. En pratique, on joue la balle qui va bien.",
+      "Un club espagnol parle de « désir » pour un coup qu'on tente à bon escient, même manqué. Ce n'est pas dans le lexique officiel. Ça se comprend très vite.",
+      "Leur public a un olé réservé aux échanges de plus de quinze coups. Avant ça, on se tait, et on compte dans sa tête."
+    ],
+    "SUD": [
+      "Khartoum voyage avec une housse doublée, pour le bois, et une autre pour les documents de ligue. On ne les mélange pas. L'ordre a évité bien des oublis de feuille.",
+      "Un pongiste soudanais s'échauffe lentement, très lentement, puis joue le premier point comme s'il s'échauffait encore. Les adversaires s'y trompent une fois, pas deux.",
+      "Leur club a écrit au-dessus de la porte : « Entre avec le temps du jeu, pas avec celui de dehors. » C'est un peu solennel. Ça marche."
+    ],
+    "SWE": [
+      "Stockholm a un club où l'on enlève les souliers d'extérieur avant le parquet d'échauffement, même si le corridor est propre. Les visiteurs s'y plient, puis comprennent leurs appuis.",
+      "Un pongiste suédois a un revers très plat, presque sans théâtre, qui gagne des points comme on range une étagère : un objet après l'autre.",
+      "Leur fédération a demandé que les ralenti d'écran, s'il y en a, ne soient pas projetés dans le champ visuel des joueurs. Adopté dans plusieurs salles."
+    ],
+    "SUI": [
+      "Berne (et les autres clubs suisses) arrive souvent avec une jauge, un niveau, et un chronomètre, même quand la salle est déjà parfaite. C'est une politesse, pas un soupçon.",
+      "Un club suisse a publié un horaire d'entraînement au quart près, et s'y tient. Les retardataires s'échauffent sur le côté, sans discussion.",
+      "Leur public applaudit juste assez, jamais trop longtemps, ce qui permet de servir dans le rythme. Les joueurs, étonnamment, aiment ça."
+    ],
+    "SYR": [
+      "Damas a envoyé une table restaurée, avec un plateau neuf et un historique écrit à la main. La ligue l'a homologuée. On y a joué un gala, tout doucement.",
+      "Un pongiste syrien range sa raquette dans une housse cousue serré, et la sort seulement à l'appel. Le bois, dit-il, n'a pas à voir toute la salle trop tôt.",
+      "Leur délégation remercie toujours les hôtes pour la lumière de la salle, ce qui paraît étrange, jusqu'à ce qu'on joue ailleurs, moins bien éclairé."
+    ],
+    "THA": [
+      "Bangkok a un protocole d'entrée très courtois, un petit salut vers la table, pas forcément vers les gradins. Les visiteurs le reprennent souvent, dès le deuxième match.",
+      "Un club thaïlandais entraîne le toucher court comme une matière scolaire : séries, corrections, silence. Leurs drops ont une réputation qui voyage plus vite qu'eux.",
+      "Leur public, très proche parfois, a appris à ne pas suivre la balle de la tête tous en même temps : ça faisait un courant d'air comique, et un peu réel."
+    ],
+    "TOG": [
+      "Lomé a demandé que l'on puisse saluer le public avant l'échauffement, pas pendant. Accordé. Les premiers échanges y ont gagné en concentration.",
+      "Un pongiste togolais a l'habitude de souffler une seule fois sur sa gomme, très légèrement, avant un set décisif. Ce n'est pas un rituel secret. C'est un signal, pour lui.",
+      "Leur club a une caisse de balles « du dimanche », un peu plus neuves, réservée aux matchs internes importants. En ligue, on joue la balle de la ligue, évidemment."
+    ],
+    "TTO": [
+      "Port-d'Espagne arrive parfois avec une petite sonnette de cuisine, pour le gymnase local seulement. En ligue, elle reste dans le sac. On l'entend quand même, dans les récits.",
+      "Un pongiste trinidadien sourit souvent au toss, pas à l'adversaire, à la balle. Ça désarçonne, puis ça met de bonne humeur les deux côtés.",
+      "Leur club a une règle maison : on ne parle pas du classement une fois dans la salle. Seulement du point. Le classement, lui, attend dehors."
+    ],
+    "TUN": [
+      "Tunis a fait afficher le schéma du service réglementaire, avec des flèches claires, à l'entrée des salles qu'elle fréquente. Moins de debates, plus de jeu.",
+      "Un club tunisien s'entraîne au smash en visant une serviette pliée au fond de la table. Quand la serviette tombe, on recommence. Quand elle reste, on passe au point.",
+      "Leur capitaine a un ton très calme pour annoncer les changements de côté. On dirait qu'il présente un invité, pas un score."
+    ],
+    "TUR": [
+      "Istanbul a des clubs des deux rives, et une blague interne : le topspin a-t-il un accent différent selon le pont ? Non. Les services, peut-être un peu, le matin.",
+      "Un pongiste turc s'échauffe en parlant très bas à son entraîneur, puis ne dit plus un mot dès qu'Ozzy est là. Le interrupteur est net.",
+      "Leur public a appris à garder les drapeaux bas pendant les toss. Depuis, moins de courants d'air surprenants, et plus de toss propres."
+    ],
+    "TKM": [
+      "Achgabat voyage avec un petit tapis de vestiaire, pour poser les raquettes à l'abri du sol. Détail minuscule. Aucune raquette de leur sac n'a de marque de poussière.",
+      "Un club turkmène aligne les séances de coup droit comme des gammes. On n'accélère qu'à la fin. Les impatients comprennent la troisième semaine.",
+      "Leur capitaine vérifie les chaussures de toute la délégation avant d'entrer, par un regard seulement. Ça suffit. On se baisse, on resserre, on entre."
+    ],
+    "UGA": [
+      "Kampala a demandé davantage de créneaux de pratique le matin, quand la salle est encore à eux. Quand la ligue peut, elle dit oui. Leurs premiers points sont souvent leurs meilleurs.",
+      "Un pongiste ougandais a un lob très patient, qu'il construit comme une conversation. On croit que ça va finir, et ça continue, poliment.",
+      "Leur club a une cloche de vélo, elle aussi, mais elle n'annonce que la fin de l'entraînement, pas le début. Les voisins connaissent l'air."
+    ],
+    "UKR": [
+      "Kyiv a un club où l'on accroche les photos des équipes, pas seulement des vainqueurs. On y voit aussi des défaites dignes, ce qui change le vestiaire.",
+      "Un pongiste ukrainien s'échauffe en silence complet, puis remercie à voix haute, une fois, avant d'entrer. C'est tout le discours.",
+      "Leur fédération a insisté pour que les salles visitées aient un éclairage égal des deux côtés. Des techniciens de ligue s'en occupent maintenant plus tôt."
+    ],
+    "USA": [
+      "La délégation américaine arrive souvent avec plus de capteurs que de raquettes, puis les éteint dès le match officiel. Les chiffres, disent-ils, servent à préparer, pas à jouer.",
+      "Un club des États-Unis a affiché : « Le let n'est pas un affront. » Depuis, moins de bras levés trop vite, et plus de services repris avec le sourire.",
+      "Leur capitaine parle au public entre les sets, très court, puis s'excuse auprès d'Ozzy si ça a débordé d'une seconde. Ça déborde rarement."
+    ],
+    "UZB": [
+      "Tachkent a fait installer, dans son club, une ligne au sol pour que les files d'attente d'échauffement restent droites. Ça paraît excessif. Ça va plus vite.",
+      "Un pongiste ouzbek a un coup de fond très ample, qu'il ramène juste à temps. On croit à la faute longue. Ça tombe, souvent, sur la ligne.",
+      "Leur délégation offre toujours un petit badge de club aux hôtes, jamais aux arbitres. La distinction a été appréciée, et notée."
+    ],
+    "VAN": [
+      "Port-Vila voyage loin, alors leur délégation a un talent particulier pour s'endormir dans les sas de portail, puis jouer comme si le voyage n'avait duré qu'un point.",
+      "Un pongiste vanuatais s'échauffe pieds sur le parquet d'échauffement, souliers à côté, puis se chausse pour le match, très méthodiquement. La ligue l'autorise, souliers obligatoires ensuite.",
+      "Leur public, peu nombreux en déplacement, fait le bruit de beaucoup, mais seulement entre les points. C'est une question de timing, et de fierté."
+    ],
+    "VEN": [
+      "Caracas a un club où l'on annonce les matchs internes comme des galas, avec un petit carton. En ligue, ils gardent le sérieux, et perdent le carton.",
+      "Un pongiste vénézuélien a un geste de revers très souple, que les commentateurs comparent à une signature. Lui, il parle seulement de l'angle du poignet.",
+      "Leur capitaine insiste pour que l'eau, les serviettes et les balles soient en place cinq minutes avant l'heure, pas à l'heure. Les retards sont devenus une légende ancienne."
+    ],
+    "VIE": [
+      "Hanoï a un protocole de salut très précis, ni trop long, ni trop court. Les visiteurs le copient, par respect, et parce qu'il met tout le monde d'équerre.",
+      "Un club vietnamien entraîne le jeu court jusqu'à en faire une science. Leurs adversaires, le premier set, jouent trop loin, et le savent ensuite.",
+      "Leur public reste très proche, et très silencieux au moment du service. Le contraste avec les acclamations d'après-point est devenu une marque de salle."
+    ],
+    "FRG": [
+      "La délégation historique d'Allemagne de l'Ouest joue sous son sigle d'archives, avec l'accord de la ligue. Leurs survêtements ont une bande étroite, volontairement d'époque.",
+      "Ils s'échauffent avec un chronomètre visible, posé au bord du banc, et s'arrêtent pile. C'est une discipline d'un autre calendrier, encore efficace.",
+      "Un de leurs joueurs porte une housse dont la fermeture a été remplacée trois fois, le tissu jamais. La ligue l'a trouvée conforme. L'histoire, elle, est dans la couture."
+    ],
+    "YUG": [
+      "La délégation historique de Yougoslavie joue sous son ancien sigle, autorisé par la ligue. Leurs échauffements commencent par une ronde de balles où tout le monde touche au moins une fois.",
+      "Ils ont une feuille de match souvenir, encadrée, qu'ils ne transportent pas les jours de finale — trop de pression pour le cadre, disent-ils en riant.",
+      "Un de leurs coaches parle encore de « l'école de table » pour un bon déplacement de pieds. Ce n'est pas une institution. C'est un compliment, et un programme."
+    ]
   },
   "arene": {
-    "18": ["Au gymnase de Québec, la buvette vend de la poutine tiède et des espoirs chauds."],
-    "*": ["Le concierge jure que la table a déjà gagné un match toute seule.", "Ce soir, l'éclairage a été réglé par un chat. On voit ce qu'on peut."]
+    "0": [
+      "Sur le toit de Chinatown, la table vibre encore quand une rame invisible passe en dessous. Les joueurs attendent la fin du tremblement pour servir, par politesse envers le rebond.",
+      "Un juge de ligne a juré qu'une balle longue avait suivi l'avenue, pas la table. On a regardé le ralenti : elle était juste faute. Manhattan, parfois, invente des perspectives.",
+      "Le concierge du toit range les pare-balles avec la même précision que des enseignes. « Icitte, le vent n'a pas le droit de jouer. » Le portail, lui, a déjà tout changé autour."
+    ],
+    "1": [
+      "Dans le gymnase d'adobe, la poussière se pose sur la table en une fine pellicule. On l'essuie avant chaque set, et le tissu ressort un peu rouge, comme un timbre.",
+      "Un visiteur a voulu servir les fenêtres ouvertes. La salle a dit non : le désert, même téléporté, garde ses courants. Le service, ici, se fait portes closes.",
+      "Les murs craquelés font un léger écho, juste assez pour entendre un smash trop tôt. Les locaux ralentissent le geste, et gagnent en précision ce qu'ils perdent en théâtre."
+    ],
+    "2": [
+      "Le loft de Venice sent encore l'embrun, même sous la brume toxique du portail. Les joueurs essuient la gomme plus souvent, « à cause du sel invisible ».",
+      "Un néon fatigué clignote pile derrière un fond de table. On l'a éteint pour les séries. Depuis, les services courts se voient enfin, et le public aussi.",
+      "Sur le pont, derrière la salle, quelqu'un a posé une vieille raquette en offrande, la tête vers l'océan qu'on ne voit plus. On ne la déplace pas."
+    ],
+    "3": [
+      "La piste du honky-tonk a gardé ses enseignes rouillées. Un joueur s'en est servi comme point de mire, puis a demandé qu'on les éteigne : trop de rouge, pas assez de balle.",
+      "On a trouvé une vieille croche en bois sous le plateau, datant de la piste de danse. Elle est dans une vitrine, maintenant, et la table a retrouvé ses quatre pieds officiels.",
+      "Le public local a tendance à battre la mesure avec le service. Ozzy lève un doigt, et ça retombe, le temps du toss. Ensuite, on peut taper du pied, une fois le point fini."
+    ],
+    "4": [
+      "Au club art déco, l'eau n'est plus aux chevilles, mais les plinthes s'en souviennent. On ne pose pas les housses par terre, près des murs. C'est une règle écrite au feutre.",
+      "Un palmier téléporté avec la salle penche un peu vers la table. Il n'est pas dans l'aire de jeu. Il est dans toutes les photos.",
+      "La moisissure élégante des coins a été traitée, pas effacée : on voit encore une douce auréole verte, loin des lignes. Les architectes de la ligue ont dit « documenter, ne pas gratter »."
+    ],
+    "5": [
+      "L'entrepôt du South Side a encore des rails au sol, juste assez visibles pour ne pas s'y prendre le pied. Les locaux marchent autour, comme autour d'un autel.",
+      "Le sel de voirie a laissé des auréoles blanches au bas des briques. Un visiteur y a lu un schéma de service. C'était seulement de l'hiver, resté trop longtemps.",
+      "Quand un train invisible — souvenir du quartier — fait vibrer une poutre, on interrompt le toss, on attend, on reprend. Personne n'a besoin d'un règlement pour ça."
+    ],
+    "6": [
+      "Le gymnase de lierre a un parquet un peu vrillé, homologué malgré tout, dans la tolérance. Les recrues de la Ivy League, autrefois, s'en plaignaient. Les pros, maintenant, s'y ajustent en trois points.",
+      "Un blason de maison, encore accroché, a été recouvert d'un drap pendant les matchs officiels : trop d'éclat derrière un fond. Entre les séries, on le découvre, par affection.",
+      "Le public d'anciens élèves commente les appuis comme des dissertations. Ozzy les laisse faire, à condition que ce soit après le point, et pas trop long."
+    ],
+    "7": [
+      "L'air de mountain town est encore un peu mince, même après le saut. Le premier set, ici, est souvent trop long, jusqu'à ce que les bras comprennent la balle.",
+      "On a posé un petit écriteau : « Respirez, puis servez. » Ce n'est pas un ordre médical. C'est un conseil de club, et il vaut de l'or.",
+      "Le bois brut des murs sent encore la résine quand la salle chauffe. Un joueur a dit que ça l'aidait à sentir le coup droit. On n'a pas mesuré. On a souri."
+    ],
+    "8": [
+      "Les glyphes du fronton restent lisibles, juste hors de l'aire. Un historien de la ligue passe parfois les matinées à les copier, en silence, avant que les balles commencent.",
+      "L'humidité tropicale fait travailler le plateau. On mesure le filet plus souvent qu'ailleurs. Ce n'est pas de la méfiance. C'est de la climatologie de table.",
+      "Un visiteur a voulu s'appuyer au calcaire. On l'en a dissuadé, poliment : la pierre est un invité, pas un mur de gymnase."
+    ],
+    "9": [
+      "Dans la cour de l'hacienda, l'ombre des palmiers tombe encore où elle tombait, même si le soleil, maintenant, est un autre. Les locaux évitent de servir pile dans cette bande, par habitude d'éblouissement.",
+      "Les tuiles usées du pourtour cliquettent un peu quand quelqu'un marche trop vite. On a appris à marcher plus lentement, près de la table.",
+      "Un soir de gala, on a joué avec une balle un peu plus jaune, le temps d'une photo, puis on est revenu à l'officielle. La photo est déjà légendaire. La balle, non."
+    ],
+    "10": [
+      "Le complexe brutaliste garde l'écho des coups. On a ajouté des tentures, juste assez pour que le service ne revienne pas en stéréo. Les architectes ont protesté, puis ont écouté un échange, puis ont cédé.",
+      "À cette altitude, les visiteurs visent trop long, le premier set. Un écriteau, près des casiers, le dit sans moquerie, avec un petit schéma.",
+      "Un graffiti ancien, derrière un pare-balle, a été laissé, mais recouvert d'un écran neutre pendant le jeu. Après le match, on enlève l'écran, et la salle redevient elle-même."
+    ],
+    "11": [
+      "La halle d'acier est encore un peu chaude, souvenir des fours. On ne pose pas les mains trop longtemps sur certains piliers. La table, elle, est à la bonne température.",
+      "Les baies vitrées donnent sur le vide pourpre. Un joueur a demandé qu'on tire un rideau sur un côté, pour le fond de cours. Accordé pendant les séries, ouvert entre les matchs.",
+      "Une tôle claque parfois, très loin, sans raison. On attend une seconde. On sert. C'est devenu un tic de la salle, presque un métronome."
+    ],
+    "12": [
+      "Les murs rose et or de la salle coloniale ont été figés au moment d'une fête. On n'y accroche pas d'autres affiches. La fête, déjà, suffit comme décor.",
+      "Le stuc écaillé, hors des lignes, est protégé par une petite barrière de corde. Les enfants veulent toucher. Les officiels, non.",
+      "Un musicien a voulu répéter dans la cour, un soir de match. On a reporté la répétition. La balle, ce soir-là, avait besoin du silence des pigments."
+    ],
+    "13": [
+      "Le givre n'est plus aux vitres, mais les radiateurs chantent encore. On les ferme pendant les points décisifs, pour entendre le filet.",
+      "Le carrelage fatigué du palais des sports a un carré plus lisse, pile derrière un banc. Les locaux s'y placent pour chausser, comme une tradition de vestiaire.",
+      "Un visiteur a gardé sa veste trop longtemps, puis l'a ôtée trop vite, et a servi trop court. Depuis, le conseil du club est affiché : s'habiller pour le point, pas pour dehors."
+    ],
+    "14": [
+      "Les gradins rouges du palais sont intacts, l'or un peu terni. On n'a pas rech<fim-middle>argé. Trop d'éclat, dit la régie, nuirait aux fonds de table.",
+      "Un lustre a été stabilisé après le saut quantique, avec une discrétion d'horloger. Il ne balance plus. Les photographes, un peu, l'ont regretté.",
+      "Le public, ici, sait se taire d'un seul mouvement. Les échanges longs ont un prestige particulier, presque solennel, entre ces murs."
+    ],
+    "15": [
+      "Les lustres étaient encore allumés quand le portail s'est ouvert. On en a éteint la moitié, pour le jeu, et on rallume tout après le dernier point, par respect du club impérial.",
+      "Le parquet est long, très long, et sonne sous les appuis. Les joueurs qui frottent trop le sol se font un regard. Ici, on glisse le pied, on ne le frappe pas.",
+      "Un stuc craquelé, au-dessus d'une porte, a la forme approximative d'une raquette. On n'y a pas touché. Les guides de la ligue l'ajoutent à la visite, en souriant."
+    ],
+    "16": [
+      "L'aréna a été téléportée entre deux périodes, dit-on, et le public était encore dans les gradins. Certains y sont restés, d'une certaine façon : leurs drapeaux, en tout cas.",
+      "Les sièges colorés font un motif très vif. On a demandé aux caméras de ne pas trop les balayer pendant le service, pour les yeux des joueurs.",
+      "Un speaker local annonce les sets dans un calme de patinoire. Ça va bien au lieu, et ça laisse la balle au centre."
+    ],
+    "17": [
+      "Le club d'usine sent encore un peu la graisse chaude, malgré les nettoyages. On n'y pose pas les serviettes n'importe où. Il y a une tablette, prévue pour ça.",
+      "Les lampes jaunes ont été complétées par un éclairage de ligue, plus blanc, au-dessus de la table seulement. Autour, le jaune reste, comme un souvenir d'atelier.",
+      "Une vieille sirène, désamorcée, trône au fond. Personne ne l'enclenche. Les anciens disent qu'elle sonnait la fin de quart, pas le score."
+    ],
+    "18": [
+      "Au gymnase de Québec, la buvette vend encore, dans les récits, une poutine tiède et des espoirs chauds. Sur place, on vend surtout de l'eau, et des tickets pour la prochaine série.",
+      "L'odeur de ripelle et de glace fondue revient dès que le chauffage force un peu. Les locaux ferment les yeux une seconde, puis ils serrent la raquette.",
+      "Les bancs rouges ont des inscriptions gravées, anciennes, qu'on n'efface pas. Une d'elles dit simplement : « 11 points, pas 10. » On dirait un psaume."
+    ],
+    "19": [
+      "Le pavillon de cèdre a encore la pluie sur les vitres, figée ou recommencée, on ne sait plus trop. On n'essuie pas tout : un peu d'eau, en haut, fait partie de la salle.",
+      "Les ferrures sombres des portes claquent si on les lâche. Un écriteau demande de les retenir. Le silence, ici, se construit aussi comme ça.",
+      "La mousse, dehors, contre le bois, a survécu au portail. Un botaniste de la ligue vient la voir plus souvent que certains matchs."
+    ],
+    "20": [
+      "Le babillard du centre communautaire est encore accroché, avec des avis d'une autre année. On a glissé, par-dessus, l'horaire de ligue, sans tout déchirer.",
+      "Le linoléum chante un peu sous les chaises. Les locaux lèvent les pieds des sièges en se levant, un tic de politesse acoustique.",
+      "Un casier, au fond, ne s'ouvre plus. On l'a laissé, avec une petite note : « archives. » Personne n'a la clé. Tout le monde a une théorie."
+    ],
+    "21": [
+      "Le gymnase a gardé des traces de glace dans le béton peint, comme des fantômes de patinoire. On ne joue pas dessus. On marche autour, par habitude de fil.",
+      "Le froid de la prairie reste dans les murs tôt le matin. Les premiers échauffements se font gantés, puis on les enlève, dès que le plateau a pris le chaud.",
+      "Un ancien affichage de horaires de glace, à demi gratté, laisse encore lire un « 20 h 00 public skate ». Les pongistes de 2682 trouvent ça plus solennel qu'ils ne l'avouent."
+    ],
+    "22": [
+      "La mosaïque de chaises pliantes a été téléportée avec la halle. On les a remplacées par des sièges de ligue, et on a empilé les anciennes au fond, comme un chœur en réserve.",
+      "Le plancher usé a une planche plus claire, pile sur un passage. Les locaux l'évitent pour servir, sans pouvoir dire pourquoi. Les visiteurs, après un set, font pareil.",
+      "Les tuyaux apparents gouttent parfois, très loin de la table. On a posé un seau, et un calendrier de vidange. C'est devenu un poste officiel, presque."
+    ],
+    "23": [
+      "La salle de bois sent l'Atlantique, même après le saut. On essuie la table plus souvent, « à cause du sel qu'on imagine ». Le phare, derrière, continue de tourner comme si la côte était encore là.",
+      "Des filets de pêche, décoratifs, ont été reculés d'un mètre, pour ne pas tromper l'œil sur le filet de jeu. La distinction a évité au moins une contestation poétique.",
+      "Une rustine dans le bois du mur a la forme d'une petite barque. Les enfants la touchent en entrant. Les joueurs, non, une fois la raquette en main."
+    ],
+    "24": [
+      "Le tableau bilingue est encore là, les deux langues côte à côte, un peu passées. On y a ajouté le score du soir, dans les deux aussi, par principe.",
+      "Le phare plus petit, sur le côté, balaie parfois le fond de la salle. On a réglé son faisceau pour qu'il ne traverse plus l'aire pendant le service. Le paysage, lui, a gardé son rythme.",
+      "Un écriteau dit « Welcome / Bienvenue » exactement à la même hauteur. Quelqu'un, un jour, est venu avec un niveau. Depuis, plus personne n'y touche."
+    ],
+    "25": [
+      "Le silo se voit encore par la baie ouverte, ou ce qu'il en reste, de l'autre côté du portail. Les locaux s'en servent parfois comme point de mire d'échauffement, jamais de match.",
+      "Une poussière dorée, souvenir de grain, se dépose le matin. On passe un chiffon, et le parquet redevient clair, comme une page.",
+      "Le gymnase de petite ville a un panneau de bienvenue aux couleurs un peu fades. On ne l'a pas repeint. Il accueille aussi bien les délégations de 2682 que les tournois d'avant."
+    ],
+    "26": [
+      "Le brouillard de l'Atlantique reste collé aux fenêtres, même quand on les essuie. Cinq minutes plus tard, il recommence. On a cessé de lutter, sauf sur la baie qui donne sur la table.",
+      "Le phare de la côte tourne, patient, et les joueurs locaux disent qu'il donne le tempo des sets longs. Ce n'est pas mesurable. C'est croyable, ici.",
+      "Les planches usées du plancher ont des clous remplacés un à un, avec un soin de chaloupe. Un menuisier de la ligue est venu apprendre, plus qu'inspecter."
+    ]
   },
   "joueur": {
-    "*": ["Il garde une balle porte-bonheur dans sa chaussette gauche. Elle a son propre agent.", "Elle s'échauffe en récitant les règles officielles à l'envers."]
+    "0": [
+      "Wyatt Calloway serre la mâchoire dès le toss, puis relâche pile à l'impact. Les caméras adorent. Lui, non.",
+      "On a vu Wyatt Calloway s'excuser auprès d'une table, un soir où son revers avait tapé le pied. La table n'a pas répondu. Le point suivant, si."
+    ],
+    "0-bio": [
+      "Wyatt Calloway, de l'Ouest américain, est entré dans le top 30 avec un revers retourné qu'il prépare longtemps, les dents un peu serrées, le cardigan trop propre pour un vestiaire. On le dit raide comme une équerre, jusqu'à ce que la balle passe, soudain très vive, de l'autre côté."
+    ],
+    "0-manie": [
+      "Il ajuste son écharpe entre les points, toujours la même longueur des deux côtés, comme un filet personnel."
+    ],
+    "0-citation": [
+      "« Le revers n'a pas besoin d'être beau. Il a besoin d'arriver. »"
+    ],
+    "1": [
+      "Jolene Brightwater s'échauffe en marchant le long de la ligne de fond, sans balle, juste le rythme. Puis elle entre, et le rythme devient un jeu.",
+      "Un juge l'a félicitée pour un retour impossible. Elle a demandé si la balle était bien bonne. Elle l'était."
+    ],
+    "1-bio": [
+      "Jolene Brightwater se déplace en petits pas de côté, le front un peu plissé, comme si chaque balle pouvait encore changer d'avis. Sous le cardigan, le jeu est plus ferme qu'il n'en a l'air : son sidestep la met toujours où il faut, une fraction trop tôt pour l'adversaire."
+    ],
+    "1-manie": [
+      "Elle grimace d'excuse après ses propres fautes, même minuscules, et aussi, parfois, après un ace, comme pour s'en pardonner."
+    ],
+    "1-citation": [
+      "« Si je fais une tête inquiète, c'est que je suis déjà en train de rattraper la balle. »"
+    ],
+    "2": [
+      "Tanner Quill a gagné un set 11-3 sans presque sourire. À la poignée de main, il a dit seulement : « Bel échange, le quatrième. »",
+      "On raconte qu'il a une deuxième veste, identique, dans le sac, au cas où un let trop mouillé éclabousserait la première. On ne l'a jamais vue."
+    ],
+    "2-bio": [
+      "Tanner Quill joue en smoking de club, calme comme une pendule, et son jeu est un mur avancé : le forward block, posé, répété, jusqu'à ce que l'autre se lasse d'attaquer. On cherche le spectacle. On trouve la précision."
+    ],
+    "2-manie": [
+      "Il aligne les plis de son nœud papillon avant chaque set, une fois, sans miroir, avec une assurance de vestiaire ancien."
+    ],
+    "2-citation": [
+      "« Je n'attaque pas moins. J'attends que la balle se trompe de maison. »"
+    ],
+    "3": [
+      "Sierra Maddox s'excuse rarement d'un smash gagnant. Elle s'excuse, par contre, d'un smash trop facile sur une balle déjà morte.",
+      "Les ramasseurs ont appris à ne pas trop s'approcher quand Sierra Maddox lève les yeux : la suite, souvent, arrive vite."
+    ],
+    "3-bio": [
+      "Sierra Maddox, veste d'entraînement sur les épaules jusqu'au dernier moment, entre dans le top 30 par le haut : son smash aérien est net, sans excuse, le menton un peu levé. Derrière la fierté, il y a des heures de placement, parce qu'un smash, ça se mérite au pas."
+    ],
+    "3-manie": [
+      "Elle retire sa veste d'un seul geste, toujours au même moment : quand Ozzy s'assoit, pas une seconde avant."
+    ],
+    "3-citation": [
+      "« Si elle est haute, elle est à moi. Si elle est basse, on en reparle. »"
+    ],
+    "4": [
+      "Prescott Delaney a contesté un let, puis s'est rendu compte qu'il avait raison contre lui-même. Il a serré la main de l'arbitre, un peu plus longtemps.",
+      "On l'a vu s'entraîner tout seul, en parlant à la table : « Encore une fois, et plus court. » La table, pour une fois, a obéi."
+    ],
+    "4-bio": [
+      "Prescott Delaney, de l'Est américain, reste en position basse plus longtemps que la politesse ne le demanderait, l'œil plissé, comme s'il lisait une clause cachée dans le service adverse. En smoking, l'effet est presque comique. Au score, beaucoup moins."
+    ],
+    "4-manie": [
+      "Il inspecte la balle sous la lumière, une seconde de trop, puis la tend à Ozzy pour confirmation, même quand elle est parfaite."
+    ],
+    "4-citation": [
+      "« Je ne suis pas méfiant. Je suis simplement à jour. »"
+    ],
+    "5": [
+      "Lorraine Fitzgerald-Pike a refait un toss, un soir, parce qu'une porte avait claqué. Le deuxième était identique. Le point, ensuite, aussi.",
+      "Les jeunes du club d'à côté viennent voir seulement ses échauffements de service. Elle les laisse rester, à condition qu'ils ne parlent pas."
+    ],
+    "5-bio": [
+      "Lorraine Fitzgerald-Pike a le service le plus patient de l'Est : un toss propre, tenu, que les uns regardent monter comme une décision. Gilet et bretelles parfaitement droites, le visage calme, elle gagne souvent le point avant même le troisième coup."
+    ],
+    "5-manie": [
+      "Elle essuie la balle dans la paume, une fois, et seulement avant les toss de set, jamais pendant le reste du jeu."
+    ],
+    "5-citation": [
+      "« Le service, c'est une phrase. Si elle est claire, la suite se ponctue toute seule. »"
+    ],
+    "6": [
+      "Winston Abernathy a laissé échapper un « oh » si net qu'Ozzy a cru à une contestation. C'était seulement un beau coup, de l'autre côté.",
+      "On lui a demandé pourquoi le bomber restait souvent aux épaules en entrevue. « Parce que le match est fini, a-t-il dit. Le froid, lui, recommence. »"
+    ],
+    "6-bio": [
+      "Winston Abernathy défend de l'avant, bomber sur le dos jusqu'au seuil, et ouvre de grands yeux à presque chaque rebond inattendu — y compris les siens. Le public le croit perpétuellement surpris. Ses adversaires, eux, se font bloquer avec une régularité d'horaire."
+    ],
+    "6-manie": [
+      "Il roule l'ourlet de sa manche gauche, jamais la droite, avant le premier point de chaque set."
+    ],
+    "6-citation": [
+      "« Je ne suis pas étonné. Je suis seulement honnête de visage. »"
+    ],
+    "7": [
+      "Dominic Kowalczyk a perdu un set 11-9 en riant du dernier let. Au set suivant, plus de rire, plus de let, plus de doute.",
+      "Un ramasseur a laissé tomber trois balles. Dominic Kowalczyk les a ramassées avec lui, en plaisantant, puis a servi un point très sérieux."
+    ],
+    "7-bio": [
+      "Dominic Kowalczyk se déplace en shuffle rapide, complet et gilet, et rit souvent — d'un beau point, d'un let improbable, parfois d'un ace contre lui. L'Est a fini par comprendre que le rire n'est pas du mépris. C'est sa façon de rester dans le point suivant."
+    ],
+    "7-manie": [
+      "Il répète le score à voix haute, un peu chantant, ce qui a d'abord agacé, puis rassuré tout le monde, y compris Ozzy."
+    ],
+    "7-citation": [
+      "« Si je ris, c'est que c'est encore un jeu. Dès que j'arrête, là, méfie-toi. »"
+    ],
+    "8": [
+      "Itzel Montoya a demandé qu'on remette une balle, un soir, parce qu'elle avait trop ri avant le toss. Ozzy a accepté, en souriant aussi.",
+      "Les commentateurs comptent ses drives comme d'autres comptent les aces. Elle, elle compte les retours qu'elle n'avait pas prévus."
+    ],
+    "8-bio": [
+      "Itzel Montoya attaque en diagonale, costume croisé impeccable, et éclate parfois d'un rire court quand la ligne est juste. C'est l'une des drives les plus lisibles du circuit — on voit où ça va — et l'une des plus difficiles à arrêter, précisément pour ça."
+    ],
+    "8-manie": [
+      "Elle salue le coin de table visé, d'un tout petit signe de raquette, seulement à l'entraînement. En match, le signe est devenu intérieur."
+    ],
+    "8-citation": [
+      "« La diagonale est déjà sur la table. Moi, je l'emprunte. »"
+    ],
+    "9": [
+      "Rodrigo Valdivia a sauvé un set avec trois lobs de suite, tous sur la ligne. À la poignée de main, il a dit : « J'étais un peu opiniâtre. »",
+      "On l'a vu s'entraîner rien qu'à ramasser des balles presque mortes, une heure. Le smeur d'en face, ce jour-là, a fini par applaudir."
+    ],
+    "9-bio": [
+      "Rodrigo Valdivia ramasse les balles basses avec une pelle souple, le lob-scoop qui remonte comme une question. Le costume à gilet reste boutonné, la mâchoire un peu serrée : il défend longtemps, puis place, d'un coup, un retour que l'attaquant n'attendait plus."
+    ],
+    "9-manie": [
+      "Il souffle par le nez, deux fois, avant chaque lob qu'il sait déjà long. Les proches ont appris à l'entendre."
+    ],
+    "9-citation": [
+      "« Haut, ce n'est pas perdu. Haut, c'est un autre calendrier. »"
+    ],
+    "10": [
+      "Ximena Carrillo a gagné un match en remontant de 2-8, sans perdre le sourire, ce que l'adversaire a ensuite décrit comme « éprouvant, et respectable ».",
+      "Un enfant a imité sa position basse dans les gradins. Elle lui a fait un signe, entre deux sets, et l'enfant s'est assis plus droit, ravi."
+    ],
+    "10-bio": [
+      "Ximena Carrillo s'installe en position basse, long manteau jusqu'au seuil de l'aire, et sourit largement dès qu'un échange s'installe. Le sourire n'est pas une invitation à relâcher. C'est le signe qu'elle aime le travail, et qu'elle va le prolonger."
+    ],
+    "10-manie": [
+      "Elle plie son manteau toujours de la même façon, en trois, et le pose au dos de la chaise, jamais sur le dossier voisin."
+    ],
+    "10-citation": [
+      "« Si je souris, c'est que la balle est encore intéressante. »"
+    ],
+    "11": [
+      "Emiliano Barragán a clin d'œilé trop tôt, un soir, avant que la balle soit faute. Il s'est excusé, a perdu le point, et n'a plus clin d'œilé de la série — sauf au dernier point, déjà gagné.",
+      "Les entraîneurs adverses disent à leurs joueurs : « Ne le regarde pas. Regarde la balle. » C'est un conseil, et un aveu."
+    ],
+    "11-bio": [
+      "Emiliano Barragán sort le flick de revers comme une punchline, complet de ville, et ajoute parfois un clin d'œil — jamais à l'arbitre, seulement après un point déjà tranché. Le geste est vif, légal, et agaçant dans la plus élégante des mesures."
+    ],
+    "11-manie": [
+      "Il tapote deux fois le manche avec l'index, comme pour réveiller le bois, uniquement avant les flicks qu'il a décidés à l'avance."
+    ],
+    "11-citation": [
+      "« Le revers n'a pas besoin de beaucoup de place. Il a besoin d'une permission, et je la prends. »"
+    ],
+    "12": [
+      "Citlali Ibarra a fait un topspin si piqué que l'adversaire a souri, lui aussi, en le manquant. Ils se sont salués plus longtemps, à la fin.",
+      "On lui a demandé si la moue était un plan. « Non, a-t-elle dit. C'est un aveu. »"
+    ],
+    "12-bio": [
+      "Citlali Ibarra brosse le topspin comme on tourne une page un peu trop vite, en smoking, avec une moue espiègle quand la balle pique plus tôt que prévu. Ce n'est pas de l'impolitesse. C'est le plaisir, mal caché, d'un effet bien nourri."
+    ],
+    "12-manie": [
+      "Elle recompte les plis de sa pochette avant le set décisif, un rituel minuscule, très sérieux."
+    ],
+    "12-citation": [
+      "« Si elle pique, c'est que je l'ai bien invitée à descendre. »"
+    ],
+    "13": [
+      "Yelena Voronova a enchaîné seize coups droits dans un même échange, sans changer de visage. Au dix-septième, l'autre a cédé, et un sourcil, enfin, a bougé.",
+      "Les jeunes de son club s'entraînent à ne pas célébrer trop tôt. « Quand Yelena Voronova sourit, ont-ils dit, c'est que c'est vraiment fini. »"
+    ],
+    "13-bio": [
+      "Yelena Voronova construit le point au coup droit bouclé, complet sobre, le visage presque immobile. Le loop part de loin, prend de l'ampleur, et arrive plus lourd qu'il n'en avait l'air au départ. On cherche une faille dans l'expression. On ferait mieux de regarder la balle."
+    ],
+    "13-manie": [
+      "Elle aligne sa raquette parfaitement parallèle au bord de la table pendant les consignes, comme une équerre."
+    ],
+    "13-citation": [
+      "« Je n'ai pas besoin d'avoir l'air de lutter. La balle, elle, le fait pour moi. »"
+    ],
+    "14": [
+      "Dmitri Kovalev a levé le sourcil sur un let, puis sur l'ace qui a suivi, puis, plus tard, sur le commentaire d'après-match, qui était trop long.",
+      "Un journaliste lui a demandé s'il aimait le spectacle. « J'aime que ça retombe au bon endroit, a-t-il dit. Le spectacle, après, se débrouille. »"
+    ],
+    "14-bio": [
+      "Dmitri Kovalev laisse son long manteau sur le banc comme une virgule, et brosse des topspins en levant un sourcil, sceptique et précis. On dirait qu'il doute de la balle. En vérité, il doute de la réponse, et il a souvent raison."
+    ],
+    "14-manie": [
+      "Il lisse un sourcil, toujours le même, avant les sets qu'il sent difficiles — jamais avant les autres, ce qui est déjà une information."
+    ],
+    "14-citation": [
+      "« Je ne suis pas surpris. Je vérifie, simplement, que la balle est bien celle que je croyais. »"
+    ],
+    "15": [
+      "Tatyana Belova a fait sortir un attaquant de l'aire, simplement en renvoyant trop court, trop tard, trop bien. Elle a eu le sourire, pas le geste de victoire.",
+      "Les recrues disent qu'on ne joue pas contre Tatyana Belova, on mord, et ensuite on comprend."
+    ],
+    "15-bio": [
+      "Tatyana Belova pêche les balles courtes avec un retour en « fishing », gilet et bretelles, et un sourire en coin dès que l'appât a pris. Elle laisse l'autre croire que la balle est facile, puis la ramène, coupée, juste assez longue pour embarrasser le pied."
+    ],
+    "15-manie": [
+      "Elle ajuste une bretelle, une seule, celle de gauche, exclusivement quand elle a décidé de changer de stratégie."
+    ],
+    "15-citation": [
+      "« Si ça a l'air mort, vérifie encore. J'aime les fausses fins. »"
+    ],
+    "16": [
+      "Anatoly Sokolov a salué un bel attaqué adverse d'un très léger mouvement de tête, le seul de la soirée. L'autre l'a pris, à juste titre, comme un honneur.",
+      "On lui a demandé pourquoi le hoodie en ligue. « Parce que le costume, a-t-il dit, ne m'aide pas à entendre le rebond. »"
+    ],
+    "16-bio": [
+      "Anatoly Sokolov, capuche jusqu'au seuil, joue des loops de coup droit comme des énoncés, avec une moue froide qui n'est pas tout à fait un ricanement. C'est un joueur de distance, patient, qui referme le point sans le commenter."
+    ],
+    "16-manie": [
+      "Il relève la capuche dès qu'il quitte l'aire, même pour un temps mort de trente secondes, comme pour refermer la parenthèse."
+    ],
+    "16-citation": [
+      "« Je n'ai rien contre toi. J'ai quelque chose pour la balle. »"
+    ],
+    "17": [
+      "Mirra Zhdanova a manqué un smash, a éclaté de rire, puis a réussi les trois suivants. L'adversaire, plus tard, a dit : « Au moins, c'était clair. »",
+      "Les ramasseurs, derrière elle, ont appris à regarder la balle, pas le sourire : le sourire, parfois, devance le point, et ça trompe."
+    ],
+    "17-bio": [
+      "Mirra Zhdanova décroche le point en l'air, jump smash net, veste d'entraînement, et un sourire large qui arrive souvent avant même que la balle ait fini de rebondir — parce qu'elle sait déjà. Derrière l'élan, il y a un timing d'horloge."
+    ],
+    "17-manie": [
+      "Elle rebondit deux fois sur place, très petites, avant les smashs qu'elle a préparés de loin, comme pour vérifier le plancher."
+    ],
+    "17-citation": [
+      "« Si j'ai le temps de sauter, j'ai le temps de finir. »"
+    ],
+    "18": [
+      "Hartley Pemberton a gagné un set 11-5 en paraissant presque désintéressé. Dans le vestiaire, il a demandé de l'eau, et si l'horaire du lendemain était affiché.",
+      "Un commentateur a parlé de « mur polaire ». Hartley Pemberton a répondu, plus tard : « C'est simplement un mur. La météo, c'est vous. »"
+    ],
+    "18-bio": [
+      "Hartley Pemberton coupe, coupe encore, et laisse le topspin adverse s'épuiser contre un backspin très plat, capuche et visage impassible. Le Canada l'a envoyé au top 30 sans discours. Lui non plus n'en fait pas."
+    ],
+    "18-manie": [
+      "Il hoche la tête d'un millimètre quand un point est bien joué, des deux côtés, ce que seuls les habitués arrivent à voir."
+    ],
+    "18-citation": [
+      "« Je n'ai pas besoin d'accélérer si tu vas déjà assez vite pour deux. »"
+    ],
+    "19": [
+      "Aisling Bannerman a salué un juge pour un appel contre elle, parce qu'elle l'avait vu, elle aussi, juste faute. Le public a appris, ce soir-là, à aimer la rigueur.",
+      "On l'a vue s'entraîner seule, tôt, à viser un verre d'eau posé hors table, loin derrière un coin. Le verre a survécu. Les coins, en match, moins."
+    ],
+    "19-bio": [
+      "Aisling Bannerman envoie la diagonale avec une détermination calme, bomber sur les épaules jusqu'à l'aire, le visage fermé, le geste ouvert. Ses drives ne cherchent pas le spectacle ; elles cherchent le coin, et le trouvent plus souvent que la moyenne du circuit."
+    ],
+    "19-manie": [
+      "Elle noue et dénoue une fois le lacet gauche, jamais le droit, avant d'entrer, même s'il était déjà parfait."
+    ],
+    "19-citation": [
+      "« La ligne est une amie, pas une fête. »"
+    ],
+    "20": [
+      "Lachlan Whitcombe a passé un temps mort à s'excuser auprès d'un ramasseur, qu'il avait foudroyé du regard par accident. Puis il a repris, plus précis, moins théâtral.",
+      "Les enfants, dans les gradins, imitent le regard. Les entraîneurs leur disent d'imiter plutôt le placement de pieds."
+    ],
+    "20-bio": [
+      "Lachlan Whitcombe fixe la balle haute avec un regard que les caméras adorent un peu trop, capuche rejetée en arrière au dernier moment, et frappe le smash comme une conclusion. Sous le regard, il y a un calcul d'angle, plus froid qu'il n'en a l'air."
+    ],
+    "20-manie": [
+      "Il frappe une fois dans son poing, contre la paume, seulement après un smash manqué, jamais après un réussi."
+    ],
+    "20-citation": [
+      "« Je ne te regarde pas. Je regarde l'endroit où ça doit retomber. »"
+    ],
+    "21": [
+      "Priya Sandhu-Whitlock a sauvé quatre balles de match de suite, sans changer de visage. Au cinquième point, l'autre a cédé, et un commentateur aussi, à voix basse.",
+      "On lui a demandé si elle savait qu'elle était spectaculaire. « Je sais que j'étais juste, a-t-elle dit. Le reste est votre affaire. »"
+    ],
+    "21-bio": [
+      "Priya Sandhu-Whitlock ramasse ce qui semble perdu, fente longue, costume croisé, l'expression inchangée. On croit la balle hors de portée ; elle arrive, posée, comme si la distance n'avait pas été un problème, seulement une formalité."
+    ],
+    "21-manie": [
+      "Elle recule une mèche, d'un geste identique, uniquement quand elle a décidé de défendre encore un coup de plus que prévu."
+    ],
+    "21-citation": [
+      "« Si je peux encore poser un pied, je peux encore poser une balle. »"
+    ],
+    "22": [
+      "Étienne Lavoie a salué un public de Québec en demandant, très sérieux, si la buvette avait encore de l'eau froide. Puis il a joué un set parfait.",
+      "On l'a entendu remercier la table après un lob miraculeux. La table, pour une fois, a eu l'air d'apprécier."
+    ],
+    "22-bio": [
+      "Étienne Lavoie, du Québec, ramène les balles basses d'une petite pelle joyeuse, gilet boutonnée, les yeux un peu écarquillés dès qu'un échange s'élève. Il a l'air d'un homme à qui l'on offre un cadeau, même quand c'est lui qui vient de le poser sur la ligne."
+    ],
+    "22-manie": [
+      "Il dit « voyons donc » tout bas, pour un bel échange, y compris le sien, ce qui a fait rire Ozzy au moins une fois, officiellement."
+    ],
+    "22-citation": [
+      "« Si ça monte, on a encore le temps d'être bons. »"
+    ],
+    "23": [
+      "Mélodie Bouchard a volé une balle de match en glissant un peu trop, s'est relevée, a souri, et a demandé si le point comptait. Il comptait.",
+      "Un journaliste lui a parlé de « instinct ». Elle a répondu : « Des heures, pis un peu d'orgueil. »"
+    ],
+    "23-bio": [
+      "Mélodie Bouchard arrive en long manteau, le pose, et va chercher les balles loin, en fente, avec un sourire en coin dès qu'elle a volé un point déjà donné. C'est une défenseuse de fin de point, très québécoise dans l'humour, très internationale dans le placement."
+    ],
+    "23-manie": [
+      "Elle chante très, très bas, une seule note, avant les fentes décisives. Les micros l'ont attrapée une fois. Depuis, elle chante plus bas encore."
+    ],
+    "23-citation": [
+      "« C'était pas perdu. C'était juste loin. »"
+    ],
+    "24": [
+      "Gaëlle Desrosiers a gagné un set rien qu'en jouant court, et a applaudi, elle aussi, un bel essai adverse. Le public a suivi, un peu perdu, très content.",
+      "Au Québec, on dit d'elle : « Elle a l'air surprise, mais c'est toi, la surprise. »"
+    ],
+    "24-bio": [
+      "Gaëlle Desrosiers pêche le jeu court avec un plaisir visible, gilet et bretelles, les yeux ronds dès que l'adversaire avance trop. Elle laisse arriver, coupe, et rend la balle à un endroit qui force la faute, tout en ayant l'air d'une personne à qui l'on vient de raconter une bonne nouvelle."
+    ],
+    "24-manie": [
+      "Elle remercie presque systématiquement le ramasseur, même quand c'est une machine, ce qui a créé un gênant, et gentil, précédent."
+    ],
+    "24-citation": [
+      "« Viens donc la chercher. Je la garde pas, je la prête. »"
+    ],
+    "25": [
+      "Thibault Fortin a repris un service, de lui-même, parce que le toss n'était pas assez droit. Ozzy n'avait encore rien dit. Le public a apprécié le principe.",
+      "On lui a demandé s'il était un peu trop théâtral. « Théâtral, non, a-t-il dit. Juste lisible, pis un peu vain. »"
+    ],
+    "25-bio": [
+      "Thibault Fortin fait du toss une petite scène sobre, costume croisé, moue espiègle quand le service pique au bon gramme. Il n'en remet pas. Il en fait juste assez pour que l'on comprenne que le point a commencé plus tôt qu'on ne croyait."
+    ],
+    "25-manie": [
+      "Il répète le toss à vide, une fois, en arrivant à la table, sans balle, comme un musicien qui vérifie la hauteur."
+    ],
+    "25-citation": [
+      "« Si tu regardes trop ma main, tu manques la balle. Si tu regardes trop la balle, tu manques la main. Désolé. »"
+    ],
+    "26": [
+      "Brynn Kowalchuk a demandé, un soir, qu'on ne fasse plus de gros plans sur sa bouche. On a visé les pieds, et l'on a enfin compris d'où venait le coup.",
+      "Un jeune a imité la langue en ratant tout. Brynn Kowalchuk, après le match, lui a dit : « Fais le pied d'abord. La langue, elle s'invite toute seule. »"
+    ],
+    "26-bio": [
+      "Brynn Kowalchuk, de l'Ouest canadien, retourne le revers en tournant, complet de travail, et sort parfois la langue, très légèrement, au moment de la concentration maximale. Ce n'est pas une moquerie. C'est le signe, désormais célèbre, qu'elle a trouvé le point de frappe."
+    ],
+    "26-manie": [
+      "Elle recale sa montre, même arrêtée exprès pour le match, avant chaque set, pour le seul plaisir d'un geste carré."
+    ],
+    "26-citation": [
+      "« La langue, c'est pas pour toi. C'est pour que le revers sache que je suis là. »"
+    ],
+    "27": [
+      "Callum Ashdown a manqué un flick, a gardé le demi-sourire, puis a réussi une série tellement nette que le banc adverse a cessé de parler.",
+      "On l'a accusé d'être trop dans la lune. Il a répondu : « Dans la lune, on verrait moins bien le filet. Je reste au plancher. »"
+    ],
+    "27-bio": [
+      "Callum Ashdown sort le flick de revers comme une idée qui lui vient un peu tard, veste d'entraînement, un demi-sourire rêveur qui trompe sur la vitesse. Le coup, lui, n'est pas rêveur. Il est déjà de l'autre côté quand le sourire finit d'arriver."
+    ],
+    "27-manie": [
+      "Il regarde un instant le plafond, ou le portail, entre les points, comme s'il prenait une note ailleurs, puis revient pile au toss."
+    ],
+    "27-citation": [
+      "« Je suis là. Je suis juste aussi un peu ailleurs, et ça m'aide à voir la balle. »"
+    ],
+    "28": [
+      "Tamsin Redfern a smashé une balle si haute que le public a eu le temps de respirer deux fois. Elle, une seule, et c'était suffisant.",
+      "Un commentateur a parlé de « smash songeur ». Tamsin Redfern a trouvé ça joli, et inexact : « Je pense très fort, a-t-elle dit. Ça se voit mal. »"
+    ],
+    "28-bio": [
+      "Tamsin Redfern s'envole pour le smash avec le même demi-sourire un peu absent, bomber déjà sur le banc, et retombe exactement où il faut. L'Ouest canadien l'a vue grandir en gymnases trop grands ; elle y a appris à aimer l'espace au-dessus de la table."
+    ],
+    "28-manie": [
+      "Elle touche le sol d'un pied, très légèrement, en revenant, comme pour remercier le plancher d'être encore là."
+    ],
+    "28-citation": [
+      "« En l'air, c'est plus simple : il n'y a plus que la balle, et l'endroit. »"
+    ],
+    "29": [
+      "Marguerite Strand a crié une seule fois en finale, sur un chop impossible. La salle a sursauté, puis a applaudi le point, et aussi, un peu, le cri.",
+      "On lui a demandé de crier plus souvent, pour le spectacle. Elle a refusé, poliment : « S'il devient habituel, il ne servira plus à rien. »"
+    ],
+    "29-bio": [
+      "Marguerite Strand coupe le jeu avec un cardigan sage et, parfois, un cri de bataille tout à fait surprenant, réservé aux points qu'elle a vraiment arrachés. Le contraste est devenu sa légende : la coupe est froide, le cri est rare, et il n'est jamais pour un point facile."
+    ],
+    "29-manie": [
+      "Elle enroule le bout de son écharpe autour de la main libre, une fois, uniquement dans les sets décisifs, puis l'oublie, et joue."
+    ],
+    "29-citation": [
+      "« Excusez le cri. C'était pas contre vous. C'était pour que la balle sache que je la veux. »"
+    ],
+    "*": [
+      "Il garde une balle porte-bonheur dans sa chaussette gauche. Elle a, dit-on, son propre agent, ce qui est beaucoup pour une balle.",
+      "Elle s'échauffe en récitant les règlements à l'endroit, puis, si ça va mal, à l'envers, ce qui n'aide pas le règlement, mais aide parfois le poignet."
+    ]
   },
   "situation": {
-    "avant-match": ["Les deux camps se toisent. Quelqu'un a oublié d'éteindre la sécheuse à linge dans les vestiaires.", "Poignée de main ferme, regard flou : c'est parti."],
-    "balle-de-match": ["Balle de match ! Même le popcorn retient son souffle.", "Balle de match. La mascotte a arrêté de danser, c'est sérieux."],
-    "remontee": ["Remontée en cours ! La foule recommence à croire aux miracles et aux taxes raisonnables."],
-    "defaite": ["Défaite honorable. Les analystes parlent déjà d'un « grand potentiel de remontée l'an prochain »."],
-    "victoire": ["Victoire ! Le commentateur a perdu sa voix et retrouvé sa jeunesse."],
-    "coupe": ["La Coupe ! Elle sera promenée en autobus scolaire dans toute la région."],
-    "planete": ["Direction la prochaine salle. Attachez vos raquettes.", "Vue d'en haut, la ligue a l'air presque organisée."]
+    "avant-match": [
+      "Les deux camps se toisent. Quelqu'un a oublié d'éteindre la sécheuse à linge dans les vestiaires, et ça donne au sas une odeur d'avant-match très honnête.",
+      "Poignée de main ferme, regard clair : c'est parti. Ozzy pose la balle, et la salle se tait comme une phrase qui attend son verbe.",
+      "L'échauffement est fini. Il reste une balle sur le plateau, pile au milieu, personne n'ose la prendre : c'est déjà presque un cérémonial.",
+      "On vérifie le filet une dernière fois, même s'il était juste. C'est moins pour la hauteur que pour le silence qui s'ensuit.",
+      "Les entraîneurs ont dit ce qu'ils avaient à dire. Maintenant, c'est la table qui parle, et elle n'a pas de discours, seulement des rebonds.",
+      "Un ramasseur essuie une trace imaginaire sur le plateau. Les joueurs hochent la tête, graves, comme si ça changeait tout. Ça change le début, en tout cas.",
+      "La lumière de ligue est à son poste. Les capuches sont ôtées. Il ne reste plus qu'à servir, et à ne pas trop penser au classement.",
+      "Quelqu'un dans les gradins a plié son drapeau trop tôt, par nervosité. On le déplie. Ce n'est pas encore le moment de ranger quoi que ce soit."
+    ],
+    "balle-de-match": [
+      "Balle de match ! Même le popcorn, s'il y en avait, retiendrait son souffle. Ici, c'est l'eau des bancs qui ne tremble plus.",
+      "Balle de match. La mascotte, s'il y en a une, a arrêté de danser. Ozzy a le bras déjà un peu plus lent, pour que tout le monde soit prêt.",
+      "Une seule balle, maintenant, sépare le tableau d'une nouvelle ligne. Les deux joueurs le savent. Le filet, lui, fait semblant de ne pas.",
+      "Le service de balle de match a un autre poids, même s'il a le même gramme. On le voit dans les épaules.",
+      "Quelqu'un a cessé de tousser, au fond. C'est souvent comme ça, à ce moment-là : la salle se découvre une santé parfaite.",
+      "On n'entend plus que la balle, et une respiration, on ne sait plus de quel côté. Le toss monte, très droit.",
+      "Balle de match, reprise une fois, à cause d'un let parfaitement honnête. La deuxième est encore plus silencieuse.",
+      "Les coaches se taisent. C'est déjà toute la consigne."
+    ],
+    "remontee": [
+      "Remontée en cours ! La foule recommence à croire aux miracles, et, plus modestement, au prochain rebond.",
+      "Ça remonte, un point à la fois, sans discours. Les gradins ont retrouvé le rythme avant même le joueur, parfois.",
+      "De 3-8 à quelque chose qui ressemble à un match, encore. Personne n'ose le dire trop fort, pour ne pas effaroucher la balle.",
+      "L'autre camp, tout à l'heure si tranquille, vérifie soudain ses lacets. C'est souvent le premier signe.",
+      "Un chop, un let, un ace : la phrase a changé de ton. Le tableau, lui, n'a pas encore tout à fait compris.",
+      "On ne parle pas de miracle, au banc. On parle d'un point, puis d'un autre. C'est plus solide, et ça va plus loin.",
+      "La salle s'est souvenue qu'elle était une salle, pas un couloir de sortie. Les sacs, déjà levés, sont redescendus."
+    ],
+    "defaite": [
+      "Défaite honorable. Les analystes parlent déjà d'un « grand potentiel de remontée », ce qui, pour une fois, n'est pas tout à fait une formule vide.",
+      "On serre la main, on range la raquette, on salue le public. Le score restera. La manière, aussi.",
+      "Perdu au cinquième, sur une balle juste longue. Il n'y a rien à protester, et beaucoup à retenir.",
+      "L'adversaire a été meilleur, aujourd'hui, sur deux points qui comptaient plus que les autres. C'est cruel, et c'est le jeu.",
+      "Dans le vestiaire, on boit de l'eau, on dit peu, on rit un peu, plus tard. La feuille de match, déjà, sèche.",
+      "Ozzy a dit « jeu, set et rencontre » d'une voix tout à fait normale. C'est ça, aussi, une défaite propre : elle tient dans une phrase courte.",
+      "Les fans restent un moment, quand même. Ce n'est pas rien, d'être restés jusqu'au bout, des deux côtés de la table."
+    ],
+    "victoire": [
+      "Victoire ! Le commentateur a perdu sa voix et, dit-on, retrouvé sa jeunesse, ce qui est beaucoup demander à un seul match, mais enfin.",
+      "La raquette se lève un peu, pas trop. La poignée de main d'abord, le geste ensuite. C'est l'ordre, ici.",
+      "Gagné au bord, sur une balle que tout le monde a vue bonne, un peu tard. Le soulagement fait un bruit très doux, puis un plus fort.",
+      "On salue le perdant plus longtemps que le public. Le public, lui, peut attendre une seconde. Il a déjà compris.",
+      "Le banc explose, proprement, c'est-à-dire avec des serviettes, pas avec la table. La table, déjà, a assez donné.",
+      "Un sourire, enfin, du côté de celui qui n'en fait jamais. Les photographes, ce soir, ont leur légende.",
+      "Victoire nette, ou victoire accrochée : dans les deux cas, on range les balles avant de parler aux micros. Les priorités sont les bonnes."
+    ],
+    "coupe": [
+      "La Coupe ! Elle sera promenée, dit-on, en autobus scolaire dans toute la région, ce qui est une tournée plus noble qu'on ne le croit.",
+      "On la soulève à deux, un instant, parce qu'elle est plus lourde que le discours, et plus claire aussi.",
+      "Les gravures du trophée ont encore de la place. C'est une menace, et une promesse, pour la saison suivante.",
+      "Quelqu'un a essuyé la Coupe avant la photo, par réflexe de vestiaire. Le geste a été applaudi presque autant que le titre.",
+      "Le champion a remercié l'adversaire en premier, le public ensuite, et sa table de club, tout à la fin, ce qui a fait rire, et puis réfléchir.",
+      "On a versé, symboliquement, un peu d'eau de la salle dans un verre, pas dans la Coupe. Le règlement des trophées, lui aussi, a ses interdits.",
+      "Les drapeaux, maintenant, ont le droit de voler un peu plus longtemps. Ozzy, pour une fois, n'a plus de toss à protéger."
+    ],
+    "planete": [
+      "Direction la prochaine salle. Attachez vos raquettes : le portail n'aime pas les housses ouvertes.",
+      "Vue d'en haut, la ligue a l'air presque organisée. Vue de l'intérieur du sas, elle a surtout l'air d'une file de gens qui tiennent leur bois contre eux.",
+      "La planète défile, hostile et belle, pendant que l'on vérifie encore une fois d'avoir bien la bonne gomme dans le sac.",
+      "Un enfant demande si l'on voit les salles, d'ici. On en voit une, déjà, comme une lampe dans la brume, et ça suffit à taire tout le monde.",
+      "Le transit est court, dit le règlement, et long, disent les estomacs. On ne joue pas encore. On se prépare à jouer ailleurs.",
+      "Quelqu'un a posé sa raquette trop près de la rambarde du sas. On l'a reculée. Il y a des vides, ici, qui n'ont pas besoin d'un bois de plus.",
+      "À l'arrivée, on essuiera la table, on mesurera le filet, on se saluera comme si l'on ne venait pas d'un autre ciel. C'est ça, la ligue.",
+      "Les lumières de la Cité passent en fils de fer, très vite. Puis une salle, intacte, un peu miraculeuse, et l'odeur déjà différente du parquet."
+    ]
   },
   "news": {
-    "*": ["LIGUE : la balle officielle sera désormais livrée avec une notice de 40 pages.", "TRANSFERT : un pongiste de l'Oural échangé contre deux filets et un futur choix de repêchage.", "MÉTÉO : brume toxique légère sur la ville, risque de smash élevé en soirée."]
+    "*": [
+      "LIGUE : la balle officielle sera désormais livrée avec une notice de 40 pages. Les joueurs, eux, continueront de la faire rebondir deux fois, pour voir.",
+      "TRANSFERT : un pongiste de l'Oural échangé contre deux filets et un futur choix de repêchage. Les deux filets, précise-t-on, sont homologués.",
+      "MÉTÉO : brume toxique légère sur la ville, risque de smash élevé en soirée. Les salles, elles, restent à l'abri, et un peu miraculeuses.",
+      "RÈGLEMENT : Ozzy rappelle que le toss doit être visible, droit, et pas commenté par les gradins. Les drapeaux, pendant ce temps-là, se tiennent tranquilles.",
+      "CLASSEMENT : une seule place encore ouverte avant le top 30, et déjà quinze communiqués pour la commenter. La table, elle, n'a pas d'avis.",
+      "MATÉRIEL : une gomme trop épaisse d'un dixième a été reculée à l'inspection. Le joueur a remercié, ce qui a étonné, et ravi, le banc des contrôleurs.",
+      "SAS : un portail a eu trois minutes de retard, le temps qu'une housse mal fermée soit refermée. La ligue a salué le principe, pas le retard.",
+      "ARBITRAGE : un let a été débattu quatre minutes, puis repris, identique. Les deux camps ont déclaré, plus tard, que ça valait ces quatre minutes.",
+      "PUBLIC : désormais, les cloches personnelles sont bienvenues entre les sets seulement. Pendant les points, on les garde dans le sac, même si ça démange.",
+      "ARCHIVES : une feuille de match de 1988 a été prêtée à l'exposition du sas, sous verre. Les délégations historiques ont formé une petite queue, très dignes.",
+      "BUVETTE : l'eau est à température de salle dans trois nouvelles arènes, à la demande générale. Le café, lui, attend toujours la fin du match.",
+      "HORAIRE : les échauffements du matin seront affichés la veille, partout où c'est possible. Les lève-tôt, enfin, sauront à quelle table se présenter.",
+      "FAISCEAU : le phare des salles côtières a été réglé pour ne plus traverser l'aire au moment du service. Le paysage, lui, continue de tourner, plus sage.",
+      "FAIR-PLAY : un joueur a repris de lui-même un service douteux, avant même le bras de l'arbitre. La ligue n'a pas de médaille pour ça. Le public, si."
+    ]
   }
 }

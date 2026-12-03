@@ -284,8 +284,10 @@ enum {
     PG_OPT_CAMEO_SAMURAI,
     PG_OPT_CAMEO_LUCHADOR,
     PG_OPT_OZZY_SMOKE,  /* 0 / 1 : fumée cartoonesque de l'arbitre */
+    PG_OPT_GFX,         /* PG_GFX_* : Léger / Moyen / Hard as Fuck */
     PG_OPT_COUNT
 };
+enum { PG_GFX_LIGHT = 0, PG_GFX_MEDIUM = 1, PG_GFX_HARD = 2 };
 int pg_opt_get(const PgGame *g, int opt);
 int pg_opt_set(PgGame *g, int opt, int value);   /* 1 si la valeur est permise (et appliquée) */
 int pg_opt_step(PgGame *g, int opt, int dir);    /* valeur suivante / précédente ; renvoie la nouvelle */

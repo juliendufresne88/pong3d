@@ -100,6 +100,10 @@ static void test_strings(void) {
     int i;
     CHECK(strcmp(pg_intro_title(), "Pong 3D") == 0);
     CHECK(strcmp(pg_intro_company(), "Krackhead Productions") == 0);
+    CHECK(strcmp(pg_ui(PG_UI_COMPANY), "Krackhead Productions") == 0);
+    /* MacBook Pro : Hard as Fuck (2) est le défaut, jamais Moyen. */
+    CHECK(PG_GFX_HARD == 2 && pg_opt_default(PG_OPT_GFX) == 2);
+    CHECK(strcmp(pg_opt_text(PG_OPT_GFX, PG_GFX_HARD), "Hard as Fuck") == 0);
     CHECK(strcmp(pg_ui(PG_UI_TITLE), pg_intro_title()) == 0);
     CHECK(strcmp(pg_ui(PG_UI_COMPANY), pg_intro_company()) == 0);
     for (i = 0; i < PG_UI_COUNT; i++) {
