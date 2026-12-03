@@ -545,6 +545,14 @@ final class GameView: MTKView {
             }
             if event.keyCode == 53, !event.isARepeat, quitAllowed() { openQuit(); return }
         }
+        if game != nil {
+            var phase = PgView()
+            pg_view(game, &phase)
+            if phase.phase == PG_PHASE_PAUSE,
+               krackheadPauseSwallow(krackheadPauseIgnore(event.keyCode)) {
+                return
+            }
+        }
         held.insert(event.keyCode)
     }
 
