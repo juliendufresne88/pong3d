@@ -99,7 +99,7 @@ static void drain_events(PgGame *g) {
 static void test_strings(void) {
     int i;
     CHECK(strcmp(pg_intro_title(), "Pong 3D") == 0);
-    CHECK(strcmp(pg_intro_company(), "Crackheads Productions") == 0);
+    CHECK(strcmp(pg_intro_company(), "Krackhead Productions") == 0);
     CHECK(strcmp(pg_ui(PG_UI_TITLE), pg_intro_title()) == 0);
     CHECK(strcmp(pg_ui(PG_UI_COMPANY), pg_intro_company()) == 0);
     for (i = 0; i < PG_UI_COUNT; i++) {
