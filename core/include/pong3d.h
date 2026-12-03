@@ -662,6 +662,10 @@ float pg_crowd_affinity(int host, int arena);
 const char *pg_arena_country_code(int arena);         /* « US », « MX », « RU », « CA » ; "" si inconnue */
 float pg_crowd_host_popularity(int arena, int disc);  /* 75 % région + 25 % pays hôte */
 void pg_crowd_compute(const PgCrowdIn *in, PgCrowdOut *out);
+/* Facultatif : le client pousse le PgCrowdOut déjà calculé (tournoi).
+ * NULL retire la surcharge : le cœur reprend la branche hors tournoi.
+ * Sans appel, le cœur calcule lui-même (arènes des personnages, série, score). */
+void pg_audio_set_crowd(PgGame *g, const PgCrowdOut *out);
 int pg_crowd_fan_side(unsigned seed, int index, float base_l);
 int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
 

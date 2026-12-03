@@ -3316,7 +3316,14 @@ static void test_audio_ui_menu(void) {
     CHECK(pg_menu_set_cursor(g, pg_menu_cursor(g)));
     render_peak(g, 1000, &pl, &pr);
     CHECK(pl == 0.0f && pr == 0.0f);
-    /* Pause : l'entrée est muette, le déplacement du curseur ne l'est pas. */
+    /* Pause : l'entrée est muette, le déplacement du curseur ne l'est pas.
+     * Intensité 0 : le lit de foule ne couvre pas ce silence. */
+    {
+        PgCrowdOut quiet;
+        memset(&quiet, 0, sizeof(quiet));
+        quiet.share_l = 0.5f;
+        pg_audio_set_crowd(g, &quiet);
+    }
     pg_debug_begin_play(g);
     press(g, PG_KEY_PAUSE);
     CHECK(phase_of(g) == PG_PHASE_PAUSE);
@@ -3353,9 +3360,13 @@ static float peak_of(float pl, float pr) { return pl > pr ? pl : pr; }
 static void test_audio_serve_count(void) {
     float pl, pr, pos[3], vel[3], peak;
     int guard;
+    PgCrowdOut quiet;
     PgGame *g = new_game(13);
     pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
     pg_opt_set(g, PG_OPT_SFX_VOL, 10);
+    memset(&quiet, 0, sizeof(quiet));
+    quiet.share_l = 0.5f;
+    pg_audio_set_crowd(g, &quiet);
     pg_debug_begin_play(g);
     /* Le premier service d'une manche n'arme pas le délai : pas de 3-2-1. */
     CHECK(g->serve_ms == 0);
@@ -3422,6 +3433,65 @@ static void test_audio_serve_count(void) {
     pg_game_destroy(g);
 }
 
+static void test_audio_crowd(void) {
+    float pl, pr, bed, loud, p0, p1, last;
+    int k;
+    PgCrowdOut c;
+    PgGame *g = new_game(14);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    pg_debug_begin_play(g);
+    render_peak(g, 4000, &pl, &pr);
+    bed = peak_of(pl, pr);
+    CHECK(bed > 0.0f && bed <= 0.20f);
+    pg_emit_event(g, PG_EVT_HIT, PG_SIDE_LEFT, 0);
+    render_peak(g, 2000, &pl, &pr);
+    loud = peak_of(pl, pr);
+    CHECK(loud > bed + 0.05f && loud <= 1.0f);
+
+    pg_opt_set(g, PG_OPT_MUTE, 1);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_opt_set(g, PG_OPT_MUTE, 0);
+    pg_opt_set(g, PG_OPT_SFX_VOL, 10);
+
+    memset(&c, 0, sizeof(c));
+    c.share_l = 0.5f;
+    c.intensity = 0.0f;
+    pg_audio_set_crowd(g, &c);
+    p0 = 1.0f;
+    for (k = 0; k < 10; k++) {
+        render_peak(g, 4000, &pl, &pr);
+        p0 = peak_of(pl, pr);
+    }
+    c.intensity = 1.0f;
+    pg_audio_set_crowd(g, &c);
+    p1 = 0.0f;
+    for (k = 0; k < 4; k++) {
+        render_peak(g, 4000, &pl, &pr);
+        if (peak_of(pl, pr) > p1) p1 = peak_of(pl, pr);
+    }
+    CHECK(p1 > p0 && p1 > 0.01f && p1 <= 1.0f);
+
+    /* Transition d'intensité : pas de NaN (déjà vérifié par render_peak). */
+    c.intensity = 0.25f;
+    pg_audio_set_crowd(g, &c);
+    render_peak(g, 2000, &pl, &pr);
+    c.intensity = 0.9f;
+    pg_audio_set_crowd(g, &c);
+    render_peak(g, 2000, &pl, &pr);
+
+    pg_debug_set_phase(g, PG_PHASE_TITLE);
+    last = 1.0f;
+    for (k = 0; k < 12; k++) {
+        render_peak(g, 4000, &pl, &pr);
+        last = peak_of(pl, pr);
+    }
+    CHECK(last < 0.005f);
+    pg_audio_set_crowd(NULL, &c);
+    pg_audio_set_crowd(g, NULL);
+    pg_game_destroy(g);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -3461,6 +3531,7 @@ int main(void) {
     test_audio_blips();
     test_audio_ui_menu();
     test_audio_serve_count();
+    test_audio_crowd();
     test_ai_basics();
     test_ai_menu_toggle();
     test_v2_options();

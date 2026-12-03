@@ -685,6 +685,10 @@ final class GameView: MTKView {
         fx.padR = max(0, fx.padR - dt * 5)
         fx.ball = max(0, fx.ball - dt * 6)
         fx.dt = dt
+        /* Foule : le visuel a déjà son PgCrowdOut (tournoi compris). On le pousse
+         * au cœur avant la pompe, pour que le lit audio suive la même intensité. */
+        var crowd = PongCrowdSupport.compute(game: game, bv: bv, host: Int(pg_arena_current(game)))
+        pg_audio_set_crowd(game, &crowd)
         audio.pump()
         fx.beat = pg_audio_beat(game)
         net?.tick(game: game, dt: dt)

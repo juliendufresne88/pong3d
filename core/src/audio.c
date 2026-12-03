@@ -18,12 +18,14 @@
  * Sons d'interface (pg_audio_ui) : clics de menu, compte à rebours de service,
  * feuilletage du briefing. Ils passent par les voix d'effet (donc SFX_VOL
  * et la sourdine) et n'entrent pas dans la file visuelle.
+ * Lit de foule : bruit filtré, hors banque de voix, plafonné, lissé.
  * Sans voix active (intro, aucun évènement), le rendu est du silence exact.
  * pg_audio_trigger et pg_audio_render tournent sur le même fil ; seule
  * pg_audio_read peut tourner sur le fil audio. */
 #include "internal.h"
 
 #include <math.h>
+#include <string.h>
 
 enum { PG_WAVE_SINE = 0, PG_WAVE_SQUARE, PG_WAVE_TRI, PG_WAVE_SAW, PG_WAVE_NOISE, PG_WAVE_HNOISE, PG_WAVE_PULSE };
 enum { PG_ENV_PERC = 0, PG_ENV_PAD = 1, PG_ENV_PLUCK = 2 };
@@ -312,12 +314,76 @@ static void pg_mus_step(PgGame *g, int sr) {
     }
 }
 
+/* ---------------------------------------------------------------- foule */
+
+void pg_audio_set_crowd(PgGame *g, const PgCrowdOut *out) {
+    if (!g) return;
+    if (!out) {
+        g->crowd_have = 0;
+        return;
+    }
+    g->crowd_ext = *out;
+    if (g->crowd_ext.intensity < 0.0f) g->crowd_ext.intensity = 0.0f;
+    if (g->crowd_ext.intensity > 1.0f) g->crowd_ext.intensity = 1.0f;
+    if (g->crowd_ext.share_l < 0.0f) g->crowd_ext.share_l = 0.0f;
+    if (g->crowd_ext.share_l > 1.0f) g->crowd_ext.share_l = 1.0f;
+    g->crowd_have = 1;
+}
+
+/* Intensité cible du lit, déjà multipliée par le volume d'effets et le plafond.
+ * Hors jeu : 0. Pause et fin de manche : moitié, comme le visuel. */
+static void pg_crowd_level(PgGame *g, float sfx_gain, float *target, float *pan) {
+    float t = 0.0f, share = 0.5f;
+    int series_n;
+    const float kCrowdCeil = 0.08f;
+    if (g->crowd_have) {
+        t = g->crowd_ext.intensity;
+        share = g->crowd_ext.share_l;
+    } else {
+        PgCrowdIn in;
+        PgCrowdOut out;
+        int cl = pg_char_id(g, PG_SIDE_LEFT);
+        int cr = pg_char_id(g, PG_SIDE_RIGHT);
+        int n = pg_char_count();
+        memset(&in, 0, sizeof(in));
+        in.host_arena = pg_arena_current(g);
+        in.discipline = pg_crowd_discipline_for_model(pg_opt_get(g, PG_OPT_PADDLE_MODEL));
+        in.arena_l = (cl >= 0 && cl < n) ? pg_arena_for_char(cl) : -1;
+        in.arena_r = (cr >= 0 && cr < n) ? pg_arena_for_char(cr) : -1;
+        in.round = 0;
+        in.rounds = 1;
+        in.series_l = g->games_l;
+        in.series_r = g->games_r;
+        series_n = pg_opt_get(g, PG_OPT_SERIES);
+        in.wins_needed = (series_n > 1) ? (series_n + 1) / 2 : 0;
+        in.score_l = g->score_l;
+        in.score_r = g->score_r;
+        pg_crowd_compute(&in, &out);
+        t = out.intensity;
+        share = out.share_l;
+    }
+    if (g->phase == PG_PHASE_PAUSE || g->phase == PG_PHASE_OVER) t *= 0.5f;
+    else if (g->phase != PG_PHASE_PLAY) t = 0.0f;
+    if (sfx_gain <= 0.0f) {
+        t = 0.0f;
+        g->crowd_gain = 0.0f;
+    } else {
+        t *= sfx_gain * kCrowdCeil;
+    }
+    /* share_l élevé : un peu plus à gauche. Écart plafonné à ±0,15. */
+    share = (0.5f - share) * 0.30f;
+    if (share > 0.15f) share = 0.15f;
+    if (share < -0.15f) share = -0.15f;
+    *target = t;
+    *pan = share;
+}
+
 /* ---------------------------------------------------------------- rendu */
 
 void pg_audio_render(PgGame *g, int sample_rate, int frames) {
     unsigned wr, rd, used, room, i, idx;
     int v, on;
-    float inv_sr, sfx_gain, mus_gain;
+    float inv_sr, sfx_gain, mus_gain, crowd_target, crowd_pan, crowd_coeff;
     if (!g || frames <= 0) return;
     if (sample_rate < 8000) sample_rate = 48000;
     inv_sr = 1.0f / (float)sample_rate;
@@ -341,6 +407,8 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
         for (v = 0; v < PG_MVOICES; v++) g->mvoice[v].on = 0;
         g->mus_world = -1;
     }
+    pg_crowd_level(g, sfx_gain, &crowd_target, &crowd_pan);
+    crowd_coeff = 1.0f - expf(-inv_sr / 0.10f);
 
     for (i = 0; i < (unsigned)frames; i++) {
         float l = 0.0f, r = 0.0f;
@@ -358,6 +426,26 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
             for (v = 0; v < PG_MVOICES; v++) pg_voice_mix(&g->mvoice[v], inv_sr, mus_gain, &l, &r);
         }
         for (v = 0; v < PG_VOICES; v++) pg_voice_mix(&g->voice[v], inv_sr, sfx_gain, &l, &r);
+        /* Lit continu. Gain et cible à 0 : on n'ajoute rien (silence exact). */
+        if (!(g->crowd_gain == 0.0f && crowd_target == 0.0f)) {
+            float n, s, lp;
+            if (g->crowd_ns == 0u) g->crowd_ns = 0xC0A0D001u;
+            g->crowd_ns ^= g->crowd_ns << 13;
+            g->crowd_ns ^= g->crowd_ns >> 17;
+            g->crowd_ns ^= g->crowd_ns << 5;
+            n = (float)(g->crowd_ns & 0xFFFFu) / 32767.5f - 1.0f;
+            g->crowd_lp += 0.12f * (n - g->crowd_lp);
+            lp = g->crowd_lp;
+            g->crowd_hp += inv_sr * 1.7f;
+            if (g->crowd_hp >= 1.0f) g->crowd_hp -= 1.0f;
+            g->crowd_gain += (crowd_target - g->crowd_gain) * crowd_coeff;
+            if (g->crowd_gain < 1.0e-6f && crowd_target < 1.0e-6f) g->crowd_gain = 0.0f;
+            s = lp * 1.35f;
+            s *= 0.82f + 0.18f * sinf(6.28318530718f * g->crowd_hp);
+            s *= g->crowd_gain;
+            l += s * (crowd_pan > 0.0f ? 1.0f - crowd_pan : 1.0f);
+            r += s * (crowd_pan < 0.0f ? 1.0f + crowd_pan : 1.0f);
+        }
         if (l > 1.0f) l = 1.0f;
         if (l < -1.0f) l = -1.0f;
         if (r > 1.0f) r = 1.0f;

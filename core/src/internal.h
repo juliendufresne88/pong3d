@@ -128,6 +128,14 @@ struct PgGame {
     int arena_cursor, brief_page, brief_ms, transit_ms;
     int serve_ms;     /* > 0 : balle immobile au centre */
     int serve_toward; /* camp vers lequel partira le service */
+
+    /* Lit de foule : bruit filtré, hors banque de voix (un HIT ne le coupe pas). */
+    uint32_t crowd_ns;
+    float crowd_lp;     /* passe-bas */
+    float crowd_hp;     /* phase de la modulation lente, 0..1 */
+    float crowd_gain;   /* amplitude lissée */
+    int crowd_have;     /* 1 : crowd_ext est fourni par le client */
+    PgCrowdOut crowd_ext;
 };
 
 
