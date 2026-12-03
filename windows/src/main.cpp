@@ -1,6 +1,6 @@
-/* Intégration / cœur : Master-Bait — client Windows.
+/* Client Windows.
  * Boucle minimale : COM, fenêtre, tick du cœur, pompe XAudio2.
- * Le rendu D3D11 reste un squelette ; le son n'en dépend pas.
+ * L'intro est peinte depuis PgView. Le rendu D3D11 3D reste un squelette.
  */
 #include "pong3d.h"
 #include "platform.h"
@@ -12,6 +12,63 @@
 #include <cstring>
 
 static PgGame *g_game = nullptr;
+static PgView g_paint;
+static int g_paint_ready = 0;
+
+static int any_key_down(const bool down[256]) {
+    int i;
+    for (i = 0; i < 256; ++i) if (down[i]) return 1;
+    return 0;
+}
+
+/* Cartouche d'intro : uniquement PG_PHASE_INTRO, textes du cœur
+ * (intro_text et PG_UI_SKIP_HINT). Hors intro, le fond redevient noir. */
+static void paint_intro(HWND hwnd) {
+    PAINTSTRUCT ps;
+    HDC dc;
+    RECT rc, title, hint_rc;
+    HFONT title_font = nullptr;
+    HFONT hint_font = nullptr;
+    HGDIOBJ old = nullptr;
+    const char *line;
+    const char *hint;
+    int title_px;
+
+    dc = BeginPaint(hwnd, &ps);
+    GetClientRect(hwnd, &rc);
+    FillRect(dc, &rc, (HBRUSH)GetStockObject(BLACK_BRUSH));
+    if (g_paint_ready && g_paint.phase == PG_PHASE_INTRO) {
+        line = g_paint.intro_text ? g_paint.intro_text : "";
+        hint = pg_ui(PG_UI_SKIP_HINT);
+        title_px = g_paint.intro_line <= 0 ? 36 : 56;
+        title_font = CreateFontW(-title_px, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(230, 232, 236));
+        old = GetCurrentObject(dc, OBJ_FONT);
+        if (title_font) SelectObject(dc, title_font);
+        title = rc;
+        title.top = rc.top + (rc.bottom - rc.top) * 2 / 5;
+        title.bottom = title.top + title_px + 16;
+        DrawTextA(dc, line, -1, &title, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        if (g_paint.time_sec > 0.55f && hint && hint[0]) {
+            hint_font = CreateFontW(-18, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                     CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+            if (hint_font) SelectObject(dc, hint_font);
+            SetTextColor(dc, RGB(198, 208, 230));
+            hint_rc = rc;
+            hint_rc.top = rc.bottom - 72;
+            hint_rc.bottom = rc.bottom - 28;
+            DrawTextA(dc, hint, -1, &hint_rc, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        }
+        if (old) SelectObject(dc, old);
+        if (title_font) DeleteObject(title_font);
+        if (hint_font) DeleteObject(hint_font);
+    }
+    EndPaint(hwnd, &ps);
+}
 
 /* Masque prototype : codes virtuels Windows, pas les keycodes macOS des binds. */
 static uint32_t key_mask(const bool down[256]) {
@@ -42,6 +99,9 @@ static LRESULT CALLBACK pg_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         FillRect((HDC)wp, &rc, (HBRUSH)GetStockObject(BLACK_BRUSH));
         return 1;
     }
+    case WM_PAINT:
+        paint_intro(hwnd);
+        return 0;
     case WM_SIZE:
         /* Pas de destruction des voix : Stop à la minimisation, Start au retour. */
         pg_win_audio_set_suspended(wp == SIZE_MINIMIZED ? 1 : 0);
@@ -144,10 +204,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             esc_edge = down[VK_ESCAPE] && !esc_down ? 1 : 0;
             esc_down = down[VK_ESCAPE];
             keys = key_mask(down);
+            /* Le cœur saute l'intro sur n'importe quel front de touche. */
+            if (view.phase == PG_PHASE_INTRO && any_key_down(down)) keys |= PG_KEY_ANY;
             pg_game_tick(g_game, keys, dt);
             while (pg_poll_event(g_game)) {
                 /* Effets visuels : encore côté D3D11. Le son part du cœur. */
             }
+            pg_view(g_game, &g_paint);
+            g_paint_ready = 1;
+            InvalidateRect(hwnd, nullptr, FALSE);
             pg_win_audio_pump();
             /* Échap sur le menu principal ferme la fenêtre. Dans un sous-menu, c'est Retour. */
             if (esc_edge && on_title_main) DestroyWindow(hwnd);
