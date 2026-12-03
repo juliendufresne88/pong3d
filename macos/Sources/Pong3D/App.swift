@@ -895,13 +895,14 @@ final class GameView: MTKView {
             fsUserExit = !wantFS
             w.toggleFullScreen(nil)
         }
+        let inMenu = bv.phase == PG_PHASE_TITLE
         if playing || krackheadCursorHidden(duringBlack) {
             if !cursorHidden {
                 NSCursor.hide()
                 cursorHidden = true
             }
             if playing { confineCursor(in: w) }
-        } else if krackheadCursorShown(!duringBlack) {
+        } else if krackheadCursorShown(!duringBlack) || krackheadCursorMenu(inMenu) {
             revealCursor()
         }
     }
