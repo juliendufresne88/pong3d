@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Pong3D",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v15)],
     products: [
         .executable(name: "Pong3D", targets: ["Pong3D"])
     ],
