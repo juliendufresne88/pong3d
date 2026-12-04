@@ -5022,7 +5022,16 @@ static void test_crowd_drinks(void) {
     CHECK(PG_STAND_ROWS == 24 && PG_STAND_FILES == 2 && PG_STAND_SLOTS == 43);
     CHECK(PG_STAND_ROWS * PG_STAND_FILES * PG_STAND_SLOTS == 2064);
     NEAR(PG_STAND_AISLE_W, 1.20f, 1e-5f);
-    NEAR(PG_STAND_FLOOR_TOP, 0.0f, 1e-6f);
+    NEAR(PG_STAND_FRONT, -38.0f, 1e-3f);
+    NEAR(PG_STAND_STAGGER, 0.26f, 1e-4f);
+    NEAR(pg_stand_rake_deg(0), PG_STAND_RAKE_DEG, 0.05f);
+    {
+        PgStandRow lo, hi;
+        CHECK(pg_stand_row(0, &lo) == 1 && pg_stand_row(8, &hi) == 1);
+        CHECK(hi.top_y > lo.top_y);
+        NEAR(hi.top_y - lo.top_y, 8.0f * pg_stand_riser(), 1e-3f);
+        NEAR(lo.nosing_x, PG_STAND_FRONT, 1e-4f);
+    }
     CHECK(pg_crowd_cooler_count() == PG_STAND_SECTIONS);
     CHECK(pg_crowd_seat_index(0, 0, 0) == 0);
     CHECK(pg_crowd_seat_index(3, 1, 7) == (3 * PG_STAND_FILES + 1) * PG_STAND_SLOTS + 7);
@@ -5047,7 +5056,8 @@ static void test_crowd_drinks(void) {
         PgStandBox box;
         int bi, got = 0;
         CHECK(pg_crowd_cooler(i, &x, &y, &z) == 1);
-        NEAR(y, PG_STAND_FLOOR_TOP, 1e-5f);
+        CHECK(y < PG_STAND_FLOOR_TOP);
+        CHECK(x > PG_STAND_FRONT);
         CHECK(x < -PG_COURT_WID * 0.5f);
         for (bi = 0; bi < pg_stand_box_count(); bi++) {
             pg_stand_box(bi, &box);
@@ -5066,8 +5076,9 @@ static void test_crowd_drinks(void) {
     }
     CHECK(pg_crowd_cooler(PG_STAND_SECTIONS, NULL, NULL, NULL) == 0);
 
-    printf("boissons (gradins plats %d×%d×%d, allée %.2f m, sol y=%.0f) :\n",
-           PG_STAND_ROWS, PG_STAND_FILES, PG_STAND_SLOTS, PG_STAND_AISLE_W, PG_STAND_FLOOR_TOP);
+    printf("boissons (râteau %.0f°, %d×%d×%d, giron %.2f, contremarche %.3f) :\n",
+           pg_stand_rake_deg(0), PG_STAND_ROWS, PG_STAND_FILES, PG_STAND_SLOTS,
+           PG_STAND_ROW_DEPTH, pg_stand_riser());
     for (arena = 0; arena < PG_ARENA_COUNT; arena++) {
         unsigned seed = pg_arena_seed(arena);
         int seats = 0, drinks = 0, gat = 0, juice = 0;
@@ -5116,6 +5127,9 @@ static void test_crowd_drinks(void) {
                     CHECK(rest.visible == (seat.lod < 4));
                     if (rest.visible) drawn++;
                     NEAR(rest.height, pg_crowd_drink_height(d.kind), 1e-6f);
+                    if (d.place == PG_DRINK_HELD) {
+                        NEAR(rest.y, seat.foot_y + 0.95f, 1e-3f);
+                    }
                     if (d.place != PG_DRINK_HELD) {
                         float bottom = rest.y - rest.height * 0.5f;
                         if (rest.surface == PG_DRINK_FLOOR) {
@@ -5139,9 +5153,11 @@ static void test_crowd_drinks(void) {
                             NEAR(bottom, top, 1e-3f);
                             CHECK(rest.z >= z0 && rest.z <= z1);
                         } else {
-                            CHECK(rest.x > seat.foot_x);
-                            CHECK(bottom >= PG_STAND_FLOOR_TOP - 1e-3f);
-                            CHECK(bottom < 0.08f);
+                            PgStandRow step;
+                            CHECK(pg_stand_row(row, &step) == 1);
+                            NEAR(bottom, step.top_y, 1e-3f);
+                            NEAR(rest.x, step.nosing_x - 0.05f, 1e-3f);
+                            CHECK(rest.x > seat.foot_x && rest.x < step.nosing_x);
                         }
                     }
                 }

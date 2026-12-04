@@ -263,23 +263,22 @@ def render_wide(seats, drinks, coolers):
     cv = Canvas(1680, 940)
     cv.shade(0, 420, (18, 28, 52), (8, 10, 18))
     cv.shade(420, 940, (8, 10, 18), (28, 22, 16))
-    cam = (-5.2, 4.2, 0.0)
-    f = 780
+    cam = (-24.0, 6.2, 0.0)
+    f = 720
     by_key = {(s["row"], s["file"], s["slot"]): s for s in seats}
     # Plancher des rangs proches, du fond vers l'avant.
     for row in range(11, -1, -1):
         for s in seats:
             if s["row"] != row or s["file"] != 0 or s["slot"] % 11 != 5:
                 continue
-            box(cv, cam, f, s["x"] + 0.15, 0.0, s["z"], 0.75, 0.04, 5.4, (58, 52, 46))
-            box(cv, cam, f, s["x"] + 0.48, 0.02, s["z"], 0.06, 0.03, 5.2, (92, 78, 58))
-    # Garde-corps avant, une barre par bloc.
+            box(cv, cam, f, s["x"] - 0.15, s["y"], s["z"], 0.75, 0.05, 5.6, (72, 62, 50))
+            box(cv, cam, f, s["x"] + 0.28, s["y"] + 0.02, s["z"], 0.06, 0.03, 5.4, (120, 98, 70))
     seen = set()
     for s in seats:
-        if s["row"] != 0 or s["section"] in seen:
+        if s["row"] != 0 or s["file"] != 0 or s["section"] in seen:
             continue
         seen.add(s["section"])
-        box(cv, cam, f, -13.00, 0.48, s["z"], 0.06, 0.96, 5.3, (176, 182, 190))
+        box(cv, cam, f, s["x"] + 0.55, s["y"] + 0.48, s["z"], 0.06, 0.96, 5.6, (176, 182, 190))
     order = sorted(seats, key=lambda s: s["x"])  # loin d'abord (x plus petit)
     drink_at = {}
     for d in drinks:

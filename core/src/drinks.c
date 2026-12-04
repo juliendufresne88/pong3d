@@ -87,23 +87,36 @@ static int front_rail(int section, float *x, float *top, float *z0, float *z1) {
     return found;
 }
 
-/* Nez éclairé du rang, dans le bloc du siège. Repli : le transform du rang. */
-static int row_ledge(int row, int section, float *x, float *top) {
+/* Nez de la marche : le verre pose sur le giron, juste derrière le nez.
+ * La hauteur est top_y du rang (pg_stand_row), pas un plancher unique. */
+static int row_ledge(int row, float *x, float *top) {
     PgStandRow r;
-    int i, n;
     if (!pg_stand_row(row, &r)) return 0;
-    n = pg_stand_box_count();
+    if (x) *x = r.nosing_x - 0.05f;
+    if (top) *top = r.top_y;
+    return 1;
+}
+
+/* Sol côté terrain, devant la première marche : le bas de cette contremarche. */
+static int front_step_floor(float *nose, float *floor_y) {
+    int i, n = pg_stand_box_count();
+    float best = -1.0e9f;
+    float y = 0.0f;
+    int found = 0;
     for (i = 0; i < n; i++) {
         PgStandBox b;
+        float edge;
         if (!pg_stand_box(i, &b)) continue;
-        if (b.kind != PG_STAND_BOX_NOSING || b.section != section) continue;
-        if (fabsf(b.x - (r.nosing_x - 0.03f)) > 0.08f) continue;
-        if (x) *x = b.x;
-        if (top) *top = b.y + b.sy * 0.5f;
-        return 1;
+        if (b.kind != PG_STAND_BOX_STEP) continue;
+        edge = b.x + b.sx * 0.5f;
+        if (edge <= best) continue;
+        best = edge;
+        y = b.y - b.sy * 0.5f;
+        found = 1;
     }
-    if (x) *x = r.nosing_x - 0.03f;
-    if (top) *top = r.top_y + 0.024f;
+    if (!found) return 0;
+    if (nose) *nose = best;
+    if (floor_y) *floor_y = y;
     return 1;
 }
 
@@ -128,7 +141,7 @@ int pg_crowd_drink_rest(const PgCrowdDrink *d, int row, int file, int slot, PgDr
         out->surface = PG_DRINK_RAIL;
         return 1;
     }
-    if (d->place == PG_DRINK_RAIL && row_ledge(row, s.section, &lx, &top)) {
+    if (d->place == PG_DRINK_RAIL && row_ledge(row, &lx, &top)) {
         out->x = lx;
         out->y = top + h * 0.5f;
         out->z = s.foot_z;
@@ -155,13 +168,15 @@ int pg_crowd_cooler_count(void) {
 }
 
 int pg_crowd_cooler(int i, float *x, float *y, float *z) {
-    float rx, top, z0, z1;
+    float rx, top, z0, z1, nose, floor_y;
     if (i < 0 || i >= PG_STAND_SECTIONS) return 0;
     if (!front_rail(i, &rx, &top, &z0, &z1)) return 0;
+    if (!front_step_floor(&nose, &floor_y)) return 0;
+    (void)rx;
     (void)top;
-    /* Devant le garde-corps, côté terrain, posé au sol. */
-    if (x) *x = rx + 0.42f;
-    if (y) *y = PG_STAND_FLOOR_TOP;
+    /* Devant la première marche, sur le sol côté terrain. */
+    if (x) *x = nose + 0.55f;
+    if (y) *y = floor_y;
     if (z) *z = (z0 + z1) * 0.5f;
     return 1;
 }
