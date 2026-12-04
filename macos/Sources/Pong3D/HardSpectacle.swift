@@ -189,9 +189,9 @@ final class HardSpectacle {
         self.titleRing = titleRing
         self.sparkRing = sparkRing
         self.dotRing = dotRing
-        sparks = Array(repeating: P(), count: Self.sparkCap)
-        glints = Array(repeating: P(), count: Self.glintCap)
-        titles = Array(repeating: T(), count: Self.titleCap)
+        self.sparks = Array(repeating: P(), count: Self.sparkCap)
+        self.glints = Array(repeating: P(), count: Self.glintCap)
+        self.titles = Array(repeating: T(), count: Self.titleCap)
         sparkUpload = Array(repeating: SparkGPU(posLife: .zero, colorSize: .zero), count: Self.sparkCap + Self.glintCap)
         dotUpload = Array(repeating: DotGPU(xyLifeSize: .zero, color: .zero), count: Self.titleCap)
         fputs(String(format: "Spectacle Hard as Fuck : bloom %d mips, 13 taps + dual-Kawase, seuil %.2f, genou %.2f, gain %.2f, contraste %.2f, vibrance %.2f, ACES-EDR (asymptote %.1f), étincelles %d, scintilles %d, titre %d.\n",

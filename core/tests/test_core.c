@@ -11,13 +11,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-<<<<<<< HEAD
 #include <sys/select.h>
 #include <sys/socket.h>
-#include <unistd.h>
-=======
 #include <time.h>
->>>>>>> origin/cursor/unique-crowd-faces-3749
+#include <unistd.h>
 
 static int g_fail = 0;
 static int g_checks = 0;

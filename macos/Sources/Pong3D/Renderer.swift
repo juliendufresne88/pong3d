@@ -2417,13 +2417,14 @@ final class MetalRenderer {
         let rad = bv.ball_radius * (1 + 0.35 * fx.ball)
         let ballArena = introOn ? shownArena : arenaNow
         let shellSpin = replaying ? bv.ball_roll : (drawBall.x * 1.8 + drawBall.z * 1.2)
-        let look = hardFrame ? HardSpectacle.ballLook(vel: SIMD3<Float>(bv.ball_vel.0, bv.ball_vel.1, bv.ball_vel.2),
-                                                      spinX: bv.ball_spin.0, spinY: bv.ball_spin.1) : nil
-        let ballSpeed01 = look?.speed ?? 0
+        let ballLook = hardFrame ? HardSpectacle.ballLook(vel: SIMD3<Float>(bv.ball_vel.0, bv.ball_vel.1, bv.ball_vel.2),
+                                                          spinX: bv.ball_spin.0, spinY: bv.ball_spin.1) : nil
+        let ballSpeed01 = ballLook?.speed ?? 0
         let introK: Float = introOn ? 0.55 : 1
-        if let look {
-            var bp = SIMD4<Float>(drawBall.x, drawBall.y, drawBall.z, (7.5 + 14 * look.speed + 6 * fx.ball) * introK)
-            var bc = SIMD4<Float>(look.color * (2.5 + 2.0 * look.speed) * introK, 1)
+        if let ballLook {
+            let bp = SIMD4<Float>(drawBall.x, drawBall.y, drawBall.z, (7.5 + 14 * ballLook.speed + 6 * fx.ball) * introK)
+            let bcRgb = ballLook.color * ((2.5 + 2.0 * ballLook.speed) * introK)
+            let bc = SIMD4<Float>(bcRgb.x, bcRgb.y, bcRgb.z, 1)
             let raw = uniforms.contents()
             let oPos = MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballPos)!
             let oRgb = MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballRgb)!
@@ -2431,7 +2432,7 @@ final class MetalRenderer {
             withUnsafeBytes(of: bc) { raw.advanced(by: oRgb).copyMemory(from: $0.baseAddress!, byteCount: 16) }
         }
         appendVisibleBall(&prioritySpheres, &priorityGlow, &ballShell, ball: drawBall, rad: rad, flash: fx.ball,
-                          arena: ballArena, detailed: detailedCast, spin: shellSpin, hdr: look.map { $0.color * introK })
+                          arena: ballArena, detailed: detailedCast, spin: shellSpin, hdr: ballLook.map { $0.color * introK })
         let shadowK = max(0.15, 1 - drawBall.y / 6)
         /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
         if playing {
