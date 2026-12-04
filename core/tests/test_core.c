@@ -705,7 +705,7 @@ static void test_intro_scenes(void) {
     };
     int seen_mode[20];
     int seen_char[30];
-    int i, j, n, cast[8];
+    int i, j, n, cast[32];
     float eye[3], tgt[3], fov, ball[3], rgb[3], amb, u, w;
     for (i = 0; i < 20; i++) seen_mode[i] = 0;
     CHECK(pg_intro_shot_count() == 20);
@@ -749,6 +749,9 @@ static void test_intro_scenes(void) {
     CHECK(pg_intro_section_enabled(1, 0.4f, "06-phare") == 0);
     CHECK(pg_intro_crowd(1) == 0);
     CHECK(pg_intro_section_enabled(1, 0.4f, "03-foule") == 0);
+    n = pg_intro_cast(1, 0.4f, cast, 32);
+    CHECK(n == 4);
+    CHECK(cast[0] == 22 && cast[1] == 23 && cast[2] == 24 && cast[3] == 25);
 
     /* p03 — la grue révèle d'autres salles, le gymnase reste. */
     CHECK(pg_intro_arena_at(2, 0.5f, -1) == 18);
@@ -786,6 +789,8 @@ static void test_intro_scenes(void) {
     CHECK(pg_intro_crowd(4) == 1);
     CHECK(pg_intro_section_enabled(4, 0.5f, "03-foule") == 1);
     CHECK(pg_intro_night_city(4) == PG_INTRO_CITY_OFF);
+    n = pg_intro_cast(4, 0.5f, cast, 32);
+    CHECK(n == 4 && cast[0] == 22 && cast[3] == 25);
 
     /* p06 — Nouvelle-Écosse et Terre-Neuve, phare. */
     CHECK(pg_intro_arena_at(5, 0.1f, -1) == 23);
@@ -794,6 +799,18 @@ static void test_intro_scenes(void) {
     CHECK(strcmp(pg_arena_name(26), "Terre-Neuve") == 0);
     CHECK(pg_intro_lighthouse(5) == 1);
     CHECK(pg_intro_section_enabled(5, 0.4f, "06-phare") == 1);
+    n = pg_intro_cast(5, 0.4f, cast, 32);
+    CHECK(n == 8 && cast[0] == 18 && cast[7] == 29);
+    n = pg_intro_cast(6, 0.4f, cast, 32);
+    CHECK(n == 8 && cast[0] == 0 && cast[7] == 7);
+    n = pg_intro_cast(7, 0.4f, cast, 32);
+    CHECK(n == 5 && cast[0] == 8 && cast[4] == 12);
+    n = pg_intro_cast(8, 0.4f, cast, 32);
+    CHECK(n == 5 && cast[0] == 13 && cast[4] == 17);
+    n = pg_intro_cast(9, 0.4f, cast, 32);
+    CHECK(n == 8 && cast[0] == 0 && cast[7] == 7);
+    n = pg_intro_cast(10, 0.4f, cast, 32);
+    CHECK(n == 12 && cast[0] == 18 && cast[11] == 29);
     for (i = 0; i < 20; i++) if (i != 5) CHECK(pg_intro_lighthouse(i) == 0);
 
     /* p07 — nuits d'Amérique : seule ville nocturne du récit. */
@@ -861,28 +878,31 @@ static void test_intro_scenes(void) {
     CHECK(strcmp(pg_char_name(23), "Mélodie Bouchard") == 0);
     CHECK(strcmp(pg_char_name(24), "Gaëlle Desrosiers") == 0);
     CHECK(strcmp(pg_char_name(25), "Thibault Fortin") == 0);
-    n = pg_intro_cast(12, 0.5f, cast, 8);
-    CHECK(n == 4);
-    CHECK(cast[0] == 22 && cast[1] == 23 && cast[2] == 24 && cast[3] == 25);
+    n = pg_intro_cast(12, 0.5f, cast, 32);
+    CHECK(n == 30);
+    for (i = 0; i < 30; i++) seen_char[i] = 0;
+    for (i = 0; i < n; i++) {
+        CHECK(cast[i] >= 0 && cast[i] < 30);
+        seen_char[cast[i]] = 1;
+    }
+    for (i = 0; i < 30; i++) CHECK(seen_char[i] == 1);
+    CHECK(seen_char[22] && seen_char[23] && seen_char[24] && seen_char[25]);
+    CHECK(pg_intro_ozzy(12) == 1);
     CHECK(pg_intro_arena_at(12, 0.2f, -1) == 18);
     CHECK(pg_intro_crowd(12) == 1);
 
-    /* p14 — les 30, puis la table vue du filet, sans Ozzy. */
+    /* p14 — les 30 en même temps, Ozzy devant, toute la durée du plan. */
     CHECK(pg_char_count() == 30);
+    n = pg_intro_cast(13, 0.2f, cast, 32);
+    CHECK(n == 30);
     for (i = 0; i < 30; i++) seen_char[i] = 0;
-    for (i = 0; i < 30; i++) {
-        u = ((float)i + 0.5f) / 30.f * 0.78f;
-        n = pg_intro_cast(13, u, cast, 8);
-        CHECK(n == 1);
-        CHECK(cast[0] >= 0 && cast[0] < 30);
-        seen_char[cast[0]] = 1;
-    }
+    for (i = 0; i < n; i++) seen_char[cast[i]] = 1;
     for (i = 0; i < 30; i++) CHECK(seen_char[i] == 1);
-    CHECK(pg_intro_cast(13, 0.9f, cast, 8) == 0);
+    CHECK(pg_intro_cast(13, 0.9f, cast, 32) == 30);
     CHECK(pg_intro_arena_at(13, 0.9f, -1) == 18);
     CHECK(pg_intro_arena_at(13, 0.01f, -1) == 0);
     CHECK(pg_intro_arena_at(13, 0.5f, -1) >= 0 && pg_intro_arena_at(13, 0.5f, -1) < 27);
-    CHECK(pg_intro_ozzy(13) == 0);
+    CHECK(pg_intro_ozzy(13) == 1);
 
     /* p15 — Ozzy, arbitre, pas un 31e joueur. */
     CHECK(pg_intro_ozzy(14) == 1);
@@ -909,16 +929,9 @@ static void test_intro_scenes(void) {
     CHECK(pg_intro_crowd(16) == 1);
     CHECK(pg_intro_ozzy(16) == 1);
     CHECK(pg_intro_section_enabled(16, 0.5f, "03-foule") == 1);
-    n = pg_intro_cast(16, 0.1f, cast, 8);
-    CHECK(n == 1 && cast[0] == 3); /* Sierra */
-    n = pg_intro_cast(16, 0.3f, cast, 8);
-    CHECK(n == 1 && cast[0] == 23); /* Mélodie */
     n = pg_intro_cast(16, 0.5f, cast, 8);
-    CHECK(n == 1 && cast[0] == 8); /* Itzel */
-    n = pg_intro_cast(16, 0.7f, cast, 8);
-    CHECK(n == 1 && cast[0] == 16); /* Anatoly */
-    n = pg_intro_cast(16, 0.9f, cast, 8);
-    CHECK(n == 1 && cast[0] == 29); /* Marguerite */
+    CHECK(n == 5);
+    CHECK(cast[0] == 3 && cast[1] == 23 && cast[2] == 8 && cast[3] == 16 && cast[4] == 29);
     CHECK(strcmp(pg_char_name(3), "Sierra Maddox") == 0);
     CHECK(strcmp(pg_char_name(8), "Itzel Montoya") == 0);
     CHECK(strcmp(pg_char_name(16), "Anatoly Sokolov") == 0);
@@ -1026,12 +1039,24 @@ static void test_intro_scenes(void) {
     }
     CHECK(pg_intro_grade_on(0) == 0);
     CHECK(pg_intro_grade_on(19) == 0);
-    /* p14 : la caméra se rapproche du personnage tant que le carrousel tourne. */
+    /* p14 : la caméra cadre le demi-cercle, plus près que la grue du menu. */
     pg_intro_camera_delta(13, 0.35f, eye, tgt, &fov);
-    CHECK(eye[1] < -8.f);
-    CHECK(eye[2] < -14.f);
-    CHECK(fov < -8.f);
+    CHECK(eye[1] < -5.f);
+    CHECK(eye[2] < -8.f);
+    CHECK(fov < 0.f);
     CHECK(tgt[1] > 1.f);
+    /* Raquettes : stylo pour les gauchers, shakehand sinon. Ozzy en classique. Les deux prises existent. */
+    {
+        int pen = 0, shake = 0, m;
+        CHECK(pg_intro_racket_model(0) == (pg_char_get(0)->left_handed ? 0 : 1));
+        for (i = 0; i < 30; i++) {
+            m = pg_intro_racket_model(i);
+            CHECK(m == 0 || m == 1);
+            if (m == 0) pen++; else shake++;
+        }
+        CHECK(pen > 0 && shake > 0);
+        CHECK(pg_intro_ozzy_racket() == 1);
+    }
 }
 
 /* La caméra et la lumière de l'intro se posent sur celles du menu. */

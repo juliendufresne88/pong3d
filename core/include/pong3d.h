@@ -335,6 +335,9 @@ int pg_intro_arena_at(int line, float unit, int fallback);
 int pg_intro_satellite_count(int line);
 int pg_intro_satellite(int line, int index);
 int pg_intro_cast(int line, float unit, int *out, int cap);
+/* 0 = stylo (pen-hold), 1 = shakehand classique. Ozzy joue en shakehand. */
+int pg_intro_racket_model(int index);
+int pg_intro_ozzy_racket(void);
 void pg_intro_camera_delta(int line, float unit, float eye[3], float target[3], float *fov);
 int pg_intro_script_ball(int line, float unit, float out[3]);
 int pg_intro_toss(int line, float unit, float *u);

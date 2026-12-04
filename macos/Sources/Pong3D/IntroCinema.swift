@@ -195,44 +195,162 @@ extension MetalRenderer {
         }
     }
 
-    /// Personnages du plan. Un à la fois dans le carrousel et les coupes, pour rester dans le budget.
+    /// Personnages du plan, en 3D, raquette en main. Les trente tiennent dans le demi-cercle.
     func appendIntroCast(_ glow: inout [GPUInstance], _ cubes: inout [GPUInstance],
                          game: UnsafeMutablePointer<PgGame>, bv: PgView, time t: Float,
                          eye: SIMD3<Float>, detailed: Bool, cast: inout [GPUInstance]) {
+        introRacketPoses.removeAll(keepingCapacity: true)
         let line = Int32(pg_intro_line(game))
-        let unit = pg_intro_shot_unit(game)
         let mode = Int(pg_intro_mode(line))
-        var ids = [Int32](repeating: -1, count: 8)
+        var ids = [Int32](repeating: -1, count: 32)
         let n = Int(ids.withUnsafeMutableBufferPointer { buf in
-            pg_intro_cast(line, unit, buf.baseAddress, Int32(buf.count))
+            pg_intro_cast(line, pg_intro_shot_unit(game), buf.baseAddress, Int32(buf.count))
         })
-        guard n > 0 else { return }
-        if mode == Int(PG_INTRO_MODE_RALLY) && n >= 2 {
-            let zL = bv.court_len * 0.5 + 1.6
-            let zR = -bv.court_len * 0.5 - 1.6
-            appendCharFigure(&glow, &cubes, id: Int(ids[0]), at: SIMD3<Float>(0, 0.15, zL),
-                             scale: 1, yaw: 0, time: t, hit: 0.35 * abs(sin(t * 6)),
-                             detailed: detailed, cast: &cast)
-            appendCharFigure(&glow, &cubes, id: Int(ids[1]), at: SIMD3<Float>(0, 0.15, zR),
-                             scale: 1, yaw: 3.14, time: t, hit: 0.35 * abs(sin(t * 6 + 1)),
-                             detailed: detailed, cast: &cast)
-            return
+        let showcase = mode == Int(PG_INTRO_MODE_ROSTER) || mode == Int(PG_INTRO_MODE_QC4)
+        let gym = mode == Int(PG_INTRO_MODE_GYM) || mode == Int(PG_INTRO_MODE_QUEBEC)
+        if n > 0 {
+            if mode == Int(PG_INTRO_MODE_RALLY) && n >= 2 {
+                let zL = bv.court_len * 0.5 + 1.6
+                let zR = -bv.court_len * 0.5 - 1.6
+                placeIntroPlayer(&glow, &cubes, id: Int(ids[0]), at: SIMD3<Float>(0, 0.05, zL),
+                                 scale: 1.15, time: t, detailed: detailed, cast: &cast)
+                placeIntroPlayer(&glow, &cubes, id: Int(ids[1]), at: SIMD3<Float>(0, 0.05, zR),
+                                 scale: 1.15, time: t, detailed: detailed, cast: &cast)
+            } else if gym {
+                let zEnd = bv.court_len * 0.5 + 1.75
+                let spots: [(Float, Float)] = [(-1.4, zEnd), (1.4, zEnd), (-1.4, -zEnd), (1.4, -zEnd)]
+                for i in 0..<min(n, spots.count) {
+                    placeIntroPlayer(&glow, &cubes, id: Int(ids[i]),
+                                     at: SIMD3<Float>(spots[i].0, 0.05, spots[i].1),
+                                     scale: 1.28, time: t, detailed: detailed, cast: &cast)
+                }
+            } else if showcase {
+                let radius: Float = 7.6
+                for i in 0..<n {
+                    let u = n <= 1 ? Float(0.5) : Float(i) / Float(n - 1)
+                    let a = -2.35 + u * 4.7
+                    let p = SIMD3<Float>(sin(a) * radius, 0.05, cos(a) * 4.6 - 0.6)
+                    placeIntroPlayer(&glow, &cubes, id: Int(ids[i]), at: p, scale: 1.18,
+                                     time: t, detailed: detailed, cast: &cast)
+                }
+            } else if mode == Int(PG_INTRO_MODE_WYATT) {
+                placeIntroPlayer(&glow, &cubes, id: Int(ids[0]), at: SIMD3<Float>(0, 0.05, 2.4),
+                                 scale: 1.7, time: t, detailed: detailed, cast: &cast)
+            } else {
+                let radius: Float = 6.4
+                for i in 0..<n {
+                    let u = n <= 1 ? Float(0.5) : Float(i) / Float(n - 1)
+                    let a = -1.9 + u * 3.8
+                    let p = SIMD3<Float>(sin(a) * radius, 0.05, cos(a) * 3.4)
+                    placeIntroPlayer(&glow, &cubes, id: Int(ids[i]), at: p, scale: 1.32,
+                                     time: t, detailed: detailed, cast: &cast)
+                }
+            }
         }
-        if mode == Int(PG_INTRO_MODE_ROSTER) {
-            let yaw = atan2(eye.x, eye.z)
-            appendCharFigure(&glow, &cubes, id: Int(ids[0]), at: SIMD3<Float>(0, 0.05, 0),
-                             scale: 2.75, yaw: yaw, time: t, hit: 0,
-                             detailed: detailed, cast: &cast)
-            return
+        if pg_intro_ozzy(line) != 0 {
+            let dramatic = mode == Int(PG_INTRO_MODE_OZZY)
+            let at: SIMD3<Float>
+            let yaw: Float
+            let scale: Float
+            if dramatic {
+                at = SIMD3<Float>(bv.court_wid * 0.5 + 2.0, 1.2, 0)
+                yaw = -.pi / 2
+                scale = 1
+            } else if showcase {
+                at = SIMD3<Float>(0, 0, 5.4)
+                yaw = 0
+                scale = 1.72
+                glow.append(inst(trs(0, 6.2, 5.2, 2.4, 9, 2.4), SIMD3<Float>(1, 0.94, 0.78), 0.42))
+            } else {
+                at = SIMD3<Float>(bv.court_wid * 0.5 + 1.5, 0, 0.2)
+                yaw = -.pi / 2
+                scale = 1.28
+            }
+            if !dramatic {
+                var parts = CharacterDetail.ozzy(time: t, tossing: true, tossU: 0.55 + 0.45 * sin(t * 3.1))
+                if scale != 1 {
+                    parts = parts.map { p in
+                        var q = p
+                        q.x *= scale; q.y *= scale; q.z *= scale
+                        q.sx *= scale; q.sy *= scale; q.sz *= scale
+                        return q
+                    }
+                }
+                emitCast(CharacterDetail.place(parts, at: at, yaw: yaw), into: &cast)
+            }
+            let handLocal = SIMD3<Float>(0.46 * scale, 0.82 * scale, 0.1 * scale)
+            let hand = introRotate(handLocal, yaw: yaw) + at
+            let swing = sin(t * 4.4) * 1.05
+            queueIntroRacket(hand: hand, yaw: yaw, swing: swing, penhold: false,
+                             tint: SIMD3<Float>(0.92, 0.78, 0.42), scale: 0.40 * max(scale, 1))
         }
-        let hero = mode == Int(PG_INTRO_MODE_WYATT)
-        let scale: Float = hero ? 1.55 : (n > 1 ? 1.12 : 1.35)
-        let z: Float = hero ? 2.2 : 3.2
-        for i in 0..<n {
-            let spread = n <= 1 ? Float(0) : (Float(i) - Float(n - 1) * 0.5) * 1.75
-            appendCharFigure(&glow, &cubes, id: Int(ids[i]), at: SIMD3<Float>(spread, 0.15, z),
-                             scale: scale, yaw: t * (hero ? 0.15 : 0.35), time: t, hit: 0,
-                             detailed: detailed, cast: &cast)
+        _ = eye
+    }
+
+    private func placeIntroPlayer(_ glow: inout [GPUInstance], _ cubes: inout [GPUInstance],
+                                  id: Int, at p: SIMD3<Float>, scale: Float, time t: Float,
+                                  detailed: Bool, cast: inout [GPUInstance]) {
+        let yaw = atan2(-p.x, -p.z)
+        appendCharFigure(&glow, &cubes, id: id, at: p, scale: scale, yaw: yaw, time: t, hit: 0,
+                         detailed: detailed, cast: &cast, faceYaw: yaw)
+        guard let info = pg_char_get(Int32(id)) else { return }
+        let h = info.pointee.body.height * 2.2 * scale
+        let side: Float = info.pointee.left_handed != 0 ? -0.42 : 0.42
+        let handLocal = SIMD3<Float>(side * scale, h * 0.30, 0.14 * scale)
+        let hand = p + introRotate(handLocal, yaw: yaw)
+        let pen = pg_intro_racket_model(Int32(id)) == 0
+        let swing = sin(t * (3.1 + Float(id % 4) * 0.35) + Float(id) * 0.7) * 0.95
+        let tint = rgbHex(UInt32(info.pointee.paddle_hex))
+        queueIntroRacket(hand: hand, yaw: yaw, swing: swing, penhold: pen, tint: tint, scale: 0.34 * scale)
+    }
+
+    private func introRotate(_ v: SIMD3<Float>, yaw: Float) -> SIMD3<Float> {
+        let c = cos(yaw), s = sin(yaw)
+        return SIMD3<Float>(v.x * c + v.z * s, v.y, -v.x * s + v.z * c)
+    }
+
+    private func queueIntroRacket(hand: SIMD3<Float>, yaw: Float, swing: Float, penhold: Bool,
+                                  tint: SIMD3<Float>, scale: Float) {
+        let pitch = (penhold ? -0.28 : -0.82) + swing
+        var sc = matrix_identity_float4x4
+        sc.columns.0.x = scale
+        sc.columns.1.y = scale
+        sc.columns.2.z = scale
+        let rz = float4x4(columns: (
+            SIMD4<Float>(0, 1, 0, 0),
+            SIMD4<Float>(-1, 0, 0, 0),
+            SIMD4<Float>(0, 0, 1, 0),
+            SIMD4<Float>(0, 0, 0, 1)))
+        let c = cos(pitch), s = sin(pitch)
+        let rx = float4x4(columns: (
+            SIMD4<Float>(1, 0, 0, 0),
+            SIMD4<Float>(0, c, s, 0),
+            SIMD4<Float>(0, -s, c, 0),
+            SIMD4<Float>(0, 0, 0, 1)))
+        let cy = cos(yaw), sy = sin(yaw)
+        let ry = float4x4(columns: (
+            SIMD4<Float>(cy, 0, -sy, 0),
+            SIMD4<Float>(0, 1, 0, 0),
+            SIMD4<Float>(sy, 0, cy, 0),
+            SIMD4<Float>(0, 0, 0, 1)))
+        var tr = matrix_identity_float4x4
+        tr.columns.3 = SIMD4<Float>(hand.x, hand.y, hand.z, 1)
+        let model = tr * ry * rx * rz * sc
+        introRacketPoses.append(IntroRacketPose(model: model, kind: penhold ? 0 : 1, tint: tint))
+    }
+
+    func drawIntroRackets(_ enc: MTLRenderCommandEncoder) {
+        guard let rk = rackets, !rk.models.isEmpty else { return }
+        for pose in introRacketPoses {
+            let kind = min(max(pose.kind, 0), rk.models.count - 1)
+            rk.draw(enc, uniforms: uniforms, parts: rk.models[kind], model: pose.model,
+                    side: pose.tint, flash: 0.15, glow: 0.22)
         }
     }
+}
+
+struct IntroRacketPose {
+    var model: float4x4
+    var kind: Int
+    var tint: SIMD3<Float>
 }

@@ -919,6 +919,7 @@ final class MetalRenderer {
     var depthResetPipeline: MTLRenderPipelineState?
     var depthAlwaysWrite: MTLDepthStencilState?
     var rackets: RacketKit?
+    var introRacketPoses: [IntroRacketPose] = []
     var castKit: CharacterKit?
     var starPipeline: MTLRenderPipelineState?
     var portraits: [Int: NSImage] = [:]
@@ -1126,8 +1127,14 @@ final class MetalRenderer {
         self.uniformsRing = uniforms
         self.uiVertsRing = uiVerts
         self.atlas = atlas
-        /* RacketKit (9 textures 1024² + mipmaps bloquants) n'est jamais dessiné : on ne l'instancie pas
-         * tant que `rackets?.draw` n'est pas branché, ce qui libère la VRAM et le démarrage (P0-10 / P1-7). */
+        /* Le nuanceur des raquettes lit le préfixe de GPUUniforms (viewProj + 10 float4, jusqu'à screen). */
+        let racketPrefix = MemoryLayout<float4x4>.stride + MemoryLayout<SIMD4<Float>>.stride * 10
+        let screenEnd = (MemoryLayout<GPUUniforms>.offset(of: \.screen) ?? -1) + MemoryLayout<SIMD4<Float>>.stride
+        if screenEnd != racketPrefix {
+            fputs("RacketKit : Uniforms et GPUUniforms ne partagent pas le même préfixe\n", stderr)
+        }
+        self.rackets = RacketKit(device: device, queue: queue)
+        if self.rackets == nil { fputs("RacketKit : maillage indisponible\n", stderr) }
         TextureLibrary.configure(device: device)
         TextureLibrary.setAnisotropy(profile.anisotropy)
         if profile.preloadAllKits { TextureLibrary.preloadArenaKits() }
@@ -2261,7 +2268,8 @@ final class MetalRenderer {
             appendArena(&opaqueCubes, &glow, &transCubes, game: game, bv: bv, time: t, accent: accent, accent2: accent2)
         }
         if introOn {
-            if pg_intro_ozzy(Int32(introLine)) != 0 {
+            /* p15 dessine Ozzy par le caméo (entrée au filet). Les autres plans le posent dans appendIntroCast. */
+            if pg_intro_ozzy(Int32(introLine)) != 0 && Int(pg_intro_mode(Int32(introLine))) == Int(PG_INTRO_MODE_OZZY) {
                 var toss: Float = 0
                 let tossing = pg_intro_toss(Int32(introLine), introUnit, &toss) != 0
                 appendCameos(&opaqueCubes, &glow, &litSpheres, game: game, bv: bv, time: t,
@@ -2466,6 +2474,11 @@ final class MetalRenderer {
         enc.setDepthStencilState(depth)
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rChar.0 * stride,
                       count: rChar.1, mesh: cube, meshVerts: cubeCount)
+        if !introRacketPoses.isEmpty {
+            enc.setDepthStencilState(depth)
+            enc.setCullMode(.none)
+            drawIntroRackets(enc)
+        }
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rBall.0 * stride,
                       count: rBall.1, mesh: sphere, meshVerts: sphereCount)
         enc.setRenderPipelineState(litPipeline)

@@ -316,7 +316,7 @@ static const PgIntroScene kScenes[PG_INTRO_SHOTS] = {
     { .id = "p01", .mode = PG_INTRO_MODE_LOGO, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1, .logo = 1, .decor_cap = 220 },
     { .id = "p02", .mode = PG_INTRO_MODE_GYM, .pinned_arena = 18,
-      .lock_after = -1.f, .lock_arena = -1, .shell = 1, .decor_cap = 40,
+      .lock_after = -1.f, .lock_arena = -1, .ozzy = 1, .shell = 1, .decor_cap = 40,
       .light_r = 1.00f, .light_g = 0.90f, .light_b = 0.74f, .light_w = 1.f, .amb = 0.66f },
     { .id = "p03", .mode = PG_INTRO_MODE_CRANE, .pinned_arena = 18,
       .lock_after = -1.f, .lock_arena = -1, .satellites = 1, .arena_n = 4,
@@ -328,32 +328,32 @@ static const PgIntroScene kScenes[PG_INTRO_SHOTS] = {
       .shell = 1, .decor_cap = 0,
       .light_r = 0.62f, .light_g = 0.74f, .light_b = 0.95f, .light_w = 1.f, .amb = 0.16f },
     { .id = "p05", .mode = PG_INTRO_MODE_QUEBEC, .pinned_arena = 18,
-      .lock_after = -1.f, .lock_arena = -1, .shell = 1, .crowd = 1, .decor_cap = 40,
+      .lock_after = -1.f, .lock_arena = -1, .ozzy = 1, .shell = 1, .crowd = 1, .decor_cap = 40,
       .light_r = 1.00f, .light_g = 0.90f, .light_b = 0.74f, .light_w = 1.f, .amb = 0.66f },
     { .id = "p06", .mode = PG_INTRO_MODE_COASTS, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1,
-      .arena_n = 2, .arenas = {23, 26}, .shell = 1, .lighthouse = 1, .decor_cap = 12,
+      .arena_n = 2, .arenas = {23, 26}, .ozzy = 1, .shell = 1, .lighthouse = 1, .decor_cap = 12,
       .light_r = 0.92f, .light_g = 0.94f, .light_b = 0.90f, .light_w = 1.f, .amb = 0.52f },
     { .id = "p07", .mode = PG_INTRO_MODE_AMERICA, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1,
-      .arena_n = 4, .arenas = {0, 5, 2, 4}, .shell = 1, .crowd = 1,
+      .arena_n = 4, .arenas = {0, 5, 2, 4}, .ozzy = 1, .shell = 1, .crowd = 1,
       .night_city = PG_INTRO_CITY_URBAN, .decor_cap = 8,
       .light_r = 0.95f, .light_g = 0.88f, .light_b = 0.72f, .light_w = 1.f, .amb = 0.42f },
     { .id = "p08", .mode = PG_INTRO_MODE_MEXICO, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1,
-      .arena_n = 5, .arenas = {8, 9, 10, 11, 12}, .shell = 1, .decor_cap = 8,
+      .arena_n = 5, .arenas = {8, 9, 10, 11, 12}, .ozzy = 1, .shell = 1, .decor_cap = 8,
       .light_r = 1.00f, .light_g = 0.86f, .light_b = 0.58f, .light_w = 1.f, .amb = 0.62f },
     { .id = "p09", .mode = PG_INTRO_MODE_RUSSIA, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1,
-      .arena_n = 5, .arenas = {13, 14, 15, 16, 17}, .shell = 1, .decor_cap = 8,
+      .arena_n = 5, .arenas = {13, 14, 15, 16, 17}, .ozzy = 1, .shell = 1, .decor_cap = 8,
       .light_r = 0.96f, .light_g = 0.94f, .light_b = 0.88f, .light_w = 1.f, .amb = 0.60f },
     { .id = "p10", .mode = PG_INTRO_MODE_SOUTH, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1,
-      .arena_n = 4, .arenas = {1, 3, 7, 6}, .shell = 1, .decor_cap = 8,
+      .arena_n = 4, .arenas = {1, 3, 7, 6}, .ozzy = 1, .shell = 1, .decor_cap = 8,
       .light_r = 1.00f, .light_g = 0.82f, .light_b = 0.58f, .light_w = 1.f, .amb = 0.56f },
     { .id = "p11", .mode = PG_INTRO_MODE_CANADA, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1,
-      .arena_n = 7, .arenas = {19, 20, 21, 22, 23, 24, 25}, .shell = 1, .crowd = 1,
+      .arena_n = 7, .arenas = {19, 20, 21, 22, 23, 24, 25}, .ozzy = 1, .shell = 1, .crowd = 1,
       .decor_cap = 8,
       .light_r = 0.94f, .light_g = 0.95f, .light_b = 0.90f, .light_w = 1.f, .amb = 0.54f },
     { .id = "p12", .mode = PG_INTRO_MODE_WYATT, .pinned_arena = 1,
@@ -363,11 +363,11 @@ static const PgIntroScene kScenes[PG_INTRO_SHOTS] = {
     { .id = "p13", .mode = PG_INTRO_MODE_QC4, .pinned_arena = 18,
       .lock_after = -1.f, .lock_arena = -1,
       .char_n = 4, .chars = {22, 23, 24, 25},
-      .shell = 1, .crowd = 1, .decor_cap = 40,
+      .ozzy = 1, .shell = 1, .crowd = 1, .decor_cap = 40,
       .light_r = 1.00f, .light_g = 0.90f, .light_b = 0.74f, .light_w = 1.f, .amb = 0.66f },
     { .id = "p14", .mode = PG_INTRO_MODE_ROSTER, .pinned_arena = -1,
       .roster_all = 1, .cycle_arenas = 27, .lock_after = 0.78f, .lock_arena = 18,
-      .shell = 1, .decor_cap = 12,
+      .ozzy = 1, .shell = 1, .decor_cap = 16,
       .light_r = 1.00f, .light_g = 0.94f, .light_b = 0.84f, .light_w = 1.f, .amb = 0.58f },
     { .id = "p15", .mode = PG_INTRO_MODE_OZZY, .pinned_arena = 18,
       .lock_after = -1.f, .lock_arena = -1,
@@ -532,34 +532,66 @@ int pg_intro_satellite(int line, int index) {
     return s->arenas[index];
 }
 
+static int pg_intro_copy_ids(int *out, int cap, const int *ids, int n) {
+    int i, w;
+    if (!out || !ids || cap <= 0 || n <= 0) return 0;
+    w = n < cap ? n : cap;
+    for (i = 0; i < w; i++) out[i] = ids[i];
+    return w;
+}
+
+static int pg_intro_range_ids(int *out, int cap, int first, int count) {
+    int i, w;
+    if (!out || cap <= 0 || count <= 0) return 0;
+    w = count < cap ? count : cap;
+    for (i = 0; i < w; i++) out[i] = first + i;
+    return w;
+}
+
 int pg_intro_cast(int line, float unit, int *out, int cap) {
     const PgIntroScene *s = pg_intro_scene_at(line);
+    static const int qc[] = {22, 23, 24, 25};
+    static const int coasts[] = {18, 19, 20, 21, 26, 27, 28, 29};
     int i, n;
+    (void)unit;
     if (!s || !out || cap <= 0) return 0;
-    if (unit < 0.f) unit = 0.f;
-    if (unit > 1.f) unit = 1.f;
-    if (s->roster_all) {
-        float span, t;
-        if (s->lock_after >= 0.f && unit >= s->lock_after) return 0;
-        span = s->lock_after > 0.f ? s->lock_after : 1.f;
-        t = unit / span;
-        if (t < 0.f) t = 0.f;
-        if (t > 0.999f) t = 0.999f;
-        out[0] = (int)(t * 30.f);
-        if (out[0] > 29) out[0] = 29;
-        if (out[0] < 0) out[0] = 0;
-        return 1;
+    switch (s->mode) {
+    case PG_INTRO_MODE_GYM:
+    case PG_INTRO_MODE_QUEBEC:
+        return pg_intro_copy_ids(out, cap, qc, 4);
+    case PG_INTRO_MODE_COASTS:
+        return pg_intro_copy_ids(out, cap, coasts, 8);
+    case PG_INTRO_MODE_AMERICA:
+    case PG_INTRO_MODE_SOUTH:
+        return pg_intro_range_ids(out, cap, 0, 8);
+    case PG_INTRO_MODE_MEXICO:
+        return pg_intro_range_ids(out, cap, 8, 5);
+    case PG_INTRO_MODE_RUSSIA:
+        return pg_intro_range_ids(out, cap, 13, 5);
+    case PG_INTRO_MODE_CANADA:
+        return pg_intro_range_ids(out, cap, 18, 12);
+    case PG_INTRO_MODE_QC4:
+    case PG_INTRO_MODE_ROSTER:
+        /* Les trente, en même temps : demi-cercle, pas un seul figurant. */
+        n = 30 < cap ? 30 : cap;
+        for (i = 0; i < n; i++) out[i] = i;
+        return n;
+    default:
+        n = s->char_n;
+        if (n > cap) n = cap;
+        for (i = 0; i < n; i++) out[i] = s->chars[i];
+        return n;
     }
-    if (s->mode == PG_INTRO_MODE_CROWD && s->char_n > 1) {
-        float t = unit > 0.999f ? 0.999f : unit;
-        out[0] = s->chars[(int)(t * (float)s->char_n)];
-        return 1;
-    }
-    n = s->char_n;
-    if (n > cap) n = cap;
-    for (i = 0; i < n; i++) out[i] = s->chars[i];
-    return n;
 }
+
+int pg_intro_racket_model(int index) {
+    const PgCharInfo *c = pg_char_get(index);
+    if (!c) return 1;
+    /* Stylo pour les gauchers. Les autres : shakehand, bois et picots. */
+    return c->left_handed ? 0 : 1;
+}
+
+int pg_intro_ozzy_racket(void) { return 1; }
 
 static void pg_intro_set3(float *d, float x, float y, float z) {
     if (!d) return;
@@ -645,10 +677,10 @@ void pg_intro_camera_delta(int line, float unit, float eye[3], float target[3], 
             if (fov) *fov = -10.f * k;
             return;
         }
-        /* Plan serré : le personnage au centre de la table, pas un point au fond. */
-        pg_intro_set3(eye, sinf(unit * 4.f) * 1.6f, -11.5f, -20.f);
-        pg_intro_set3(target, 0.f, 1.35f, 0.f);
-        if (fov) *fov = -12.f;
+        /* Assez près pour lire les trente, assez large pour le demi-cercle et Ozzy devant. */
+        pg_intro_set3(eye, sinf(unit * 2.2f) * 3.2f, -6.8f, -12.f);
+        pg_intro_set3(target, 0.f, 1.2f, 1.2f);
+        if (fov) *fov = -3.f;
         return;
     case PG_INTRO_MODE_OZZY:
         k = pg_intro_smooth(unit / 0.25f);

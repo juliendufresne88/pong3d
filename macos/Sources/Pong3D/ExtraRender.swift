@@ -332,7 +332,7 @@ extension MetalRenderer {
 
     func appendCharFigure(_ glow: inout [GPUInstance], _ cubes: inout [GPUInstance],
                           id: Int, at o: SIMD3<Float>, scale: Float, yaw: Float, time t: Float, hit: Float,
-                          detailed: Bool = false, cast: inout [GPUInstance]) {
+                          detailed: Bool = false, cast: inout [GPUInstance], faceYaw: Float? = nil) {
         guard let c = pg_char_get(Int32(id)) else { return }
         let neon = rgbHex(UInt32(c.pointee.neon))
         let acc = rgbHex(UInt32(c.pointee.accent))
@@ -344,7 +344,7 @@ extension MetalRenderer {
         let y = o.y + walk + smash
         if detailed {
             /* Tranche = identifiant. Nez vers le centre en jeu, rotation libre à la sélection (z ≈ 0). */
-            let spin: Float = o.z > 0.5 ? .pi : (o.z < -0.5 ? 0 : yaw)
+            let spin: Float = faceYaw ?? (o.z > 0.5 ? .pi : (o.z < -0.5 ? 0 : yaw))
             emitCast(CharacterDetail.place(CharacterDetail.figure(id: id, time: t, scale: scale, bob: walk + smash),
                                            at: o, yaw: spin), into: &cast)
         } else {
