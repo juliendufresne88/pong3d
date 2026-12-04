@@ -45,15 +45,16 @@ float3 ballPoint(float3 n, float3 world, float3 v, float3 base, float rough, flo
     float intens = u.ballPos.w;
     if (intens <= 0.001) return float3(0.0);
     float3 toL = u.ballPos.xyz - world;
-    float d2 = max(dot(toL, toL), 0.05);
+    float d2 = max(dot(toL, toL), 0.20);
     float3 L = toL * rsqrt(d2);
     float3 H = L + v;
     float h2 = dot(H, H);
     H = h2 > 1e-8 ? H * rsqrt(h2) : float3(0.0, 1.0, 0.0);
-    float shin = mix(28.0, 150.0, saturate(1.0 - rough));
+    float shin = mix(18.0, 56.0, saturate(1.0 - rough));
     float sp = pow(saturate(dot(n, H)), shin);
     float ndl = saturate(dot(n, L));
-    return u.ballRgb.rgb * (intens / (1.0 + d2 * 0.10)) * (ndl * base + sp * mix(0.22, 2.6, metal));
+    float3 lit = u.ballRgb.rgb * (intens / (1.0 + d2 * 0.45)) * (ndl * base + sp * mix(0.10, 0.45, metal));
+    return min(lit, float3(0.45));
 }
 struct Instance {
     float4x4 model;
@@ -136,7 +137,7 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, f * (1.0 - saturate(glow * 0.85)));
     if (u.ballRgb.w > 0.5) {
-        col = satLift(col, 1.18);
+        col = satLift(col, 1.06);
         col += ballPoint(n, i.world, v, base, rough, 0.08, u);
     }
     return float4(max(col, float3(0.0)), i.color.a);
@@ -277,8 +278,9 @@ fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, f * (1.0 - saturate(glow * 0.85)));
     if (u.ballRgb.w > 0.5) {
-        col = satLift(col, 1.48);
-        col += ballPoint(n, i.world, v, base, rough, kind > 2.5 ? 0.25 : 0.04, u);
+        col = satLift(col, 1.06);
+        col += ballPoint(n, i.world, v, base, rough, kind > 2.5 ? 0.12 : 0.02, u) * 0.25;
+        col = min(col, float3(1.12));
     }
     return float4(max(col, float3(0.0)), i.color.a);
 }
@@ -597,9 +599,9 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * (1.0 - saturate(glow * 0.85)));
     if (u.ballRgb.w > 0.5) {
-        float varnish = role > 2.5 ? 0.92 : (role > 1.5 ? 0.82 : 0.38);
-        float sharp = role < 1.5 ? min(rough, 0.16) : rough;
-        col = satLift(col, role > 1.5 ? 1.2 : 1.28);
+        float varnish = role > 2.5 ? 0.55 : (role > 1.5 ? 0.48 : 0.24);
+        float sharp = max(rough, 0.24);
+        col = satLift(col, 1.08);
         col += ballPoint(n, i.world, v, base, sharp, varnish, u);
     }
     return float4(max(col, float3(0.0)), i.color.a);
@@ -1565,11 +1567,9 @@ final class MetalRenderer {
                                    ball: SIMD3<Float>, rad: Float, flash: Float,
                                    arena: Int, detailed: Bool, spin: Float, hdr: SIMD3<Float>? = nil) {
         if let hdr {
-            let k: Float = 1 + flash
-            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.62, rad * 0.62, rad * 0.62), hdr * (6.0 * k), 1, glow: 1))
-            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.5, rad * 2.5, rad * 2.5), hdr * (5.2 * k), 0.92))
-            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 6.4, rad * 6.4, rad * 6.4), hdr * (2.5 * k), 0.40))
-            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 12.5, rad * 12.5, rad * 12.5), hdr * (1.3 * k), 0.18))
+            let k: Float = 1 + flash * 0.35
+            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.0, rad * 2.0, rad * 2.0), hdr * (0.72 * k), 0.32))
+            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 3.1, rad * 3.1, rad * 3.1), hdr * (0.30 * k), 0.14))
         }
         if detailed {
             let st = CharacterDetail.ballStyle(arena: arena)
@@ -1621,12 +1621,12 @@ final class MetalRenderer {
     /// Faisceaux de projecteur et halos colorés. Uniquement Hard as Fuck : quelques rubans additifs.
     private func appendOneBeam(_ glow: inout [GPUInstance], _ x: Float, _ z: Float, _ yLamp: Float,
                                _ tint: SIMD3<Float>, _ time: Float, _ i: Float, _ ht: Float) {
-        let pulse = 0.82 + 0.18 * sin(time * 1.7)
+        let pulse = 0.88 + 0.12 * sin(time * 1.7)
         let wob = sin(time * 0.6 + i) * 0.18
-        let col = tint * (3.4 * pulse)
-        glow.append(inst(trs(x + wob, ht * 0.55 + 1.1, z, 0.42, ht * 0.92, 0.42), col, 0.20))
-        glow.append(inst(trs(x, yLamp, z, 1.7, 1.7, 1.7), col * 1.35, 0.50))
-        glow.append(inst(trs(x, yLamp, z, 0.28, 0.28, 0.28), SIMD3<Float>(repeating: 6.5), 0.95))
+        let col = tint * (0.85 * pulse)
+        glow.append(inst(trs(x + wob, ht * 0.55 + 1.1, z, 0.42, ht * 0.92, 0.42), col, 0.09))
+        glow.append(inst(trs(x, yLamp, z, 1.5, 1.5, 1.5), col * 0.95, 0.22))
+        glow.append(inst(trs(x, yLamp, z, 0.26, 0.26, 0.26), SIMD3<Float>(repeating: 1.45), 0.80))
     }
 
     private func appendHardBeams(_ glow: inout [GPUInstance], bv: PgView, time: Float,
@@ -2008,7 +2008,7 @@ final class MetalRenderer {
             let y = H * (shot == 0 ? 0.62 : 0.16)
             let titleCard = hardFrame && it.range(of: "PONG 3D", options: .caseInsensitive) != nil
             if titleCard {
-                spectacularTitle(&ui, W * 0.5, y, size, it, accent, accent2, 0.6, gain: 5.6, reflect: false, alpha: a)
+                spectacularTitle(&ui, W * 0.5, y, size, it, accent, accent2, 0.6, gain: 1.55, reflect: false, alpha: a)
             } else {
                 let halo = SIMD4<Float>(accent, 0.30 * a)
                 let spread = max(1.5, size * 0.035)
@@ -2399,10 +2399,10 @@ final class MetalRenderer {
         priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
         priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * fx.padR) * haloK))
         if hardFrame && fx.padL > 0.04 {
-            priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 2.3, ps.y * 2.6, 1.5), v3(pal.paddle_l) * (4.2 * fx.padL), 0.62))
+            priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.9, ps.y * 2.1, 1.3), v3(pal.paddle_l) * (1.25 * fx.padL), 0.28))
         }
         if hardFrame && fx.padR > 0.04 {
-            priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 2.3, ps.y * 2.6, 1.5), v3(pal.paddle_r) * (4.2 * fx.padR), 0.62))
+            priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.9, ps.y * 2.1, 1.3), v3(pal.paddle_r) * (1.25 * fx.padR), 0.28))
         }
 
         /* Balle : coque texturée par salle, ou cuir mat si le tableau n'est pas là.
@@ -2424,8 +2424,8 @@ final class MetalRenderer {
         let ballSpeed01 = ballLook?.speed ?? 0
         let introK: Float = introOn ? 0.55 : 1
         if let ballLook {
-            let bp = SIMD4<Float>(drawBall.x, drawBall.y, drawBall.z, (7.5 + 14 * ballLook.speed + 6 * fx.ball) * introK)
-            let bcRgb = ballLook.color * ((2.5 + 2.0 * ballLook.speed) * introK)
+            let bp = SIMD4<Float>(drawBall.x, drawBall.y, drawBall.z, (0.65 + 0.85 * ballLook.speed + 0.45 * fx.ball) * introK)
+            let bcRgb = ballLook.color * ((0.55 + 0.30 * ballLook.speed) * introK)
             let bc = SIMD4<Float>(bcRgb.x, bcRgb.y, bcRgb.z, 1)
             let raw = uniforms.contents()
             let oPos = MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballPos)!
@@ -2475,12 +2475,12 @@ final class MetalRenderer {
         if !scriptedBall && trail.count > 2 {
             if detailedCast {
                 let st = CharacterDetail.ballStyle(arena: arenaNow)
-                let mul: Float = hardFrame ? (2.6 + 4.2 * ballSpeed01) : 1
+                let mul: Float = hardFrame ? (0.95 + 0.45 * ballSpeed01) : 1
                 for k in 1..<trail.count {
                     for s in CharacterDetail.trailStamps(style: st, index: k, count: trail.count, radius: rad) where !s.gap {
-                        appendStreak(&glow, trail[k], trail[k - 1], s.thick, s.color * mul, s.alpha)
+                        appendStreak(&glow, trail[k], trail[k - 1], s.thick, s.color * mul, s.alpha * 0.75)
                         if hardFrame {
-                            appendStreak(&glow, trail[k], trail[k - 1], s.thick * 2.4, s.color * mul * 0.42, s.alpha * 0.55)
+                            appendStreak(&glow, trail[k], trail[k - 1], s.thick * 1.6, s.color * mul * 0.22, s.alpha * 0.25)
                         }
                     }
                 }
@@ -2491,9 +2491,9 @@ final class MetalRenderer {
                     let f = 1 - Float(k) / n
                     let c = accent * (1 - f) + ballCol * f
                     let thick = rad * (0.32 + 1.25 * f)
-                    let mul: Float = hardFrame ? (2.6 + 4.2 * ballSpeed01) : 1
-                    appendStreak(&glow, trail[k], trail[k - 1], thick * 2.2, accent2 * mul, 0.14 * f)
-                    appendStreak(&glow, trail[k], trail[k - 1], thick, c * mul, 0.58 * f)
+                    let mul: Float = hardFrame ? (0.95 + 0.45 * ballSpeed01) : 1
+                    appendStreak(&glow, trail[k], trail[k - 1], thick * 1.6, accent2 * mul, 0.08 * f)
+                    appendStreak(&glow, trail[k], trail[k - 1], thick, c * mul, 0.42 * f)
                 }
             }
         }
@@ -3003,7 +3003,7 @@ final class MetalRenderer {
             spec.step(dt: fx.dt)
             if spec.reveal > 0.02 && titleHDR.count + 6 <= 4096 {
                 let a = spec.reveal * spec.reveal
-                let c = SIMD4<Float>(7.5 * a, 7.0 * a, 6.2 * a, 0.42)
+                let c = SIMD4<Float>(0.55 * a, 0.52 * a, 0.48 * a, 0.16)
                 let uv = SIMD2<Float>(-1, -1)
                 titleHDR.append(UIVert(pos: SIMD2(0, 0), uv: uv, col: c))
                 titleHDR.append(UIVert(pos: SIMD2(W, 0), uv: uv, col: c))
@@ -3111,7 +3111,7 @@ final class MetalRenderer {
         let A4 = SIMD4<Float>(accent, 1), B4 = SIMD4<Float>(accent2, 1)
         let soft = SIMD4<Float>(0.88, 0.90, 0.96, 1)
         let dimText = SIMD4<Float>(0.66, 0.70, 0.80, 1)
-        spectacularTitle(&ui, W * 0.5, 46 * u, 118 * u, cstr(pg_ui(Int32(PG_UI_TITLE))).uppercased(), accent, accent2, beat, gain: 6.2, reflect: true)
+        spectacularTitle(&ui, W * 0.5, 46 * u, 118 * u, cstr(pg_ui(Int32(PG_UI_TITLE))).uppercased(), accent, accent2, beat, gain: 1.55, reflect: true)
         textC(&ui, W * 0.5, 186 * u, 26 * u, cstr(pg_ui(Int32(PG_UI_COMPANY))), B4)
         navHeaderEnd = ui.count   /* l'en-tête reste fixe entre deux pages du menu */
 
@@ -3174,7 +3174,7 @@ final class MetalRenderer {
                 value = cstr(pg_menu_value(game, Int32(i)))
             }
             if kind == Int(PG_ITEM_PAGE) { value += value.isEmpty ? "›" : "  ›" }
-            if sel && (kind == Int(PG_ITEM_OPTION) || kind == Int(PG_ITEM_PLAY)) && !value.isEmpty {
+            if sel && (kind == Int(PG_ITEM_OPTION) || kind == Int(PG_ITEM_PLAY) || (kind == Int(PG_ITEM_IDENT) && (arg == 1 || arg == 4))) && !value.isEmpty {
                 value = "‹  " + value + "  ›"
             }
             if !value.isEmpty {
@@ -3193,7 +3193,7 @@ final class MetalRenderer {
         } else if page == Int(PG_PAGE_MAIN) {
             navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée OK · Échap Quitter")
         } else if page == Int(PG_PAGE_IDENTITY) {
-            navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · ←→ Lettre ou pays · Entrée OK · Échap Retour")
+            navHint(&ui, W: W, H: H, u: u, "Tapez votre nom · ⌫ efface · ↑↓ Choisir · ←→ Pays · Entrée OK")
         } else {
             navHint(&ui, W: W, H: H, u: u, cstr(pg_ui(Int32(PG_UI_MENU_HINT))))
         }

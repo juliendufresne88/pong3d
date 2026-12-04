@@ -3,12 +3,19 @@
 #define PONG3D_PLATFORM_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 struct PgGame; /* défini dans pong3d.h ; le .cpp l'inclut */
+
+/* Multijoueur UDP Winsock2 (port 47474, compatible macOS NetPlay). */
+void pg_win_net_tick(struct PgGame *game, uint32_t keys);
+int  pg_win_net_paste(struct PgGame *game);
+void pg_win_net_shutdown(struct PgGame *game);
+int  pg_win_net_selftest(void);
 
 /* 1 si XAudio2 a démarré, 0 si dégradation silencieuse (pas de périphérique, HRESULT en échec). */
 int  pg_win_audio_start(struct PgGame *game);

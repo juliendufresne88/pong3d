@@ -170,6 +170,10 @@ float pg_paddle_coast_tau(void) { return kPaddleCoastTau; }
 
 void pg_rally_point(PgGame *g) {
     if (!g) return;
+    if (g->rally > 0) {
+        g->lb_rallies += g->rally;
+        if (g->rally > g->lb_best_rally) g->lb_best_rally = g->rally;
+    }
     if (g->rally > g->stats[PG_STAT_BEST_RALLY]) {
         g->stats[PG_STAT_BEST_RALLY] = g->rally;
         g->prefs_dirty = 1;

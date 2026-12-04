@@ -226,8 +226,9 @@ static int kBoardDynN;
 static char kBoardLab[PG_MENU_MAX][64];
 
 static int pg_board_rebuild(const PgGame *g) {
-    int n = 0, i, c;
+    int n = 0, i, c, hc;
     PgLbSlot row;
+    PgLbMatch m;
     kBoardDynN = 0;
     if (!g) return 0;
     kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 420, "Score"};
@@ -237,10 +238,22 @@ static int pg_board_rebuild(const PgGame *g) {
         kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 421, "Aucun résultat pour l'instant."};
         n++;
     } else {
-        for (i = 0; i < c && n < PG_MENU_MAX - 1; i++) {
+        for (i = 0; i < c && n < PG_MENU_MAX - 8; i++) {
             if (!pg_lb_view_at(g, i, &row)) break;
             snprintf(kBoardLab[n], sizeof(kBoardLab[n]), "#%d  %s", i + 1, row.name);
             kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 430 + i, kBoardLab[n]};
+            n++;
+        }
+    }
+    hc = pg_lb_hist_count(g);
+    if (hc > 0 && n < PG_MENU_MAX - 2) {
+        kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 449, "Dernières parties"};
+        n++;
+        for (i = 0; i < hc && i < 5 && n < PG_MENU_MAX - 1; i++) {
+            if (!pg_lb_hist_at(g, i, &m)) break;
+            snprintf(kBoardLab[n], sizeof(kBoardLab[n]), "%s (%s)  %d-%d",
+                     m.name, m.won ? "V" : "D", m.points_for, m.points_against);
+            kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 450 + i, kBoardLab[n]};
             n++;
         }
     }
@@ -371,10 +384,20 @@ const char *pg_menu_value(PgGame *g, int i) {
             snprintf(buf, 64, "%d  %s  %d-%d  %d%%", row.score, row.country, row.wins, row.losses, ratio);
             return buf;
         }
+        if (it->arg == 449) return "Score · Échanges";
+        if (it->arg >= 450 && it->arg < 450 + PG_LB_HIST_CAP) {
+            PgLbMatch m;
+            if (!pg_lb_hist_at(g, it->arg - 450, &m)) return "";
+            snprintf(buf, 64, "%d pts · %d éch. (max %d)", m.score, m.rallies, m.best_rally);
+            return buf;
+        }
         return "";
     case PG_ITEM_STAT: snprintf(buf, 64, "%d", pg_stat_get(g, it->arg)); return buf;
     case PG_ITEM_IDENT:
-        if (it->arg == 0) return g->lb_name;
+        if (it->arg == 0) {
+            snprintf(buf, 64, "%s_", g->lb_name);
+            return buf;
+        }
         if (it->arg == 1) return pg_lb_glyph(g);
         if (it->arg == 4) {
             snprintf(buf, 64, "%s  %s", pg_lb_country(g), pg_lb_country_name(g));

@@ -14,20 +14,15 @@ final class HardSpectacle {
     static let glintCap = 160
     static let titleCap = 128
     static let mips = 5
-    /// Seuil du bright-pass : le contenu ≤ 1 (intro, HUD) ne fleurit presque pas.
-    static let threshold: Float = 1.0
-    static let knee: Float = 0.40
-    /// Intensité du bloom ajouté avant le tone mapping.
-    static let bloomGain: Float = 1.35
-    static let contrast: Float = 1.10
-    static let vibrance: Float = 0.42
-    /// Courbe ACES-EDR (luminance) : f(1) = 1, asymptote 3,2. La chroma est le rapport RVB,
-    /// donc un rouge pur le reste au lieu de virer au blanc.
-    static let curveA: Float = 2.80
-    static let curveB: Float = 0.15
-    static let curveC: Float = 0.875
-    static let curveD: Float = 1.825
-    static let curveE: Float = 0.25
+    /// Seuil du bright-pass : seuls les vrais éclats (> 1,35) fleurissent — jamais la table ni le public.
+    static let threshold: Float = 1.35
+    static let knee: Float = 0.20
+    /// Intensité du bloom ajouté avant le tone mapping (doux, sans éblouissement).
+    static let bloomGain: Float = 0.28
+    static let contrast: Float = 1.03
+    static let vibrance: Float = 0.14
+    /// Plafond EDR doux : linéaire jusqu'à 0,80, épaule continue vers 1,35 max (confortable sur XDR).
+    static let edrCeiling: Float = 1.35
 
     static var allowed: Bool {
         let e = ProcessInfo.processInfo.environment["PONG3D_SPECTACLE"]?.lowercased()
@@ -194,9 +189,9 @@ final class HardSpectacle {
         self.titles = Array(repeating: T(), count: Self.titleCap)
         sparkUpload = Array(repeating: SparkGPU(posLife: .zero, colorSize: .zero), count: Self.sparkCap + Self.glintCap)
         dotUpload = Array(repeating: DotGPU(xyLifeSize: .zero, color: .zero), count: Self.titleCap)
-        fputs(String(format: "Spectacle Hard as Fuck : bloom %d mips, 13 taps + dual-Kawase, seuil %.2f, genou %.2f, gain %.2f, contraste %.2f, vibrance %.2f, ACES-EDR (asymptote %.1f), étincelles %d, scintilles %d, titre %d.\n",
+        fputs(String(format: "Spectacle Hard as Fuck : bloom %d mips, 13 taps Karis + dual-Kawase, seuil %.2f, genou %.2f, gain %.2f, contraste %.2f, vibrance %.2f, EDR plafond %.2f, étincelles %d, scintilles %d, titre %d.\n",
                      Self.mips, Self.threshold, Self.knee, Self.bloomGain, Self.contrast, Self.vibrance,
-                     Self.curveA / Self.curveC, Self.sparkCap, Self.glintCap, Self.titleCap), stderr)
+                     Self.edrCeiling, Self.sparkCap, Self.glintCap, Self.titleCap), stderr)
     }
 
     /// Recrée les cibles si la taille change. Retourne faux si le GPU refuse une texture.
@@ -311,7 +306,7 @@ final class HardSpectacle {
                 titles[i].life = 0.9 + rnd() * 1.5
                 titles[i].maxLife = titles[i].life
                 titles[i].size = (titleMode >= 2 ? 3.5 : 2.0) + rnd() * 4.5
-                titles[i].color = titleColor * (1.8 + rnd() * 2.4)
+                titles[i].color = titleColor * (0.95 + rnd() * 0.65)
                 titles[i].pos = anchor
                 titles[i].vel = .zero
                 spawned += 1
@@ -334,7 +329,7 @@ final class HardSpectacle {
             sparks[i].life = 0.28 + rnd() * 0.38
             sparks[i].maxLife = sparks[i].life
             sparks[i].size = 0.07 + rnd() * 0.12
-            sparks[i].color = color * (3.4 + rnd() * 2.8)
+            sparks[i].color = color * (1.15 + rnd() * 0.75)
         }
     }
 
@@ -435,7 +430,7 @@ final class HardSpectacle {
             titles[i].size = 3.5 + rnd() * 8
             titles[i].orbit = -1
             let hot = SIMD3<Float>(1, 0.86, 0.42)
-            titles[i].color = (i % 3 == 0 ? hot : titleColor) * (3.2 + rnd() * 3.0)
+            titles[i].color = (i % 3 == 0 ? hot : titleColor) * (1.2 + rnd() * 0.8)
         }
     }
 
@@ -446,7 +441,7 @@ final class HardSpectacle {
         glints[i].life = 0.7 + rnd() * 1.8
         glints[i].maxLife = glints[i].life
         glints[i].size = 0.035 + rnd() * 0.07
-        glints[i].color = SIMD3<Float>(1, 0.9 + rnd() * 0.1, 0.65 + rnd() * 0.2) * (1.6 + rnd() * 1.4)
+        glints[i].color = SIMD3<Float>(1, 0.9 + rnd() * 0.1, 0.65 + rnd() * 0.2) * (0.65 + rnd() * 0.45)
     }
 
     private func rnd() -> Float {
@@ -537,30 +532,38 @@ final class HardSpectacle {
         o.uv = p;
         return o;
     }
-    float3 tap13(texture2d<float> tex, float2 uv, float2 t) {
-        float3 c = tex.sample(lin, uv).rgb * 0.125;
-        c += tex.sample(lin, uv + t * float2( 1, 0)).rgb * 0.10;
-        c += tex.sample(lin, uv + t * float2(-1, 0)).rgb * 0.10;
-        c += tex.sample(lin, uv + t * float2( 0, 1)).rgb * 0.10;
-        c += tex.sample(lin, uv + t * float2( 0,-1)).rgb * 0.10;
-        c += tex.sample(lin, uv + t * float2( 1, 1)).rgb * 0.07;
-        c += tex.sample(lin, uv + t * float2(-1, 1)).rgb * 0.07;
-        c += tex.sample(lin, uv + t * float2( 1,-1)).rgb * 0.07;
-        c += tex.sample(lin, uv + t * float2(-1,-1)).rgb * 0.07;
-        c += tex.sample(lin, uv + t * float2( 2, 0)).rgb * 0.04875;
-        c += tex.sample(lin, uv + t * float2(-2, 0)).rgb * 0.04875;
-        c += tex.sample(lin, uv + t * float2( 0, 2)).rgb * 0.04875;
-        c += tex.sample(lin, uv + t * float2( 0,-2)).rgb * 0.04875;
-        return c;
+    float3 karisSample(texture2d<float> tex, float2 uv, float baseW, thread float &wSum) {
+        float3 c = min(max(tex.sample(lin, uv).rgb, float3(0.0)), float3(4.0));
+        float l = max(c.r, max(c.g, c.b));
+        float w = baseW / (1.0 + l);
+        wSum += w;
+        return c * w;
+    }
+    float3 tap13Karis(texture2d<float> tex, float2 uv, float2 t) {
+        float wSum = 0.0;
+        float3 c = karisSample(tex, uv, 0.125, wSum);
+        c += karisSample(tex, uv + t * float2( 1, 0), 0.10, wSum);
+        c += karisSample(tex, uv + t * float2(-1, 0), 0.10, wSum);
+        c += karisSample(tex, uv + t * float2( 0, 1), 0.10, wSum);
+        c += karisSample(tex, uv + t * float2( 0,-1), 0.10, wSum);
+        c += karisSample(tex, uv + t * float2( 1, 1), 0.07, wSum);
+        c += karisSample(tex, uv + t * float2(-1, 1), 0.07, wSum);
+        c += karisSample(tex, uv + t * float2( 1,-1), 0.07, wSum);
+        c += karisSample(tex, uv + t * float2(-1,-1), 0.07, wSum);
+        c += karisSample(tex, uv + t * float2( 2, 0), 0.04875, wSum);
+        c += karisSample(tex, uv + t * float2(-2, 0), 0.04875, wSum);
+        c += karisSample(tex, uv + t * float2( 0, 2), 0.04875, wSum);
+        c += karisSample(tex, uv + t * float2( 0,-2), 0.04875, wSum);
+        return c / max(wSum, 1e-4);
     }
     fragment float4 brightPS(FSIn i [[stage_in]], texture2d<float> src [[texture(0)]], constant BloomPush &p [[buffer(0)]]) {
-        float3 c = tap13(src, i.uv, float2(p.texelX, p.texelY));
+        float3 c = tap13Karis(src, i.uv, float2(p.texelX, p.texelY));
         float br = max(c.r, max(c.g, c.b));
         float knee = max(p.knee, 1e-3);
         float soft = clamp(br - p.threshold + knee, 0.0, 2.0 * knee);
         soft = (soft * soft) / (4.0 * knee);
         float w = max(br - p.threshold, soft) / max(br, 1e-4);
-        return float4(c * w, 1.0);
+        return float4(min(c * w, float3(2.0)), 1.0);
     }
     float3 kawaseDown(texture2d<float> tex, float2 uv, float2 t) {
         float3 c = tex.sample(lin, uv).rgb * 4.0;
@@ -588,11 +591,13 @@ final class HardSpectacle {
                          texture2d<float> detail [[texture(1)]], constant BloomPush &p [[buffer(0)]]) {
         float3 u = kawaseUp(coarse, i.uv, float2(p.texelX, p.texelY));
         float3 d = detail.sample(lin, i.uv).rgb;
-        return float4(u * 0.5 + d, 1.0);
+        return float4(u * 0.5 + d * 0.5, 1.0);
     }
     float curveEDR(float x) {
-        float a = 2.80, b = 0.15, c = 0.875, d = 1.825, e = 0.25;
-        return (x * (a * x + b)) / (x * (c * x + d) + e);
+        /* C1 continu : linéaire 1:1 jusqu'à 0,80, puis épaule douce vers 1,35 max (jamais éblouissant). */
+        if (x <= 0.80) return x;
+        float over = x - 0.80;
+        return 0.80 + 0.55 * (over / (over + 0.55));
     }
     fragment float4 gradePS(FSIn i [[stage_in]], texture2d<float> scene [[texture(0)]],
                             texture2d<float> bloom [[texture(1)]], constant BloomPush &p [[buffer(0)]]) {

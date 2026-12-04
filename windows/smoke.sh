@@ -37,6 +37,11 @@ fi
 # CreateWindow echoue si le processus n'a pas de DISPLAY utilisable.
 WINEXE="Z:${EXE}"
 WINEXE="${WINEXE//\//\\}"
+# Test reseau Winsock2 UDP (boucle locale 127.0.0.1, sans fenetre).
+echo "Test reseau Winsock2 UDP (--net-selftest)..."
+wine "$EXE" --net-selftest
+echo "net-selftest ok"
+
 set +e
 # Lancement direct (pas explorer /desktop) : le bureau virtuel Wine n'a pas de
 # contexte OpenGL, et D3D11CreateDeviceAndSwapChain echoue alors.

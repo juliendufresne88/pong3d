@@ -643,8 +643,39 @@ final class GameView: MTKView {
             if event.keyCode == 53, !event.isARepeat, quitAllowed() { openQuit(); return }
         }
         if handleNetCodeKey(event) { return }
+        if handleIdentKey(event) { return }
         guard focus.acceptsKeys else { return }
         held.insert(event.keyCode)
+    }
+
+    /// Écran « Votre nom » (PG_PAGE_IDENTITY) : saisie directe au clavier (lettres, accents, espace, ⌫).
+    /// Les flèches et Échap restent libres pour naviguer entre Nom, Pays et Confirmer.
+    private func handleIdentKey(_ event: NSEvent) -> Bool {
+        guard game != nil, pg_lb_ident_active(game) != 0 else { return false }
+        if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) { return false }
+        let code = event.keyCode
+        if code == 36 || code == 76 {
+            if !event.isARepeat {
+                if pg_menu_cursor(game) == 0 { _ = pg_menu_set_cursor(game, 5) }
+                held.insert(code)
+            }
+            return true
+        }
+        if code == 51 || code == 117 {
+            _ = pg_lb_ident_edit(game, 8)
+            return true
+        }
+        if code == 53 || code == 123 || code == 124 || code == 125 || code == 126 {
+            return false
+        }
+        guard let chars = event.characters, !chars.isEmpty else { return true }
+        var handled = false
+        for sc in chars.unicodeScalars {
+            if sc.value >= 32, pg_lb_ident_edit(game, Int32(sc.value)) != 0 {
+                handled = true
+            }
+        }
+        return handled || chars.unicodeScalars.allSatisfy { $0.value >= 32 }
     }
 
     /// Ligne « Rejoindre par code ou IP » : les caractères remplissent le champ.

@@ -31,6 +31,8 @@ static int g_fs = 0;
 static WINDOWPLACEMENT g_place;
 static LONG g_style = 0;
 static wchar_t g_prefs[MAX_PATH];
+static wchar_t g_board[MAX_PATH];
+static int g_text_edit = 0;
 
 static int vk_to_mac(unsigned vk) {
     if (vk >= 'A' && vk <= 'Z') {
@@ -108,11 +110,43 @@ static void prefs_path(void) {
     wchar_t app[MAX_PATH];
     DWORD n = GetEnvironmentVariableW(L"APPDATA", app, MAX_PATH);
     g_prefs[0] = 0;
+    g_board[0] = 0;
     if (!n || n >= MAX_PATH) return;
     wchar_t dir[MAX_PATH];
     if (swprintf(dir, MAX_PATH, L"%s\\Pong3D", app) < 0) return;
     CreateDirectoryW(dir, nullptr);
     if (swprintf(g_prefs, MAX_PATH, L"%s\\prefs.txt", dir) < 0) g_prefs[0] = 0;
+    if (swprintf(g_board, MAX_PATH, L"%s\\classement.json", dir) < 0) g_board[0] = 0;
+}
+
+static void board_load(PgGame *g) {
+    HANDLE f;
+    static char buf[16384];
+    DWORD n = 0;
+    if (!g || !g_board[0]) return;
+    f = CreateFileW(g_board, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    if (ReadFile(f, buf, sizeof(buf) - 1, &n, nullptr)) {
+        buf[n] = 0;
+        (void)pg_lb_import(g, buf);
+    }
+    CloseHandle(f);
+    pg_lb_clear_dirty(g);
+}
+
+static void board_save(PgGame *g) {
+    static char buf[16384];
+    int n;
+    HANDLE f;
+    DWORD wrote = 0;
+    if (!g || !g_board[0] || !pg_lb_dirty(g)) return;
+    n = pg_lb_export(g, buf, (int)sizeof(buf));
+    if (n <= 0) return;
+    f = CreateFileW(g_board, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    WriteFile(f, buf, (DWORD)n, &wrote, nullptr);
+    CloseHandle(f);
+    pg_lb_clear_dirty(g);
 }
 
 static void prefs_load(PgGame *g) {
@@ -209,6 +243,22 @@ static LRESULT CALLBACK pg_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_LBUTTONUP:
         if (GetCapture() == hwnd) ReleaseCapture();
+        return 0;
+    case WM_CHAR:
+        if (g_game && !g_quit_open && !g_tour_open) {
+            unsigned cp = (unsigned)wp;
+            if (pg_net_code_row(g_game)) {
+                if (cp == 8) (void)pg_net_join_edit(g_game, 8);
+                else if (cp == 22) (void)pg_win_net_paste(g_game);
+                else if (cp >= 32 && cp < 127) (void)pg_net_join_edit(g_game, (int)cp);
+                return 0;
+            }
+            if (pg_lb_ident_active(g_game)) {
+                if (cp == 8) (void)pg_lb_ident_edit(g_game, 8);
+                else if (cp >= 32) (void)pg_lb_ident_edit(g_game, (int)cp);
+                return 0;
+            }
+        }
         return 0;
     case WM_KILLFOCUS:
         std::memset(g_down, 0, sizeof(g_down));
@@ -362,6 +412,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     (void)prev;
 
     attach_parent_console();
+    if (arg_is(cmd, L"--net-selftest")) {
+        return pg_win_net_selftest() ? 0 : 1;
+    }
     /* Sur Wine sans bureau, SetProcessDpiAwarenessContext peut faire echouer
      * CreateWindow. Le test de capture n'a pas besoin du DPI physique. */
     if (!arg_is(cmd, L"--screenshot")) enable_dpi();
@@ -461,6 +514,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     if (!fresh) {
         prefs_path();
         prefs_load(g_game);
+        board_load(g_game);
     }
     pg_win_renderer_set_version(g_rend, PG_WIN_VERSION_FULL);
     if (noaudio) {
@@ -484,6 +538,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         PgView view;
         g_edge_vk = -1;
         g_click = 0;
+        g_text_edit = (!demo && !g_quit_open && !g_tour_open &&
+                       (pg_net_code_row(g_game) || pg_lb_ident_active(g_game))) ? 1 : 0;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) {
                 quit_posted = 1;
@@ -492,9 +548,23 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
                 unsigned vk = (unsigned)msg.wParam;
                 int repeat = (msg.lParam & (1 << 30)) != 0;
-                if (vk < 256) {
-                    if (!repeat) g_edge_vk = (int)vk;
-                    g_down[vk] = true;
+                int allow_nav = (vk == VK_RETURN || vk == VK_ESCAPE ||
+                                 vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN ||
+                                 vk == VK_F11);
+                if (g_text_edit && vk == VK_DELETE) {
+                    if (pg_net_code_row(g_game)) (void)pg_net_join_edit(g_game, 8);
+                    else if (pg_lb_ident_active(g_game)) (void)pg_lb_ident_edit(g_game, 8);
+                } else if (g_text_edit && vk == 'V' && (GetKeyState(VK_CONTROL) & 0x8000) && pg_net_code_row(g_game)) {
+                    if (!repeat) (void)pg_win_net_paste(g_game);
+                } else if (!g_text_edit || allow_nav) {
+                    if (g_text_edit && vk == VK_RETURN && !repeat &&
+                        pg_lb_ident_active(g_game) && pg_menu_cursor(g_game) == 0) {
+                        (void)pg_menu_set_cursor(g_game, 5);
+                    }
+                    if (vk < 256) {
+                        if (!repeat) g_edge_vk = (int)vk;
+                        g_down[vk] = true;
+                    }
                 }
             } else if (msg.message == WM_KEYUP || msg.message == WM_SYSKEYUP) {
                 unsigned vk = (unsigned)msg.wParam;
@@ -597,8 +667,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                 kind = 0; id = 0;
                 if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id)) {
                     if (kind == 1) {
+                        int wasCur = pg_menu_cursor(g_game);
+                        int focusOnly = (wasCur != id &&
+                                         pg_menu_kind(g_game, id) == PG_ITEM_NET &&
+                                         pg_menu_arg(g_game, id) == PG_NET_ACT_CODE);
                         (void)pg_menu_set_cursor(g_game, id);
-                        keys |= PG_KEY_OK | PG_KEY_ANY;
+                        if (!focusOnly) keys |= PG_KEY_OK | PG_KEY_ANY;
                     } else if (kind == 4) {
                         keys |= PG_KEY_BACK | PG_KEY_ANY;
                     } else if (kind == 2) {
@@ -639,12 +713,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             g_tour_open = 1;
             std::memset(g_down, 0, sizeof(g_down));
         }
-        {
-            int act = pg_net_menu_action(g_game);
-            if (act >= 0) {
-                pg_win_renderer_set_note(g_rend, "Reseau UDP : pas dans cette version Windows.");
-                pg_net_menu_ack(g_game);
-            }
+        if (!demo) {
+            pg_win_net_tick(g_game, keys);
         }
 
         pg_view(g_game, &view);
@@ -710,7 +780,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             }
         }
 
-        if (!fresh && frame % 60 == 0) prefs_save(g_game);
+        if (!fresh && frame % 60 == 0) {
+            prefs_save(g_game);
+            board_save(g_game);
+        }
         frame++;
         if (!novsync) {
             double left = 16.0 - dt_ms;
@@ -720,7 +793,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         }
     }
 
-    if (!fresh) prefs_save(g_game);
+    if (!fresh) {
+        prefs_save(g_game);
+        board_save(g_game);
+    }
+    pg_win_net_shutdown(g_game);
     pg_win_audio_stop();
     if (g_xinput_dll) { FreeLibrary(g_xinput_dll); g_xinput_dll = nullptr; g_xinput = nullptr; }
     pg_win_renderer_destroy(g_rend);

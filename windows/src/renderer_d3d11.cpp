@@ -599,7 +599,8 @@ void draw_menu(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, f
             if (mv) std::snprintf(value, sizeof(value), "%s", mv);
         }
         if (kind == PG_ITEM_PAGE && std::strlen(value) + 4 < sizeof(value)) std::strcat(value, "  >");
-        if (sel && (kind == PG_ITEM_OPTION || kind == PG_ITEM_PLAY) && value[0]) {
+        if (sel && (kind == PG_ITEM_OPTION || kind == PG_ITEM_PLAY ||
+                    (kind == PG_ITEM_IDENT && (pg_menu_arg(g, i) == 1 || pg_menu_arg(g, i) == 4))) && value[0]) {
             char tmp[160];
             std::snprintf(tmp, sizeof(tmp), "<  %s  >", value);
             std::snprintf(value, sizeof(value), "%s", tmp);
@@ -608,6 +609,10 @@ void draw_menu(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, f
     }
     if (pg_bind_capturing(g) >= 0) {
         text_r(r, W - 20.f * u, H - 32.f * u, 15.f * u, pg_ui(PG_UI_CAPTURE), dim);
+    } else if (pg_net_code_row(g)) {
+        text_r(r, W - 20.f * u, H - 32.f * u, 15.f * u, "Tapez code ou IP   Entree: rejoindre   Ctrl+V: coller", dim);
+    } else if (page == PG_PAGE_IDENTITY) {
+        text_r(r, W - 20.f * u, H - 32.f * u, 15.f * u, "Tapez votre nom   Backspace: effacer   Fleches: pays   Entree: OK", dim);
     } else if (page == PG_PAGE_MAIN) {
         text_r(r, W - 20.f * u, H - 32.f * u, 15.f * u, "^v Choisir   Entree OK   Echap Quitter", dim);
     } else {
@@ -809,9 +814,14 @@ void draw_hud(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, fl
         text_c(r, W * 0.5f, H * 0.38f, 90.f * u, buf, rgb3(pal->accent2, 1));
         text_c(r, W * 0.5f, H * 0.38f + 96.f * u, 18.f * u, pg_ui(PG_UI_SERVE), soft);
     }
+    if (pg_net_role(g) != PG_NET_OFF) {
+        int ping = pg_net_ping_ms(g);
+        if (ping >= 0) std::snprintf(buf, sizeof(buf), "Ping : %d ms", ping);
+        else std::snprintf(buf, sizeof(buf), "Ping : -");
+        text_c(r, W * 0.5f, 102.f * u, 14.f * u, buf, dim);
+    }
     if (r->version[0])
         text_at(r, 12.f * u, H - 22.f * u, 12.f * u, r->version, Rgba{0.55f, 0.58f, 0.66f, 1});
-    (void)g;
 }
 
 void draw_quit(PgWinRenderer *r, float W, float H, float u, const PgPalette *pal) {

@@ -494,12 +494,21 @@ enum { PG_ITEM_PLAY = 0, PG_ITEM_PAGE, PG_ITEM_OPTION, PG_ITEM_BIND, PG_ITEM_RES
  * Division entière. Joueur nommé = camp humain en solo, joueur 1 à deux.
  * Fichier JSON version 1. Un texte corrompu est refusé : la mémoire ne bouge pas. */
 #define PG_LB_CAP 10
+#define PG_LB_HIST_CAP 12
 typedef struct PgLbSlot {
     char name[40];
     char country[8];
     int score;
     int wins, losses, played, sets;
+    int best_rally;
 } PgLbSlot;
+typedef struct PgLbMatch {
+    char name[40];
+    char country[8];
+    int score, won, sets_won, sets_lost, points_for, points_against;
+    int rallies, best_rally;
+    long long ts;
+} PgLbMatch;
 typedef struct PgLbSubmit {
     char name[40];
     char country[8];
@@ -524,6 +533,10 @@ int pg_lb_offer(PgGame *g, const char *name, const char *country,
 int pg_lb_local_count(const PgGame *g);
 int pg_lb_remote_count(const PgGame *g);
 int pg_lb_local_at(const PgGame *g, int i, PgLbSlot *out);
+int pg_lb_hist_count(const PgGame *g);
+int pg_lb_hist_at(const PgGame *g, int i, PgLbMatch *out);
+int pg_lb_match_rallies(const PgGame *g);
+int pg_lb_match_best_rally(const PgGame *g);
 int pg_lb_view_is_remote(const PgGame *g);
 int pg_lb_view_count(const PgGame *g);
 int pg_lb_view_at(const PgGame *g, int i, PgLbSlot *out);
@@ -537,6 +550,8 @@ int pg_lb_pending(const PgGame *g);
 int pg_lb_take_pending(PgGame *g, PgLbSubmit *out);
 int pg_lb_dirty(const PgGame *g);
 void pg_lb_clear_dirty(PgGame *g);
+int pg_lb_ident_active(const PgGame *g);
+int pg_lb_ident_edit(PgGame *g, int cp);
 int pg_lb_ident_step(PgGame *g, int what, int dir);
 int pg_lb_ident_activate(PgGame *g, int what);
 int pg_lb_canonical(const PgLbSubmit *s, char *buf, int cap);

@@ -44,7 +44,10 @@ add_executable(Pong3D WIN32
     src/main.cpp
     src/renderer_d3d11.cpp
     src/audio_xaudio.cpp
+    src/net_win.cpp
     ${PG_CORE})
+
+target_compile_definitions(Pong3D PRIVATE _WIN32_WINNT=0x0601)
 
 target_include_directories(Pong3D PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/include
@@ -68,7 +71,7 @@ endif()
 # ole32 et uuid restent liés dans les deux cas. tournament.c et noc.c
 # sont dans le Makefile du cœur mais pas ici : rien dans PG_CORE ne les
 # appelle. crowd.c est ajouté quand l'audio s'en sert.
-set(PG_WIN_LIBS d3d11 dxgi d3dcompiler ole32 uuid user32 gdi32 winmm)
+set(PG_WIN_LIBS d3d11 dxgi d3dcompiler ole32 uuid user32 gdi32 winmm ws2_32 iphlpapi)
 if (MSVC)
     list(APPEND PG_WIN_LIBS xaudio2)
 else()
@@ -89,4 +92,4 @@ set_target_properties(Pong3D PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/bin"
     RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/bin")
 
-message(STATUS "Pong 3D Windows : client D3D11 + XAudio2 + XInput")
+message(STATUS "Pong 3D Windows : client D3D11 + XAudio2 + XInput + Winsock2 UDP")

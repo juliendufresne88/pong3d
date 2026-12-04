@@ -75,6 +75,14 @@ Memes actions que sur Mac. Les codes par defaut du coeur sont les codes clavier 
 | Manette XInput | stick gauche et croix, A valider, B retour, Start pause |
 
 Les preferences (options, touches, statistiques) sont dans `%APPDATA%\Pong3D\prefs.txt`.
+Le classement (Top 10 high scores et historique d'echanges par partie) est dans `%APPDATA%\Pong3D\classement.json`.
+
+## Multijoueur UDP IP a IP (PC <-> PC et Mac <-> PC)
+
+- Protocole binaire partage (`core/src/net.c`, hote autoritaire, port UDP `47474` par defaut).
+- Menu **Multijoueur** : **Heberger une partie** (affiche l'IP locale et le code de salon a 10 caracteres), **Rejoindre (reseau local)** (balise UDP port `47473` entre PC), ou **Rejoindre par code ou IP** (accepte `192.168.x.x`, `IP:port`, ou le code de salon ; `Ctrl+V` colle le presse-papiers).
+- En dehors du reseau local (Internet), rediriger le port UDP `47474` vers la machine hote et autoriser `Pong3D.exe` dans le pare-feu Windows.
+- Auto-test reseau en boucle locale : `Pong3D.exe --net-selftest` (execute aussi par `windows/smoke.sh`).
 
 Verification sans ecran, sous Wine :
 
@@ -88,7 +96,6 @@ bash windows/smoke.sh
 ## Limites de cette version
 
 - Police 5x7 du coeur : les lettres sortent en capitales, les accents sont ramenes a la lettre de base.
-- Le menu reseau s'affiche. Les sockets UDP ne sont pas branches.
 - « Tournoi des nations » ouvre un panneau qui lance un match. Le tableau des series complet reste celui du client Mac.
 - Les decors Mac (foule en volume, voyage planete, feux d'artifice, textures CC0) ne sont pas portes. L'arene vient des boites, de la camera et des couleurs du coeur.
 - Pas de plein ecran exclusif : le plein ecran est une fenetre sans bord sur l'ecran.

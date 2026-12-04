@@ -5846,6 +5846,20 @@ static void test_leaderboard(void) {
     pg_menu_set_cursor(g, 0);
     press(g, PG_KEY_OK);
     CHECK(pg_menu_page(g) == PG_PAGE_IDENTITY && pg_menu_cursor(g) == 5);
+    CHECK(pg_lb_ident_active(g) == 1);
+    /* Saisie directe au clavier sur l'écran Votre nom (UTF-8 + Backspace + trim). */
+    CHECK(pg_lb_ident_edit(g, 0) == 1 && strcmp(pg_lb_name(g), "") == 0);
+    CHECK(pg_lb_ident_edit(g, ' ') == 1);
+    CHECK(pg_lb_ident_edit(g, 'J') == 1);
+    CHECK(pg_lb_ident_edit(g, 'u') == 1);
+    CHECK(pg_lb_ident_edit(g, 0xE9) == 1); /* é */
+    CHECK(pg_lb_ident_edit(g, 8) == 1);    /* efface é */
+    CHECK(pg_lb_ident_edit(g, 'l') == 1);
+    CHECK(pg_lb_ident_edit(g, 'i') == 1);
+    CHECK(pg_lb_ident_edit(g, 'e') == 1);
+    CHECK(pg_lb_ident_edit(g, 'n') == 1);
+    CHECK(pg_lb_ident_edit(g, ' ') == 1);
+    CHECK(strcmp(pg_lb_name(g), " Julien ") == 0);
     press(g, PG_KEY_P1_UP); /* Pays */
     press(g, PG_KEY_P1_RIGHT);
     CHECK(strcmp(pg_lb_country(g), "ALG") == 0);
@@ -5854,8 +5868,18 @@ static void test_leaderboard(void) {
     press(g, PG_KEY_P1_DOWN);
     press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
-    /* Une série terminée inscrit le score. */
+    CHECK(strcmp(pg_lb_name(g), "Julien") == 0); /* espaces rognés */
+    CHECK(pg_lb_ident_active(g) == 0);
+    /* Une série terminée inscrit le score et l'historique d'échanges de la partie. */
     pg_debug_begin_play(g);
+    pg_emit_event(g, PG_EVT_HIT, PG_SIDE_LEFT, 0);
+    pg_emit_event(g, PG_EVT_HIT, PG_SIDE_RIGHT, 0);
+    pg_emit_event(g, PG_EVT_HIT, PG_SIDE_LEFT, 0);
+    pg_emit_event(g, PG_EVT_SCORE, PG_SIDE_LEFT, 1);
+    pg_emit_event(g, PG_EVT_HIT, PG_SIDE_LEFT, 0);
+    pg_emit_event(g, PG_EVT_HIT, PG_SIDE_RIGHT, 0);
+    pg_emit_event(g, PG_EVT_SCORE, PG_SIDE_RIGHT, 1);
+    CHECK(pg_lb_match_rallies(g) == 5 && pg_lb_match_best_rally(g) == 3);
     score = pg_lb_score(7, 1, pg_opt_get(g, PG_OPT_AI), 1);
     pg_debug_force_over(g);
     /* L'ordinateur marque : le joueur (défaut à droite) peut quand même avoir des points. */
@@ -5863,6 +5887,21 @@ static void test_leaderboard(void) {
     CHECK(pg_lb_take_pending(g, &sub) == 1);
     CHECK(sub.score == pg_lb_score(sub.points_for, 1, pg_opt_get(g, PG_OPT_AI), sub.sets_won));
     CHECK(pg_lb_take_pending(g, &sub) == 0);
+    CHECK(pg_lb_hist_count(g) == 1);
+    {
+        PgLbMatch hm;
+        PgGame *g2 = new_game(10);
+        char hbuf[8192];
+        int hn;
+        CHECK(pg_lb_hist_at(g, 0, &hm) && strcmp(hm.name, "Julien") == 0);
+        CHECK(hm.rallies == 5 && hm.best_rally == 3);
+        hn = pg_lb_export(g, hbuf, (int)sizeof(hbuf));
+        CHECK(hn > 0 && strstr(hbuf, "\"matches\"") != NULL);
+        CHECK(pg_lb_import(g2, hbuf) == 0);
+        CHECK(pg_lb_hist_count(g2) == 1);
+        CHECK(pg_lb_hist_at(g2, 0, &hm) && hm.rallies == 5 && hm.best_rally == 3);
+        pg_game_destroy(g2);
+    }
     (void)score;
     pg_game_destroy(g);
     pg_game_destroy(h);

@@ -33,12 +33,12 @@ struct FouleDrinkPart {
 enum FouleDrinks {
     static func liquid(_ id: Int) -> (rgb: SIMD3<Float>, alpha: Float) {
         switch id {
-        case Int(PG_LIQ_G_ORANGE): return (SIMD3(1.15, 0.42, 0.04), 0.78)
-        case Int(PG_LIQ_G_LEMON): return (SIMD3(0.70, 1.14, 0.16), 0.74)
-        case Int(PG_LIQ_G_PUNCH): return (SIMD3(0.06, 0.30, 1.20), 0.76)
-        case Int(PG_LIQ_J_ORANGE): return (SIMD3(1.12, 0.50, 0.05), 0.62)
-        case Int(PG_LIQ_J_APPLE): return (SIMD3(1.06, 0.84, 0.34), 0.55)
-        default: return (SIMD3(0.52, 0.05, 0.82), 0.72)
+        case Int(PG_LIQ_G_ORANGE): return (SIMD3(0.92, 0.36, 0.04), 0.78)
+        case Int(PG_LIQ_G_LEMON): return (SIMD3(0.62, 0.90, 0.14), 0.74)
+        case Int(PG_LIQ_G_PUNCH): return (SIMD3(0.06, 0.28, 0.94), 0.76)
+        case Int(PG_LIQ_J_ORANGE): return (SIMD3(0.92, 0.44, 0.05), 0.62)
+        case Int(PG_LIQ_J_APPLE): return (SIMD3(0.88, 0.72, 0.30), 0.55)
+        default: return (SIMD3(0.48, 0.06, 0.76), 0.72)
         }
     }
 
@@ -64,8 +64,8 @@ enum FouleDrinks {
         if kind == Int(PG_DRINK_CUP) {
             let wall = juice ? plastic : SIMD3<Float>(0.98, 0.40, 0.05)
             let wallA: Float = juice ? 0.20 : 0.84
-            put(bottom + 0.040, 0, 0.062, 0.070, 0.062, liq.rgb, liq.alpha, 0.22, true)
-            put(bottom + h * 0.46, 0, 0.074, h * 0.92, 0.074, wall, wallA, juice ? 0.08 : 0.12, true)
+            put(bottom + 0.040, 0, 0.062, 0.070, 0.062, liq.rgb, liq.alpha, 0.04, true)
+            put(bottom + h * 0.46, 0, 0.074, h * 0.92, 0.074, wall, wallA, 0.02, true)
             if full {
                 put(bottom + h - 0.008, 0, 0.080, 0.012, 0.080, SIMD3(0.96, 0.96, 0.94), 0.95, 0.05, false)
                 if !juice {
@@ -77,7 +77,7 @@ enum FouleDrinks {
         }
         if kind == Int(PG_DRINK_CARTON) {
             put(bottom + 0.070, 0, 0.064, 0.128, 0.046, SIMD3(0.97, 0.94, 0.88), 1, 0, false)
-            put(bottom + 0.055, 0.020, 0.040, 0.070, 0.008, liq.rgb, liq.alpha, 0.20, true)
+            put(bottom + 0.055, 0.020, 0.040, 0.070, 0.008, liq.rgb, liq.alpha, 0.04, true)
             put(bottom + h - 0.016, 0, 0.058, 0.028, 0.040, SIMD3(0.96, 0.93, 0.86), 1, 0, false)
             put(bottom + h - 0.004, 0, 0.022, 0.010, 0.022, SIMD3(0.82, 0.84, 0.86), 1, 0.04, false)
             if full {
@@ -87,8 +87,8 @@ enum FouleDrinks {
             return
         }
         /* Bouteille : corps translucide, liquide, goulot, bouchon. */
-        put(bottom + 0.058, 0, 0.046, 0.100, 0.046, liq.rgb, liq.alpha, 0.24, true)
-        put(bottom + 0.072, 0, 0.060, 0.142, 0.060, plastic, juice ? 0.20 : 0.24, 0.10, true)
+        put(bottom + 0.058, 0, 0.046, 0.100, 0.046, liq.rgb, liq.alpha, 0.04, true)
+        put(bottom + 0.072, 0, 0.060, 0.142, 0.060, plastic, juice ? 0.20 : 0.24, 0.02, true)
         if full {
             put(bottom + 0.142 + 0.016, 0, 0.030, 0.032, 0.030, plastic, juice ? 0.22 : 0.26, 0.08, true)
             put(bottom + h - 0.012, 0, 0.034, 0.022, 0.034, SIMD3(0.96, 0.97, 0.95), 1, 0.06, false)

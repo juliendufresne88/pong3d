@@ -252,6 +252,7 @@ struct PgGame {
     char lb_err[48];
     int lb_dirty;
     int lb_pf, lb_pa, lb_sw, lb_sl, lb_sent;
+    int lb_rallies, lb_best_rally;
     double lb_t0;
     int lb_pending;
     PgLbSubmit lb_pend;
@@ -259,6 +260,8 @@ struct PgGame {
     int lb_local_n;
     PgLbSlot lb_remote[PG_LB_CAP];
     int lb_remote_n;
+    PgLbMatch lb_hist[PG_LB_HIST_CAP];
+    int lb_hist_n;
 };
 
 void pg_lb_init(PgGame *g);

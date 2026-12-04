@@ -9,8 +9,10 @@ enum NationFlags {
     nonisolated(unsafe) private static var pipeline: MTLRenderPipelineState?
     nonisolated(unsafe) private static var texture: MTLTexture?
     nonisolated(unsafe) private static var sampler: MTLSamplerState?
-    nonisolated(unsafe) private static var instances: MTLBuffer?
+    nonisolated(unsafe) private static var ring: [MTLBuffer] = []
     nonisolated(unsafe) private static var instanceCap = 0
+    nonisolated(unsafe) private static var lastSlot = -1
+    nonisolated(unsafe) private static var slotUsed = 0
     nonisolated(unsafe) static private(set) var isReady = false
 
     private static let shader = """
@@ -150,25 +152,39 @@ enum NationFlags {
                      _ cube: MTLBuffer, _ cubeCount: Int, _ uniforms: MTLBuffer) {
         guard isReady, !quads.isEmpty, let pipe = pipeline, let tex = texture, let samp = sampler,
               cubeCount > 0 else { return }
-        if instanceCap < quads.count {
-            let cap = max(quads.count, 64)
-            guard let buf = tex.device.makeBuffer(length: cap * MemoryLayout<GPUInstance>.stride,
-                                                  options: .storageModeShared) else { return }
-            buf.label = "drapeaux-instances"
-            instances = buf
-            instanceCap = cap
+        let slot = FrameRing.slot % FrameRing.count
+        if slot != lastSlot {
+            lastSlot = slot
+            slotUsed = 0
         }
-        guard let buf = instances else { return }
+        let need = slotUsed + quads.count
+        if ring.count != FrameRing.count || instanceCap < need {
+            let cap = max(need * 2, 1024)
+            let bytes = cap * MemoryLayout<GPUInstance>.stride
+            var next: [MTLBuffer] = []
+            for i in 0..<FrameRing.count {
+                guard let b = tex.device.makeBuffer(length: bytes, options: .storageModeShared) else { return }
+                b.label = "drapeaux-instances#\(i)"
+                next.append(b)
+            }
+            ring = next
+            instanceCap = cap
+            slotUsed = 0
+        }
+        let buf = ring[slot]
+        let stride = MemoryLayout<GPUInstance>.stride
+        let byteOffset = slotUsed * stride
         quads.withUnsafeBytes { raw in
             if let base = raw.baseAddress {
-                buf.contents().copyMemory(from: base, byteCount: quads.count * MemoryLayout<GPUInstance>.stride)
+                buf.contents().advanced(by: byteOffset).copyMemory(from: base, byteCount: quads.count * stride)
             }
         }
+        slotUsed += quads.count
         enc.setRenderPipelineState(pipe)
         enc.setCullMode(.none)
         enc.setVertexBuffer(cube, offset: 0, index: 0)
         enc.setVertexBuffer(uniforms, offset: 0, index: 1)
-        enc.setVertexBuffer(buf, offset: 0, index: 2)
+        enc.setVertexBuffer(buf, offset: byteOffset, index: 2)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentTexture(tex, index: 0)
         enc.setFragmentSamplerState(samp, index: 0)

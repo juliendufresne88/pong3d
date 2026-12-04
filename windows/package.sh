@@ -20,7 +20,7 @@ out = subprocess.check_output(["x86_64-w64-mingw32-objdump", "-p", str(exe)], te
 system = {
     "kernel32.dll", "user32.dll", "gdi32.dll", "d3d11.dll", "d3dcompiler_47.dll",
     "ole32.dll", "msvcrt.dll", "winmm.dll", "advapi32.dll", "shell32.dll",
-    "dxgi.dll", "oleaut32.dll", "uuid.dll", "ntdll.dll",
+    "dxgi.dll", "oleaut32.dll", "uuid.dll", "ntdll.dll", "ws2_32.dll", "iphlpapi.dll",
 }
 roots = [
     Path("/usr/lib/gcc/x86_64-w64-mingw32/13-win32"),
