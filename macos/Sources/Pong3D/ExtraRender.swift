@@ -197,38 +197,60 @@ extension MetalRenderer {
         /* Salle flottante : mur gauche plein, droite ouverte sur le vide. */
         let L: Float = 32, H: Float = 14, D: Float = 36
         cubes.append(inst(trs(0, -0.4, 0, L, 0.3, D), floor, 1, glow: 0.05, role: 1, env: 0.06))
-        /* Mur gauche + gradins */
-        cubes.append(inst(trs(-L * 0.5, H * 0.4, 0, 0.4, H, D * 0.9), wall, 1, glow: 0.05))
+        var floorX: Float = 0, floorW: Float = 0
+        pg_stand_floor_extra(&floorX, &floorW)
+        if floorW > 0.2 {
+            cubes.append(inst(trs(floorX, -0.4, 0, floorW, 0.3, D), floor, 1, glow: 0.05, role: 1, env: 0.06))
+        }
+        /* Mur du fond des gradins : la baie s'ouvre vers la gauche pour loger
+           18 rangs (giron 0,80 m) qui montent en s'éloignant du terrain. */
+        cubes.append(inst(trs(pg_stand_wall_x(), H * 0.4, 0, PG_STAND_WALL_T, H, D * 0.92), wall, 1, glow: 0.05))
         let builtinCrowd = !sectionsReplace.contains("crowd")
-        for r in 0..<5 {
-            let y = Float(r) * 0.7 + 0.4
-            let x = -L * 0.5 + 1.2 + Float(r) * 0.35
-            cubes.append(inst(trs(x, y, 0, 0.8, 0.2, D * 0.7), wall * 0.8, 1))
-            /* Foule instanciée, LOD simple (moins de détail au fond). */
-            var s: Float = -D * 0.3
-            while builtinCrowd && s < D * 0.3 {
-                let fanatic = ((Int(seed) &+ Int(s * 10) &+ r) % 3) != 0
-                let bob = fanatic ? abs(sin(t * 6 + s)) * 0.25 : sin(t * 0.7 + s) * 0.05
-                let col = fanatic ? acc : wall * 1.2
-                cubes.append(inst(trs(x, y + 0.6 + bob, s, 0.25, 0.6, 0.25), col, 1, glow: fanatic ? 0.2 : 0))
-                if fanatic && r < 3 {
-                    glow.append(inst(trs(x + 0.2, y + 1.1 + bob, s, 0.3, 0.2, 0.05), flagColor(String(cString: pg_arena_flag(Int32(ai)))), 0.8, glow: 0.4))
+        let nBox = Int(pg_stand_box_count())
+        var bi = 0
+        while bi < nBox {
+            var b = PgStandBox()
+            if pg_stand_box(Int32(bi), &b) != 0 {
+                var col = wall * 0.88
+                var g: Float = 0
+                switch Int(b.kind) {
+                case Int(PG_STAND_BOX_AISLE): col = wall * 0.62
+                case Int(PG_STAND_BOX_RISER): col = wall * 0.42
+                case Int(PG_STAND_BOX_NOSING): col = simd_min(wall * 1.22 + SIMD3<Float>(repeating: 0.04), SIMD3<Float>(repeating: 1))
+                case Int(PG_STAND_BOX_SHADOW): col = wall * 0.25
+                case Int(PG_STAND_BOX_LIGHT): col = SIMD3<Float>(1, 0.93, 0.78); g = 0.9
+                case Int(PG_STAND_BOX_RAIL): col = SIMD3<Float>(0.72, 0.76, 0.80)
+                case Int(PG_STAND_BOX_CONCOURSE): col = wall * 0.78
+                case Int(PG_STAND_BOX_PARAPET): col = wall * 0.50
+                case Int(PG_STAND_BOX_BAND):
+                    col = (b.section % 2 == 0) ? acc : accent
+                    g = 0.18
+                default: break
                 }
-                s += (r < 2) ? 0.7 : 1.3
+                cubes.append(inst(trs(b.x, b.y, b.z, b.sx, b.sy, b.sz), col, 1, glow: g))
+            }
+            bi += 1
+        }
+        if builtinCrowd {
+            let ns = Int(pg_stand_seat_count())
+            let stride = max(1, ns / 280)
+            var si = 0
+            while si < ns {
+                var s = PgStandSeat()
+                if pg_stand_seat(Int32(si), &s) != 0 {
+                    let up = max(0, sin(t * 1.3 + s.foot_z)) * 0.02
+                    cubes.append(inst(trs(s.foot_x, s.foot_y + 0.80 + up, s.foot_z, 0.28, 1.60, 0.22), acc, 1, glow: 0.05))
+                }
+                si += stride
             }
         }
-        /* Plafond partiel, uniquement au-dessus des gradins de gauche.
-           L'ancienne dalle (centre x = -6, largeur 18) couvrait x de -15 à 3,
-           donc presque toute la table (|x| < 6, |z| < 10). La vue de dessus
-           place l'œil en y ≈ 31 : ce toit, à y = 14, s'interposait et cachait
-           le terrain. Les vues de côté et trois-quarts passent sous la dalle,
-           d'où l'impression qu'elles seules fonctionnent. Bord droit figé à
-           x = -7,5, même limite que la rampe d'éclairage. */
-        let roofRight: Float = -7.5
-        let roofLeft: Float = -L * 0.5 + 0.8
-        let roofW = roofRight - roofLeft
-        let roofX = (roofLeft + roofRight) * 0.5
-        cubes.append(inst(trs(roofX, H, 0, roofW, 0.2, D * 0.75), wall * 0.7, 1, role: 2, env: 0.20))
+        /* Toit seulement au-dessus des gradins. Le bord côté terrain reste
+           à gauche de la promenade (x ≈ -12,5) : la table (|x| < 6) n'est pas couverte,
+           y compris pour la vue du dessus (œil en y ≈ 31). */
+        var roofX: Float = 0, roofW: Float = 0, roofD: Float = 0
+        pg_stand_roof(&roofX, &roofW, &roofD)
+        cubes.append(inst(trs(roofX, H, 0, roofW, 0.2, roofD), wall * 0.7, 1, role: 2, env: 0.20))
+        cubes.append(inst(trs(pg_stand_front_nosing() + 0.40, H - 0.22, 0, 0.16, 0.46, roofD), wall * 0.55, 1))
         let hx = bv.court_wid * 0.5 + 1.2, hz = bv.court_len * 0.5 + 1.2
         for (x, z) in [(-hx, -hz), (hx, -hz), (-hx, hz), (hx, hz)] as [(Float, Float)] {
             cubes.append(inst(trs(x, 0.5, z, 0.12, 1.0, 0.12), acc, 1, glow: 0.3, role: 2, env: 0.32))

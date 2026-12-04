@@ -842,6 +842,159 @@ void pg_crowd_local_mix(int host, int arena_l, int arena_r, float share_l, float
 void pg_audio_set_crowd_sides(PgGame *g, int host, int arena_l, int arena_r);
 int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
 
+/* ---------- Gradins ----------
+ * Même grille pour Léger, Moyen et Hard as Fuck.
+ * Chaque rang est une marche plane. Les rangs reculent de PG_STAND_ROW_DEPTH
+ * et montent de pg_stand_riser() = profondeur × tan(25°), donc le râteau
+ * de la tribune est 25°. Le rang 0 est le plus près du terrain et le plus bas.
+ * Deux files tiennent sur le giron (retrait du nez et de la contremarche).
+ * La file 1 est décalée d'un demi-pas le long du rang pour regarder entre les têtes.
+ *
+ * Identifiant dense, inchangé :
+ *   index = (rang * PG_STAND_FILES + file) * PG_STAND_SLOTS + slot
+ *   rang 0..23, file 0..1, slot 0..42. 24×2×43 = 2064.
+ * Plafond des visages uniques : 2 064 / salle, 55 728 / 27 salles.
+ */
+#define PG_STAND_ROWS              24
+#define PG_STAND_FILES             2
+#define PG_STAND_SLOTS             43
+#define PG_STAND_ROW_DEPTH         0.800f
+#define PG_STAND_RAKE_DEG          25.0f
+#define PG_STAND_FILE_INSET        0.300f
+#define PG_STAND_FILE_GAP          0.280f
+#define PG_STAND_SEAT_PITCH        0.520f
+#define PG_STAND_STAGGER           0.260f
+#define PG_STAND_AISLE_W           1.200f
+#define PG_STAND_SEC_PAD           0.300f
+#define PG_STAND_SECTIONS          4
+#define PG_STAND_FLOOR_TOP         0.400f
+#define PG_STAND_FRONT             (-38.00f)
+#define PG_STAND_REAR_GAP          0.550f
+#define PG_STAND_WALL_T            0.40f
+#define PG_STAND_HALL_HALF_X       16.0f
+#define PG_STAND_ARENAS            27
+#define PG_STAND_EYE_H             1.60f
+#define PG_STAND_HEAD_H            1.74f
+#define PG_STAND_CLEAR_MIN         0.060f
+/* Alias historiques. */
+#define PG_STAND_FRONT_NOSING      PG_STAND_FRONT
+#define PG_STAND_FLOOR_Y           PG_STAND_FLOOR_TOP
+
+#define PG_STAND_BOX_STEP      0
+#define PG_STAND_BOX_AISLE     1
+#define PG_STAND_BOX_RISER     2
+#define PG_STAND_BOX_NOSING    3
+#define PG_STAND_BOX_SHADOW    4
+#define PG_STAND_BOX_LIGHT     5
+#define PG_STAND_BOX_RAIL      6
+#define PG_STAND_BOX_CONCOURSE 7
+#define PG_STAND_BOX_PARAPET   8
+#define PG_STAND_BOX_BAND      9
+
+typedef struct PgStandRow {
+    int index;
+    int tier;
+    int row;
+    float nosing_x;
+    float back_x;
+    float top_y;
+    float foot_x;
+    float riser;
+    float tread;
+} PgStandRow;
+
+typedef struct PgStandSeat {
+    int index;
+    int tier;
+    int row;
+    int global_row;
+    int section;
+    int slot;
+    float foot_x;
+    float foot_y;
+    float foot_z;
+    int lod;
+} PgStandSeat;
+
+typedef struct PgStandBox {
+    float x, y, z;
+    float sx, sy, sz;
+    int kind;
+    int section;
+} PgStandBox;
+
+int pg_stand_row_count(void);
+int pg_stand_row(int index, PgStandRow *out);
+float pg_stand_riser(void);
+float pg_stand_rake_deg(int tier);
+/* Plus petit dégagement vertical (m) entre la ligne de vue d'un œil
+ * (PG_STAND_EYE_H au-dessus du giron) vers le bord proche du terrain
+ * et la tête du même file, un rang devant. */
+float pg_stand_min_clearance(void);
+int pg_stand_seat_count(void);
+int pg_stand_seat(int index, PgStandSeat *out);
+int pg_stand_foot_on_tread(float x, float y, float z);
+int pg_stand_box_count(void);
+int pg_stand_box(int index, PgStandBox *out);
+float pg_stand_wall_x(void);
+float pg_stand_inner_x(void);
+float pg_stand_front_nosing(void);
+void pg_stand_roof(float *cx, float *sx, float *sz);
+void pg_stand_floor_extra(float *cx, float *sx);
+
+/* ---------- Boissons dans les gradins (Hard as Fuck) ----------
+ * Répartition déterministe par siège. L'identifiant est celui des gradins plats :
+ *   index = (rang * PG_STAND_FILES + file) * PG_STAND_SLOTS + slot
+ * Environ un spectateur sur cinq a un verre (toujours entre 15 % et 25 %).
+ * Parmi eux, Gatorade et jus à parts à peu près égales.
+ * Le client pose le verre avec pg_crowd_drink_rest (plancher ou garde-corps
+ * du bloc) ou, s'il est tenu, sur la main animée. Les rangs lointains
+ * (lod 4) ont visible = 0 : on ne les dessine pas.
+ * PG_SPEC_CHILD et PG_SPEC_SLEEPER sont les mêmes codes que FouleKind :
+ * ces deux-là ne tiennent pas le verre, il descend au plancher. */
+enum {
+    PG_DRINK_NONE = 0,
+    PG_DRINK_BOTTLE = 1,
+    PG_DRINK_CUP = 2,
+    PG_DRINK_CARTON = 3
+};
+enum { PG_DRINK_GATORADE = 0, PG_DRINK_JUICE = 1 };
+enum {
+    PG_LIQ_G_ORANGE = 0,
+    PG_LIQ_G_LEMON = 1,
+    PG_LIQ_G_PUNCH = 2,
+    PG_LIQ_J_ORANGE = 3,
+    PG_LIQ_J_APPLE = 4,
+    PG_LIQ_J_GRAPE = 5,
+    PG_LIQ_COUNT = 6
+};
+enum { PG_DRINK_HELD = 0, PG_DRINK_FLOOR = 1, PG_DRINK_RAIL = 2 };
+#define PG_SPEC_CHILD 4
+#define PG_SPEC_SLEEPER 5
+
+typedef struct PgCrowdDrink {
+    int kind;    /* PG_DRINK_* */
+    int brand;   /* PG_DRINK_GATORADE ou PG_DRINK_JUICE */
+    int liquid;  /* PG_LIQ_* */
+    int place;   /* PG_DRINK_HELD / FLOOR / RAIL */
+    int sip;     /* 1 : ce spectateur porte le verre à la bouche pendant une clameur */
+} PgCrowdDrink;
+
+typedef struct PgDrinkRest {
+    float x, y, z; /* centre du récipient, au repos */
+    float height;  /* hauteur totale : le bas est à y - height/2 */
+    int surface;   /* PG_DRINK_FLOOR ou PG_DRINK_RAIL (HELD : point de repli près du buste) */
+    int visible;   /* 0 si le rang est trop loin pour un accessoire */
+} PgDrinkRest;
+
+int pg_crowd_seat_index(int row, int file, int slot);
+void pg_crowd_drink(unsigned seed, int row, int file, int slot, int spec_kind, PgCrowdDrink *out);
+float pg_crowd_drink_height(int kind);
+int pg_crowd_drink_rest(const PgCrowdDrink *d, int row, int file, int slot, PgDrinkRest *out);
+int pg_crowd_cooler_count(void);
+/* y est le plancher (PG_STAND_FLOOR_TOP). x est côté terrain du garde-corps avant du bloc. */
+int pg_crowd_cooler(int i, float *x, float *y, float *z);
+
 #ifdef __cplusplus
 }
 #endif
