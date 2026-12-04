@@ -15,8 +15,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <time.h>
+
+static int pg_lb_casecmp(const char *a, const char *b) {
+    const unsigned char *pa = (const unsigned char *)(a ? a : "");
+    const unsigned char *pb = (const unsigned char *)(b ? b : "");
+    for (;;) {
+        unsigned char ca = *pa++, cb = *pb++;
+        if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb - 'A' + 'a');
+        if (ca != cb) return (int)ca - (int)cb;
+        if (ca == 0) return 0;
+    }
+}
 
 #define PG_LB_CAP 10
 #define PG_LB_NAME 40
@@ -204,7 +215,7 @@ static int pg_lb_cmp(const PgLbSlot *a, const PgLbSlot *b) {
     int c;
     if (a->score != b->score) return (a->score > b->score) ? -1 : 1;
     if (a->sets != b->sets) return (a->sets > b->sets) ? -1 : 1;
-    c = strcasecmp(a->name, b->name);
+    c = pg_lb_casecmp(a->name, b->name);
     if (c) return c;
     return strcmp(a->country, b->country);
 }
@@ -223,7 +234,7 @@ static void pg_lb_sort(PgLbSlot *s, int n) {
 }
 
 static int pg_lb_same(const char *a, const char *b) {
-    return strcasecmp(a ? a : "", b ? b : "") == 0;
+    return pg_lb_casecmp(a, b) == 0;
 }
 
 int pg_lb_offer(PgGame *g, const char *name, const char *country,

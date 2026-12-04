@@ -29,7 +29,9 @@ set(PG_CORE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/briefing.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/crowd.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/glass.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/replay.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/replay.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/stands.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/board.c)
 
 set(PG_GEN "${CMAKE_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${PG_GEN}")
