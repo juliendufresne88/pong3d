@@ -15,7 +15,6 @@ private let shaderSrc = """
 #include <metal_stdlib>
 using namespace metal;
 
-constexpr sampler cc0Clamp(filter::linear, address::clamp_to_edge);
 constexpr sampler cc0Repeat(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(16));
 /* Latlong : wrap en U (méridien 0/1), clamp en V (pôles). Le clamp des deux axes
    cousait une ligne verticale dans le ciel d'intro et les reflets PBR. */
@@ -35,7 +34,27 @@ struct Uniforms {
     float4 screen;     // largeur, hauteur, rapport, 0
     float4x4 invViewProj;
     float4 cc0;        // x = 1 si un HDRI de reflet est lié
+    float4 ballPos;    // xyz monde, w intensité (0 = éteint, Léger / Moyen)
+    float4 ballRgb;    // rgb HDR, w = 1 seulement en Hard as Fuck
 };
+float3 satLift(float3 c, float k) {
+    float y = dot(c, float3(0.2126, 0.7152, 0.0722));
+    return mix(float3(y), c, k);
+}
+float3 ballPoint(float3 n, float3 world, float3 v, float3 base, float rough, float metal, constant Uniforms &u) {
+    float intens = u.ballPos.w;
+    if (intens <= 0.001) return float3(0.0);
+    float3 toL = u.ballPos.xyz - world;
+    float d2 = max(dot(toL, toL), 0.05);
+    float3 L = toL * rsqrt(d2);
+    float3 H = L + v;
+    float h2 = dot(H, H);
+    H = h2 > 1e-8 ? H * rsqrt(h2) : float3(0.0, 1.0, 0.0);
+    float shin = mix(28.0, 150.0, saturate(1.0 - rough));
+    float sp = pow(saturate(dot(n, H)), shin);
+    float ndl = saturate(dot(n, L));
+    return u.ballRgb.rgb * (intens / (1.0 + d2 * 0.10)) * (ndl * base + sp * mix(0.22, 2.6, metal));
+}
 struct Instance {
     float4x4 model;
     float4 color;
@@ -116,6 +135,10 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
     float d = length(u.camera.xyz - i.world);
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, f * (1.0 - saturate(glow * 0.85)));
+    if (u.ballRgb.w > 0.5) {
+        col = satLift(col, 1.18);
+        col += ballPoint(n, i.world, v, base, rough, 0.08, u);
+    }
     return float4(max(col, float3(0.0)), i.color.a);
 }
 
@@ -247,6 +270,10 @@ fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]])
     float d = length(u.camera.xyz - i.world);
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, f * (1.0 - saturate(glow * 0.85)));
+    if (u.ballRgb.w > 0.5) {
+        col = satLift(col, 1.48);
+        col += ballPoint(n, i.world, v, base, rough, kind > 2.5 ? 0.25 : 0.04, u);
+    }
     return float4(max(col, float3(0.0)), i.color.a);
 }
 
@@ -563,6 +590,12 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * (1.0 - saturate(glow * 0.85)));
+    if (u.ballRgb.w > 0.5) {
+        float varnish = role > 2.5 ? 0.92 : (role > 1.5 ? 0.82 : 0.38);
+        float sharp = role < 1.5 ? min(rough, 0.16) : rough;
+        col = satLift(col, role > 1.5 ? 1.2 : 1.28);
+        col += ballPoint(n, i.world, v, base, sharp, varnish, u);
+    }
     return float4(max(col, float3(0.0)), i.color.a);
 }
 
@@ -679,6 +712,8 @@ struct GPUUniforms {
     var screen: SIMD4<Float>
     var invViewProj: float4x4
     var cc0: SIMD4<Float>
+    var ballPos: SIMD4<Float>
+    var ballRgb: SIMD4<Float>
 }
 
 struct GPUInstance {
@@ -909,6 +944,14 @@ final class MetalRenderer {
     let fireworks = FireworksShow()
     let planet = PlanetTravel()
     let krackhead = KrackheadLogo()
+    /// Nil hors de Hard as Fuck, ou si `PONG3D_SPECTACLE=0`.
+    var hardSpec: HardSpectacle?
+    var presentLit: MTLRenderPipelineState?
+    var presentGlow: MTLRenderPipelineState?
+    var presentUI: MTLRenderPipelineState?
+    var titleHDR: [UIVert] = []
+    var titleClock: Float = 0
+    var hardFrame = false
     private var logoRing = 0
     private var introShotLogged = -1
     /// Ligne de diagnostic des 10 premières secondes. Vide ensuite.
@@ -1077,6 +1120,16 @@ final class MetalRenderer {
             pbrPipeline = try device.makeRenderPipelineState(descriptor: pbrDesc)
             pbrOpaquePipeline = try device.makeRenderPipelineState(descriptor: pbrOpaqueDesc)
             uiPipeline = try device.makeRenderPipelineState(descriptor: uiDesc)
+            if profile.level == Int(PG_GFX_HARD) {
+                func flat(_ d: MTLRenderPipelineDescriptor) -> MTLRenderPipelineState? {
+                    let c = d.copy() as! MTLRenderPipelineDescriptor
+                    c.rasterSampleCount = 1
+                    return try? device.makeRenderPipelineState(descriptor: c)
+                }
+                presentLit = flat(litDesc)
+                presentGlow = flat(glowDesc)
+                presentUI = flat(uiDesc)
+            }
         } catch {
             fputs("Pipeline Metal : \(error)\n", stderr)
             return nil
@@ -1145,6 +1198,10 @@ final class MetalRenderer {
                          CharacterDetail.sliceCount, k.texMs), stderr)
         }
         Bench.shadersMs = max(0, (CACurrentMediaTime() - shaderT0) * 1000 - Bench.procMs)
+        if profile.level == Int(PG_GFX_HARD), presentUI != nil, presentLit != nil, presentGlow != nil {
+            hardSpec = HardSpectacle(device: device)
+            titleHDR.reserveCapacity(4096)
+        }
         fireworks.setup(device: device)
         planet.setup(device: device)
         krackhead.setup(device: device)
@@ -1220,6 +1277,10 @@ final class MetalRenderer {
 
     /// Impact : étincelles, fumée, feu et énergie. En Hard as Fuck, le mélange suit la salle.
     func impact(at p: SIMD3<Float>, color: SIMD3<Float>, power: Float, arena: Int = -1) {
+        if hardSpec != nil {
+            let pw = min(max(power, 0.15), 2.4)
+            hardSpec?.burst(at: p, color: color, count: Int(16 + 24 * pw), speed: 4.2 + 3.8 * pw)
+        }
         guard particlesOn else { return }
         if CharacterDetail.hardAsFuck, castKit != nil, arena >= 0 {
             let b = CharacterDetail.burst(for: CharacterDetail.ballStyle(arena: arena), power: power)
@@ -1493,7 +1554,14 @@ final class MetalRenderer {
     private func appendVisibleBall(_ lit: inout [GPUInstance], _ glow: inout [GPUInstance],
                                    _ shell: inout [GPUInstance],
                                    ball: SIMD3<Float>, rad: Float, flash: Float,
-                                   arena: Int, detailed: Bool, spin: Float) {
+                                   arena: Int, detailed: Bool, spin: Float, hdr: SIMD3<Float>? = nil) {
+        if let hdr {
+            let k: Float = 1 + flash
+            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.62, rad * 0.62, rad * 0.62), hdr * (6.0 * k), 1, glow: 1))
+            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.5, rad * 2.5, rad * 2.5), hdr * (5.2 * k), 0.92))
+            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 6.4, rad * 6.4, rad * 6.4), hdr * (2.5 * k), 0.40))
+            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 12.5, rad * 12.5, rad * 12.5), hdr * (1.3 * k), 0.18))
+        }
         if detailed {
             let st = CharacterDetail.ballStyle(arena: arena)
             shell.append(castInst(trs(ball.x, ball.y, ball.z, rad * 2, rad * 2, rad * 2, ry: spin),
@@ -1534,10 +1602,34 @@ final class MetalRenderer {
         glow.append(inst(trs(0, y, hl, bv.court_wid, t, t), col, hot, glow: 0.35 + ceilFlash))
         glow.append(inst(trs(-hw, y, 0, t, t, bv.court_len), col, hot, glow: 0.35 + ceilFlash))
         glow.append(inst(trs(hw, y, 0, t, t, bv.court_len), col, hot, glow: 0.35 + ceilFlash))
+        if hardFrame { appendHardBeams(&glow, bv: bv, time: bv.time_sec, accent: accent, accent2: SIMD3<Float>(0.95, 0.55, 0.25)) }
         if ceilFlash > 0.02 {
             glow.append(inst(trs(ceilAt.x, y, ceilAt.y, 0.7, 0.1, 0.7),
                              SIMD3<Float>(1, 0.92, 0.7), 0.9 * ceilFlash, glow: 1.4))
         }
+    }
+
+    /// Faisceaux de projecteur et halos colorés. Uniquement Hard as Fuck : quelques rubans additifs.
+    private func appendOneBeam(_ glow: inout [GPUInstance], _ x: Float, _ z: Float, _ yLamp: Float,
+                               _ tint: SIMD3<Float>, _ time: Float, _ i: Float, _ ht: Float) {
+        let pulse = 0.82 + 0.18 * sin(time * 1.7)
+        let wob = sin(time * 0.6 + i) * 0.18
+        let col = tint * (3.4 * pulse)
+        glow.append(inst(trs(x + wob, ht * 0.55 + 1.1, z, 0.42, ht * 0.92, 0.42), col, 0.20))
+        glow.append(inst(trs(x, yLamp, z, 1.7, 1.7, 1.7), col * 1.35, 0.50))
+        glow.append(inst(trs(x, yLamp, z, 0.28, 0.28, 0.28), SIMD3<Float>(repeating: 6.5), 0.95))
+    }
+
+    private func appendHardBeams(_ glow: inout [GPUInstance], bv: PgView, time: Float,
+                                 accent: SIMD3<Float>, accent2: SIMD3<Float>) {
+        let y = bv.court_ht + 3.4
+        let ht = bv.court_ht
+        appendOneBeam(&glow, -bv.court_wid * 0.42, -bv.court_len * 0.35, y, accent, time, 0, ht)
+        appendOneBeam(&glow, bv.court_wid * 0.42, -bv.court_len * 0.35, y, accent2, time, 1, ht)
+        appendOneBeam(&glow, -bv.court_wid * 0.42, bv.court_len * 0.35, y, accent2, time, 2, ht)
+        appendOneBeam(&glow, bv.court_wid * 0.42, bv.court_len * 0.35, y, accent, time, 3, ht)
+        appendOneBeam(&glow, 0, -bv.court_len * 0.15, y, SIMD3<Float>(1, 0.92, 0.72), time, 4, ht)
+        appendOneBeam(&glow, 0, bv.court_len * 0.15, y, SIMD3<Float>(0.72, 0.86, 1), time, 5, ht)
     }
 
     /// `role` : 0 couleur plate, 1 sol sportif, 2 métal brossé, 3 verre. Ignoré si la texture manque.
@@ -1742,6 +1834,128 @@ final class MetalRenderer {
         text(&ui, x, y, size, s, SIMD4<Float>(b * 0.35 + SIMD3<Float>(repeating: 0.65), 1), .title)
     }
 
+    /// Titre Hard as Fuck : dégradé saturé, copie HDR (bloom), balayage spéculaire, reflet au sol.
+    func spectacularTitle(_ ui: inout [UIVert], _ cx: Float, _ y: Float, _ size: Float, _ s: String,
+                          _ accent: SIMD3<Float>, _ accent2: SIMD3<Float>, _ pulse: Float,
+                          gain: Float, reflect: Bool, alpha: Float = 1) {
+        guard hardFrame, !s.isEmpty else {
+            glowTitle(&ui, cx, y, size, s, accent, accent2, pulse)
+            return
+        }
+        let k = size / Float(FontAtlas.px)
+        let w = measure(s, size, .title)
+        var pen = cx - w * 0.5
+        let baseY = y + atlas.ascent[FontKind.title.rawValue] * k
+        let sweep = titleClock * 0.37 - floor(titleClock * 0.37)
+        var index = 0
+        var sum = SIMD3<Float>(repeating: 0)
+        for sc in s.unicodeScalars {
+            defer { index += 1 }
+            guard let g = atlas.glyph(sc.value, FontKind.title.rawValue), g.w > 0 else { pen += (atlas.glyph(sc.value, FontKind.title.rawValue)?.adv ?? 0) * k; continue }
+            let x0 = pen + g.bx * k
+            let y0 = baseY - g.top * k
+            let x1 = x0 + g.w * k
+            let y1 = y0 + g.h * k
+            let h = titleClock * 0.55 + Float(index) * 0.46
+            var col = SIMD3<Float>(0.55 + 0.45 * sin(h), 0.22 + 0.78 * sin(h + 2.094), 0.32 + 0.68 * sin(h + 4.189))
+            col = col * 0.40 + accent * 0.32 + accent2 * 0.28
+            let luma = col.x * 0.2126 + col.y * 0.7152 + col.z * 0.0722
+            col = SIMD3<Float>(repeating: luma) + (col - SIMD3<Float>(repeating: luma)) * 1.65
+            sum += col
+            pushQuad(&ui, hdr: false, x0, y0, x1, y1, SIMD4<Float>(col, alpha), g.u0, g.v0, g.u1, g.v1, false)
+            pushQuad(&ui, hdr: true, x0, y0, x1, y1, SIMD4<Float>(col * gain * max(alpha, 0.2), alpha), g.u0, g.v0, g.u1, g.v1, false)
+            let halo = size * 0.045
+            let haloC = SIMD4<Float>(col * gain * 0.28, 0.55)
+            pushQuad(&ui, hdr: true, x0 - halo, y0, x1 - halo, y1, haloC, g.u0, g.v0, g.u1, g.v1, false)
+            pushQuad(&ui, hdr: true, x0 + halo, y0, x1 + halo, y1, haloC, g.u0, g.v0, g.u1, g.v1, false)
+            pushQuad(&ui, hdr: true, x0, y0 - halo, x1, y1 - halo, haloC, g.u0, g.v0, g.u1, g.v1, false)
+            pushQuad(&ui, hdr: true, x0, y0 + halo, x1, y1 + halo, haloC, g.u0, g.v0, g.u1, g.v1, false)
+            if reflect {
+                /* Bande courte sous les lettres : le nom du studio reste lisible en dessous. */
+                let gap = size * 0.03
+                let rh = min(y1 - y0, size * 0.16)
+                if y1 + gap + rh < y + size * 1.12 {
+                    let fade = SIMD4<Float>(col, 0.20 * alpha)
+                    pushQuad(&ui, hdr: false, x0, y1 + gap, x1, y1 + gap + rh, fade, g.u0, g.v0, g.u1, g.v1, true)
+                    pushQuad(&ui, hdr: true, x0, y1 + gap, x1, y1 + gap + rh, SIMD4<Float>(col * gain * 0.22, 0.22), g.u0, g.v0, g.u1, g.v1, true)
+                }
+            }
+            pen += g.adv * k
+        }
+        let gx = cx - w * 0.5 + sweep * w
+        let gw = max(2, size * 0.16)
+        let gy0 = y
+        let gy1 = y + size
+        let glint = SIMD4<Float>(1, 1, 1, 0.55)
+        ui.append(UIVert(pos: SIMD2(gx, gy0), uv: SIMD2(-1, -1), col: glint))
+        ui.append(UIVert(pos: SIMD2(gx + gw, gy0), uv: SIMD2(-1, -1), col: glint))
+        ui.append(UIVert(pos: SIMD2(gx + gw, gy1), uv: SIMD2(-1, -1), col: glint))
+        ui.append(UIVert(pos: SIMD2(gx, gy0), uv: SIMD2(-1, -1), col: glint))
+        ui.append(UIVert(pos: SIMD2(gx + gw, gy1), uv: SIMD2(-1, -1), col: glint))
+        ui.append(UIVert(pos: SIMD2(gx, gy1), uv: SIMD2(-1, -1), col: glint))
+        if titleHDR.count + 6 <= 4096 {
+            let hg = SIMD4<Float>(repeating: gain * 1.4)
+            let h4 = SIMD4<Float>(hg.x, hg.y, hg.z, 0.85)
+            titleHDR.append(UIVert(pos: SIMD2(gx, gy0), uv: SIMD2(-1, -1), col: h4))
+            titleHDR.append(UIVert(pos: SIMD2(gx + gw, gy0), uv: SIMD2(-1, -1), col: h4))
+            titleHDR.append(UIVert(pos: SIMD2(gx + gw, gy1), uv: SIMD2(-1, -1), col: h4))
+            titleHDR.append(UIVert(pos: SIMD2(gx, gy0), uv: SIMD2(-1, -1), col: h4))
+            titleHDR.append(UIVert(pos: SIMD2(gx + gw, gy1), uv: SIMD2(-1, -1), col: h4))
+            titleHDR.append(UIVert(pos: SIMD2(gx, gy1), uv: SIMD2(-1, -1), col: h4))
+        }
+        let avg = sum / Float(max(index, 1))
+        hardSpec?.setTitle(anchor: SIMD2<Float>(cx, y + size * 0.45), mode: (reflect || gain >= 5) ? 2 : 1, color: avg)
+    }
+
+    /// « PONG 3D » discret en jeu : coin haut gauche, s'il ne mange pas le tableau des scores.
+    func hudWordmark(_ ui: inout [UIVert], W: Float, H: Float, u: Float,
+                     accent: SIMD3<Float>, accent2: SIMD3<Float>, beat: Float) {
+        let label = cstr(pg_ui(Int32(PG_UI_TITLE))).uppercased()
+        let sz: Float = 20 * u
+        let tw = measure(label, sz, .title)
+        let boardLeft = (W - 720 * u) * 0.5
+        guard 28 * u + tw + 16 * u < boardLeft else { return }
+        spectacularTitle(&ui, 28 * u + tw * 0.5, 14 * u, sz, label, accent, accent2, beat, gain: 2.2, reflect: false)
+    }
+
+    private func pushQuad(_ ui: inout [UIVert], hdr: Bool, _ xa: Float, _ ya: Float, _ xb: Float, _ yb: Float,
+                          _ c: SIMD4<Float>, _ u0: Float, _ v0: Float, _ u1: Float, _ v1: Float, _ flipV: Bool) {
+        let p0 = flipV ? SIMD2(u0, v1) : SIMD2(u0, v0)
+        let p1 = flipV ? SIMD2(u1, v1) : SIMD2(u1, v0)
+        let p2 = flipV ? SIMD2(u1, v0) : SIMD2(u1, v1)
+        let p3 = flipV ? SIMD2(u0, v0) : SIMD2(u0, v1)
+        let vA = UIVert(pos: SIMD2(xa, ya), uv: p0, col: c)
+        let vB = UIVert(pos: SIMD2(xb, ya), uv: p1, col: c)
+        let vC = UIVert(pos: SIMD2(xb, yb), uv: p2, col: c)
+        let vD = UIVert(pos: SIMD2(xa, yb), uv: p3, col: c)
+        if hdr {
+            if titleHDR.count + 6 <= 4096 {
+                titleHDR.append(vA); titleHDR.append(vB); titleHDR.append(vC)
+                titleHDR.append(vA); titleHDR.append(vC); titleHDR.append(vD)
+            }
+        } else {
+            ui.append(vA); ui.append(vB); ui.append(vC)
+            ui.append(vA); ui.append(vC); ui.append(vD)
+        }
+    }
+
+    private func drawTitleHDR(_ enc: MTLRenderCommandEncoder, W: Float, H: Float) {
+        guard !titleHDR.isEmpty, let spec = hardSpec else { return }
+        let n = min(titleHDR.count, 4096)
+        titleHDR.withUnsafeBytes { raw in
+            if let base = raw.baseAddress {
+                spec.titleRing.contents().copyMemory(from: base, byteCount: n * MemoryLayout<UIVert>.stride)
+            }
+        }
+        var screen = SIMD2<Float>(W, H)
+        enc.setRenderPipelineState(uiPipeline)
+        enc.setDepthStencilState(depthOff)
+        enc.setVertexBuffer(spec.titleRing.current, offset: 0, index: 0)
+        enc.setVertexBytes(&screen, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+        enc.setFragmentTexture(atlas.texture, index: 0)
+        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: n)
+    }
+
     /// Cartouche de la cinématique (114 s, 20 plans). Rien hors de PG_PHASE_INTRO.
     private func drawIntroOverlay(_ ui: inout [UIVert], game: UnsafeMutablePointer<PgGame>, bv: PgView,
                                   W: Float, H: Float, u: Float, accent: SIMD3<Float>, accent2: SIMD3<Float>) {
@@ -1783,14 +1997,19 @@ final class MetalRenderer {
             let w = measure(it, size, .title)
             let x = W * 0.5 - w * 0.5
             let y = H * (shot == 0 ? 0.62 : 0.16)
-            let halo = SIMD4<Float>(accent, 0.30 * a)
-            let spread = max(1.5, size * 0.035)
-            let offs: [(Float, Float)] = [(-spread, 0), (spread, 0), (0, -spread), (0, spread)]
-            for (dx, dy) in offs {
-                text(&ui, x + dx, y + dy, size, it, halo, .title, shadow: false)
+            let titleCard = hardFrame && it.range(of: "PONG 3D", options: .caseInsensitive) != nil
+            if titleCard {
+                spectacularTitle(&ui, W * 0.5, y, size, it, accent, accent2, 0.6, gain: 5.6, reflect: false, alpha: a)
+            } else {
+                let halo = SIMD4<Float>(accent, 0.30 * a)
+                let spread = max(1.5, size * 0.035)
+                let offs: [(Float, Float)] = [(-spread, 0), (spread, 0), (0, -spread), (0, spread)]
+                for (dx, dy) in offs {
+                    text(&ui, x + dx, y + dy, size, it, halo, .title, shadow: false)
+                }
+                let ink = accent2 * 0.18 + SIMD3<Float>(0.90, 0.91, 0.94)
+                text(&ui, x, y, size, it, SIMD4<Float>(ink, a), .title, shadow: false)
             }
-            let ink = accent2 * 0.18 + SIMD3<Float>(0.90, 0.91, 0.94)
-            text(&ui, x, y, size, it, SIMD4<Float>(ink, a), .title, shadow: false)
             let sub = cstr(pg_intro_subtitle(game))
             if !sub.isEmpty {
                 textC(&ui, W * 0.5, y + size * 1.15, 24 * u, sub, SIMD4<Float>(0.82, 0.86, 0.92, a))
@@ -1887,6 +2106,8 @@ final class MetalRenderer {
               let rpd = view.currentRenderPassDescriptor,
               let cmd = queue.makeCommandBuffer() else { return }
         FrameRing.begin(cmd)
+        hardFrame = false
+        titleHDR.removeAll(keepingCapacity: true)
         var logoCover = krackhead.presenting
         if logoCover {
             var probe = PgView()
@@ -1903,7 +2124,14 @@ final class MetalRenderer {
             drawKrackheadOpening(view: view, rpd: rpd, cmd: cmd, drawable: drawable, fx: fx)
             return
         }
-        guard let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
+        let sceneW = rpd.colorAttachments[0].texture?.width ?? Int(view.drawableSize.width)
+        let sceneH = rpd.colorAttachments[0].texture?.height ?? Int(view.drawableSize.height)
+        if let spec = hardSpec, spec.arm(width: sceneW, height: sceneH),
+           presentUI != nil, presentLit != nil, presentGlow != nil {
+            hardFrame = spec.redirect(rpd)
+        }
+        guard var enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
+        var post = false
 
         var bv = PgView()
         pg_view(game, &bv)
@@ -2051,7 +2279,9 @@ final class MetalRenderer {
             accent2: SIMD4<Float>(gradeOn ? gAcc2 : accent2, 1),
             screen: SIMD4<Float>(W, H, aspect, sectionsReplace.contains("stars") ? 1 : 0),
             invViewProj: vpMat.inverse,
-            cc0: SIMD4<Float>(envTex == nil ? 0 : 1, introOn ? 1 : 0, 0, 0)
+            cc0: SIMD4<Float>(envTex == nil ? 0 : 1, introOn ? 1 : 0, 0, 0),
+            ballPos: .zero,
+            ballRgb: .zero
         )
         uniforms.contents().copyMemory(from: &uni, byteCount: MemoryLayout<GPUUniforms>.stride)
 
@@ -2159,6 +2389,12 @@ final class MetalRenderer {
         let haloK: Float = useRackets ? 0.30 : 1.0
         priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
         priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * fx.padR) * haloK))
+        if hardFrame && fx.padL > 0.04 {
+            priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 2.3, ps.y * 2.6, 1.5), v3(pal.paddle_l) * (4.2 * fx.padL), 0.62))
+        }
+        if hardFrame && fx.padR > 0.04 {
+            priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 2.3, ps.y * 2.6, 1.5), v3(pal.paddle_r) * (4.2 * fx.padR), 0.62))
+        }
 
         /* Balle : coque texturée par salle, ou cuir mat si le tableau n'est pas là.
            Pendant l'échange, Ozzy et le dernier rebond, une balle scénarisée remplace la balle au repos. */
@@ -2174,8 +2410,21 @@ final class MetalRenderer {
         let rad = bv.ball_radius * (1 + 0.35 * fx.ball)
         let ballArena = introOn ? shownArena : arenaNow
         let shellSpin = replaying ? bv.ball_roll : (drawBall.x * 1.8 + drawBall.z * 1.2)
+        let look = hardFrame ? HardSpectacle.ballLook(vel: SIMD3<Float>(bv.ball_vel.0, bv.ball_vel.1, bv.ball_vel.2),
+                                                      spinX: bv.ball_spin.0, spinY: bv.ball_spin.1) : nil
+        let ballSpeed01 = look?.speed ?? 0
+        let introK: Float = introOn ? 0.55 : 1
+        if let look {
+            var bp = SIMD4<Float>(drawBall.x, drawBall.y, drawBall.z, (7.5 + 14 * look.speed + 6 * fx.ball) * introK)
+            var bc = SIMD4<Float>(look.color * (2.5 + 2.0 * look.speed) * introK, 1)
+            let raw = uniforms.contents()
+            let oPos = MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballPos)!
+            let oRgb = MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballRgb)!
+            withUnsafeBytes(of: bp) { raw.advanced(by: oPos).copyMemory(from: $0.baseAddress!, byteCount: 16) }
+            withUnsafeBytes(of: bc) { raw.advanced(by: oRgb).copyMemory(from: $0.baseAddress!, byteCount: 16) }
+        }
         appendVisibleBall(&prioritySpheres, &priorityGlow, &ballShell, ball: drawBall, rad: rad, flash: fx.ball,
-                          arena: ballArena, detailed: detailedCast, spin: shellSpin)
+                          arena: ballArena, detailed: detailedCast, spin: shellSpin, hdr: look.map { $0.color * introK })
         let shadowK = max(0.15, 1 - drawBall.y / 6)
         /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
         if playing {
@@ -2196,7 +2445,8 @@ final class MetalRenderer {
                     pg_intro_trail_rgb(Int32(k), &rgb)
                     let col = SIMD3<Float>(rgb[0], rgb[1], rgb[2])
                     let f = 1 - Float(k) / n
-                    appendStreak(&glow, introTrail[k], introTrail[k - 1], rad * (0.55 + 1.4 * f), col, 0.72 * f)
+                    let mul: Float = hardFrame ? 1.8 : 1
+                    appendStreak(&glow, introTrail[k], introTrail[k - 1], rad * (0.55 + 1.4 * f), col * mul, 0.72 * f)
                 }
             }
             if pg_intro_sparks(Int32(introLine)) != 0 {
@@ -2215,9 +2465,13 @@ final class MetalRenderer {
         if !scriptedBall && trail.count > 2 {
             if detailedCast {
                 let st = CharacterDetail.ballStyle(arena: arenaNow)
+                let mul: Float = hardFrame ? (2.6 + 4.2 * ballSpeed01) : 1
                 for k in 1..<trail.count {
                     for s in CharacterDetail.trailStamps(style: st, index: k, count: trail.count, radius: rad) where !s.gap {
-                        appendStreak(&glow, trail[k], trail[k - 1], s.thick, s.color, s.alpha)
+                        appendStreak(&glow, trail[k], trail[k - 1], s.thick, s.color * mul, s.alpha)
+                        if hardFrame {
+                            appendStreak(&glow, trail[k], trail[k - 1], s.thick * 2.4, s.color * mul * 0.42, s.alpha * 0.55)
+                        }
                     }
                 }
             } else {
@@ -2227,8 +2481,9 @@ final class MetalRenderer {
                     let f = 1 - Float(k) / n
                     let c = accent * (1 - f) + ballCol * f
                     let thick = rad * (0.32 + 1.25 * f)
-                    appendStreak(&glow, trail[k], trail[k - 1], thick * 2.2, accent2, 0.14 * f)
-                    appendStreak(&glow, trail[k], trail[k - 1], thick, c, 0.58 * f)
+                    let mul: Float = hardFrame ? (2.6 + 4.2 * ballSpeed01) : 1
+                    appendStreak(&glow, trail[k], trail[k - 1], thick * 2.2, accent2 * mul, 0.14 * f)
+                    appendStreak(&glow, trail[k], trail[k - 1], thick, c * mul, 0.58 * f)
                 }
             }
         }
@@ -2505,7 +2760,7 @@ final class MetalRenderer {
         }
         func drawGlow(_ r: (Int, Int)) {
             guard r.1 > 0 else { return }
-            enc.setRenderPipelineState(glowPipeline)
+            enc.setRenderPipelineState(post ? (presentGlow ?? glowPipeline) : glowPipeline)
             enc.setVertexBuffer(uniforms, offset: 0, index: 1)
             enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
@@ -2576,6 +2831,8 @@ final class MetalRenderer {
         planet.draw(enc, W: W, H: H, beat: beat)
 
         // MARK: interface
+        titleClock = bv.time_sec
+        if hardFrame { hardSpec?.beginFrame() }
         var ui: [UIVert] = []
         let u = H / 900
         appendIntroDebug(&ui, W: W, H: H)
@@ -2716,6 +2973,7 @@ final class MetalRenderer {
         if planet.active {
             /* Pendant le voyage : pas de menus, seulement le cartouche du globe. */
             ui.removeAll(keepingCapacity: true)
+            titleHDR.removeAll(keepingCapacity: true)
             if let (l1, l2) = planet.label() {
                 let a = min(1, (planet.planetAlpha - 0.6) / 0.3)
                 frame(&ui, W * 0.5 - 300 * u, H - 150 * u, 600 * u, 96 * u, SIMD4<Float>(0.02, 0.04, 0.10, 0.78 * a), SIMD4<Float>(accent, a), 2.5 * u)
@@ -2723,9 +2981,42 @@ final class MetalRenderer {
                 textC(&ui, W * 0.5, H - 88 * u, 22 * u, l2, SIMD4<Float>(0.75, 0.85, 1, a))
             }
         }
+        if hardFrame && !planet.active && bv.phase != PG_PHASE_TITLE && bv.phase != PG_PHASE_INTRO {
+            hudWordmark(&ui, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
+        }
         var uiTop: [UIVert] = []
         drawQuitConfirm(&ui, &uiTop, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
 
+        if hardFrame, let spec = hardSpec {
+            spec.placeLamps(wid: bv.court_wid, len: bv.court_len, ht: bv.court_ht)
+            spec.step(dt: fx.dt)
+            if spec.reveal > 0.02 && titleHDR.count + 6 <= 4096 {
+                let a = spec.reveal * spec.reveal
+                let c = SIMD4<Float>(7.5 * a, 7.0 * a, 6.2 * a, 0.42)
+                let uv = SIMD2<Float>(-1, -1)
+                titleHDR.append(UIVert(pos: SIMD2(0, 0), uv: uv, col: c))
+                titleHDR.append(UIVert(pos: SIMD2(W, 0), uv: uv, col: c))
+                titleHDR.append(UIVert(pos: SIMD2(W, H), uv: uv, col: c))
+                titleHDR.append(UIVert(pos: SIMD2(0, 0), uv: uv, col: c))
+                titleHDR.append(UIVert(pos: SIMD2(W, H), uv: uv, col: c))
+                titleHDR.append(UIVert(pos: SIMD2(0, H), uv: uv, col: c))
+            }
+            drawTitleHDR(enc, W: W, H: H)
+            spec.encodeSparks(enc, uniforms: uniforms, depthRead: depthRead, screen: SIMD2<Float>(W, H))
+            enc.endEncoding()
+            if let next = spec.beginPresent(cmd, target: drawable.texture) {
+                enc = next
+                post = true
+            } else {
+                cmd.addCompletedHandler { _ in gate.release() }
+                cmd.present(drawable)
+                cmd.commit()
+                submitted = true
+                return
+            }
+        }
+
+        let uiPipe = post ? (presentUI ?? uiPipeline) : uiPipeline
         if !ui.isEmpty {
             let n = min(ui.count, uiCap)
             ui.withUnsafeBytes { raw in
@@ -2734,7 +3025,7 @@ final class MetalRenderer {
                 }
             }
             var screen = SIMD2<Float>(W, H)
-            enc.setRenderPipelineState(uiPipeline)
+            enc.setRenderPipelineState(uiPipe)
             enc.setDepthStencilState(depthOff)
             enc.setVertexBuffer(uiVerts, offset: 0, index: 0)
             enc.setVertexBytes(&screen, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
@@ -2744,13 +3035,13 @@ final class MetalRenderer {
         if quit.open {
             /* Pongiste 3D au-dessus du voile (profondeur effacée pour lui : il est devant tout). */
             enc.setCullMode(.none)
-            if let dr = depthResetPipeline, let aw = depthAlwaysWrite {
+            if !post, let dr = depthResetPipeline, let aw = depthAlwaysWrite {
                 enc.setRenderPipelineState(dr)
                 enc.setDepthStencilState(aw)
                 enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             }
-            enc.setRenderPipelineState(litPipeline)
+            enc.setRenderPipelineState(post ? (presentLit ?? litPipeline) : litPipeline)
             enc.setDepthStencilState(depth)
             drawRange(rQCubes, cube, cubeCount)
             drawRange(rQSph, sphere, sphereCount)
@@ -2764,7 +3055,7 @@ final class MetalRenderer {
                     }
                 }
                 var screen = SIMD2<Float>(W, H)
-                enc.setRenderPipelineState(uiPipeline)
+                enc.setRenderPipelineState(uiPipe)
                 enc.setDepthStencilState(depthOff)
                 enc.setVertexBuffer(uiVerts, offset: off * MemoryLayout<UIVert>.stride, index: 0)
                 enc.setVertexBytes(&screen, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
@@ -2805,7 +3096,7 @@ final class MetalRenderer {
         let A4 = SIMD4<Float>(accent, 1), B4 = SIMD4<Float>(accent2, 1)
         let soft = SIMD4<Float>(0.88, 0.90, 0.96, 1)
         let dimText = SIMD4<Float>(0.66, 0.70, 0.80, 1)
-        glowTitle(&ui, W * 0.5, 46 * u, 118 * u, cstr(pg_ui(Int32(PG_UI_TITLE))).uppercased(), accent, accent2, beat)
+        spectacularTitle(&ui, W * 0.5, 46 * u, 118 * u, cstr(pg_ui(Int32(PG_UI_TITLE))).uppercased(), accent, accent2, beat, gain: 6.2, reflect: true)
         textC(&ui, W * 0.5, 186 * u, 26 * u, cstr(pg_ui(Int32(PG_UI_COMPANY))), B4)
         navHeaderEnd = ui.count   /* l'en-tête reste fixe entre deux pages du menu */
 

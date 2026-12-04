@@ -33,6 +33,8 @@ struct RinkUniforms {
     float4 screen;
     float4x4 invViewProj;
     float4 cc0;
+    float4 ballPos;
+    float4 ballRgb;
 };
 struct RinkIn {
     float3 pos [[attribute(0)]];
@@ -108,6 +110,16 @@ fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
         alpha = max(alpha, 0.58);
     }
     alpha = min(alpha, 0.84);
+    if (u.ballRgb.w > 0.5) {
+        float3 toL = u.ballPos.xyz - i.world;
+        float d2 = max(dot(toL, toL), 0.05);
+        float3 L = toL * rsqrt(d2);
+        float3 H = L + v;
+        float h2 = dot(H, H);
+        H = h2 > 1e-8 ? H * rsqrt(h2) : v;
+        float sp = pow(saturate(dot(n, H)), 110.0);
+        col += u.ballRgb.rgb * sp * u.ballPos.w / (1.0 + d2 * 0.07) * 1.8;
+    }
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * 0.35);
