@@ -449,9 +449,10 @@ extension SectionFoule {
         var i = 0
         while i < n && used < budget {
             let h = fouleHash(c.seed, UInt32(i) &+ 0x5A17)
-            let z = (fouleU(h) - 0.5) * 24
-            let x = pg_stand_front_nosing() - Float(i % 8) * PG_STAND_ROW_DEPTH - 0.4
-            let y = PG_STAND_FLOOR_TOP + 1.7 + fouleU(h &+ 4) * 0.6
+            let z = (fouleU(h) - 0.5) * 22
+            let row = Float(i % 8)
+            let x = pg_stand_front_nosing() - row * PG_STAND_ROW_DEPTH - 0.45
+            let y = PG_STAND_FLOOR_TOP + row * pg_stand_riser() + 1.7 + fouleU(h &+ 4) * 0.4
             let col = (i % 2 == 0) ? c.accent : (cheerSide == 0 ? c.accent : c.accent2)
             let s: Float = 0.08 + 0.06 * fouleU(h &+ 8)
             used += 1

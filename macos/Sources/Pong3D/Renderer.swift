@@ -1956,14 +1956,14 @@ final class MetalRenderer {
         planet.applyRoomCamera(eye: &eye, tgt: &tgt, fov: &fov)
         if pg_replay_active(game) != 0 {
             let ang = pg_replay_orbit(game)
-            let radius: Float = 15
+            let radius: Float = 20
             eye[0] = sin(ang) * radius
-            eye[1] = 6.4
+            eye[1] = 12
             eye[2] = cos(ang) * radius
-            tgt[0] = 0
-            tgt[1] = 1.3
+            tgt[0] = -6
+            tgt[1] = 2.2
             tgt[2] = 0
-            fov = 48
+            fov = 52
         }
         ldir.withUnsafeMutableBufferPointer { d in
             lcol.withUnsafeMutableBufferPointer { c in

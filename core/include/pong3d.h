@@ -830,35 +830,40 @@ void pg_audio_set_crowd_sides(PgGame *g, int host, int arena_l, int arena_r);
 int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
 
 /* ---------- Gradins ----------
- * Sol plat, partagé par Léger, Moyen et Hard as Fuck. Aucune pente :
- * tous les rangs ont le même plancher (râteau 0). Le rang 0 est le plus
- * près du terrain ; les suivants reculent de PG_STAND_ROW_DEPTH sans monter.
- * Deux files par rang, même hauteur, écart PG_STAND_FILE_GAP.
+ * Même grille pour Léger, Moyen et Hard as Fuck.
+ * Chaque rang est une marche plane. Les rangs reculent de PG_STAND_ROW_DEPTH
+ * et montent de pg_stand_riser() = profondeur × tan(25°), donc le râteau
+ * de la tribune est 25°. Le rang 0 est le plus près du terrain et le plus bas.
+ * Deux files tiennent sur le giron (retrait du nez et de la contremarche).
+ * La file 1 est décalée d'un demi-pas le long du rang pour regarder entre les têtes.
  *
- * Identifiant de siège, dense :
+ * Identifiant dense, inchangé :
  *   index = (rang * PG_STAND_FILES + file) * PG_STAND_SLOTS + slot
  *   rang 0..23, file 0..1, slot 0..42. 24×2×43 = 2064.
- * Même plafond que les visages uniques (2 064 / salle, 55 728 / 27 salles).
- * L'ancienne grille 12 × 2 × 86 n'est plus la géométrie : un décodeur qui
- * fige ces trois entiers doit lire PG_STAND_ROWS, PG_STAND_FILES, PG_STAND_SLOTS.
+ * Plafond des visages uniques : 2 064 / salle, 55 728 / 27 salles.
  */
 #define PG_STAND_ROWS              24
 #define PG_STAND_FILES             2
 #define PG_STAND_SLOTS             43
 #define PG_STAND_ROW_DEPTH         0.800f
-#define PG_STAND_FILE_INSET        0.200f
-#define PG_STAND_FILE_GAP          0.400f
+#define PG_STAND_RAKE_DEG          25.0f
+#define PG_STAND_FILE_INSET        0.300f
+#define PG_STAND_FILE_GAP          0.280f
 #define PG_STAND_SEAT_PITCH        0.520f
+#define PG_STAND_STAGGER           0.260f
 #define PG_STAND_AISLE_W           1.200f
+#define PG_STAND_SEC_PAD           0.300f
 #define PG_STAND_SECTIONS          4
-#define PG_STAND_FLOOR_TOP         0.000f
-#define PG_STAND_FRONT             (-13.05f)
-#define PG_STAND_SLAB_T            0.220f
+#define PG_STAND_FLOOR_TOP         0.400f
+#define PG_STAND_FRONT             (-38.00f)
 #define PG_STAND_REAR_GAP          0.550f
 #define PG_STAND_WALL_T            0.40f
 #define PG_STAND_HALL_HALF_X       16.0f
 #define PG_STAND_ARENAS            27
-/* Alias conservés pour les appelants qui lisaient l'ancien nez. */
+#define PG_STAND_EYE_H             1.60f
+#define PG_STAND_HEAD_H            1.74f
+#define PG_STAND_CLEAR_MIN         0.060f
+/* Alias historiques. */
 #define PG_STAND_FRONT_NOSING      PG_STAND_FRONT
 #define PG_STAND_FLOOR_Y           PG_STAND_FLOOR_TOP
 
@@ -907,7 +912,12 @@ typedef struct PgStandBox {
 
 int pg_stand_row_count(void);
 int pg_stand_row(int index, PgStandRow *out);
+float pg_stand_riser(void);
 float pg_stand_rake_deg(int tier);
+/* Plus petit dégagement vertical (m) entre la ligne de vue d'un œil
+ * (PG_STAND_EYE_H au-dessus du giron) vers le bord proche du terrain
+ * et la tête du même file, un rang devant. */
+float pg_stand_min_clearance(void);
 int pg_stand_seat_count(void);
 int pg_stand_seat(int index, PgStandSeat *out);
 int pg_stand_foot_on_tread(float x, float y, float z);

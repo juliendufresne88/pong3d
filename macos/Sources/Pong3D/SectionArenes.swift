@@ -15,7 +15,7 @@ import simd
 /// Face intérieure du mur des gradins. Même formule que `pg_stand_inner_x` :
 /// bord avant − 24 rangs de 0,80 m − dégagement de 0,55 m.
 fileprivate enum StandBay {
-    static let inner: Float = -13.05 - 24 * 0.80 - 0.55
+    static let inner: Float = -38.00 - 24 * 0.80 - 0.55
 }
 
 
