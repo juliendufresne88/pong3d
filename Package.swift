@@ -16,6 +16,9 @@ let package = Package(
             publicHeadersPath: "include",
             cSettings: [
                 .headerSearchPath("include")
+            ],
+            linkerSettings: [
+                .linkedLibrary("z")
             ]
         ),
         .target(
