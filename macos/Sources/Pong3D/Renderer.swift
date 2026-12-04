@@ -119,8 +119,8 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
     return float4(max(col, float3(0.0)), i.color.a);
 }
 
-/* Foule : matière, motif, peau et cheveux dans le nuanceur (extra.z / extra.w).
-   Un seul dessin instancié, sans texture par spectateur : les 40 cœurs restent en ALU. */
+/* Foule : matière, motif, peau et cheveux (extra.z / extra.w).
+   Tête : extra.w = indice de visage + 1, paramètres dans FouleFaces (tampon une fois). */
 float crowdHash(float3 p) {
     p = fract(p * 0.1031);
     p += dot(p, p.yzx + 33.33);
@@ -172,9 +172,15 @@ float crowdRough(float kind, float mat) {
     return 0.38;
 }
 
-fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
+\(FouleFaceShader.metal)
+fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                        const device FouleFaceGPU *faces [[buffer(3)]],
+                        constant float4 *faceFrame [[buffer(4)]]) {
     float z = max(i.extra.z, 0.0);
     float kind = floor(z * (1.0 / 32.0));
+    if (kind > 1.5 && kind < 2.5 && i.extra.w >= 1.0) {
+        return fouleFaceShade(i, u, faces, faceFrame);
+    }
     float pat = z - kind * 32.0;
     float mat = i.extra.w;
     float3 n = safeN(i.nrm);
@@ -1159,6 +1165,7 @@ final class MetalRenderer {
                 fputs("Section \(sec.id) ignorée (setup a échoué)\n", stderr)
             }
         }
+        FouleFaceBank.prepare(device)
     }
 
     var fontNames: [String] { atlas.loadedNames }
@@ -2514,6 +2521,7 @@ final class MetalRenderer {
         enc.setCullMode(.none)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
+        FouleFaceBank.bind(enc, ball: ball)
         drawRange(rPlayOpaque, cube, cubeCount)
         drawTexturedRackets(enc, game: game, bv: bv, ps: ps, padL: padL, padR: padR,
                             colL: colL, colR: colR, fx: fx)

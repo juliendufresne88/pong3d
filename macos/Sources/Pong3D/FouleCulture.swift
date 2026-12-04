@@ -279,6 +279,7 @@ enum FouleCulture {
     ]
 
     /// Huit poids (clair → profond) sommant à 100, une ligne par salle.
+    /// Le visage rendu (`pg_face_make`) reprend la même table dans le cœur C.
     private static let skinWeights: [[UInt8]] = [
         [10, 14, 16, 16, 14, 12, 10, 8],  // New York
         [6, 12, 16, 16, 16, 14, 12, 8],   // Arizona

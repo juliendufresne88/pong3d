@@ -36,7 +36,7 @@ final class SectionFoule: PongSection {
     private var agSide: [Float] = [1, 1]
 
     func setup(_ k: SectionKit) -> Bool {
-        _ = k
+        FouleFaceBank.prepare(k.device)
         return true
     }
 
@@ -80,6 +80,7 @@ private struct FoulePerson {
     var hasOuter, hasFlag, hasSign, hasScarf: Bool
     var lod: Int
     var fan: Int = 0
+    var faceIndex: Int = 0
 }
 
 private enum FouleKind {
@@ -132,6 +133,7 @@ extension SectionFoule {
         let decay: Float = (c.dt > 0 && c.dt < 0.1) ? c.dt : 1.0 / 60.0
         cheer = max(0, cheer - decay * 0.7)
         fouleUpdateSupport(c)
+        FouleFaceBank.drive = max(cheer, ambient * 0.85)
     }
 
     fileprivate func fouleUpdateSupport(_ c: SectionContext) {
@@ -174,6 +176,7 @@ extension SectionFoule {
         builtSeed = c.seed
         fansFor = -2
         people.removeAll(keepingCapacity: true)
+        FouleFaceBank.resetCount()
         let seats = FouleStand.seats()
         people.reserveCapacity(seats.count)
         for seat in seats {
@@ -198,6 +201,13 @@ extension SectionFoule {
             else if kind == FouleKind.stocky { scale = 1.0 }
             let look = FouleCulture.look(arena: c.arena, uSkin: fouleU(h1 &+ 21), uHair: fouleU(h1 &+ 33),
                                          uHairTex: fouleU(h2 &+ 11), uOutfit: u1)
+            var face = PgFace()
+            let faceIndex = people.count
+            pg_face_make(Int32(c.arena), Int32(faceIndex), &face)
+            FouleFaceBank.store(seat: faceIndex, face.gpu)
+            let faceSkin = SIMD3<Float>(face.gpu.skin_r, face.gpu.skin_g, face.gpu.skin_b)
+            let faceHair = SIMD3<Float>(face.gpu.hair_r, face.gpu.hair_g, face.gpu.hair_b)
+            let faceHairTex = min(5, max(1, Int(face.gpu.hair_style) + 1))
             let wearHat = look.hat != 0 && fouleU(h0 &+ 6) < 0.7 && kind != FouleKind.sleeper
             let person = FoulePerson(
                 x: seat.x + (u2 - 0.5) * 0.05,
@@ -206,12 +216,12 @@ extension SectionFoule {
                 row: seat.row,
                 kind: kind,
                 scale: scale,
-                skin: look.skin,
-                hair: look.hair,
+                skin: faceSkin,
+                hair: faceHair,
                 shirt: look.shirt,
                 pants: look.pants,
                 outer: look.outer,
-                hairTex: look.hairTex,
+                hairTex: faceHairTex,
                 material: look.material,
                 pattern: look.pattern,
                 pantsMaterial: look.pantsMaterial,
@@ -221,10 +231,12 @@ extension SectionFoule {
                 hasFlag: u2 > 0.78 && seat.lod <= 2 && kind != FouleKind.sleeper && kind != FouleKind.child,
                 hasSign: u2 > 0.94 && seat.lod == 0,
                 hasScarf: fouleU(h0 &+ 4) < look.scarfChance && kind != FouleKind.sleeper && kind != FouleKind.child,
-                lod: seat.lod
+                lod: seat.lod,
+                faceIndex: faceIndex
             )
             people.append(person)
         }
+        FouleFaceBank.commit()
     }
 
     fileprivate func fouleEmit(_ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext) {
@@ -332,8 +344,15 @@ extension SectionFoule {
             arm(1, raise: max(armsUp, oneArm))
         }
 
+        let headBefore = b.litSpheres.count
         addCrowd(&b, c, p.x, headY, p.z, headR * 2, headR * 2, headR * 2, p.skin, glow: 0.02,
                  kind: FouleShadeKind.skin.rawValue, sphere: true)
+        if b.litSpheres.count > headBefore {
+            var lodCode = Float(p.lod)
+            if p.kind == FouleKind.child { lodCode += 20 }
+            b.litSpheres[b.litSpheres.count - 1].extra.y = lodCode
+            b.litSpheres[b.litSpheres.count - 1].extra.w = Float(p.faceIndex + 1)
+        }
         emitHair(p, &b, c, headY: headY, headR: headR, s: s)
 
         if p.hat != 0 && p.lod <= 2 {
