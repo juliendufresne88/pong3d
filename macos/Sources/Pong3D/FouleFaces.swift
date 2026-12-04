@@ -258,8 +258,8 @@ static float4 fouleFaceShade(VOut i, constant Uniforms &u, const device FouleFac
         float2 catchC = float2(-0.32, 0.38) * eyeR;
         float cL = exp(-dot(el - catchC, el - catchC) / max(eyeR * eyeR * 0.045, 1e-5));
         float cR = exp(-dot(er - catchC, er - catchC) / max(eyeR * eyeR * 0.045, 1e-5));
-        float catch = saturate(cL + cR) * (0.55 + 0.45 * saturate(dot(fouleN(u.light.xyz), nFace)));
-        col.rgb += float3(1.42, 1.38, 1.32) * catch;
+        float catchLight = saturate(cL + cR) * (0.55 + 0.45 * saturate(dot(fouleN(u.light.xyz), nFace)));
+        col.rgb += float3(1.42, 1.38, 1.32) * catchLight;
         col.rgb += lip * lipM * f.lip_gloss * float3(0.22, 0.08, 0.06);
         if (glasses > 0.5) col.rgb += float3(0.55, 0.62, 0.7) * gmask * 0.18 * u.lightColor.rgb;
     }
