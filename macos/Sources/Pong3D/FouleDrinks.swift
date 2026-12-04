@@ -9,7 +9,7 @@ import simd
 /// `useBrandMark = 0` charge l'étiquette générique « boisson sportive ».
 /// Avant une build Steam, passer à 0 : le nom de marque est déposé.
 enum FouleDrinkLabel {
-    static let useBrandMark = 1
+    static let useBrandMark = 0
     static var fileName: String { useBrandMark != 0 ? "label-gatorade.png" : "label-sport.png" }
     static var band: SIMD3<Float> {
         useBrandMark != 0 ? SIMD3(0.93, 0.36, 0.05) : SIMD3(0.07, 0.18, 0.34)

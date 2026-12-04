@@ -58,6 +58,10 @@ package_resources() {
     copy_tree "$ROOT/assets/hdri-cc0" "$res/hdri-cc0"
     copy_tree "$ROOT/assets/planete" "$res/planete"
     copy_tree "$ROOT/assets/text" "$res/text"
+    if [ -f "$ROOT/assets/drinks/label-sport.png" ]; then
+        mkdir -p "$res/drinks"
+        cp "$ROOT/assets/drinks/label-sport.png" "$res/drinks/label-sport.png"
+    fi
     if [ ! -f "$ROOT/assets/icon/AppIcon.icns" ]; then
         printf 'ressource manquante : assets/icon/AppIcon.icns\n' >&2
         exit 1
