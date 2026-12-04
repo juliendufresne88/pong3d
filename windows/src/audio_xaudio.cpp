@@ -13,6 +13,7 @@
 #include <windows.h>
 #include <xaudio2.h>
 #include <mmreg.h>
+#include <mmsystem.h>
 
 #include <cstring>
 
@@ -170,6 +171,9 @@ extern "C" int pg_win_audio_start(PgGame *game) {
     int i;
     pg_win_audio_stop();
     if (!game) return 0;
+    /* Pas de périphérique de lecture (machine sans carte, Wine sans ALSA) :
+     * on reste muet plutôt que d'ouvrir XAudio2, qui peut planter. */
+    if (waveOutGetNumDevs() == 0) return 0;
     g_audio.game = game;
 
     hr = xaudio2_create(&g_audio.xa);

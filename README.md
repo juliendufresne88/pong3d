@@ -10,9 +10,9 @@ Deux clients partagent le même cœur :
 
 | | macOS | Windows |
 |---|---|---|
-| Langage | Swift | C++ (ébauche) |
-| Image | Metal, MetalKit, `MTKView` | Direct3D 11 (ébauche) |
-| Son | `AudioQueue` + anneau C (silence pour l’instant) | XAudio (ébauche) |
+| Langage | Swift | C++ |
+| Image | Metal, MetalKit, `MTKView` | Direct3D 11 |
+| Son | `AudioQueue` + anneau C | XAudio2 (anneau du cœur) |
 
 ## Dépôt
 
@@ -26,7 +26,9 @@ macos/                client Swift + Metal
   build.sh
   Info.plist
   Sources/Pong3D/
-windows/              client C++ / D3D11 (squelette seulement)
+windows/              client C++ / D3D11 jouable (MinGW-w64 ou MSVC)
+  README.md           commande de build, paquet zip, contrôles
+  build.sh            cross-compilation Linux → exe x64
   CMakeLists.txt
   src/
 assets/placeholders/  références, pas de gros fichiers média
@@ -45,7 +47,7 @@ PLAN-EQUIPE.md        propriétaire de chaque module
 | P ou Échap | pause |
 | Q (en pause) | retour au menu |
 
-La logique de jeu (rebonds, pointage, IA) n’est **pas** implantée : voir les `TODO` dans chaque module.
+La logique de jeu (rebonds, pointage, IA, menus) est dans `core/`. Le client Windows la rend et la joue : `windows/README.md`.
 
 ## Compiler et lancer sur Mac
 
