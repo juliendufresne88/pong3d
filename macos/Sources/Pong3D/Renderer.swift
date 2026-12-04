@@ -1417,11 +1417,14 @@ final class MetalRenderer {
     /// Raquette de tennis : cadre ovale, cordage, manche fuselé, écusson au dos.
     /// Le revers est une rotation autour du manche quand x franchit le milieu.
     private func appendTennisRacket(_ dst: inout [GPUInstance], at p: SIMD3<Float>, size ps: SIMD3<Float>,
-                                    color: SIMD3<Float>, ownPositiveZ: Bool, serveYaw: Float, side: Int) {
+                                    color: SIMD3<Float>, ownPositiveZ: Bool, serveYaw: Float, side: Int,
+                                    lockFace: Bool = false) {
         let a = max(ps.x * 0.46, 0.35)
         let b = max(ps.y * 0.44, 0.28)
         let face: Float = (ownPositiveZ ? .pi : 0) + serveYaw
-        let flip = reverseMix(p.x) * .pi
+        /* Au centre, le revers mélange à 90° et couche le cordage : depuis l'orbite
+         * du ralenti la raquette n'est plus qu'une arête. On la garde de face. */
+        let flip: Float = lockFace ? 0 : reverseMix(p.x) * .pi
         var world = matrix_identity_float4x4
         world.columns.3 = SIMD4<Float>(p.x, p.y, p.z, 1)
         let orient = float4x4(simd_quatf(angle: face, axis: SIMD3<Float>(0, 1, 0)))
@@ -1490,10 +1493,9 @@ final class MetalRenderer {
     private func appendVisibleBall(_ lit: inout [GPUInstance], _ glow: inout [GPUInstance],
                                    _ shell: inout [GPUInstance],
                                    ball: SIMD3<Float>, rad: Float, flash: Float,
-                                   arena: Int, detailed: Bool) {
+                                   arena: Int, detailed: Bool, spin: Float) {
         if detailed {
             let st = CharacterDetail.ballStyle(arena: arena)
-            let spin = ball.x * 1.8 + ball.z * 1.2
             shell.append(castInst(trs(ball.x, ball.y, ball.z, rad * 2, rad * 2, rad * 2, ry: spin),
                                   SIMD3<Float>(1, 1, 1), 1, region: CharacterDetail.regBall,
                                   slice: Float(min(max(arena, 0), CharacterDetail.ballSliceCount - 1)),
@@ -1507,7 +1509,6 @@ final class MetalRenderer {
         let shade = SIMD3<Float>(0.12, 0.10, 0.08)
         let lite = SIMD3<Float>(0.58, 0.50, 0.40)
         lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2, rad * 2, rad * 2), core, 1, glow: 0.18 + flash * 0.3))
-        let spin = ball.x * 1.8 + ball.z * 1.2
         lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.18, rad * 2.04, rad * 2.04, ry: spin), shade, 1, glow: 0.04))
         lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.04, rad * 0.14, rad * 2.04, ry: spin * 0.4), lite, 1, glow: 0.06))
         for k in 0..<6 {
@@ -2062,9 +2063,14 @@ final class MetalRenderer {
         ceilFlash = max(0, ceilFlash - vdt * 1.7)
         let ball = SIMD3<Float>(bv.ball.0, bv.ball.1, bv.ball.2)
         let playing = bv.phase == PG_PHASE_PLAY || bv.phase == PG_PHASE_PAUSE
+        let replayingEarly = pg_replay_active(game) != 0
         if bv.phase == PG_PHASE_PLAY && trailOn {
+            /* Le cœur pose déjà une position distincte à chaque image de ralenti.
+             * On n'efface la traînée que sur une vraie téléportation, pas sur le pas de 8 ms. */
             if let last = trail.first, simd_distance(last, ball) > 4 { trail.removeAll() }
-            trail.insert(ball, at: 0)
+            if !replayingEarly || trail.first.map({ simd_distance($0, ball) > 1e-5 }) ?? true {
+                trail.insert(ball, at: 0)
+            }
             if trail.count > profile.trailSegments { trail.removeLast(trail.count - profile.trailSegments) }
         } else if !playing || !trailOn {
             trail.removeAll()
@@ -2144,9 +2150,11 @@ final class MetalRenderer {
         let serveShown: Int32 = replaying ? 0 : bv.serve_ms
         if !useRackets {
             appendTennisRacket(&priorityOpaque, at: padL, size: ps, color: colL, ownPositiveZ: false,
-                               serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_LEFT), serveMs: serveShown), side: 0)
+                               serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_LEFT), serveMs: serveShown), side: 0,
+                               lockFace: replaying)
             appendTennisRacket(&priorityOpaque, at: padR, size: ps, color: colR, ownPositiveZ: true,
-                               serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_RIGHT), serveMs: serveShown), side: 1)
+                               serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_RIGHT), serveMs: serveShown), side: 1,
+                               lockFace: replaying)
         }
         let haloK: Float = useRackets ? 0.30 : 1.0
         priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
@@ -2165,8 +2173,9 @@ final class MetalRenderer {
         }
         let rad = bv.ball_radius * (1 + 0.35 * fx.ball)
         let ballArena = introOn ? shownArena : arenaNow
+        let shellSpin = replaying ? bv.ball_roll : (drawBall.x * 1.8 + drawBall.z * 1.2)
         appendVisibleBall(&prioritySpheres, &priorityGlow, &ballShell, ball: drawBall, rad: rad, flash: fx.ball,
-                          arena: ballArena, detailed: detailedCast)
+                          arena: ballArena, detailed: detailedCast, spin: shellSpin)
         let shadowK = max(0.15, 1 - drawBall.y / 6)
         /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
         if playing {

@@ -255,7 +255,10 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
             }
             if (g->players == 1) pg_ai_limit(g);
             pg_physics_tick(g, dt_ms);
-            if (g->phase == PG_PHASE_OVER)
+            /* Le ralenti remet la phase à PLAY pour dessiner l'échange. La manche
+             * gagnante est déjà décidée : on la compte tout de suite, sur la phase
+             * gardée, sinon la série ne se ferme pas tant que l'orbite tourne. */
+            if (g->phase == PG_PHASE_OVER || (g->replay_on && g->replay_hold_phase == PG_PHASE_OVER))
                 pg_series_game_over(g, g->score_l > g->score_r ? PG_SIDE_LEFT : PG_SIDE_RIGHT);
         }
     }
@@ -313,6 +316,7 @@ void pg_view(const PgGame *g, PgView *out) {
     memcpy(out->ball_vel, g->ball_vel, sizeof(out->ball_vel));
     out->ball_spin[0] = g->ball_spin[0];
     out->ball_spin[1] = g->ball_spin[1];
+    out->ball_roll = g->ball_roll;
     out->ball_radius = g->ball_radius;
     out->court_len = g->court_len;
     out->court_wid = g->court_wid;
