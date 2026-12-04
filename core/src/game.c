@@ -58,6 +58,9 @@ void pg_emit_event(PgGame *g, int type, int a, int b) {
         g->rally++;
         g->char_hit[a == PG_SIDE_RIGHT ? 1 : 0] = 0.45f;
         g->net_event_flags |= 1u << (a == PG_SIDE_RIGHT ? 1 : 0);
+        pg_replay_note_hit(g, a == PG_SIDE_RIGHT ? 2 : 1);
+    } else if (type == PG_EVT_HIT) {
+        pg_replay_note_hit(g, 3);
     }
     /* A10 : pg_rally_point remet g->rally à 0. Le son doit voir l'échange fini. */
     pg_audio_capture(g, type, a, b);
@@ -195,6 +198,11 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
     if (dt_ms < 0) dt_ms = 0;
     if (dt_ms > 5000) dt_ms = 5000;
     uint32_t edges = keys & ~g->keys_prev;
+    if (g->replay_on) {
+        pg_replay_service(g, edges, dt_ms);
+        g->keys_prev = keys;
+        return;
+    }
     if (g->phase == PG_PHASE_INTRO) {
         /* Avant 4,0 s : aucune touche, clic ou manette ne saute l'intro. */
         if (edges != 0 && pg_intro_elapsed_ms(g) >= 4000)
@@ -213,6 +221,7 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
             pg_intro_tick(g, dt_ms);
         } else if (g->phase == PG_PHASE_PLAY) {
             uint32_t pk = pg_play_keys(g, keys, dt_ms);
+            pg_replay_record(g, dt_ms);
             {
                 int follow = g->ptr_on && !pg_human_dir_held(g, keys);
                 int hs = pg_human_side(g);
@@ -396,6 +405,7 @@ void pg_debug_force_score(PgGame *g, int side) {
     g->ball_vel[2] = pg_rules_serve_speed(g) * (side == PG_SIDE_LEFT ? 1.0f : -1.0f);
     g->ball_spin[0] = g->ball_spin[1] = 0.0f;
     g->serve_ms = 0;
+    pg_replay_begin(g);
 }
 
 void pg_debug_force_over(PgGame *g) {

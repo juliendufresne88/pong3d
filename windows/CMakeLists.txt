@@ -28,7 +28,8 @@ set(PG_CORE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/arenas.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/briefing.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/crowd.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/glass.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/glass.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/replay.c)
 
 add_executable(Pong3D WIN32
     src/main.cpp

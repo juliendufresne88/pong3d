@@ -334,6 +334,7 @@ void pg_physics_tick(PgGame *g, int dt_ms) {
             } else {
                 pg_phys_arm_serve(g, scorer == PG_SIDE_LEFT ? PG_SIDE_RIGHT : PG_SIDE_LEFT);
             }
+            pg_replay_begin(g);
             return;
         }
     }

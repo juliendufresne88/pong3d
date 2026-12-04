@@ -35,6 +35,15 @@ typedef struct PgEvent {
     int a, b;
 } PgEvent;
 
+typedef struct PgReplayFrame {
+    float ball[3];
+    float vel[3];
+    float pad_l[3];
+    float pad_r[3];
+    int16_t score_l, score_r;
+    int8_t spark;
+} PgReplayFrame;
+
 struct PgGame {
     uint32_t rng;
     int phase;
@@ -176,7 +185,21 @@ struct PgGame {
     int pt_rally;
     float pt_speed;
     int pt_game, pt_match, pt_comeback;
+
+    /* Replay : 90 images × 33 ms = 3 s. Aucune allocation dans la boucle. */
+    PgReplayFrame replay_ring[90];
+    int replay_count, replay_head, replay_acc_ms;
+    int replay_on, replay_play_i, replay_play_acc, replay_elapsed;
+    int replay_spark_pending;
+    float replay_hold_ball[3], replay_hold_vel[3];
+    float replay_hold_pl[3], replay_hold_pr[3];
+    int replay_hold_serve_ms, replay_hold_serve_toward, replay_hold_phase;
 };
+
+#define PG_REPLAY_CAP 90
+#define PG_REPLAY_STEP_MS 33
+#define PG_REPLAY_MIN 15
+#define PG_REPLAY_SKIP_MS 250
 
 void pg_glass_init(PgGame *g);
 void pg_glass_free(PgGame *g);
@@ -196,6 +219,10 @@ void pg_audio_serve_tick(PgGame *g, int prev_ms, int new_ms);
 void pg_settings_init(PgGame *g);
 void pg_series_game_over(PgGame *g, int winner);
 void pg_rally_point(PgGame *g);
+void pg_replay_record(PgGame *g, int dt_ms);
+void pg_replay_note_hit(PgGame *g, int kind);
+void pg_replay_begin(PgGame *g);
+void pg_replay_service(PgGame *g, uint32_t edges, int dt_ms);
 void pg_menu_to_main(PgGame *g);
 /* 0 au premier instant de l'intro, 1 à la fin (et hors intro). */
 float pg_intro_progress(const PgGame *g);

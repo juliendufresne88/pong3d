@@ -3918,6 +3918,48 @@ static void test_intro_replay(void) {
     pg_game_destroy(g);
 }
 
+static void test_replay(void) {
+    PgGame *g = new_game(3);
+    float pos[3], vel[3], z0;
+    int i;
+    CHECK(pg_replay_active(NULL) == 0);
+    CHECK(pg_replay_count(NULL) == 0);
+    CHECK(pg_replay_active(g) == 0);
+    pg_debug_begin_play(g);
+    for (i = 0; i < 24; i++) pg_game_tick(g, 0, 40);
+    CHECK(pg_replay_count(g) >= 15);
+    put_ball(g, 0.0f, 2.0f, PG_COURT_LEN * 0.5f - 0.05f, 0.0f, 0.0f, 14.0f);
+    pg_game_tick(g, 0, 40);
+    CHECK(g->score_r == 1 || g->score_l == 1);
+    CHECK(pg_replay_active(g) == 1);
+    pg_ball_get(g, pos, vel, NULL);
+    z0 = pos[2];
+    /* La touche du point, dans les 250 ms, ne coupe pas le replay. */
+    pg_game_tick(g, PG_KEY_ANY, 100);
+    CHECK(pg_replay_active(g) == 1);
+    pg_game_tick(g, 0, 200);
+    CHECK(pg_replay_active(g) == 1);
+    pg_ball_get(g, pos, vel, NULL);
+    CHECK(pos[2] != z0);
+    pg_game_tick(g, PG_KEY_OK, 40);
+    CHECK(pg_replay_active(g) == 0);
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS);
+    pg_game_destroy(g);
+
+    g = new_game(4);
+    pg_replay_seed(NULL);
+    pg_replay_seed(g);
+    CHECK(pg_replay_active(g) == 1);
+    CHECK(pg_replay_count(g) == 90);
+    CHECK(pg_replay_orbit(g) == 0.0f);
+    pg_game_tick(g, 0, 400);
+    CHECK(pg_replay_active(g) == 1);
+    CHECK(pg_replay_orbit(g) > 0.0f);
+    pg_game_tick(g, PG_KEY_BACK, 16);
+    CHECK(pg_replay_active(g) == 0);
+    pg_game_destroy(g);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -4000,6 +4042,7 @@ int main(void) {
     test_ai_arrows_drive_left_in_1p();
     test_winner_screen();
     test_full_solo_match_ends();
+    test_replay();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;

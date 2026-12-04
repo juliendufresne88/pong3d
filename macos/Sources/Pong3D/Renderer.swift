@@ -1882,6 +1882,17 @@ final class MetalRenderer {
         applyTransitCamera(game, phase: bv.phase, eye: &eye, tgt: &tgt, fov: &fov)
         planet.update(dt: min(max(fx.dt, 0), 0.1))
         planet.applyRoomCamera(eye: &eye, tgt: &tgt, fov: &fov)
+        if pg_replay_active(game) != 0 {
+            let ang = pg_replay_orbit(game)
+            let radius: Float = 15
+            eye[0] = sin(ang) * radius
+            eye[1] = 6.4
+            eye[2] = cos(ang) * radius
+            tgt[0] = 0
+            tgt[1] = 1.3
+            tgt[2] = 0
+            fov = 48
+        }
         ldir.withUnsafeMutableBufferPointer { d in
             lcol.withUnsafeMutableBufferPointer { c in
                 pg_scene_light(game, d.baseAddress, c.baseAddress, &amb)
@@ -2424,7 +2435,15 @@ final class MetalRenderer {
                 let pulse = 1 + 0.08 * beat
                 text(&ui, 30 * u, H - 90 * u, 34 * u * pulse, "\(cstr(pg_ui(Int32(PG_UI_RALLY)))) \(bv.rally)", B4, .title)
             }
-            if bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0 {
+            if pg_replay_active(game) != 0 {
+                let rbw = 640 * u
+                let rbh = 40 * u
+                let rbx = (W - rbw) * 0.5
+                let rby = H - 108 * u
+                panel(&ui, rbx, rby, rbw, rbh, SIMD4<Float>(0, 0, 0, 0.62))
+                textC(&ui, W * 0.5, rby + 10 * u, 20 * u, "REPLAY — Une touche pour passer",
+                      SIMD4<Float>(0.95, 0.93, 0.82, 1))
+            } else if bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0 {
                 serveCountWasLive = true
                 serveGoUntil = -1
                 textC(&ui, W * 0.5, H * 0.46, 72 * u, serveCountdownLabel(bv.serve_ms), white, .title)

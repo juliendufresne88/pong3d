@@ -255,6 +255,13 @@ void pg_ball_reset(PgGame *g, int toward_side);
 void pg_ball_get(const PgGame *g, float pos[3], float vel[3], float *radius);
 void pg_ball_set(PgGame *g, const float pos[3], const float vel[3]);
 
+/* Replay 3 s : anneau fixe, déclenché sur un point, saut après 250 ms. */
+int pg_replay_active(const PgGame *g);
+int pg_replay_count(const PgGame *g);
+float pg_replay_orbit(const PgGame *g);
+int pg_replay_spark(const PgGame *g);
+void pg_replay_seed(PgGame *g);
+
 /* --- Intro (Madame Proprette Kosinski) --- */
 void pg_intro_start(PgGame *g);
 void pg_intro_tick(PgGame *g, int dt_ms);

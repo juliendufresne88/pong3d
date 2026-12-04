@@ -122,6 +122,7 @@ final class GameView: MTKView {
     var pendingClick = false
     /* Captures / tests : actions injectées une par une (une image sur deux, pour de vrais fronts). */
     var debugQueue: [UInt32] = []
+    var replaySparkSeen = 0
     var debugGap = false
     var trackingArea: NSTrackingArea?
     var padObservers: [NSObjectProtocol] = []
@@ -460,6 +461,7 @@ final class GameView: MTKView {
             case "phase": pg_debug_set_phase(game, n)
             case "arena": pg_menu_open_arena(game); pg_arena_goto(game, n)
             case "point": pg_debug_force_score(game, pg_opt_get(game, Int32(PG_OPT_SIDE)))
+            case "replay": pg_replay_seed(game)
             case "over": pg_debug_force_over(game)
             case "quitask": openQuit()
             case "quitnoc":   /* quitnoc QUE (ou QC, même délégation) : force le pays du pongiste */
@@ -865,6 +867,15 @@ final class GameView: MTKView {
         pg_view(game, &bv)
         let ballPos = SIMD3<Float>(bv.ball.0, bv.ball.1, bv.ball.2)
         let arenaNow = Int(pg_arena_current(game))
+        if pg_replay_active(game) != 0 {
+            let mark = Int(pg_replay_spark(game))
+            if mark != 0 && mark != replaySparkSeen {
+                replaySparkSeen = mark
+                renderer.impact(at: ballPos, color: cBall, power: 0.9, arena: arenaNow)
+            }
+        } else {
+            replaySparkSeen = 0
+        }
         while pg_poll_event(game) != 0 {
             /* Le son est déclenché par le cœur (audio.c) ; ici, les effets visuels. */
             let type = Int(pg_event_type(game))
