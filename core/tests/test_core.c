@@ -2816,6 +2816,167 @@ static void test_camera_dessus(void) {
     pg_game_destroy(h);
 }
 
+/* Une balle modérée vers l'ordinateur. 1 s'il la renvoie. */
+static int facile_standard_return(uint32_t seed, float x, float vx) {
+    PgGame *g = new_game(seed);
+    float pos[3], vel[3];
+    int guard, hit = 0;
+    pg_opt_set(g, PG_OPT_AI, PG_AI_FACILE);
+    pg_debug_begin_play(g);
+    pg_ai_reset(g);
+    pos[0] = x; pos[1] = 1.7f; pos[2] = -6.0f;
+    vel[0] = vx; vel[1] = 0.4f; vel[2] = 8.0f;
+    pg_ball_set(g, pos, vel);
+    for (guard = 0; guard < 500 && g->ball_vel[2] > 0.0f && g->score_l == 0; guard++)
+        pg_game_tick(g, 0, 16);
+    hit = g->ball_vel[2] < 0.0f;
+    pg_game_destroy(g);
+    return hit;
+}
+
+/* Renvois d'affilée sur un échange modéré, sans reposer la raquette au centre. */
+static int facile_rally_streak(uint32_t seed) {
+    PgGame *g = new_game(seed);
+    float xs[8] = {0.0f, 1.2f, -0.8f, 2.0f, -1.5f, 0.4f, -2.2f, 1.6f};
+    float ys[8] = {1.6f, 2.0f, 1.2f, 2.4f, 1.8f, 1.4f, 2.2f, 1.5f};
+    float vxs[8] = {0.4f, -1.2f, 1.5f, -0.6f, 2.0f, -1.8f, 0.8f, -0.3f};
+    int n, guard;
+    pg_opt_set(g, PG_OPT_AI, PG_AI_FACILE);
+    pg_debug_begin_play(g);
+    for (n = 0; n < 8; n++) {
+        float pos[3], vel[3];
+        pos[0] = xs[n]; pos[1] = ys[n]; pos[2] = -5.0f;
+        vel[0] = vxs[n]; vel[1] = 0.3f; vel[2] = 8.0f;
+        pg_ball_set(g, pos, vel);
+        g->ball_spin[0] = g->ball_spin[1] = 0.0f;
+        for (guard = 0; guard < 400 && g->ball_vel[2] >= 0.0f && g->score_l == 0; guard++)
+            pg_game_tick(g, 0, 16);
+        if (!(g->ball_vel[2] < 0.0f)) break;
+    }
+    pg_game_destroy(g);
+    return n;
+}
+
+/* L'ordinateur a renvoyé, puis la raquette humaine immobile a laissé passer. */
+static int facile_scores_on_lazy(uint32_t seed, float x, float vx) {
+    EvSeen s;
+    PgGame *g = new_game(seed);
+    float pos[3], vel[3];
+    int guard;
+    pg_opt_set(g, PG_OPT_AI, PG_AI_FACILE);
+    pg_debug_begin_play(g);
+    g->paddle_l[0] = 0.0f;
+    g->paddle_l[1] = 1.4f;
+    pg_ai_reset(g);
+    pos[0] = x; pos[1] = 1.8f; pos[2] = -4.0f;
+    vel[0] = vx; vel[1] = 0.2f; vel[2] = 8.5f;
+    pg_ball_set(g, pos, vel);
+    memset(&s, 0, sizeof(s));
+    for (guard = 0; guard < 800 && !s.score_l && !s.score_r && !s.hit_l; guard++) {
+        pg_game_tick(g, 0, 16);
+        drain_seen(g, &s);
+    }
+    pg_game_destroy(g);
+    return s.hit_r > 0 && s.score_r > 0;
+}
+
+/* Facile : échauffement jouable. Plus lent et moins précis que Normal,
+ * il suit quand même la balle, enchaîne les renvois, et marque si l'humain
+ * ne bouge pas. Normal, Difficile et Expert gardent leurs chiffres. */
+static void test_ai_facile_rebalance(void) {
+    int react, pred, i, j, standard = 0, lazy = 0, streak_min = 8;
+    float vmax, err;
+    float xs[5] = {-2.5f, -1.2f, 0.0f, 1.2f, 2.5f};
+    float vxs[4] = {-2.2f, -0.6f, 0.8f, 2.4f};
+    int r_easy, r_normal, r_expert;
+    PgGame *g;
+    EvSeen s;
+
+    pg_ai_params(PG_AI_FACILE, &react, &vmax, &err, &pred);
+    CHECK(react == 200);
+    NEAR(vmax, 4.2f, 1e-6f);
+    NEAR(err, 1.4f, 1e-6f);
+    CHECK(pred == 0);
+
+    /* Normal (palier moyen) : inchangé. */
+    pg_ai_params(PG_AI_NORMAL, &react, &vmax, &err, &pred);
+    CHECK(react == 140);
+    NEAR(vmax, 5.5f, 1e-6f);
+    NEAR(err, 1.2f, 1e-6f);
+    CHECK(pred == 0);
+
+    /* Difficile : inchangé. */
+    pg_ai_params(PG_AI_DIFFICILE, &react, &vmax, &err, &pred);
+    CHECK(react == 90);
+    NEAR(vmax, 7.2f, 1e-6f);
+    NEAR(err, 0.70f, 1e-6f);
+    CHECK(pred == 1);
+
+    /* Expert : inchangé. */
+    pg_ai_params(PG_AI_EXPERT, &react, &vmax, &err, &pred);
+    CHECK(react == 45);
+    NEAR(vmax, 9.0f, 1e-6f);
+    NEAR(err, 0.30f, 1e-6f);
+    CHECK(pred == 2);
+
+    pg_ai_params(PG_AI_FACILE, &react, &vmax, &err, &pred);
+    CHECK(react > 140 && vmax < 5.5f && err > 1.2f && pred <= 0);
+    CHECK(PG_AI_COUNT == 4);
+    CHECK(strcmp(pg_opt_text(PG_OPT_AI, PG_AI_FACILE), "Facile") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_AI, PG_AI_NORMAL), "Normal") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_AI, PG_AI_DIFFICILE), "Difficile") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_AI, PG_AI_EXPERT), "Expert") == 0);
+
+    for (i = 0; i < 5; i++) {
+        for (j = 0; j < 4; j++)
+            standard += facile_standard_return(1000u + (uint32_t)(i * 10 + j), xs[i], vxs[j]);
+    }
+    CHECK(standard >= 16); /* 16/20 : tient l'échange courant, rate encore un angle */
+
+    r_easy = ai_returns(PG_AI_FACILE, 41) + ai_returns(PG_AI_FACILE, 42);
+    r_normal = ai_returns(PG_AI_NORMAL, 41) + ai_returns(PG_AI_NORMAL, 42);
+    r_expert = ai_returns(PG_AI_EXPERT, 41) + ai_returns(PG_AI_EXPERT, 42);
+    CHECK(r_easy >= 24 && r_easy <= 55); /* renvoie une partie des smashs, pas tous */
+    CHECK(r_easy < r_normal && r_normal < r_expert);
+
+    for (i = 0; i < 6; i++) {
+        int streak = facile_rally_streak(200u + (uint32_t)i);
+        if (streak < streak_min) streak_min = streak;
+    }
+    CHECK(streak_min >= 4);
+
+    g = new_game(77);
+    pg_opt_set(g, PG_OPT_AI, PG_AI_FACILE);
+    pg_debug_begin_play(g);
+    g->ball[0] = 2.4f; g->ball[1] = 1.6f; g->ball[2] = -6.0f;
+    g->ball_vel[0] = 0.2f; g->ball_vel[1] = 0.0f; g->ball_vel[2] = 8.0f;
+    g->ball_spin[0] = g->ball_spin[1] = 0.0f;
+    pg_ai_reset(g);
+    for (i = 0; i < 40; i++) pg_game_tick(g, 0, 16);
+    CHECK(g->paddle_r[0] > 0.6f); /* quitte le centre vers la balle */
+    for (; i < 500 && g->ball_vel[2] > 0.0f && g->score_l == 0; i++) pg_game_tick(g, 0, 16);
+    CHECK(g->ball_vel[2] < 0.0f);
+    pg_game_destroy(g);
+
+    /* Un smash dans le coin opposé reste hors de portée. */
+    g = setup_shot(78, 1, -5.5f, 4.5f, 0.0f, 14.0f, 0.0f, 0.0f);
+    pg_opt_set(g, PG_OPT_AI, PG_AI_FACILE);
+    memset(&s, 0, sizeof(s));
+    for (i = 0; i < 400 && !s.score_l; i++) {
+        pg_game_tick(g, 0, 16);
+        drain_seen(g, &s);
+    }
+    CHECK(s.hit_r == 0 && s.score_l == 1);
+    pg_game_destroy(g);
+
+    for (i = 0; i < 12; i++) {
+        float x = -1.5f + (float)(i % 4) * 1.0f;
+        float vx = -1.5f + (float)(i % 5) * 0.7f;
+        lazy += facile_scores_on_lazy(300u + (uint32_t)i, x, vx);
+    }
+    CHECK(lazy >= 4); /* une raquette qui ne bouge pas se fait passer */
+}
+
 /* Côté joueur et caméra : vos touches pilotent votre raquette, dans le sens de l'écran. */
 static void test_v2_side_camera(void) {
     PgGame *g = new_game(44);
@@ -4556,6 +4717,7 @@ int main(void) {
     test_v2_no_tunneling();
     test_v2_ai_levels();
     test_camera_dessus();
+    test_ai_facile_rebalance();
     test_v2_side_camera();
     test_v2_bindings();
     test_v2_prefs();
