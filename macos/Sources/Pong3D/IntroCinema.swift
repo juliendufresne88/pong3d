@@ -77,7 +77,7 @@ extension MetalRenderer {
         take(&cubes, inst(trs(6, -0.155, 0, 0.08, 0.02, 18), cream, 1))
         take(&cubes, inst(trs(0, -0.155, -8, 12, 0.02, 0.08), cream, 1))
         take(&cubes, inst(trs(0, -0.155, 8, 12, 0.02, 0.08), cream, 1))
-        for (i, y) in [0.35, 0.85, 1.35, 1.85].enumerated() {
+        for (i, y) in ([0.35, 0.85, 1.35, 1.85] as [Float]).enumerated() {
             let z: Float = -1.2
             take(&cubes, inst(trs(-11.2, y, z, 1.4, 0.22, 16), red * (0.85 + Float(i) * 0.04), 1))
         }
