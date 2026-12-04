@@ -19,17 +19,20 @@ private func aqCallback(_ user: UnsafeMutableRawPointer?, _ queue: AudioQueueRef
 final class SpeakerAudio: @unchecked Sendable {
     let game: UnsafeMutablePointer<PgGame>
     var queue: AudioQueueRef?
-    let rate = 48000
+    let rate = Int(AudioDirector.engineRate)
     /* 3 × 512 trames = 32 ms dans la file CoreAudio ; remplissage cible rate/20 (~50 ms). */
     let frames = 512
     let director = AudioDirector()
+    /// Après un underrun, le tampon suivant entre en fondu (pas de marche à zéro).
+    private var recover = 0
 
     init(game: UnsafeMutablePointer<PgGame>) {
         self.game = game
         var fmt = AudioStreamBasicDescription(
-            mSampleRate: 48000,
+            mSampleRate: AudioDirector.engineRate,
             mFormatID: kAudioFormatLinearPCM,
-            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+            /* Entrelacé, pas planaire : pg_audio_read écrit LRLR. */
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagsNativeEndian,
             mBytesPerPacket: 8,
             mFramesPerPacket: 1,
             mBytesPerFrame: 8,
@@ -42,7 +45,7 @@ final class SpeakerAudio: @unchecked Sendable {
         guard let queue else { return }
         /* Le cœur garde son bus musique. Le directeur Swift n'ajoute que l'intro. */
         let prime = frames * 3
-        pg_audio_render(game, 48000, Int32(prime))
+        pg_audio_render(game, Int32(rate), Int32(prime))
         director.render(game: game, rate: rate, frames: prime)
         for _ in 0..<3 {
             var buf: AudioQueueBufferRef?
@@ -56,14 +59,36 @@ final class SpeakerAudio: @unchecked Sendable {
         let n = frames
         let ptr = buf.pointee.mAudioData.assumingMemoryBound(to: Float.self)
         if Bench.enabled, Int(pg_audio_queued(game)) < n { Bench.noteUnderrun() }
-        _ = pg_audio_read(game, ptr, Int32(n))
-        director.mix(into: ptr, frames: n)
+        let got = Int(pg_audio_read(game, ptr, Int32(n)))
+        if got > 0 { director.mix(into: ptr, frames: got) }
+        if recover > 0 && got > 0 {
+            let m = min(recover, got)
+            var k = 0
+            while k < m {
+                let t = Float(k + 1) / Float(m)
+                ptr[k * 2] *= t
+                ptr[k * 2 + 1] *= t
+                k += 1
+            }
+            recover = 0
+        }
+        if got < n {
+            if got > 0 {
+                let fade = min(64, got)
+                var k = 0
+                while k < fade {
+                    let t = Float(fade - k) / Float(fade)
+                    let i = (got - fade + k) * 2
+                    ptr[i] *= t
+                    ptr[i + 1] *= t
+                    k += 1
+                }
+            }
+            recover = 64
+        }
         var i = 0
         while i < n * 2 {
-            var s = ptr[i]
-            if s > 1 { s = 1 }
-            if s < -1 { s = -1 }
-            ptr[i] = s
+            ptr[i] = AudioDirector.masterLimit(ptr[i])
             i += 1
         }
         buf.pointee.mAudioDataByteSize = UInt32(n * 8)

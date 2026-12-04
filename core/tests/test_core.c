@@ -4666,6 +4666,147 @@ static void test_replay(void) {
     pg_game_destroy(g);
 }
 
+/* Plusieurs secondes à pleine charge (musique + foule + salle + crossfade + SFX),
+ * en tampons de la taille du callback. Le rendu doit rester sans NaN, sous 0,96,
+ * sans clic de frontière, et sans continu audible. */
+static void test_audio_beds_clean(void) {
+    enum { CHUNK = 512, CHUNKS = 288, CHUNK2 = 128 };
+    float buf[CHUNK * 2];
+    float prevL = 0.0f, prevR = 0.0f, maxAbs = 0.0f, maxJump = 0.0f, maxEdge = 0.0f;
+    double sumL = 0.0, sumR = 0.0;
+    int primed = 0, n = 0, c, i;
+    float meanL, meanR;
+    PgCrowdOut crowd;
+    PgGame *g = new_game(42);
+    const float kJump = 0.50f; /* les impacts restent vifs ; un palier à ±1 dépasserait */
+    const float kEdge = 0.30f; /* frontière de tampon : mesuré ~0,19, un reset de pôle saute bien plus */
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 10);
+    pg_opt_set(g, PG_OPT_SFX_VOL, 10);
+    pg_opt_set(g, PG_OPT_MUTE, 0);
+    pg_opt_set(g, PG_OPT_WORLD, PG_WORLD_NEON);
+    pg_debug_begin_play(g);
+    memset(&crowd, 0, sizeof(crowd));
+    crowd.share_l = 0.35f;
+    crowd.base_l = 0.35f;
+    crowd.intensity = 1.0f;
+    crowd.popularity = 0.9f;
+    pg_audio_set_crowd(g, &crowd);
+    pg_audio_set_crowd_sides(g, 0, 0, 1);
+    for (c = 0; c < CHUNKS; c++) {
+        if (c == 100) pg_opt_set(g, PG_OPT_WORLD, PG_WORLD_DISCO);
+        if (c == 200) pg_opt_set(g, PG_OPT_WORLD, PG_WORLD_PLAGE);
+        if ((c % 36) == 0) pg_audio_trigger(g, PG_EVT_HIT, PG_SIDE_LEFT, 0);
+        if ((c % 36) == 12) pg_audio_trigger(g, PG_EVT_HIT, 2, 0);
+        if ((c % 36) == 24) pg_audio_trigger(g, PG_EVT_SCORE, PG_SIDE_RIGHT, 1);
+        pg_audio_render(g, 48000, CHUNK);
+        CHECK(pg_audio_read(g, buf, CHUNK) == CHUNK);
+        if (c == 130) CHECK(g->deck_xf > 0.05f && g->deck_xf < 0.95f);
+        for (i = 0; i < CHUNK; i++) {
+            float l = buf[i * 2], r = buf[i * 2 + 1], j;
+            if (!isfinite(l) || !isfinite(r)) maxAbs = 99.0f;
+            if (fabsf(l) > maxAbs) maxAbs = fabsf(l);
+            if (fabsf(r) > maxAbs) maxAbs = fabsf(r);
+            if (primed) {
+                j = fabsf(l - prevL);
+                if (fabsf(r - prevR) > j) j = fabsf(r - prevR);
+                if (j > maxJump) maxJump = j;
+                if (i == 0 && j > maxEdge) maxEdge = j;
+            }
+            primed = 1;
+            prevL = l;
+            prevR = r;
+            sumL += (double)l;
+            sumR += (double)r;
+            n++;
+        }
+    }
+    meanL = (float)(sumL / (double)n);
+    meanR = (float)(sumR / (double)n);
+    if (!(maxAbs <= 0.96f && maxAbs > 0.02f && maxJump <= kJump && maxEdge <= kEdge &&
+          fabsf(meanL) < 0.01f && fabsf(meanR) < 0.01f)) {
+        fprintf(stderr, "lits 48 kHz : pic=%g saut=%g bord=%g dcL=%g dcR=%g n=%d\n",
+                maxAbs, maxJump, maxEdge, meanL, meanR, n);
+    }
+    CHECK(maxAbs > 0.02f);
+    CHECK(maxAbs <= 0.96f);
+    CHECK(maxJump <= kJump);
+    CHECK(maxEdge <= kEdge);
+    CHECK(fabsf(meanL) < 0.01f && fabsf(meanR) < 0.01f);
+    /* Même chaîne à 44,1 kHz, tampons plus courts : l'état des filtres ne repart pas. */
+    maxAbs = 0.0f;
+    maxJump = 0.0f;
+    maxEdge = 0.0f;
+    sumL = sumR = 0.0;
+    n = 0;
+    for (c = 0; c < 345; c++) {
+        if ((c % 40) == 0) pg_audio_trigger(g, PG_EVT_HIT, PG_SIDE_RIGHT, 0);
+        if (c == 80) pg_opt_set(g, PG_OPT_WORLD, PG_WORLD_RETRO);
+        pg_audio_render(g, 44100, CHUNK2);
+        CHECK(pg_audio_read(g, buf, CHUNK2) == CHUNK2);
+        for (i = 0; i < CHUNK2; i++) {
+            float l = buf[i * 2], r = buf[i * 2 + 1], j;
+            if (!isfinite(l) || !isfinite(r)) maxAbs = 99.0f;
+            if (fabsf(l) > maxAbs) maxAbs = fabsf(l);
+            if (fabsf(r) > maxAbs) maxAbs = fabsf(r);
+            j = fabsf(l - prevL);
+            if (fabsf(r - prevR) > j) j = fabsf(r - prevR);
+            if (j > maxJump) maxJump = j;
+            if (i == 0 && j > maxEdge) maxEdge = j;
+            prevL = l;
+            prevR = r;
+            sumL += (double)l;
+            sumR += (double)r;
+            n++;
+        }
+    }
+    meanL = (float)(sumL / (double)n);
+    meanR = (float)(sumR / (double)n);
+    if (!(maxAbs <= 0.96f && maxJump <= kJump && maxEdge <= kEdge &&
+          fabsf(meanL) < 0.01f && fabsf(meanR) < 0.01f)) {
+        fprintf(stderr, "lits 44,1 kHz : pic=%g saut=%g bord=%g dcL=%g dcR=%g n=%d\n",
+                maxAbs, maxJump, maxEdge, meanL, meanR, n);
+    }
+    CHECK(maxAbs <= 0.96f);
+    CHECK(maxJump <= kJump);
+    CHECK(maxEdge <= kEdge);
+    CHECK(fabsf(meanL) < 0.01f && fabsf(meanR) < 0.01f);
+
+    /* Lits seuls (musique + foule + salle) pendant un crossfade : pas d'impact. */
+    for (c = 0; c < 80; c++) {
+        pg_audio_render(g, 48000, CHUNK);
+        CHECK(pg_audio_read(g, buf, CHUNK) == CHUNK);
+        prevL = buf[(CHUNK - 1) * 2];
+        prevR = buf[(CHUNK - 1) * 2 + 1];
+    }
+    pg_opt_set(g, PG_OPT_WORLD, PG_WORLD_ESPACE);
+    maxAbs = 0.0f;
+    maxJump = 0.0f;
+    maxEdge = 0.0f;
+    for (c = 0; c < 140; c++) {
+        pg_audio_render(g, 48000, CHUNK);
+        CHECK(pg_audio_read(g, buf, CHUNK) == CHUNK);
+        if (c == 20) CHECK(g->deck_xf > 0.02f && g->deck_xf < 0.98f);
+        for (i = 0; i < CHUNK; i++) {
+            float l = buf[i * 2], r = buf[i * 2 + 1], j;
+            if (!isfinite(l) || !isfinite(r)) maxAbs = 99.0f;
+            if (fabsf(l) > maxAbs) maxAbs = fabsf(l);
+            if (fabsf(r) > maxAbs) maxAbs = fabsf(r);
+            j = fabsf(l - prevL);
+            if (fabsf(r - prevR) > j) j = fabsf(r - prevR);
+            if (j > maxJump) maxJump = j;
+            if (i == 0 && j > maxEdge) maxEdge = j;
+            prevL = l;
+            prevR = r;
+        }
+    }
+    if (!(maxAbs <= 0.96f && maxAbs > 0.01f && maxJump <= 0.16f && maxEdge <= 0.16f)) {
+        fprintf(stderr, "lits seuls : pic=%g saut=%g bord=%g\n", maxAbs, maxJump, maxEdge);
+    }
+    CHECK(maxAbs > 0.01f && maxAbs <= 0.96f);
+    CHECK(maxJump <= 0.16f && maxEdge <= 0.16f);
+    pg_game_destroy(g);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -4711,6 +4852,7 @@ int main(void) {
     test_point_snap_and_bpm();
     test_audio_crowd();
     test_audio_crowd_ovation();
+    test_audio_beds_clean();
     test_ai_basics();
     test_ai_menu_toggle();
     test_v2_options();
