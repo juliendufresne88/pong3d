@@ -1,6 +1,7 @@
 import AVFoundation
 import CPong3D
 import Foundation
+import Synchronization
 
 /// Quatre bus sur macOS. Aucun .wav / .caf / .mp3 n'est livré : chaque bus
 /// retombe sur une synthèse procédurale qui compile et sonne tout de suite.
@@ -22,8 +23,13 @@ final class AudioDirector: @unchecked Sendable {
     static let musicCap: Float = 0.25
     static let crowdCap: Float = 0.16
     static let localBoost: Float = 1.35
+    /// Même cadence que la file AudioQueue et `pg_audio_render`. Un écart
+    /// 44,1 / 48 kHz dans le callback crépite ; le matériel, lui, est converti par CoreAudio.
+    static let engineRate: Double = 48000
 
     private let ring = StereoRing(capacity: 8192)
+    /// Tampon de travail du fil principal. Le callback audio ne l'alloue pas.
+    private var scratch: [Float] = []
     private var deck = [RockDeck(), RockDeck()]
     private var deckTgt = 0
     private var deckXf: Float = 0
@@ -53,14 +59,31 @@ final class AudioDirector: @unchecked Sendable {
         let have = ring.queued
         let need = frames > have ? frames - have : 0
         if need == 0 { return }
-        var scratch = [Float](repeating: 0, count: need * 2)
+        if scratch.count < need * 2 {
+            scratch = [Float](repeating: 0, count: need * 2)
+        }
         scratch.withUnsafeMutableBufferPointer { buf in
             guard let base = buf.baseAddress else { return }
             synthesize(game: game, rate: rate, frames: need, dst: base)
+            ring.write(base, frames: need)
         }
-        scratch.withUnsafeBufferPointer { buf in
-            if let base = buf.baseAddress { ring.write(base, frames: need) }
-        }
+    }
+
+    /// Genou linéaire, puis tangente hyperbolique. Pas de palier à ±1.
+    static func softClip(_ x: Float, knee: Float, ceiling: Float) -> Float {
+        let ax = abs(x)
+        let ceil = ceiling > knee ? ceiling : knee + 0.001
+        if ax <= knee || ax == 0 { return x }
+        let span = ceil - knee
+        var y = knee + span * tanh((ax - knee) / span)
+        if y > ceil { y = ceil }
+        return copysign(y, x)
+    }
+
+    /// Dernier garde du callback : le cœur reste sous 0,90, ici on ne
+    /// franchit pas 0,94 si le directeur s'y ajoute.
+    static func masterLimit(_ x: Float) -> Float {
+        softClip(x, knee: 0.90, ceiling: 0.94)
     }
 
     /// Ajoute les bus Swift au tampon déjà rempli par `pg_audio_read` (fil audio).
@@ -89,6 +112,7 @@ final class AudioDirector: @unchecked Sendable {
         let bpm = pg_audio_bpm(game)
         let (gl, gr) = crowdPan(game)
         let inv = 1.0 / Double(rate)
+        var tail = introTail
         var i = 0
         while i < frames {
             if musicOn && !nowPaused {
@@ -114,27 +138,26 @@ final class AudioDirector: @unchecked Sendable {
                 let duck: Float = nowPaused ? 0.35 : 1
                 let a = sampleDeck(0, eq: eq.0) * duck
                 let b = sampleDeck(1, eq: eq.1) * duck
-                ml = a + b
-                mr = a + b
-                if ml > AudioDirector.musicCap { ml = AudioDirector.musicCap }
-                if ml < -AudioDirector.musicCap { ml = -AudioDirector.musicCap }
+                ml = AudioDirector.softClip(a + b, knee: AudioDirector.musicCap * 0.72, ceiling: AudioDirector.musicCap)
                 mr = ml
             }
             if introOn {
                 introWasOn = true
                 introLastElapsed = Float(pg_intro_elapsed_ms(game)) / 1000
-                introTail = 0
+                tail = 0
             } else if introWasOn {
                 introWasOn = false
                 /* Fin naturelle (près de 114 s) : fondu qui chevauche le menu.
-                   Skip avant ça : coupe immédiate, pas de queue. */
-                introTail = introLastElapsed >= 111 ? 1.5 : 0
+                   Skip avant ça : coupe immédiate, pas de queue.
+                   La rampe est par échantillon : un palier par tampon crépite. */
+                tail = introLastElapsed >= 111 ? 1.5 : 0
             }
             var bed: Float = 0
             if introOn {
                 bed = introBed(elapsed: introLastElapsed)
-            } else if introTail > 0 {
-                bed = introBed(elapsed: 114) * (introTail / 1.5)
+            } else if tail > 0 {
+                bed = introBed(elapsed: 114) * (tail / 1.5)
+                tail = max(0, tail - Float(inv))
             }
             if bed != 0 {
                 let vol = Float(pg_opt_get(game, Int32(PG_OPT_MUSIC_VOL))) / 10
@@ -149,12 +172,8 @@ final class AudioDirector: @unchecked Sendable {
             }
             if let bed = crowdClip {
                 let s = bed.next()
-                var sl = s * gl
-                var sr = s * gr
-                if sl > AudioDirector.crowdCap { sl = AudioDirector.crowdCap }
-                if sl < -AudioDirector.crowdCap { sl = -AudioDirector.crowdCap }
-                if sr > AudioDirector.crowdCap { sr = AudioDirector.crowdCap }
-                if sr < -AudioDirector.crowdCap { sr = -AudioDirector.crowdCap }
+                let sl = AudioDirector.softClip(s * gl, knee: AudioDirector.crowdCap * 0.75, ceiling: AudioDirector.crowdCap)
+                let sr = AudioDirector.softClip(s * gr, knee: AudioDirector.crowdCap * 0.75, ceiling: AudioDirector.crowdCap)
                 ml += sl
                 mr += sr
             }
@@ -167,9 +186,7 @@ final class AudioDirector: @unchecked Sendable {
             dst[i * 2 + 1] = mr
             i += 1
         }
-        if introTail > 0 {
-            introTail = max(0, introTail - Float(frames) / Float(rate))
-        }
+        introTail = tail
     }
 
     /// cos/sin sur un quart de tour : a² + b² = 1.
@@ -215,11 +232,26 @@ final class AudioDirector: @unchecked Sendable {
         let d = deck[index]
         let ph = Float(d.bassPhase - floor(d.bassPhase))
         let leadPh = Float(d.leadPhase - floor(d.leadPhase))
+        let dt = Float(d.bassDt)
         let kick = sin(ph * 2 * Float.pi) * d.kick
-        let bass = (ph * 2 - 1) * 0.35 * (0.25 + d.kick)
+        let bass = ((ph * 2 - 1) - AudioDirector.polyblep(ph, dt)) * 0.35 * (0.25 + d.kick)
         let lead = sin(leadPh * 2 * Float.pi) * 0.18
         let hat = d.hatNoise * d.hat * 0.22
         return (kick * 0.55 + bass + lead + hat) * eq * AudioDirector.musicCap
+    }
+
+    private static func polyblep(_ t: Float, _ dt: Float) -> Float {
+        if !(dt > 0) { return 0 }
+        var u = t
+        if u < dt {
+            u /= dt
+            return u + u - u * u - 1
+        }
+        if u > 1 - dt {
+            u = (u - 1) / dt
+            return u * u + u + u + 1
+        }
+        return 0
     }
 
     /// Une seule piste, 114 s, calée sur `pg_intro_elapsed_ms` (p01–p20).
@@ -241,8 +273,7 @@ final class AudioDirector: @unchecked Sendable {
             let u = max(0, (114 - t) / 2.5)
             s *= 0.35 + 0.65 * u
         }
-        if s > 0.09 { s = 0.09 }
-        if s < -0.09 { s = -0.09 }
+        s = AudioDirector.softClip(s, knee: 0.07, ceiling: 0.09)
         return s * fadeIn
     }
 
@@ -270,26 +301,78 @@ final class AudioDirector: @unchecked Sendable {
     private func loadClipsIfNeeded() {
         if clipsLoaded { return }
         clipsLoaded = true
-        musicA = Clip.load(named: "music-a")
-        musicB = Clip.load(named: "music-b")
-        sfxClip = Clip.load(named: "sfx-hit")
-        crowdClip = Clip.load(named: "crowd-bed")
-        vocalClip = Clip.load(named: "vocal-bus")
+        let out = AudioDirector.engineRate
+        musicA = Clip.load(named: "music-a", outputRate: out)
+        musicB = Clip.load(named: "music-b", outputRate: out)
+        sfxClip = Clip.load(named: "sfx-hit", outputRate: out)
+        crowdClip = Clip.load(named: "crowd-bed", outputRate: out)
+        vocalClip = Clip.load(named: "vocal-bus", outputRate: out)
     }
 
     private final class Clip {
         var frames: [Float]
-        var cursor = 0
-        init(frames: [Float]) { self.frames = frames }
+        var pos = 0.0
+        let step: Double
+        let fade: Int
+        init(frames: [Float], sourceRate: Double, outputRate: Double) {
+            self.frames = frames
+            let src = sourceRate > 1000 ? sourceRate : outputRate
+            let out = outputRate > 1000 ? outputRate : AudioDirector.engineRate
+            step = src / out
+            let n = frames.count
+            fade = min(512, n / 2)
+        }
+
+        /// Boucle avec fondu de raccord. Un splice brut (dernier → premier) clique.
         func next() -> Float {
-            if frames.isEmpty { return 0 }
-            let s = frames[cursor]
-            cursor += 1
-            if cursor >= frames.count { cursor = 0 }
+            let n = frames.count
+            if n == 0 { return 0 }
+            if fade < 8 {
+                let s = samplePlain(pos, n: n)
+                pos += step
+                if pos >= Double(n) { pos -= Double(n) }
+                return s
+            }
+            if pos >= Double(n) { pos -= Double(n - fade) }
+            if pos < 0 { pos = 0 }
+            let s = sampleFaded(pos, n: n)
+            pos += step
+            if pos >= Double(n) { pos -= Double(n - fade) }
             return s
         }
 
-        static func load(named name: String) -> Clip? {
+        private func samplePlain(_ p: Double, n: Int) -> Float {
+            let i0 = min(max(Int(p), 0), n - 1)
+            let i1 = i0 + 1 < n ? i0 + 1 : 0
+            let f = Float(p - Double(i0))
+            return frames[i0] * (1 - f) + frames[i1] * f
+        }
+
+        private func at(_ idx: Int, n: Int) -> Float {
+            var i = idx
+            if i >= n { i -= (n - fade) }
+            if i < 0 { i = 0 }
+            if i >= n { i = n - 1 }
+            if i >= n - fade {
+                let k = i - (n - fade)
+                var t = Float(k) / Float(fade)
+                if t < 0 { t = 0 }
+                if t > 1 { t = 1 }
+                let b = frames[min(max(k, 0), n - 1)]
+                return frames[i] * (1 - t) + b * t
+            }
+            return frames[i]
+        }
+
+        private func sampleFaded(_ p: Double, n: Int) -> Float {
+            let i0 = Int(p)
+            let f = Float(p - Double(i0))
+            let a = at(i0, n: n)
+            let b = at(i0 + 1, n: n)
+            return a * (1 - f) + b * f
+        }
+
+        static func load(named name: String, outputRate: Double) -> Clip? {
             guard let url = locate(name) else { return nil }
             guard let file = try? AVAudioFile(forReading: url) else { return nil }
             let n = AVAudioFrameCount(file.length)
@@ -317,7 +400,8 @@ final class AudioDirector: @unchecked Sendable {
             } else {
                 return nil
             }
-            return Clip(frames: mono)
+            let srcRate = file.processingFormat.sampleRate
+            return Clip(frames: mono, sourceRate: srcRate, outputRate: outputRate)
         }
 
         static func locate(_ name: String) -> URL? {
@@ -346,9 +430,11 @@ private struct RockDeck {
     var next = 0.0
     var bassPhase = 0.0
     var leadPhase = 0.0
+    var bassDt = 0.0
     var kick: Float = 0
     var hat: Float = 0
     var hatNoise: Float = 0
+    var hatLp: Float = 0
     var ns: UInt32 = 0xA11CE
 
     mutating func advance(clock: Double, bpm: Float, rate: Int, trigger: Bool) {
@@ -378,63 +464,76 @@ private struct RockDeck {
         ns ^= ns << 13
         ns ^= ns >> 17
         ns ^= ns << 5
-        hatNoise = Float(Double(ns & 0xFFFF) / 32767.5 - 1.0)
+        let white = Float(Double(Int32(bitPattern: ns)) / 2147483648.0)
+        hatLp += 0.08 * (white - hatLp)
+        hatNoise = hatLp
+        let root = 40.0 + Double((world < 0 ? 0 : world) * 3)
+        let sr = rate > 8000 ? rate : 48000
+        bassDt = (root * 2) / Double(sr)
     }
 }
 
-/// Anneau stéréo entrelacé. `write` sur le fil principal, `add` sur le fil audio.
+/// Anneau stéréo entrelacé, un producteur (fil principal) et un consommateur
+/// (callback audio). Indices atomiques : le callback ne prend pas de verrou.
 private final class StereoRing: @unchecked Sendable {
     let cap: Int
     let mask: Int
-    var data: [Float]
-    var wr = 0
-    var rd = 0
-    let lock = NSLock()
+    let data: UnsafeMutablePointer<Float>
+    let wr = Atomic<Int>(0)
+    let rd = Atomic<Int>(0)
 
     init(capacity: Int) {
         var c = 1
         while c < capacity { c <<= 1 }
         cap = c
         mask = c - 1
-        data = [Float](repeating: 0, count: c * 2)
+        let p = UnsafeMutablePointer<Float>.allocate(capacity: c * 2)
+        p.initialize(repeating: 0, count: c * 2)
+        data = p
+    }
+
+    deinit {
+        data.deinitialize(count: cap * 2)
+        data.deallocate()
     }
 
     var queued: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return (wr - rd) & mask
+        let w = wr.load(ordering: .acquiring)
+        let r = rd.load(ordering: .acquiring)
+        return (w - r) & mask
     }
 
     func write(_ src: UnsafePointer<Float>, frames: Int) {
-        lock.lock()
-        defer { lock.unlock() }
-        let used = (wr - rd) & mask
+        let r = rd.load(ordering: .acquiring)
+        let w = wr.load(ordering: .relaxed)
+        let used = (w - r) & mask
         var n = frames
         let room = (cap - 1) - used
         if n > room { n = room }
         if n <= 0 { return }
         var i = 0
         while i < n {
-            let idx = ((wr + i) & mask) * 2
+            let idx = ((w + i) & mask) * 2
             data[idx] = src[i * 2]
             data[idx + 1] = src[i * 2 + 1]
             i += 1
         }
-        wr = (wr + n) & mask
+        wr.store((w + n) & mask, ordering: .releasing)
     }
 
     func add(into dst: UnsafeMutablePointer<Float>, frames: Int) {
-        lock.lock()
-        defer { lock.unlock() }
-        let have = (wr - rd) & mask
+        let w = wr.load(ordering: .acquiring)
+        let r = rd.load(ordering: .relaxed)
+        let have = (w - r) & mask
         let n = frames < have ? frames : have
+        if n <= 0 { return }
         var i = 0
         while i < n {
-            let idx = ((rd + i) & mask) * 2
+            let idx = ((r + i) & mask) * 2
             dst[i * 2] += data[idx]
             dst[i * 2 + 1] += data[idx + 1]
             i += 1
         }
-        rd = (rd + n) & mask
+        rd.store((r + n) & mask, ordering: .releasing)
     }
 }
