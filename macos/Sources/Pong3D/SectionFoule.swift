@@ -40,18 +40,30 @@ final class SectionFoule: PongSection {
     private var passIds = [Int](repeating: -1, count: 6)
     private var passN = 0
     private var signIndex = -1
+    private var flagQuads: [GPUInstance] = []
+    private var flagSerial = 0
+    private var cube: MTLBuffer?
+    private var cubeCount = 0
 
     func setup(_ k: SectionKit) -> Bool {
         drinkGPU.setup(k)
         FouleFaceBank.prepare(k.device)
+        cube = k.cube
+        cubeCount = k.cubeCount
+        _ = NationFlags.prepare(k)
         return true
     }
 
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
         drinkGPU.draw(enc, c, drinkLabels)
+        if let cube {
+            NationFlags.draw(enc, flagQuads, cube, cubeCount, c.uniforms)
+        }
     }
 
     func append(_ b: inout SectionBatches, _ c: SectionContext) {
+        flagQuads.removeAll(keepingCapacity: true)
+        flagSerial = 0
         fouleUpdateCheer(c)
         if c.arena < 0 { return }
         fouleRebuildIfNeeded(c)
@@ -84,6 +96,12 @@ final class SectionFoule: PongSection {
         c.place(&b.litSpheres, from: iS)
         c.place(&b.glow, from: iG)
         c.place(&b.transCubes, from: iT)
+        if c.arenaOffsetX != 0 || c.arenaAlpha < 1 {
+            for i in flagQuads.indices {
+                flagQuads[i].model.columns.3.x += c.arenaOffsetX
+                flagQuads[i].color.w *= c.arenaAlpha
+            }
+        }
     }
 }
 
@@ -515,14 +533,26 @@ extension SectionFoule {
             emitNationFlag(p.flagId, p, &b, c, headY: headY, s: s, big: big)
         } else if p.hasFlag && p.lod <= 2 && GfxProfile.current.crowdFullDetail && FouleNod.isCanadaArena(c.arena) {
             emitNationFlag(FouleNod.Flag.canada.rawValue, p, &b, c, headY: headY, s: s, big: false)
-        } else if p.hasFlag && p.lod <= 2 {
+        } else if p.hasFlag && p.lod <= 2 && used < budget {
             let poleH: Float = 0.42 * s
             let fx = p.x + 0.16 * s
             let waveF = sin(t * (6 + 8 * cheer) + p.z + ph)
             addPlain(&b, c, fx, headY + 0.05, p.z + 0.10 * s, 0.02, poleH, 0.02, SIMD3(0.25, 0.2, 0.12))
             let fy = headY + 0.05 + poleH * 0.35
-            let fc = campColor[p.fan == 0 ? 0 : 1]
-            addGlow(&b, c, fx + 0.08 + waveF * 0.03, fy, p.z + 0.10 * s, 0.18 * s, 0.14 * s, 0.03, fc, 0.35 + 0.4 * (p.fan == cheerSide ? cheer : 0))
+            if NationFlags.isReady {
+                let noc = Int(pg_flag_index_for_slot(0, Int32(flagSerial)))
+                flagSerial += 1
+                let aspect = max(pg_flag_aspect(Int32(noc)), Float(0.05))
+                let fh: Float = 0.16 * s
+                let fw = fh * aspect
+                let model = c.trs(fx + fw * 0.5 + waveF * 0.02, fy, p.z + 0.10 * s, fw, fh, 0.01)
+                if let q = NationFlags.quad(noc: noc, model: model, alpha: 1) {
+                    flagQuads.append(q)
+                }
+            } else {
+                let fc = campColor[p.fan == 0 ? 0 : 1]
+                addGlow(&b, c, fx + 0.08 + waveF * 0.03, fy, p.z + 0.10 * s, 0.18 * s, 0.14 * s, 0.03, fc, 0.35 + 0.4 * (p.fan == cheerSide ? cheer : 0))
+            }
         }
         if p.hasSign && p.lod == 0 {
             let sx = p.x + 0.20 * s

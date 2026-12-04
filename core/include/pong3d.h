@@ -806,6 +806,15 @@ const char *pg_noc_name(int i);
 int pg_noc_colors(int i, unsigned out[3]); /* renvoie 2 ou 3 */
 int pg_noc_pick(unsigned *state, int prev); /* jamais prev deux fois de suite */
 
+/* Atlas des drapeaux, même ordre que pg_noc_* . RGBA8, proportions du fichier officiel. */
+int pg_flag_count(void);
+float pg_flag_aspect(int i);                              /* largeur / hauteur, 0 si invalide */
+int pg_flag_uv(int i, float uv[4]);                       /* u0, v0, u1, v1 ; v0 = haut de l'image */
+int pg_flag_index_for_slot(unsigned seed, int slot);      /* permutation : slot, slot+1, … couvrent tout */
+int pg_flag_size(int i, int *w, int *h);
+int pg_flag_pixel(int i, int x, int y, unsigned char rgba[4]);
+int pg_flag_atlas(int *w, int *h, const unsigned char **rgba);
+
 /* ---------- Soutien de la foule (crowdSupport) ---------- */
 enum { PG_DISC_PINGPONG = 0, PG_DISC_TENNIS, PG_DISC_PADEL, PG_DISC_PLAGE, PG_DISC_BADMINTON, PG_DISC_COUNT };
 typedef struct PgCrowdIn {

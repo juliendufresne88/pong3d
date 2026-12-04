@@ -148,11 +148,13 @@ final class SectionRinkBoards: PongSection {
     private var cube: MTLBuffer?
     private var cubeCount = 0
     private var uniforms: MTLBuffer?
+    private var flagQuads: [GPUInstance] = []
 
     func setup(_ k: SectionKit) -> Bool {
         cube = k.cube
         cubeCount = k.cubeCount
         uniforms = k.uniforms
+        _ = NationFlags.prepare(k)
         let lib: MTLLibrary
         do {
             lib = try k.device.makeLibrary(source: rinkGlassSrc, options: MTLCompileOptions())
@@ -205,7 +207,9 @@ final class SectionRinkBoards: PongSection {
     func append(_ b: inout SectionBatches, _ c: SectionContext) {
         var built: [GPUInstance] = []
         built.reserveCapacity(paneCap)
-        RinkBuild(c).append(&b, panes: &built)
+        let rink = RinkBuild(c)
+        rink.append(&b, panes: &built)
+        flagQuads = rink.flags
         paneCount = min(built.count, paneCap)
         if paneCount > 0, let buf = panes {
             built.withUnsafeBytes { raw in
@@ -214,6 +218,11 @@ final class SectionRinkBoards: PongSection {
                 }
             }
         }
+    }
+
+    func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
+        guard let cube else { return }
+        NationFlags.draw(enc, flagQuads, cube, cubeCount, c.uniforms)
     }
 
     func drawAdditive(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
@@ -249,7 +258,9 @@ final class SectionRinkBoards: PongSection {
 }
 
 /// Construction des pièces. Les cotes viennent de pong3d.h, les mêmes que la carte d'usure.
-private struct RinkBuild {
+private final class RinkBuild {
+    var flags: [GPUInstance] = []
+    private var panel = 0
     let c: SectionContext
     let len: Float
     let wid: Float
@@ -336,12 +347,17 @@ private struct RinkBuild {
                 let faceY0 = kickH + 0.045
                 let faceY1 = boardH - 0.035
                 let yc = (faceY0 + faceY1) * 0.5
-                let ad = bay % 3 == 2
-                let faceCol = ad ? (bay % 2 == 0 ? c.accent : c.accent2) : white
-                box(&b, along(sign, halfW, boardT, 0.008), yc, zc, boardT, faceY1 - faceY0, zs, faceCol, glow: ad ? 0.12 : 0.02)
-                if !ad {
-                    let stripe = bay % 2 == 0 ? c.accent : c.accent2
-                    box(&b, along(sign, halfW, boardT, 0.012), yc + 0.02, zc, boardT, 0.16, zs * 0.86, stripe, glow: 0.08)
+                if NationFlags.isReady {
+                    mountFlag(x: along(sign, halfW, 0.012, 0.016), y: yc, z: zc,
+                              wideOnX: false, maxW: zs * 0.90, maxH: (faceY1 - faceY0) * 0.90)
+                } else {
+                    let ad = bay % 3 == 2
+                    let faceCol = ad ? (bay % 2 == 0 ? c.accent : c.accent2) : white
+                    box(&b, along(sign, halfW, boardT, 0.008), yc, zc, boardT, faceY1 - faceY0, zs, faceCol, glow: ad ? 0.12 : 0.02)
+                    if !ad {
+                        let stripe = bay % 2 == 0 ? c.accent : c.accent2
+                        box(&b, along(sign, halfW, boardT, 0.012), yc + 0.02, zc, boardT, 0.16, zs * 0.86, stripe, glow: 0.08)
+                    }
                 }
             }
             let gz0 = z0 + postW * 0.5 + 0.01
@@ -393,12 +409,18 @@ private struct RinkBuild {
                 let xs = d - a
                 let y0 = kickH + 0.045
                 let y1 = boardH - 0.035
-                let ad = bay % 3 == 2
-                let faceCol = ad ? (bay % 2 == 0 ? c.accent : c.accent2) : white
-                box(&b, xc, (y0 + y1) * 0.5, along(sign, plane, boardT, 0.008), xs, y1 - y0, boardT, faceCol, glow: ad ? 0.12 : 0.02)
-                if !ad {
-                    let stripe = bay % 2 == 0 ? c.accent : c.accent2
-                    box(&b, xc, (y0 + y1) * 0.5 + 0.02, along(sign, plane, boardT, 0.012), xs * 0.86, 0.16, boardT, stripe, glow: 0.08)
+                let yc = (y0 + y1) * 0.5
+                if NationFlags.isReady {
+                    mountFlag(x: xc, y: yc, z: along(sign, plane, 0.012, 0.016),
+                              wideOnX: true, maxW: xs * 0.90, maxH: (y1 - y0) * 0.90)
+                } else {
+                    let ad = bay % 3 == 2
+                    let faceCol = ad ? (bay % 2 == 0 ? c.accent : c.accent2) : white
+                    box(&b, xc, yc, along(sign, plane, boardT, 0.008), xs, y1 - y0, boardT, faceCol, glow: ad ? 0.12 : 0.02)
+                    if !ad {
+                        let stripe = bay % 2 == 0 ? c.accent : c.accent2
+                        box(&b, xc, yc + 0.02, along(sign, plane, boardT, 0.012), xs * 0.86, 0.16, boardT, stripe, glow: 0.08)
+                    }
                 }
             }
             let gz0 = x0 + postW * 0.5 + 0.01
@@ -421,6 +443,24 @@ private struct RinkBuild {
             let pz = outside(sign, plane, glassT, postT)
             box(&b, x, (capH + ht) * 0.5, pz, postW, ht - capH, postT, alum, glow: 0.14)
             x += gap
+        }
+    }
+
+    /// Un drapeau officiel, centré dans la baie, sans étirer le ratio.
+    private func mountFlag(x: Float, y: Float, z: Float, wideOnX: Bool, maxW: Float, maxH: Float) {
+        let noc = Int(pg_flag_index_for_slot(c.seed, Int32(panel)))
+        panel += 1
+        let aspect = max(pg_flag_aspect(Int32(noc)), Float(0.05))
+        var fh = maxH
+        var fw = fh * aspect
+        if fw > maxW {
+            fw = maxW
+            fh = fw / aspect
+        }
+        guard fw > 0.05, fh > 0.05 else { return }
+        let model = wideOnX ? c.trs(x, y, z, fw, fh, 0.012) : c.trs(x, y, z, 0.012, fh, fw)
+        if let q = NationFlags.quad(noc: noc, model: model, alpha: 1) {
+            flags.append(q)
         }
     }
 
