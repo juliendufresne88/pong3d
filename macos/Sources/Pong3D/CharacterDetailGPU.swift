@@ -22,6 +22,8 @@ struct Uniforms {
     float4 screen;
     float4x4 invViewProj;
     float4 cc0;
+    float4 ballPos;
+    float4 ballRgb;
 };
 struct Instance {
     float4x4 model;
@@ -162,6 +164,11 @@ fragment float4 castPS(VOut i [[stage_in]],
     col += rim * 0.18 * (hair ? base : mix(base, u.accent.rgb, 0.35));
     float glow = saturate(i.extra.x);
     col += base * glow * 0.45;
+    if (ball && u.ballRgb.w > 0.5) {
+        float y = dot(col, float3(0.2126, 0.7152, 0.0722));
+        col = mix(float3(y), col, 1.4);
+        col += u.ballRgb.rgb * 2.4;
+    }
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * (1.0 - glow));
