@@ -1124,8 +1124,15 @@ final class MetalRenderer {
         self.uniformsRing = uniforms
         self.uiVertsRing = uiVerts
         self.atlas = atlas
-        /* RacketKit (9 textures 1024² + mipmaps bloquants) n'est jamais dessiné : on ne l'instancie pas
-         * tant que `rackets?.draw` n'est pas branché, ce qui libère la VRAM et le démarrage (P0-10 / P1-7). */
+        /* Après RenderTarget.configure : le pipeline reprend le format (RGBA16F en Hard as Fuck) et le MSAA. */
+        self.rackets = RacketKit(device: device, queue: queue)
+        if let r = self.rackets {
+            let fmt = RenderTarget.colorFormat == .rgba16Float ? "RGBA16F" : "BGRA8"
+            fputs(String(format: "Raquettes 3D : %d modèles, %@ MSAA %d×, textures en %.0f ms\n",
+                         r.models.count, fmt, RenderTarget.sampleCount, r.texMs), stderr)
+        } else {
+            fputs("Raquettes 3D : indisponibles, repli géométrie simple.\n", stderr)
+        }
         TextureLibrary.configure(device: device)
         TextureLibrary.setAnisotropy(profile.anisotropy)
         if profile.preloadAllKits { TextureLibrary.preloadArenaKits() }
@@ -1370,6 +1377,35 @@ final class MetalRenderer {
     private func serveFaceYaw(_ game: UnsafeMutablePointer<PgGame>, side: Int32, serveMs: Int32) -> Float {
         guard serveMs > 0, let info = pg_char_get(pg_char_id(game, side)) else { return 0 }
         return info.pointee.left_handed != 0 ? 0.42 : -0.42
+    }
+
+    /// Raquettes texturées, joueur et adversaire (jeu et replay : `pg_view` recopie les deux).
+    /// Tête dans la boîte de collision (x ∈ [-1,1 ; 1,1], y ∈ [-0,7 ; 0,7] en local),
+    /// échelle uniforme = largeur / 2,2, face +z vers le filet, manche vers −x, lacet de service.
+    private func drawTexturedRackets(_ enc: MTLRenderCommandEncoder,
+                                     game: UnsafeMutablePointer<PgGame>, bv: PgView,
+                                     ps: SIMD3<Float>, padL: SIMD3<Float>, padR: SIMD3<Float>,
+                                     colL: SIMD3<Float>, colR: SIMD3<Float>, fx: FeedbackFX) {
+        guard let rk = rackets, !rk.models.isEmpty else { return }
+        let raw = Int(pg_opt_get(game, Int32(PG_OPT_PADDLE_MODEL)))
+        let mi = (raw >= 0 && raw < rk.models.count) ? raw : min(1, rk.models.count - 1)
+        let parts = rk.models[mi]
+        let sc = ps.x / 2.2
+        func placed(_ p: SIMD3<Float>, ownPositiveZ: Bool, side: Int32) -> float4x4 {
+            let face = (ownPositiveZ ? Float.pi : 0) + serveFaceYaw(game, side: side, serveMs: bv.serve_ms)
+            return trsAxis(p.x, p.y, p.z, sc, sc, sc, ry: face)
+        }
+        enc.setCullMode(.none)
+        enc.setDepthStencilState(depth)
+        rk.draw(enc, uniforms: uniforms, parts: parts,
+                model: placed(padL, ownPositiveZ: false, side: Int32(PG_SIDE_LEFT)),
+                side: colL, flash: fx.padL)
+        rk.draw(enc, uniforms: uniforms, parts: parts,
+                model: placed(padR, ownPositiveZ: true, side: Int32(PG_SIDE_RIGHT)),
+                side: colR, flash: fx.padR)
+        enc.setRenderPipelineState(litPipeline)
+        enc.setDepthStencilState(depth)
+        enc.setCullMode(.none)
     }
 
     /// Raquette de tennis : cadre ovale, cordage, manche fuselé, écusson au dos.
@@ -2012,10 +2048,12 @@ final class MetalRenderer {
         let padR = SIMD3<Float>(bv.paddle_r.0, bv.paddle_r.1, bv.paddle_r.2)
         let colL = whiten(v3(pal.paddle_l), fx.padL), colR = whiten(v3(pal.paddle_r), fx.padR)
         let useRackets = rackets != nil
-        appendTennisRacket(&priorityOpaque, at: padL, size: ps, color: colL, ownPositiveZ: false,
-                           serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_LEFT), serveMs: bv.serve_ms), side: 0)
-        appendTennisRacket(&priorityOpaque, at: padR, size: ps, color: colR, ownPositiveZ: true,
-                           serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_RIGHT), serveMs: bv.serve_ms), side: 1)
+        if !useRackets {
+            appendTennisRacket(&priorityOpaque, at: padL, size: ps, color: colL, ownPositiveZ: false,
+                               serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_LEFT), serveMs: bv.serve_ms), side: 0)
+            appendTennisRacket(&priorityOpaque, at: padR, size: ps, color: colR, ownPositiveZ: true,
+                               serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_RIGHT), serveMs: bv.serve_ms), side: 1)
+        }
         let haloK: Float = useRackets ? 0.30 : 1.0
         priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
         priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * fx.padR) * haloK))
@@ -2305,6 +2343,8 @@ final class MetalRenderer {
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         drawRange(rPlayOpaque, cube, cubeCount)
+        drawTexturedRackets(enc, game: game, bv: bv, ps: ps, padL: padL, padR: padR,
+                            colL: colL, colR: colR, fx: fx)
         enc.setRenderPipelineState(crowdPipeline)
         drawRange(rCrowdC, cube, cubeCount)
         drawPbr(rCourt, courtMat, opaque: true)

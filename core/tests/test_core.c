@@ -2060,6 +2060,10 @@ static void test_v2_options(void) {
     int o, v;
     /* Défaut v2 : votre raquette est la plus proche de la caméra ; l'ordinateur est au fond. */
     CHECK(pg_opt_default(PG_OPT_SIDE) == PG_SIDE_RIGHT && pg_opt_get(g, PG_OPT_SIDE) == PG_SIDE_RIGHT);
+    /* Défaut : ping-pong classique (shakehand). La raquette stylo (pen-hold) reste le modèle 0. */
+    CHECK(pg_opt_default(PG_OPT_PADDLE_MODEL) == 1 && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 1);
+    CHECK(strcmp(pg_paddle_model_name(0), "Raquette stylo") == 0);
+    CHECK(strcmp(pg_paddle_model_name(1), "Ping-pong classique") == 0);
     CHECK(pg_ai_side(g) == PG_SIDE_LEFT);
     pg_opt_set(g, PG_OPT_SIDE, PG_SIDE_LEFT);
     CHECK(pg_opt_get(g, PG_OPT_PLAYERS) == 1 && pg_opt_get(g, PG_OPT_POINTS) == 7);
