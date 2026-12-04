@@ -235,11 +235,8 @@ final class AudioDirector: @unchecked Sendable {
             + sin(t * 55.00 * tau + 0.35) * 0.28
             + sin(t * 73.42 * tau + 1.1) * 0.12
         let breathe = 0.82 + 0.18 * sin(t * 0.11 * tau)
-        let period: Float = t < 70 ? 1.70 : 1.25
-        let ph = t.truncatingRemainder(dividingBy: period)
-        let pulse = sin(ph * 90) * exp(-ph * 7.5)
-        let pulseGain: Float = t < 50 ? 0.012 : (t < 90 ? 0.020 : 0.028)
-        var s = pad * breathe * body + pulse * pulseGain
+        /* Pas de pulsation : le bip d'accent est coupé. La nappe seule reste. */
+        var s = pad * breathe * body
         if t > 111.5 {
             let u = max(0, (114 - t) / 2.5)
             s *= 0.35 + 0.65 * u

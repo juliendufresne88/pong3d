@@ -461,6 +461,7 @@ int pg_menu_handle(PgGame *g, uint32_t edges) {
     if (!g || edges == 0) return 0;
     switch (g->phase) {
     case PG_PHASE_INTRO:
+        if (pg_intro_elapsed_ms(g) < 4000) return 0;
         if (edges & (PG_KEY_OK | PG_KEY_BACK)) return pg_intro_skip(g);
         return 0;
     case PG_PHASE_TITLE:

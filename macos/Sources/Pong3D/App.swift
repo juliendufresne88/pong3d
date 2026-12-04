@@ -100,6 +100,7 @@ final class GameView: MTKView {
     var renderer: MetalRenderer!
     var audio: SpeakerAudio!
     var lastTime = CACurrentMediaTime()
+    var launchT0: Double = 0
     /* Reste fractionnaire des millisecondes du tick : à 120 Hz, 8,33 ms ne doit pas devenir 8. */
     var msCarry: Double = 0
     /* Palier Graphismes appliqué, et valeur demandée en attente (on laisse le choix se poser avant de reconstruire). */
@@ -763,6 +764,7 @@ final class GameView: MTKView {
     func frame() {
         guard game != nil, renderer != nil, audio != nil else { return }
         let now = CACurrentMediaTime()
+        if launchT0 == 0 { launchT0 = now }
         let frameSeconds = max(0, now - lastTime)
         var dt = Float(frameSeconds)
         lastTime = now
@@ -793,13 +795,27 @@ final class GameView: MTKView {
         msCarry = msExact - ms
         var tickKeys: UInt32 = quitOwns ? 0 : (kp | inject | mouseMask(keyboardOrPad: kp))
         var latchLogoKeys = false
+        var before = PgView()
+        pg_view(game, &before)
+        let introMs = Int(pg_intro_elapsed_ms(game))
+        if before.phase == PG_PHASE_INTRO && introMs < 4000 {
+            /* Avant 0:04 : touche, clic et manette sont ignorés pour le skip. */
+            if tickKeys != 0 || pendingClick || pad != 0 {
+                var why: [String] = []
+                if mask() != 0 { why.append("clavier") }
+                if pad != 0 { why.append("manette") }
+                if pendingClick { why.append("souris") }
+                if inject != 0 { why.append("file-debug") }
+                renderer.introSkipNote = "ignore <4s: " + (why.isEmpty ? "front" : why.joined(separator: "+"))
+            }
+            pendingClick = false
+            tickKeys = 0
+            latchLogoKeys = true
+        }
         if renderer.krackhead.presenting && !quitOwns {
             let raw = mask() | pad
             let edges = raw & ~logoKeysPrev
             logoKeysPrev = raw
-            /* Le logo est le plan p01. Une touche ou un clic ne saute pas p02–p20 :
-               on retire seulement le logo, et on avale le front pour qu'il ne
-               devienne pas un skip à l'image suivante. */
             if edges != 0 || pendingClick {
                 renderer.krackhead.dismiss()
                 pendingClick = false
@@ -809,6 +825,27 @@ final class GameView: MTKView {
         }
         pg_game_tick(game, tickKeys, Int32(ms))
         if latchLogoKeys { pg_keys_latch(game, mask() | pad) }
+        var after = PgView()
+        pg_view(game, &after)
+        if before.phase == PG_PHASE_INTRO && after.phase != PG_PHASE_INTRO {
+            var why: [String] = []
+            if mask() != 0 { why.append("clavier") }
+            if pad != 0 { why.append("manette") }
+            if pendingClick { why.append("souris") }
+            if inject != 0 { why.append("file-debug") }
+            if introMs >= 114000 { why = ["fin-naturelle"] }
+            renderer.introSkipNote = "SKIP " + (why.isEmpty ? "touche" : why.joined(separator: "+"))
+            fputs("Intro SKIPPEE t=\(introMs) ms raison=\(renderer.introSkipNote)\n", stderr)
+        }
+        if CACurrentMediaTime() - launchT0 < 10 {
+            let sid = String(cString: pg_intro_shot_id(game))
+            let plan = sid.isEmpty ? "—" : sid
+            let state = (after.phase == PG_PHASE_INTRO) ? "CHARGEE" : "SKIPPEE"
+            let note = renderer.introSkipNote.isEmpty ? "" : "  \(renderer.introSkipNote)"
+            renderer.introDebugLine = "INTRO: \(state)  \(plan)  t=\(String(format: "%.2f", Double(introMs) / 1000))s\(note)"
+        } else if !renderer.introDebugLine.isEmpty {
+            renderer.introDebugLine = ""
+        }
         /* « Quitter » (menu initial) ou « Quitter le jeu » (pause) : confirmation existante, Échap = Non. */
         if pg_pause_take_quit_request(game) != 0 { openQuit(escBack: true) }
         /* « Tournoi des nations » (menu principal) : même écran que la touche T. */

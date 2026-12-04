@@ -195,9 +195,10 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
     if (dt_ms < 0) dt_ms = 0;
     if (dt_ms > 5000) dt_ms = 5000;
     uint32_t edges = keys & ~g->keys_prev;
-    if (g->phase == PG_PHASE_INTRO && edges != 0) {
-        /* N'importe quelle touche saute l'intro (et ne fait rien d'autre). */
-        (void)pg_intro_skip(g);
+    if (g->phase == PG_PHASE_INTRO) {
+        /* Avant 4,0 s : aucune touche, clic ou manette ne saute l'intro. */
+        if (edges != 0 && pg_intro_elapsed_ms(g) >= 4000)
+            (void)pg_intro_skip(g);
     } else {
         (void)pg_menu_handle(g, edges);
     }

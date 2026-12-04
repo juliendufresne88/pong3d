@@ -38,7 +38,14 @@ static PgGame *new_game(uint32_t seed) {
     return g;
 }
 
-static void step(PgGame *g, uint32_t keys, int dt) { pg_game_tick(g, keys, dt); }
+static int phase_of(const PgGame *g);
+
+static void step(PgGame *g, uint32_t keys, int dt) {
+    /* Le skip d'intro n'est armé qu'à 4,0 s. Les tests qui appuient tout de suite attendent. */
+    if (keys != 0 && phase_of(g) == PG_PHASE_INTRO && pg_intro_elapsed_ms(g) < 4000)
+        pg_game_tick(g, 0, 4000 - pg_intro_elapsed_ms(g));
+    pg_game_tick(g, keys, dt);
+}
 
 /* Appui franc : relâché puis enfoncé, pour avoir un front montant. */
 static void press(PgGame *g, uint32_t key) {
@@ -472,7 +479,8 @@ static void test_menu_handle_direct(void) {
     /* Touches de jeu sans effet pendant l'intro. */
     CHECK(pg_menu_handle(g, PG_KEY_P1_LEFT | PG_KEY_PAUSE | PG_KEY_QUITMENU) == 0);
     CHECK(phase_of(g) == PG_PHASE_INTRO);
-    /* Echap saute l'intro. */
+    /* Echap saute l'intro, seulement à partir de 4,0 s. */
+    step(g, 0, 4000);
     CHECK(pg_menu_handle(g, PG_KEY_BACK) == 1);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     /* Titre : seules Entrée/Espace lancent. */
@@ -1670,7 +1678,7 @@ static void test_intro_skip(void) {
         size_t i;
         for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
             g = new_game(6 + (uint32_t)i);
-            step(g, 0, 16);
+            step(g, 0, 4000);
             CHECK(phase_of(g) == PG_PHASE_INTRO);
             step(g, keys[i], 16);
             CHECK(phase_of(g) == PG_PHASE_TITLE);
@@ -2040,6 +2048,9 @@ static void test_full_solo_match_ends(void) {
 /* ====================== v2 : règles, physique, IA, touches, mondes, musique ====================== */
 
 static void to_title(PgGame *g) {
+    /* Le skip manuel n'est armé qu'à partir de 4,0 s. */
+    if (phase_of(g) == PG_PHASE_INTRO && pg_intro_elapsed_ms(g) < 4000)
+        step(g, 0, 4000);
     press(g, PG_KEY_ANY);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
 }
@@ -3580,7 +3591,7 @@ static void ui_blip_then_silence(PgGame *g, int kind) {
 
 static void test_audio_ui_menu(void) {
     static const int kinds[] = {
-        PG_AUD_MENU_MOVE, PG_AUD_MENU_OK, PG_AUD_MENU_BACK,
+        PG_AUD_MENU_OK, PG_AUD_MENU_BACK,
         PG_AUD_SERVE_3, PG_AUD_SERVE_2, PG_AUD_SERVE_1, PG_AUD_SERVE_GO,
         PG_AUD_BRIEF
     };
@@ -3613,7 +3624,7 @@ static void test_audio_ui_menu(void) {
     step(g, PG_KEY_P1_DOWN, 16);
     CHECK(pg_menu_cursor(g) != cur);
     render_peak(g, 2000, &pl, &pr);
-    CHECK(pl > 0.03f || pr > 0.03f);
+    CHECK(pl == 0.0f && pr == 0.0f); /* bip d'accent (déplacement) coupé */
     for (i = 0; i < 4; i++) render_peak(g, 4000, &pl, &pr);
     render_peak(g, 1000, &pl, &pr);
     CHECK(pl == 0.0f && pr == 0.0f);
@@ -3626,7 +3637,7 @@ static void test_audio_ui_menu(void) {
     cur = pg_menu_cursor(g);
     CHECK(pg_menu_set_cursor(g, cur == 0 ? 2 : 0));
     render_peak(g, 2000, &pl, &pr);
-    CHECK(pl > 0.03f || pr > 0.03f);
+    CHECK(pl == 0.0f && pr == 0.0f);
     for (i = 0; i < 4; i++) render_peak(g, 4000, &pl, &pr);
     CHECK(pg_menu_set_cursor(g, pg_menu_cursor(g)));
     render_peak(g, 1000, &pl, &pr);
@@ -3647,7 +3658,7 @@ static void test_audio_ui_menu(void) {
     press(g, PG_KEY_P1_DOWN);
     CHECK(pg_pause_cursor(g) != PG_PAUSE_RESUME);
     render_peak(g, 2000, &pl, &pr);
-    CHECK(pl > 0.03f || pr > 0.03f);
+    CHECK(pl == 0.0f && pr == 0.0f);
     pg_game_destroy(g);
 
     /* Page de briefing qui avance toute seule. */

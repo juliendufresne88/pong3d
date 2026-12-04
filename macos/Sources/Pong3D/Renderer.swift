@@ -911,6 +911,9 @@ final class MetalRenderer {
     let krackhead = KrackheadLogo()
     private var logoRing = 0
     private var introShotLogged = -1
+    /// Ligne de diagnostic des 10 premières secondes. Vide ensuite.
+    var introDebugLine = ""
+    var introSkipNote = ""
     weak var tournament: TournamentController?
     var bevelFrames = true
     var depthResetPipeline: MTLRenderPipelineState?
@@ -1747,6 +1750,7 @@ final class MetalRenderer {
             let uw = w * 0.55
             panel(&ui, (W - uw) * 0.5, y + size * 1.02, uw, max(2, 3 * u), SIMD4<Float>(accent2, 0.75 * a))
         }
+        appendIntroDebug(&ui, W: W, H: H)
         if elapsed >= 4 && settle < 0.85 {
             let ha = min(1, (elapsed - 4) / 0.35) * (1 - settle)
             textC(&ui, W * 0.5, H - bar - 28 * u, 18 * u, cstr(pg_ui(Int32(PG_UI_SKIP_HINT))),
@@ -1755,6 +1759,14 @@ final class MetalRenderer {
     }
 
     // MARK: dessin
+
+    /// Bandeau des 10 premières secondes : état de l'intro, plan, temps, raison d'un skip.
+    private func appendIntroDebug(_ ui: inout [UIVert], W: Float, H: Float) {
+        guard !introDebugLine.isEmpty else { return }
+        let u = H / 900
+        panel(&ui, 12 * u, 10 * u, W - 24 * u, 34 * u, SIMD4<Float>(0, 0, 0, 0.86))
+        textC(&ui, W * 0.5, 18 * u, 16 * u, introDebugLine, SIMD4<Float>(1, 0.95, 0.35, 1))
+    }
 
     /// Acte 0 : logo 3D dès la première image. Pas de ciel, pas de cartouche, pas de fondu 0,32 s.
     private func drawKrackheadOpening(view: MTKView, rpd: MTLRenderPassDescriptor, cmd: MTLCommandBuffer,
@@ -1766,6 +1778,25 @@ final class MetalRenderer {
         let H = Float(view.drawableSize.height)
         krackhead.encode(enc, aspect: W / max(H, 1), ring: logoRing)
         logoRing = (logoRing + 1) % 3
+        do {
+            var ui: [UIVert] = []
+            appendIntroDebug(&ui, W: W, H: H)
+            if !ui.isEmpty {
+                let n = min(ui.count, uiCap)
+                ui.withUnsafeBytes { raw in
+                    if let base = raw.baseAddress {
+                        uiVerts.contents().copyMemory(from: base, byteCount: n * MemoryLayout<UIVert>.stride)
+                    }
+                }
+                var screen = SIMD2<Float>(W, H)
+                enc.setRenderPipelineState(uiPipeline)
+                enc.setDepthStencilState(depthOff)
+                enc.setVertexBuffer(uiVerts, offset: 0, index: 0)
+                enc.setVertexBytes(&screen, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+                enc.setFragmentTexture(atlas.texture, index: 0)
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: n)
+            }
+        }
         if krackhead.showSkipHint {
             var ui: [UIVert] = []
             let u = H / 900
@@ -2319,6 +2350,7 @@ final class MetalRenderer {
         // MARK: interface
         var ui: [UIVert] = []
         let u = H / 900
+        appendIntroDebug(&ui, W: W, H: H)
         let white = SIMD4<Float>(1, 1, 1, 1)
 
         /* Éclats plein écran des gerbes : tout premier de la pile d'interface, donc SOUS les

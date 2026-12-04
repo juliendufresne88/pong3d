@@ -279,7 +279,7 @@ void pg_audio_ui(PgGame *g, int kind) {
     if (!g) return;
     switch (kind) {
     case PG_AUD_MENU_MOVE:
-        pg_voice_start(g, PG_WAVE_SINE, 880.0f, 880.0f, 0.040f, 0.10f, 0.0f);
+        /* Bip d'accent (880 Hz, 40 ms) coupé. Les autres sons d'interface restent. */
         break;
     case PG_AUD_MENU_OK:
         pg_voice_start(g, PG_WAVE_SQUARE, 660.0f, 880.0f, 0.080f, 0.14f, 0.0f);
