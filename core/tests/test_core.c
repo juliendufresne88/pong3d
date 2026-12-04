@@ -2310,6 +2310,148 @@ static void test_v2_ai_levels(void) {
     }
 }
 
+/* Sélection du mode caméra (menu, prefs) et vue de dessus non dégénérée. */
+static int ndc_of(const float *vp, float x, float y, float z, float *nx, float *ny, float *nz) {
+    float p[4] = {x, y, z, 1.0f}, o[4];
+    int i;
+    xform(vp, p, o);
+    if (!isfinite(o[3]) || fabsf(o[3]) < 1e-6f) return 0;
+    for (i = 0; i < 4; i++) if (!isfinite(o[i])) return 0;
+    *nx = o[0] / o[3];
+    *ny = o[1] / o[3];
+    *nz = o[2] / o[3];
+    return 1;
+}
+
+static void test_camera_dessus(void) {
+    PgGame *g = new_game(90), *h = new_game(91);
+    char buf[4096];
+    float eye[3], tgt[3], up[3], fov, side_eye[3], tq_eye[3];
+    float look[16], proj[16], vp[16];
+    float vx, vy, vz, cx, cy, cz, clen;
+    float nx, ny, nz;
+    int i, n;
+    const char *labels[PG_CAM_COUNT] = {
+        "Trois-quarts", "Derrière votre raquette", "Vue du dessus", "Vue de côté"
+    };
+    static const int kOrder[PG_CAM_COUNT] = {
+        PG_CAM_TROIS_QUARTS, PG_CAM_DERRIERE, PG_CAM_DESSUS, PG_CAM_COTE
+    };
+
+    CHECK(pg_opt_default(PG_OPT_CAMERA) == PG_CAM_TROIS_QUARTS);
+    CHECK(pg_opt_get(g, PG_OPT_CAMERA) == PG_CAM_TROIS_QUARTS);
+    CHECK(strcmp(pg_opt_name(PG_OPT_CAMERA), "Caméra") == 0);
+    for (i = 0; i < PG_CAM_COUNT; i++) {
+        CHECK(strcmp(pg_opt_text(PG_OPT_CAMERA, kOrder[i]), labels[i]) == 0);
+        CHECK(pg_opt_set(g, PG_OPT_CAMERA, kOrder[i]));
+        CHECK(pg_opt_get(g, PG_OPT_CAMERA) == kOrder[i]);
+    }
+    /* Gauche / droite du menu et du stick : les quatre modes, puis boucle. */
+    CHECK(pg_opt_set(g, PG_OPT_CAMERA, PG_CAM_TROIS_QUARTS));
+    CHECK(pg_opt_step(g, PG_OPT_CAMERA, 1) == PG_CAM_DERRIERE);
+    CHECK(pg_opt_step(g, PG_OPT_CAMERA, 1) == PG_CAM_DESSUS);
+    CHECK(strcmp(pg_opt_text(PG_OPT_CAMERA, pg_opt_get(g, PG_OPT_CAMERA)), "Vue du dessus") == 0);
+    CHECK(pg_opt_step(g, PG_OPT_CAMERA, 1) == PG_CAM_COTE);
+    CHECK(pg_opt_step(g, PG_OPT_CAMERA, 1) == PG_CAM_TROIS_QUARTS);
+    CHECK(pg_opt_step(g, PG_OPT_CAMERA, -1) == PG_CAM_COTE);
+
+    /* La préférence pong3d.prefs conserve la vue de dessus, y compris en Hard as Fuck. */
+    CHECK(pg_opt_set(g, PG_OPT_CAMERA, PG_CAM_DESSUS));
+    CHECK(pg_opt_set(g, PG_OPT_GFX, PG_GFX_HARD));
+    n = pg_prefs_save(g, buf, (int)sizeof(buf));
+    CHECK(n > 0);
+    CHECK(pg_prefs_load(h, buf) > 0);
+    CHECK(pg_opt_get(h, PG_OPT_CAMERA) == PG_CAM_DESSUS);
+    CHECK(pg_opt_get(h, PG_OPT_GFX) == PG_GFX_HARD);
+
+    /* En jeu, ni la phase ni le palier graphique ne remplacent le mode. */
+    pg_debug_begin_play(g);
+    CHECK(g->phase == PG_PHASE_PLAY);
+    CHECK(pg_opt_get(g, PG_OPT_CAMERA) == PG_CAM_DESSUS);
+    pg_opt_set(g, PG_OPT_CAMERA, PG_CAM_TROIS_QUARTS);
+    pg_scene_camera(g, tq_eye, tgt, up, &fov);
+    pg_opt_set(g, PG_OPT_CAMERA, PG_CAM_COTE);
+    pg_scene_camera(g, side_eye, tgt, up, &fov);
+    pg_opt_set(g, PG_OPT_CAMERA, PG_CAM_DESSUS);
+    pg_opt_set(g, PG_OPT_GFX, PG_GFX_LIGHT);
+    pg_scene_camera(g, eye, tgt, up, &fov);
+    CHECK(eye[1] > side_eye[1] && eye[1] > tq_eye[1]);
+    CHECK(fabsf(eye[0]) + fabsf(eye[2]) < fabsf(side_eye[0]) * 0.05f);
+    CHECK(fabsf(eye[0]) + fabsf(eye[2]) < fabsf(tq_eye[2]) * 0.05f);
+
+    /* Pose verticale : au-dessus du toit (y = 14), up non parallèle à la visée. */
+    CHECK(eye[1] > 20.0f);
+    CHECK(fabsf(eye[0]) < 0.05f && fabsf(eye[2]) < 0.05f);
+    CHECK(fabsf(tgt[0]) < 0.05f && fabsf(tgt[1]) < 0.05f && fabsf(tgt[2]) < 0.05f);
+    CHECK(fov > 45.0f && fov < 70.0f);
+    vx = eye[0] - tgt[0]; vy = eye[1] - tgt[1]; vz = eye[2] - tgt[2];
+    cx = up[1] * vz - up[2] * vy;
+    cy = up[2] * vx - up[0] * vz;
+    cz = up[0] * vy - up[1] * vx;
+    clen = sqrtf(cx * cx + cy * cy + cz * cz);
+    CHECK(clen > 0.5f);
+    CHECK(fabsf(up[1]) < 0.2f);
+
+    pg_mat4_look_at(look, eye, tgt, up);
+    pg_mat4_perspective(proj, fov, 16.0f / 9.0f, 0.1f, 300.0f);
+    pg_mat4_mul(vp, proj, look);
+    for (i = 0; i < 16; i++) CHECK(isfinite(look[i]) && isfinite(vp[i]));
+    /* Base orthonormée : les trois axes de la vue ont une longueur 1. */
+    NEAR(sqrtf(look[0] * look[0] + look[1] * look[1] + look[2] * look[2]), 1.0f, 1e-4f);
+    NEAR(sqrtf(look[4] * look[4] + look[5] * look[5] + look[6] * look[6]), 1.0f, 1e-4f);
+    NEAR(sqrtf(look[8] * look[8] + look[9] * look[9] + look[10] * look[10]), 1.0f, 1e-4f);
+    {
+        float e4[4] = {eye[0], eye[1], eye[2], 1}, t4[4] = {tgt[0], tgt[1], tgt[2], 1}, o[4];
+        xform(look, e4, o);
+        NEAR(o[0], 0.0f, 1e-3f);
+        NEAR(o[1], 0.0f, 1e-3f);
+        NEAR(o[2], 0.0f, 1e-3f);
+        xform(look, t4, o);
+        CHECK(o[2] < -10.0f); /* la table est devant la caméra, pas derrière */
+    }
+    /* Quatre coins de la table, raquettes et balle : dans le cadre, devant le near. */
+    {
+        float pts[7][3] = {
+            {-PG_COURT_WID * 0.5f, 0.0f, -PG_COURT_LEN * 0.5f},
+            { PG_COURT_WID * 0.5f, 0.0f, -PG_COURT_LEN * 0.5f},
+            {-PG_COURT_WID * 0.5f, 0.0f,  PG_COURT_LEN * 0.5f},
+            { PG_COURT_WID * 0.5f, 0.0f,  PG_COURT_LEN * 0.5f},
+            {0.0f, 1.5f, -(PG_COURT_LEN * 0.5f - 0.6f)},
+            {0.0f, 1.5f,  (PG_COURT_LEN * 0.5f - 0.6f)},
+            {1.0f, 2.0f, 0.0f}
+        };
+        for (i = 0; i < 7; i++) {
+            CHECK(ndc_of(vp, pts[i][0], pts[i][1], pts[i][2], &nx, &ny, &nz));
+            CHECK(fabsf(nx) < 0.92f && fabsf(ny) < 0.92f);
+            CHECK(nz > 0.0f && nz < 1.0f);
+        }
+    }
+    /* Même cadrage en 4:3 (l'axe limitant reste la longueur de la table). */
+    pg_mat4_perspective(proj, fov, 4.0f / 3.0f, 0.1f, 300.0f);
+    pg_mat4_mul(vp, proj, look);
+    CHECK(ndc_of(vp, PG_COURT_WID * 0.5f, 0.0f, PG_COURT_LEN * 0.5f, &nx, &ny, &nz));
+    CHECK(fabsf(nx) < 0.92f && fabsf(ny) < 0.92f && nz > 0.0f && nz < 1.0f);
+
+    /* Singularité : up monde +Y alors que l'œil est pile au-dessus. La base
+     * reste orthonormée et un décalage en X ne s'écrase pas sur la cible. */
+    {
+        float bad_up[3] = {0.0f, 1.0f, 0.0f};
+        float e2[3] = {0.0f, 24.0f, 0.0f}, t2[3] = {0.0f, 0.0f, 0.0f};
+        float p0[4] = {0, 0, 0, 1}, p1[4] = {4, 0, 0, 1}, o0[4], o1[4];
+        pg_mat4_look_at(look, e2, t2, bad_up);
+        for (i = 0; i < 16; i++) CHECK(isfinite(look[i]));
+        NEAR(sqrtf(look[0] * look[0] + look[1] * look[1] + look[2] * look[2]), 1.0f, 1e-4f);
+        NEAR(sqrtf(look[4] * look[4] + look[5] * look[5] + look[6] * look[6]), 1.0f, 1e-4f);
+        xform(look, p0, o0);
+        xform(look, p1, o1);
+        CHECK(fabsf(o1[0] - o0[0]) + fabsf(o1[1] - o0[1]) > 1.0f);
+        CHECK(o0[2] < -10.0f);
+    }
+
+    pg_game_destroy(g);
+    pg_game_destroy(h);
+}
+
 /* Côté joueur et caméra : vos touches pilotent votre raquette, dans le sens de l'écran. */
 static void test_v2_side_camera(void) {
     PgGame *g = new_game(44);
@@ -4013,6 +4155,7 @@ int main(void) {
     test_v2_spin();
     test_v2_no_tunneling();
     test_v2_ai_levels();
+    test_camera_dessus();
     test_v2_side_camera();
     test_v2_bindings();
     test_v2_prefs();

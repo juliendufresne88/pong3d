@@ -215,8 +215,18 @@ extension MetalRenderer {
                 s += (r < 2) ? 0.7 : 1.3
             }
         }
-        /* Plafond partiel, poteaux, barrières autour de la table. */
-        cubes.append(inst(trs(-6, H, 0, 18, 0.2, D * 0.8), wall * 0.7, 1, role: 2, env: 0.20))
+        /* Plafond partiel, uniquement au-dessus des gradins de gauche.
+           L'ancienne dalle (centre x = -6, largeur 18) couvrait x de -15 à 3,
+           donc presque toute la table (|x| < 6, |z| < 10). La vue de dessus
+           place l'œil en y ≈ 31 : ce toit, à y = 14, s'interposait et cachait
+           le terrain. Les vues de côté et trois-quarts passent sous la dalle,
+           d'où l'impression qu'elles seules fonctionnent. Bord droit figé à
+           x = -7,5, même limite que la rampe d'éclairage. */
+        let roofRight: Float = -7.5
+        let roofLeft: Float = -L * 0.5 + 0.8
+        let roofW = roofRight - roofLeft
+        let roofX = (roofLeft + roofRight) * 0.5
+        cubes.append(inst(trs(roofX, H, 0, roofW, 0.2, D * 0.75), wall * 0.7, 1, role: 2, env: 0.20))
         let hx = bv.court_wid * 0.5 + 1.2, hz = bv.court_len * 0.5 + 1.2
         for (x, z) in [(-hx, -hz), (hx, -hz), (-hx, hz), (hx, hz)] as [(Float, Float)] {
             cubes.append(inst(trs(x, 0.5, z, 0.12, 1.0, 0.12), acc, 1, glow: 0.3, role: 2, env: 0.32))
