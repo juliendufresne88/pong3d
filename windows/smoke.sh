@@ -16,6 +16,7 @@ mkdir -p "$OUT"
 export WINEPREFIX="${WINEPREFIX:-/tmp/pong3d-wine}"
 export WINEDEBUG="${WINEDEBUG:--all}"
 export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
+export GALLIUM_DRIVER="${GALLIUM_DRIVER:-llvmpipe}"
 mkdir -p "$WINEPREFIX"
 wineboot -u >/dev/null 2>&1 || true
 
@@ -26,11 +27,24 @@ if [ "$OUT" != "/tmp/pong3d-smoke" ]; then
 fi
 
 set +e
-timeout 120 xvfb-run -a -s "-screen 0 1400x900x24" wine "$EXE" --screenshot "$WINSHOT" --novsync
+timeout 120 xvfb-run -a -s "-screen 0 1400x900x24" \
+    wine "$EXE" --screenshot "$WINSHOT" --novsync --noaudio \
+    >"$OUT/wine.log" 2>&1
 code=$?
 set -e
 echo "wine exit $code"
-test -f "$OUT/shot.bmp"
+if [ -f "$OUT/wine.log" ]; then
+    echo "---- wine.log ----"
+    cat "$OUT/wine.log"
+fi
+if [ -f "$OUT/pong3d.log" ]; then
+    echo "---- pong3d.log ----"
+    cat "$OUT/pong3d.log"
+fi
+if [ ! -f "$OUT/shot.bmp" ]; then
+    echo "capture absente : $OUT/shot.bmp" >&2
+    exit 1
+fi
 test -f "$OUT/shot.bmp.txt"
 cat "$OUT/shot.bmp.txt"
 

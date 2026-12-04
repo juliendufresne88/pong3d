@@ -277,6 +277,33 @@ static void path_insert(const wchar_t *shot, const wchar_t *suf, wchar_t *out, i
     out[p] = 0;
 }
 
+static HANDLE g_log = INVALID_HANDLE_VALUE;
+
+static void log_open_near(const wchar_t *shot) {
+    wchar_t path[MAX_PATH];
+    int n = 0, slash = -1, i, p;
+    const wchar_t *name = L"pong3d.log";
+    if (!shot || !shot[0]) return;
+    while (shot[n] && n < MAX_PATH - 20) {
+        path[n] = shot[n];
+        if (shot[n] == L'\\' || shot[n] == L'/') slash = n;
+        n++;
+    }
+    p = slash + 1;
+    for (i = 0; name[i] && p < MAX_PATH - 1; i++) path[p++] = name[i];
+    path[p] = 0;
+    g_log = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+static void log_msg(const char *s) {
+    DWORD wrote = 0;
+    if (!s) return;
+    std::fprintf(stderr, "%s\n", s);
+    if (g_log == INVALID_HANDLE_VALUE) return;
+    WriteFile(g_log, s, (DWORD)std::strlen(s), &wrote, nullptr);
+    WriteFile(g_log, "\r\n", 2, &wrote, nullptr);
+}
+
 static void path_txt(const wchar_t *shot, wchar_t *out, int cap) {
     int n = 0;
     if (!out || cap < 6) return;
@@ -325,7 +352,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     HWND hwnd;
     LARGE_INTEGER freq, now, t0;
     uint32_t seed;
-    int demo, fresh, novsync, audio_ok = 0;
+    int demo, fresh, novsync, noaudio, audio_ok = 0;
     int frame = 0, playFrames = 0, bright = 0, menuSaved = 0;
     wchar_t shot[MAX_PATH];
     wchar_t menuShot[MAX_PATH];
@@ -339,6 +366,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     demo = arg_is(cmd, L"--demo") || arg_is(cmd, L"--screenshot");
     fresh = arg_is(cmd, L"--fresh") || arg_is(cmd, L"--screenshot");
     novsync = arg_is(cmd, L"--novsync") || arg_is(cmd, L"--screenshot");
+    noaudio = arg_is(cmd, L"--noaudio");
     shot[0] = 0;
     menuShot[0] = 0;
     if (arg_is(cmd, L"--screenshot")) {
@@ -346,10 +374,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         arg_value(cmd, L"--screenshot", shot, MAX_PATH);
         if (!shot[0]) wcscpy(shot, L"pong3d-shot.bmp");
         path_insert(shot, L"-menu", menuShot, MAX_PATH);
+        log_open_near(shot);
     }
+    log_msg("Pong 3D demarre");
 
     com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    if (FAILED(com) && com != RPC_E_CHANGED_MODE) return 1;
+    if (FAILED(com) && com != RPC_E_CHANGED_MODE) {
+        log_msg("CoInitialize a echoue");
+        return 1;
+    }
 
     std::memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = pg_wndproc;
@@ -358,6 +391,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
     wc.lpszClassName = L"Pong3DWindow";
     if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        log_msg("RegisterClass a echoue");
         if (SUCCEEDED(com)) CoUninitialize();
         return 1;
     }
@@ -372,6 +406,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                             CW_USEDEFAULT, CW_USEDEFAULT, 1280, 720,
                             nullptr, nullptr, inst, nullptr);
     if (!hwnd) {
+        log_msg("CreateWindow a echoue");
         if (SUCCEEDED(com)) CoUninitialize();
         return 1;
     }
@@ -384,7 +419,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
 
     g_rend = pg_win_renderer_create(hwnd, novsync ? 0 : 1);
     if (!g_rend) {
-        std::fprintf(stderr, "Rendu D3D11 indisponible.\n");
+        log_msg("Rendu D3D11 indisponible.");
         if (!demo)
             MessageBoxW(hwnd, L"Direct3D 11 indisponible sur cette machine.", L"Pong 3D", MB_OK | MB_ICONERROR);
         DestroyWindow(hwnd);
@@ -411,7 +446,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         prefs_load(g_game);
     }
     pg_win_renderer_set_version(g_rend, PG_WIN_VERSION_FULL);
-    audio_ok = pg_win_audio_start(g_game);
+    if (noaudio) {
+        log_msg("audio: saute (--noaudio)");
+        audio_ok = 0;
+    } else {
+        audio_ok = pg_win_audio_start(g_game);
+        log_msg(audio_ok ? "audio: XAudio2" : "audio: silence");
+    }
     xinput_load();
     std::memset(g_down, 0, sizeof(g_down));
     now = t0;
@@ -669,6 +710,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     g_rend = nullptr;
     pg_game_destroy(g_game);
     g_game = nullptr;
+    if (g_log != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_log);
+        g_log = INVALID_HANDLE_VALUE;
+    }
     if (SUCCEEDED(com)) CoUninitialize();
     return exit_code;
 }

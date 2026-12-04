@@ -83,7 +83,7 @@ bash windows/package.sh
 bash windows/smoke.sh
 ```
 
-`smoke.sh` exige `wine` et `xvfb`. Il joue l'intro, le menu, le choix du personnage, la salle et le briefing tout seul, puis enregistre une capture de la partie.
+`smoke.sh` exige `wine` et `xvfb`. Il lance l'exe avec `--noaudio` (le son n'est pas le sujet du test), joue l'intro, le menu, le choix du personnage, la salle et le briefing tout seul, puis enregistre une capture de la partie.
 
 ## Limites de cette version
 
