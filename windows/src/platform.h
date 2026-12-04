@@ -20,6 +20,7 @@ void pg_win_audio_set_suspended(int suspended);
 /* Rendu D3D11. hwnd est un HWND. vsync : 1 = Present(1), 0 = Present(0). */
 typedef struct PgWinRenderer PgWinRenderer;
 PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync);
+const char *pg_win_renderer_last_error(void);
 void pg_win_renderer_destroy(PgWinRenderer *r);
 void pg_win_renderer_resize(PgWinRenderer *r, int w, int h);
 void pg_win_renderer_set_vsync(PgWinRenderer *r, int vsync);

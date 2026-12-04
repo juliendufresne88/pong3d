@@ -231,6 +231,7 @@ struct PgWinRenderer {
     int sphereN = 0;
     int vw = 0, vh = 0;
     int vsync = 1;
+    int bgra = 0;
     int skip = 0;
     int quitOpen = 0, quitSel = 1, tourOpen = 0;
     float viewProj[16] = {};
@@ -246,6 +247,13 @@ struct PgWinRenderer {
     float trail[28][3] = {};
     int trailN = 0;
 };
+
+static char g_render_err[480];
+
+static void set_render_err(const char *s) {
+    std::snprintf(g_render_err, sizeof(g_render_err), "%s", s ? s : "");
+    std::fprintf(stderr, "%s\n", g_render_err);
+}
 
 namespace {
 
@@ -264,7 +272,9 @@ int compile_shader(const char *src, const char *entry, const char *profile, ID3D
             std::fputc('\n', stderr);
             err->Release();
         }
-        std::fprintf(stderr, "D3DCompile %s %s a echoue (0x%08lx)\n", entry, profile, (unsigned long)hr);
+        char line[160];
+        std::snprintf(line, sizeof(line), "D3DCompile %s %s a echoue (0x%08lx)", entry, profile, (unsigned long)hr);
+        set_render_err(line);
         return 0;
     }
     if (err) err->Release();
@@ -918,9 +928,11 @@ int save_bmp(PgWinRenderer *r, const wchar_t *path, int *bright) {
         const uint8_t *src = (const uint8_t *)map.pData + srcY * map.RowPitch;
         UINT x;
         for (x = 0; x < td.Width; x++) {
-            uint8_t R = src[x * 4 + 0];
+            uint8_t c0 = src[x * 4 + 0];
+            uint8_t c2 = src[x * 4 + 2];
+            uint8_t R = r->bgra ? c2 : c0;
             uint8_t G = src[x * 4 + 1];
-            uint8_t B = src[x * 4 + 2];
+            uint8_t B = r->bgra ? c0 : c2;
             scan[x * 3 + 0] = B;
             scan[x * 3 + 1] = G;
             scan[x * 3 + 2] = R;
@@ -935,6 +947,10 @@ int save_bmp(PgWinRenderer *r, const wchar_t *path, int *bright) {
 }
 
 } /* namespace */
+
+extern "C" const char *pg_win_renderer_last_error(void) {
+    return g_render_err;
+}
 
 extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
     PgWinRenderer *r;
@@ -971,16 +987,32 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
     sd.Windowed = TRUE;
     sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
 
-    hr = D3D11CreateDeviceAndSwapChain(
-        nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
-        levels, 3, D3D11_SDK_VERSION, &sd, &r->swap, &r->dev, &got, &r->ctx);
-    if (FAILED(hr)) {
-        hr = D3D11CreateDeviceAndSwapChain(
-            nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0,
-            levels, 3, D3D11_SDK_VERSION, &sd, &r->swap, &r->dev, &got, &r->ctx);
+    {
+        DXGI_FORMAT formats[2] = {DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM};
+        D3D_DRIVER_TYPE drivers[2] = {D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+        int fi, di;
+        hr = E_FAIL;
+        for (fi = 0; fi < 2 && FAILED(hr); fi++) {
+            for (di = 0; di < 2 && FAILED(hr); di++) {
+                sd.BufferDesc.Format = formats[fi];
+                hr = D3D11CreateDeviceAndSwapChain(
+                    nullptr, drivers[di], nullptr, 0,
+                    levels, 3, D3D11_SDK_VERSION, &sd, &r->swap, &r->dev, &got, &r->ctx);
+                if (SUCCEEDED(hr) && r->dev && r->swap && r->ctx) {
+                    r->bgra = (formats[fi] == DXGI_FORMAT_B8G8R8A8_UNORM);
+                } else {
+                    hr = E_FAIL;
+                    rel(r->ctx);
+                    rel(r->dev);
+                    rel(r->swap);
+                }
+            }
+        }
     }
     if (FAILED(hr) || !r->dev || !r->swap || !r->ctx) {
-        std::fprintf(stderr, "D3D11CreateDeviceAndSwapChain a echoue (0x%08lx)\n", (unsigned long)hr);
+        char line[160];
+        std::snprintf(line, sizeof(line), "D3D11CreateDeviceAndSwapChain a echoue (0x%08lx)", (unsigned long)hr);
+        set_render_err(line);
         pg_win_renderer_destroy(r);
         return nullptr;
     }

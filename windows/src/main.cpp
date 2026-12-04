@@ -431,7 +431,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
 
     g_rend = pg_win_renderer_create(hwnd, novsync ? 0 : 1);
     if (!g_rend) {
-        log_msg("Rendu D3D11 indisponible.");
+        {
+            char line[560];
+            const char *why = pg_win_renderer_last_error();
+            std::snprintf(line, sizeof(line), "Rendu D3D11 indisponible. %s", why ? why : "");
+            log_msg(line);
+        }
         if (!demo)
             MessageBoxW(hwnd, L"Direct3D 11 indisponible sur cette machine.", L"Pong 3D", MB_OK | MB_ICONERROR);
         DestroyWindow(hwnd);

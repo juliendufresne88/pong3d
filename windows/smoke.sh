@@ -19,6 +19,13 @@ export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
 export GALLIUM_DRIVER="${GALLIUM_DRIVER:-llvmpipe}"
 mkdir -p "$WINEPREFIX"
 wineboot -u >/dev/null 2>&1 || true
+# D3D11 via OpenGL (wined3d). Vulkan n'est pas garanti sur un runner.
+wine reg add 'HKCU\Software\Wine\Direct3D' /v renderer /t REG_SZ /d gl /f >/dev/null 2>&1 || true
+if command -v sudo >/dev/null 2>&1; then
+    sudo apt-get install -y libvkd3d-shader1 mesa-vulkan-drivers >/dev/null 2>&1 || true
+fi
+lvp="$(ls /usr/share/vulkan/icd.d/*lvp* 2>/dev/null | head -1 || true)"
+if [ -n "$lvp" ]; then export VK_ICD_FILENAMES="$lvp"; fi
 
 WINSHOT='Z:\tmp\pong3d-smoke\shot.bmp'
 if [ "$OUT" != "/tmp/pong3d-smoke" ]; then
@@ -31,9 +38,11 @@ fi
 WINEXE="Z:${EXE}"
 WINEXE="${WINEXE//\//\\}"
 set +e
+# Lancement direct (pas explorer /desktop) : le bureau virtuel Wine n'a pas de
+# contexte OpenGL, et D3D11CreateDeviceAndSwapChain echoue alors.
 timeout 180 xvfb-run -a -s "-screen 0 1400x900x24 +extension GLX +render -noreset" \
-    bash -c 'echo "DISPLAY=$DISPLAY"; xdpyinfo >/dev/null && echo "xdpyinfo ok" || echo "xdpyinfo echec"; exec wine explorer /desktop=pong3d,1280x720 "$1" --screenshot "$2" --novsync --noaudio' \
-    bash "$WINEXE" "$WINSHOT" \
+    bash -c 'echo "DISPLAY=$DISPLAY"; xdpyinfo >/dev/null && echo "xdpyinfo ok" || echo "xdpyinfo echec"; glxinfo -B 2>&1 | head -15 || true; exec wine "$1" --screenshot "$2" --novsync --noaudio' \
+    bash "$EXE" "$WINSHOT" \
     >"$OUT/wine.log" 2>&1
 code=$?
 set -e
