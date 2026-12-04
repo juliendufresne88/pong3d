@@ -36,14 +36,30 @@ import simd
 ///   (produits au-dessus de 0,2 % de THC sur ordonnance). Pas de drapeau.
 ///
 /// La rangée du passage (salle Québec, arène 18) ne contient aucun modèle
-/// enfant. Le cylindre passe de main en main entre 5 adultes, au tempo de la
-/// ola (`waveAngular`). Une pointe et deux volutes fixes, sans texte.
+/// enfant. Un cône taille lisible passe de main en main entre 5 adultes, au
+/// tempo de la ola (`waveAngular`). Chaque remise soulève un peu le bras et
+/// incline la tête. Pas de texte sur l'objet.
 enum FouleNod {
     static let quebecArena = 18
     static let waveAngular: Float = 2.15
     static let passPeriod: Float = 2 * Float.pi / waveAngular
     static let passCount = 5
-    static let wispCount = 2
+    /// Avant : cylindre 0,02 × 0,02 × 0,15 m, deux volutes de 0,012 × 0,05 m.
+    /// À ~30 m, il faut cette taille pour séparer le cône, le filtre et la braise
+    /// au trois-quarts et de côté, sans zoomer.
+    static let jointLength: Float = 2.20
+    static let jointWide: Float = 0.38
+    static let jointNarrow: Float = 0.11
+    static let jointFilterLength: Float = 0.26
+    static let jointFilterDiameter: Float = 0.15
+    static let jointSegments = 6
+    static let smokeCount = 8
+    static let smokeRise: Float = 1.80
+    /// Braise au-dessus de 1 : la cible RGBA16F la garde, un bloom ultérieur la prend.
+    static let emberHDR = SIMD3<Float>(3.4, 1.15, 0.28)
+    static let paperLight = SIMD3<Float>(0.95, 0.92, 0.86)
+    static let paperShade = SIMD3<Float>(0.86, 0.82, 0.74)
+    static let filterColor = SIMD3<Float>(0.62, 0.48, 0.32)
     static let leafletCount = 7
     static let bannerCount = 3
     /// Le disque de Mars porte une feuille stylisée. Jamais un objet de consommation.
@@ -177,6 +193,15 @@ enum FouleNod {
         return (0, 0)
     }
 
+    /// 1 au moment où le cône est dans cette main, 0 entre deux remises.
+    static func passCheer(time: Float, z: Float) -> Float {
+        let slotF = (z - seatZ(passSlot0)) / 0.35
+        let u = time / passPeriod - slotF
+        let dist = abs(sin(u * Float.pi))
+        let k = 1 - dist / 0.35
+        return k > 0 ? k : 0
+    }
+
     /// `frac` brut 0…1, puis le lissé utilisé pour la position.
     static func passPhase(_ time: Float, count: Int) -> (Int, Int, Float, Float) {
         let n = max(count, 1)
@@ -263,7 +288,13 @@ enum FouleNod {
 
         check(passCount >= 4 && passCount <= 6, "passage 4 à 6 adultes")
         check(bannerCount == 3 && banners.count == bannerCount, "trois bannières")
-        check(wispCount == 2 && leafletCount == 7, "deux volutes, sept folioles")
+        check(smokeCount == 8 && leafletCount == 7, "huit bouffées, sept folioles")
+        check(jointLength >= 2.0 && jointWide >= 0.30 && jointNarrow < jointWide * 0.4, "cône lisible")
+        check(jointFilterLength > 0.08 && jointFilterDiameter < jointWide, "filtre plus étroit que la braise")
+        check(emberHDR.x > 1.5 && smokeRise > 0.8, "braise HDR et traînée haute")
+        check(passCheer(time: 0, z: seatZ(passSlot0)) > 0.9, "hochement à la remise")
+        check(passCheer(time: passPeriod * 0.5, z: seatZ(passSlot0)) == 0, "pas de hochement entre deux mains")
+        check(passCheer(time: passPeriod * 2, z: seatZ(passSlot0 + 2)) > 0.9, "hochement du troisième")
         check(marsShowsLeaf && !marsShowsJoint, "Mars : feuille, pas de cylindre")
         check(abs(passPeriod - 2 * Float.pi / waveAngular) < 0.0001, "tempo de la ola")
 

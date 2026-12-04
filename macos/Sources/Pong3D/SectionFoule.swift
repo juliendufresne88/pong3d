@@ -324,6 +324,12 @@ extension SectionFoule {
         nod *= ag
         armsUp = min(1.2, armsUp * ag)
         oneArm = min(1.2, oneArm * ag)
+        if p.nod == FouleNod.Nod.pass.rawValue {
+            let k = FouleNod.passCheer(time: t, z: p.z)
+            bob += 0.055 * k
+            nod += 0.11 * k
+            oneArm = min(1.2, oneArm + 0.38 * k)
+        }
 
         let sitting = p.kind == FouleKind.sit
         let benchTop = p.yBench + 0.12
@@ -573,10 +579,10 @@ extension SectionFoule {
 
     fileprivate func addSphere(_ b: inout SectionBatches, _ c: SectionContext,
                                _ x: Float, _ y: Float, _ z: Float,
-                               _ diameter: Float, _ rgb: SIMD3<Float>) {
+                               _ diameter: Float, _ rgb: SIMD3<Float>, glow: Float = 0) {
         if used >= budget { return }
         used += 1
-        b.litSpheres.append(c.inst(c.trs(x, y, z, diameter, diameter, diameter), rgb, 1))
+        b.litSpheres.append(c.inst(c.trs(x, y, z, diameter, diameter, diameter), rgb, 1, glow: glow))
     }
 
     fileprivate func addMatrix(_ b: inout SectionBatches, _ c: SectionContext,
@@ -584,6 +590,20 @@ extension SectionFoule {
         if used >= budget { return }
         used += 1
         b.opaqueCubes.append(c.inst(m, rgb, 1))
+    }
+
+    /// Papier : le grain de lin du nuanceur de foule, sans texture supplémentaire.
+    fileprivate func addPaper(_ b: inout SectionBatches, _ c: SectionContext,
+                              _ m: float4x4, _ rgb: SIMD3<Float>) {
+        if used >= budget { return }
+        used += 1
+        var g = c.inst(m, rgb, 1)
+        let shade = FouleCulture.packShade(kind: FouleShadeKind.cloth.rawValue,
+                                           pattern: FoulePattern.plain.rawValue,
+                                           material: FouleCloth.linen.rawValue)
+        g.extra.z = shade.x
+        g.extra.w = shade.y
+        b.opaqueCubes.append(g)
     }
 
     /// Bannières, pancarte, passage de main et Mars. Une fois par image, hors de la boucle des spectateurs.
@@ -650,6 +670,7 @@ extension SectionFoule {
         }
     }
 
+    /// Cône : braise large, papier qui se resserre, torsade, filtre. Quelques boîtes, une fois par image.
     fileprivate func emitPassJoint(_ b: inout SectionBatches, _ c: SectionContext) {
         guard passN >= 4, passN <= passIds.count else { return }
         let (i0, i1, s, frac) = FouleNod.passPhase(c.time, count: passN)
@@ -659,20 +680,59 @@ extension SectionFoule {
         let a = foulePose(people[ia], c)
         let hold = foulePose(people[ib], c)
         let hand = a.handHigh + (hold.handHigh - a.handHigh) * s
-        let lift = sin(frac * Float.pi) * 0.05
+        let lift = sin(frac * Float.pi) * 0.08
         let dir: Float = hold.handHigh.z >= a.handHigh.z ? 1 : -1
-        let body = SIMD3<Float>(hand.x, hand.y + lift, hand.z)
-        let tip = SIMD3<Float>(body.x, body.y + 0.004, body.z + dir * 0.07)
-        addPlain(&b, c, body.x, body.y, body.z, 0.02, 0.02, 0.15, SIMD3(0.76, 0.66, 0.46))
-        addGlow(&b, c, tip.x, tip.y, tip.z, 0.038, 0.038, 0.038, SIMD3(1.0, 0.45, 0.12), 0.55)
-        let haze = SIMD3<Float>(0.78, 0.78, 0.76)
+        let body = SIMD3<Float>(hand.x + 0.08, hand.y + lift, hand.z)
+        /* Diagonale XZ : la longueur se lit au trois-quarts (axe X) et de côté (axe Z). */
+        let axis = SIMD3<Float>(0.82, 0.08, 0.57 * dir)
+        let yaw = atan2(axis.x, axis.z)
+        let len = FouleNod.jointLength
+        let wide = FouleNod.jointWide
+        let narrow = FouleNod.jointNarrow
+        let half = len * 0.5
+        let filterLocal = -half + FouleNod.jointFilterLength * 0.5
+        let filterP = body + axis * filterLocal
+        addMatrix(&b, c, trsMatrix(filterP.x, filterP.y, filterP.z, 0, yaw, 0,
+                                  FouleNod.jointFilterDiameter, FouleNod.jointFilterDiameter, FouleNod.jointFilterLength),
+                  FouleNod.filterColor)
+        let ring = filterP + axis * 0.03
+        addMatrix(&b, c, trsMatrix(ring.x, ring.y, ring.z, 0, yaw, 0,
+                                  FouleNod.jointFilterDiameter * 1.08, FouleNod.jointFilterDiameter * 0.28, 0.02),
+                  SIMD3(0.93, 0.90, 0.84))
+        let twistLocal = filterLocal + FouleNod.jointFilterLength * 0.5 + 0.045
+        let twistP = body + axis * twistLocal
+        addPaper(&b, c, trsMatrix(twistP.x, twistP.y, twistP.z, 0.4, yaw, 0.55, 0.032, 0.050, 0.09), FouleNod.paperShade)
+        addPaper(&b, c, trsMatrix(twistP.x, twistP.y, twistP.z, -0.35, yaw, -0.70, 0.028, 0.042, 0.08), FouleNod.paperLight)
+        let segN = FouleNod.jointSegments
+        let seg0 = twistLocal + 0.07
+        let emberLocal = half - wide * 0.2
+        let segSpan = emberLocal - seg0
         var i = 0
-        while i < FouleNod.wispCount {
-            var u = (c.time * 0.42 + Float(i) * 0.5).truncatingRemainder(dividingBy: 1)
+        while i < segN {
+            let t = (Float(i) + 0.5) / Float(segN)
+            let dia = narrow + (wide - narrow) * t
+            let p = body + axis * (seg0 + t * segSpan)
+            let paper = (i % 2 == 0) ? FouleNod.paperLight : FouleNod.paperShade
+            addPaper(&b, c, trsMatrix(p.x, p.y, p.z, 0, yaw, 0, dia, dia, segSpan / Float(segN) * 0.94), paper)
+            i += 1
+        }
+        let seamP = body + axis * (seg0 + segSpan * 0.45) + SIMD3<Float>(0, wide * 0.22, 0)
+        addMatrix(&b, c, trsMatrix(seamP.x, seamP.y, seamP.z, 0, yaw, 0, 0.012, 0.016, segSpan * 0.85),
+                  SIMD3(0.70, 0.66, 0.58))
+        let ember = body + axis * emberLocal
+        addSphere(&b, c, ember.x, ember.y, ember.z, wide * 0.72, FouleNod.emberHDR, glow: 1)
+        addGlow(&b, c, ember.x, ember.y, ember.z, 0.55, 0.55, 0.55, SIMD3(2.8, 0.95, 0.22), 1)
+        let haze = SIMD3<Float>(0.82, 0.82, 0.80)
+        i = 0
+        while i < FouleNod.smokeCount {
+            var u = (c.time * 0.28 + Float(i) / Float(FouleNod.smokeCount)).truncatingRemainder(dividingBy: 1)
             if u < 0 { u += 1 }
-            let alpha = (1 - u) * (i == 0 ? 0.18 : 0.10)
-            addTrans(&b, c, tip.x + sin(c.time + Float(i)) * 0.008, tip.y + 0.02 + u * 0.14, tip.z,
-                     0.012, 0.05, 0.012, haze, alpha)
+            let rise = 0.06 + u * FouleNod.smokeRise
+            let drift = sin(c.time * 0.65 + Float(i) * 1.7) * (0.03 + u * 0.14)
+            let dia = 0.16 + u * 0.28
+            let alpha = (1 - u) * 0.55
+            addTrans(&b, c, ember.x + drift, ember.y + rise, ember.z + drift * 0.35,
+                     dia, dia * 1.15, dia, haze, alpha)
             i += 1
         }
     }
