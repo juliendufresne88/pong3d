@@ -995,6 +995,55 @@ int pg_crowd_cooler_count(void);
 /* y est le plancher (PG_STAND_FLOOR_TOP). x est côté terrain du garde-corps avant du bloc. */
 int pg_crowd_cooler(int i, float *x, float *y, float *z);
 
+/* Visages de foule : un paramétrage par spectateur (salle × siège), unique sur
+ * les 27 salles. Le tampon GPU est PgFaceGPU (160 octets, que des flottants).
+ * Le client l'envoie une fois par salle ; l'animation d'expression est dans le nuanceur. */
+typedef struct PgFaceGPU {
+    float skin_r, skin_g, skin_b, age;
+    float hair_r, hair_g, hair_b, hair_style;
+    float face_w, jaw, cheek, ear;
+    float nose_w, nose_h, nose_bridge, nostril;
+    float eye_size, eye_gap, eye_tilt, pupil;
+    float brow_shape, brow_thick, brow_dense, brow_shift;
+    float mouth_w, lip_full, lip_gloss, expression;
+    float lip_r, lip_g, lip_b, beard;
+    float iris_r, iris_g, iris_b, glasses;
+    float hair_len, accessory, phase, seed;
+} PgFaceGPU;
+
+typedef struct PgFace {
+    PgFaceGPU gpu;
+    uint64_t key;
+    uint32_t code;
+    uint8_t q[6]; /* forme, mâchoire, joues, nez, yeux, sourcil — pas pair, distance L1 */
+    uint8_t salt;
+    uint8_t skin_bin;
+} PgFace;
+
+typedef struct PgFaceStats {
+    int seats;          /* sièges d'une salle */
+    int simultaneous;   /* spectateurs en même temps (une salle) */
+    int spectators;     /* toutes les salles / pays */
+    int unique_faces;
+    int collisions;     /* clés refusées */
+    int salts;          /* spectateurs régénérés (sel > 0) */
+    int min_distance;   /* L1 des 6 quanta structurels */
+    double milliseconds;
+} PgFaceStats;
+
+int pg_face_slots_per_file(void);
+int pg_face_seats_per_arena(void);
+int pg_face_max_simultaneous(void);
+int pg_face_spectator_count(void);
+void pg_face_make(int arena, int seat, PgFace *out);
+uint64_t pg_face_key(const PgFace *f);
+int pg_face_distance(const PgFace *a, const PgFace *b);
+int pg_face_audit(PgFaceStats *st);      /* 1 si 0 collision et distance min ≥ 4 */
+int pg_face_rejection_probe(void);       /* 1 si une collision forcée change la clé */
+float pg_face_mean_skin_luma(int arena);
+/* variant 0 : grille (arena, siège) variés. variant 1 : gros plans. PPM binaire. */
+int pg_face_write_sheet(const char *path, int cols, int rows, int cell, int variant);
+
 #ifdef __cplusplus
 }
 #endif
