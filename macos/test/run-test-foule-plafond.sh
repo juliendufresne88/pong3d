@@ -5,5 +5,6 @@ OUT="${TMPDIR:-/tmp}/test-foule-plafond"
 swiftc -O -o "$OUT" \
   macos/test/test-foule-plafond-main.swift \
   macos/Sources/Pong3D/InstanceBudget.swift \
-  macos/Sources/Pong3D/FouleCulture.swift
+  macos/Sources/Pong3D/FouleCulture.swift \
+  macos/Sources/Pong3D/FouleNod.swift
 "$OUT"
