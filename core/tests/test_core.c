@@ -695,6 +695,301 @@ static void test_intro(void) {
     CHECK(pg_intro_text(NULL) != NULL);
 }
 
+/* Les 20 plans ont un décor dédié. La ville de nuit ne sort qu'en p07
+ * (et au fondu menu de p20). Les voitures volantes restent éteintes.
+ * p20 se pose sans delta de caméra, pour le menu. */
+static void test_intro_scenes(void) {
+    static const char *ids[20] = {
+        "p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10",
+        "p11", "p12", "p13", "p14", "p15", "p16", "p17", "p18", "p19", "p20"
+    };
+    int seen_mode[20];
+    int seen_char[30];
+    int i, j, n, cast[8];
+    float eye[3], tgt[3], fov, ball[3], rgb[3], amb, u, w;
+    for (i = 0; i < 20; i++) seen_mode[i] = 0;
+    CHECK(pg_intro_shot_count() == 20);
+    CHECK(strstr(pg_intro_company(), "Kraken") == NULL);
+    CHECK(strstr(pg_intro_company(), "Krackhead Productions") != NULL);
+    CHECK(strstr(pg_intro_title(), "Kraken") == NULL);
+    for (i = 0; i < 20; i++) {
+        int mode = pg_intro_mode(i);
+        CHECK(strcmp(pg_intro_scene_id(i), ids[i]) == 0);
+        CHECK(strstr(pg_intro_scene_id(i), "Kraken") == NULL);
+        CHECK(mode == i);
+        CHECK(mode >= 0 && mode < 20);
+        seen_mode[mode] = 1;
+        CHECK(pg_intro_flying_cars(i) == 0);
+        CHECK(pg_intro_decor_cap(i) <= (i == 0 ? 240 : 96));
+        CHECK(pg_intro_decor_cap(i) >= 0);
+    }
+    for (i = 0; i < 20; i++) CHECK(seen_mode[i] == 1);
+    CHECK(pg_intro_mode(20) == -1);
+    CHECK(pg_intro_mode(-1) == -1);
+    CHECK(pg_intro_scene_id(99)[0] == 0);
+
+    /* p01 — logo, rien d'autre. */
+    CHECK(pg_intro_logo(0) == 1);
+    CHECK(pg_intro_shell_on(0, 0.5f) == 0);
+    CHECK(pg_intro_section_enabled(0, 0.5f, "05-ville") == 0);
+    CHECK(pg_intro_section_enabled(0, 0.5f, "02-arenes") == 0);
+    CHECK(pg_intro_night_city(0) == PG_INTRO_CITY_OFF);
+    CHECK(pg_intro_globe(0) == 0);
+    CHECK(pg_intro_light_weight(0, 0.5f) == 0.f);
+
+    /* p02 — gymnase de bois du Québec, une table, pas de ville. */
+    CHECK(pg_intro_arena_at(1, 0.2f, -1) == 18);
+    CHECK(pg_intro_arena_at(1, 0.9f, -1) == 18);
+    CHECK(strcmp(pg_arena_name(18), "Québec") == 0);
+    CHECK(pg_arena_kit(18) == 18); /* PG_KIT_HOCKEY */
+    CHECK(pg_intro_satellite_count(1) == 0);
+    CHECK(pg_intro_shell_on(1, 0.5f) == 1);
+    CHECK(pg_intro_section_enabled(1, 0.4f, "02-arenes") == 1);
+    CHECK(pg_intro_section_enabled(1, 0.4f, "05-ville") == 0);
+    CHECK(pg_intro_section_enabled(1, 0.4f, "06-phare") == 0);
+    CHECK(pg_intro_crowd(1) == 0);
+    CHECK(pg_intro_section_enabled(1, 0.4f, "03-foule") == 0);
+
+    /* p03 — la grue révèle d'autres salles, le gymnase reste. */
+    CHECK(pg_intro_arena_at(2, 0.5f, -1) == 18);
+    CHECK(pg_intro_satellite_count(2) == 4);
+    CHECK(pg_intro_satellite(2, 0) == 20);
+    CHECK(pg_intro_satellite(2, 1) == 21);
+    CHECK(pg_intro_satellite(2, 2) == 2);
+    CHECK(pg_intro_satellite(2, 3) == 9);
+    CHECK(pg_intro_satellite(2, 4) == -1);
+    CHECK(pg_intro_night_city(2) == PG_INTRO_CITY_OFF);
+    pg_intro_camera_delta(2, 0.f, eye, tgt, &fov);
+    NEAR(eye[1], 0.f, 0.02f);
+    pg_intro_camera_delta(2, 0.5f, eye, tgt, &fov);
+    CHECK(eye[1] > 8.f);
+
+    /* p04 — globe, 27 arènes, 109 nations. La salle se tait au milieu. */
+    CHECK(pg_intro_globe(3) == 1);
+    CHECK(pg_intro_nation_lights(3) == 109);
+    CHECK(pg_intro_arena_markers(3) == 27);
+    CHECK(pg_intro_shell_on(3, 0.5f) == 0);
+    CHECK(pg_intro_section_enabled(3, 0.5f, "05-ville") == 0);
+    CHECK(pg_intro_section_enabled(3, 0.5f, "A5-ciel-espace") == 0);
+    CHECK(pg_intro_section_enabled(3, 0.5f, "02-arenes") == 0);
+    CHECK(pg_intro_shell_on(3, 0.05f) == 1);
+    CHECK(pg_intro_shell_on(3, 0.95f) == 1);
+    for (i = 0; i < 20; i++) {
+        if (i == 3) continue;
+        CHECK(pg_intro_nation_lights(i) == 0);
+        CHECK(pg_intro_arena_markers(i) == 0);
+        CHECK(pg_intro_globe(i) == 0);
+    }
+
+    /* p05 — Québec, foule debout. */
+    CHECK(pg_intro_arena_at(4, 0.3f, -1) == 18);
+    CHECK(pg_intro_crowd(4) == 1);
+    CHECK(pg_intro_section_enabled(4, 0.5f, "03-foule") == 1);
+    CHECK(pg_intro_night_city(4) == PG_INTRO_CITY_OFF);
+
+    /* p06 — Nouvelle-Écosse et Terre-Neuve, phare. */
+    CHECK(pg_intro_arena_at(5, 0.1f, -1) == 23);
+    CHECK(pg_intro_arena_at(5, 0.7f, -1) == 26);
+    CHECK(strcmp(pg_arena_name(23), "Nouvelle-Écosse") == 0);
+    CHECK(strcmp(pg_arena_name(26), "Terre-Neuve") == 0);
+    CHECK(pg_intro_lighthouse(5) == 1);
+    CHECK(pg_intro_section_enabled(5, 0.4f, "06-phare") == 1);
+    for (i = 0; i < 20; i++) if (i != 5) CHECK(pg_intro_lighthouse(i) == 0);
+
+    /* p07 — nuits d'Amérique : seule ville nocturne du récit. */
+    CHECK(pg_intro_night_city(6) == PG_INTRO_CITY_URBAN);
+    CHECK(pg_intro_section_enabled(6, 0.5f, "05-ville") == 1);
+    CHECK(pg_intro_flying_cars(6) == 0);
+    CHECK(pg_intro_arena_at(6, 0.05f, -1) == 0);
+    CHECK(pg_intro_arena_at(6, 0.30f, -1) == 5);
+    CHECK(pg_intro_arena_at(6, 0.55f, -1) == 2);
+    CHECK(pg_intro_arena_at(6, 0.85f, -1) == 4);
+    CHECK(strcmp(pg_arena_name(0), "New York") == 0);
+    CHECK(strcmp(pg_arena_name(5), "Illinois") == 0);
+    CHECK(strcmp(pg_arena_name(2), "Californie") == 0);
+    CHECK(strcmp(pg_arena_name(4), "Floride") == 0);
+
+    /* p08 Mexique 9–13, p09 Russie 14–18. */
+    CHECK(pg_intro_arena_at(7, 0.05f, -1) == 8);
+    CHECK(pg_intro_arena_at(7, 0.95f, -1) == 12);
+    CHECK(strcmp(pg_arena_name(8), "Yucatán") == 0);
+    CHECK(strcmp(pg_arena_name(12), "Oaxaca") == 0);
+    CHECK(pg_intro_night_city(7) == PG_INTRO_CITY_OFF);
+    CHECK(pg_intro_arena_at(8, 0.05f, -1) == 13);
+    CHECK(pg_intro_arena_at(8, 0.95f, -1) == 17);
+    CHECK(strcmp(pg_arena_name(13), "Sibérie") == 0);
+    CHECK(strcmp(pg_arena_name(17), "Oural") == 0);
+
+    /* p10 — Arizona, Texas, Colorado, Massachusetts. */
+    CHECK(pg_intro_arena_at(9, 0.05f, -1) == 1);
+    CHECK(pg_intro_arena_at(9, 0.30f, -1) == 3);
+    CHECK(pg_intro_arena_at(9, 0.55f, -1) == 7);
+    CHECK(pg_intro_arena_at(9, 0.85f, -1) == 6);
+    CHECK(strcmp(pg_arena_name(1), "Arizona") == 0);
+    CHECK(strcmp(pg_arena_name(3), "Texas") == 0);
+    CHECK(strcmp(pg_arena_name(7), "Colorado") == 0);
+    CHECK(strcmp(pg_arena_name(6), "Massachusetts") == 0);
+
+    /* p11 — arènes canadiennes 20–26. */
+    CHECK(pg_intro_arena_at(10, 0.02f, -1) == 19);
+    CHECK(pg_intro_arena_at(10, 0.98f, -1) == 25);
+    CHECK(strcmp(pg_arena_name(19), "Colombie-Britannique") == 0);
+    CHECK(strcmp(pg_arena_name(25), "Saskatchewan") == 0);
+    CHECK(pg_intro_crowd(10) == 1);
+    CHECK(pg_intro_night_city(10) == PG_INTRO_CITY_OFF);
+
+    /* Ville : p07 et le fondu menu de p20, rien d'autre. */
+    for (i = 0; i < 20; i++) {
+        int city = pg_intro_night_city(i);
+        if (i == 6) CHECK(city == PG_INTRO_CITY_URBAN);
+        else if (i == 19) CHECK(city == PG_INTRO_CITY_MENU);
+        else CHECK(city == PG_INTRO_CITY_OFF);
+        if (i != 6 && i != 19)
+            CHECK(pg_intro_section_enabled(i, 0.5f, "05-ville") == 0);
+    }
+    CHECK(pg_intro_section_enabled(19, 0.5f, "05-ville") == 1);
+
+    /* p12 — Wyatt, joueur 0. */
+    CHECK(strcmp(pg_char_name(0), "Wyatt Calloway") == 0);
+    n = pg_intro_cast(11, 0.4f, cast, 8);
+    CHECK(n == 1 && cast[0] == 0);
+    CHECK(pg_intro_arena_at(11, 0.5f, -1) == 1);
+    CHECK(pg_intro_ozzy(11) == 0);
+
+    /* p13 — les quatre Québécois, gymnase de bois. */
+    CHECK(strcmp(pg_char_name(22), "Étienne Lavoie") == 0);
+    CHECK(strcmp(pg_char_name(23), "Mélodie Bouchard") == 0);
+    CHECK(strcmp(pg_char_name(24), "Gaëlle Desrosiers") == 0);
+    CHECK(strcmp(pg_char_name(25), "Thibault Fortin") == 0);
+    n = pg_intro_cast(12, 0.5f, cast, 8);
+    CHECK(n == 4);
+    CHECK(cast[0] == 22 && cast[1] == 23 && cast[2] == 24 && cast[3] == 25);
+    CHECK(pg_intro_arena_at(12, 0.2f, -1) == 18);
+    CHECK(pg_intro_crowd(12) == 1);
+
+    /* p14 — les 30, puis la table vue du filet, sans Ozzy. */
+    CHECK(pg_char_count() == 30);
+    for (i = 0; i < 30; i++) seen_char[i] = 0;
+    for (i = 0; i < 30; i++) {
+        u = ((float)i + 0.5f) / 30.f * 0.78f;
+        n = pg_intro_cast(13, u, cast, 8);
+        CHECK(n == 1);
+        CHECK(cast[0] >= 0 && cast[0] < 30);
+        seen_char[cast[0]] = 1;
+    }
+    for (i = 0; i < 30; i++) CHECK(seen_char[i] == 1);
+    CHECK(pg_intro_cast(13, 0.9f, cast, 8) == 0);
+    CHECK(pg_intro_arena_at(13, 0.9f, -1) == 18);
+    CHECK(pg_intro_arena_at(13, 0.01f, -1) == 0);
+    CHECK(pg_intro_arena_at(13, 0.5f, -1) >= 0 && pg_intro_arena_at(13, 0.5f, -1) < 27);
+    CHECK(pg_intro_ozzy(13) == 0);
+
+    /* p15 — Ozzy, arbitre, pas un 31e joueur. */
+    CHECK(pg_intro_ozzy(14) == 1);
+    CHECK(pg_intro_cast(14, 0.5f, cast, 8) == 0);
+    CHECK(pg_intro_script_ball(14, 0.5f, ball) == 1);
+    CHECK(ball[1] > 1.2f);
+    CHECK(pg_intro_toss(14, 0.1f, &u) == 0);
+    CHECK(pg_intro_toss(14, 0.5f, &u) == 1);
+    CHECK(u > 0.2f && u < 0.8f);
+    CHECK(pg_intro_arena_at(14, 0.4f, -1) == 18);
+
+    /* p16 — échange Wyatt contre Étienne. */
+    n = pg_intro_cast(15, 0.4f, cast, 8);
+    CHECK(n == 2 && cast[0] == 0 && cast[1] == 22);
+    CHECK(pg_intro_trails(15) == 1);
+    CHECK(pg_intro_script_ball(15, 0.1f, ball) == 1);
+    {
+        float a = ball[2];
+        CHECK(pg_intro_script_ball(15, 0.2f, ball) == 1);
+        CHECK(fabsf(ball[2] - a) > 0.2f);
+    }
+
+    /* p17 — coupes foule + personnages, Ozzy suit la balle. */
+    CHECK(pg_intro_crowd(16) == 1);
+    CHECK(pg_intro_ozzy(16) == 1);
+    CHECK(pg_intro_section_enabled(16, 0.5f, "03-foule") == 1);
+    n = pg_intro_cast(16, 0.1f, cast, 8);
+    CHECK(n == 1 && cast[0] == 3); /* Sierra */
+    n = pg_intro_cast(16, 0.3f, cast, 8);
+    CHECK(n == 1 && cast[0] == 23); /* Mélodie */
+    n = pg_intro_cast(16, 0.5f, cast, 8);
+    CHECK(n == 1 && cast[0] == 8); /* Itzel */
+    n = pg_intro_cast(16, 0.7f, cast, 8);
+    CHECK(n == 1 && cast[0] == 16); /* Anatoly */
+    n = pg_intro_cast(16, 0.9f, cast, 8);
+    CHECK(n == 1 && cast[0] == 29); /* Marguerite */
+    CHECK(strcmp(pg_char_name(3), "Sierra Maddox") == 0);
+    CHECK(strcmp(pg_char_name(8), "Itzel Montoya") == 0);
+    CHECK(strcmp(pg_char_name(16), "Anatoly Sokolov") == 0);
+    CHECK(strcmp(pg_char_name(29), "Marguerite Strand") == 0);
+
+    /* p18 — traînées cyan, magenta, or, étincelles. */
+    CHECK(pg_intro_trails(17) == 1);
+    CHECK(pg_intro_sparks(17) == 1);
+    CHECK(pg_intro_script_ball(17, 0.15f, ball) == 1);
+    {
+        float z0 = ball[2];
+        CHECK(pg_intro_script_ball(17, 0.22f, ball) == 1);
+        CHECK(fabsf(ball[2] - z0) > 0.3f);
+    }
+    pg_intro_trail_rgb(0, rgb);
+    NEAR(rgb[2], 1.f, 0.02f);
+    NEAR(rgb[0], 0.15f, 0.02f);
+    pg_intro_trail_rgb(1, rgb);
+    NEAR(rgb[0], 1.f, 0.02f);
+    CHECK(rgb[2] > 0.6f && rgb[1] < 0.4f);
+    pg_intro_trail_rgb(2, rgb);
+    NEAR(rgb[0], 1.f, 0.02f);
+    CHECK(rgb[1] > 0.7f && rgb[2] < 0.4f);
+    pg_intro_trail_rgb(5, rgb);
+    NEAR(rgb[0], 1.f, 0.02f); /* 5 % 3 == 2, or */
+    for (i = 0; i < 20; i++) if (i != 17) CHECK(pg_intro_sparks(i) == 0);
+
+    /* p19 — pluie de cire, la lumière retombe avant le menu. */
+    CHECK(pg_intro_wax(18) == 1);
+    CHECK(pg_intro_light_weight(18, 0.f) > 0.9f);
+    CHECK(pg_intro_light_weight(18, 1.f) < 0.02f);
+    pg_intro_camera_delta(18, 1.f, eye, tgt, &fov);
+    NEAR(eye[0], 0.f, 0.001f);
+    NEAR(eye[1], 0.f, 0.001f);
+    NEAR(eye[2], 0.f, 0.001f);
+    NEAR(fov, 0.f, 0.001f);
+    CHECK(pg_intro_night_city(18) == PG_INTRO_CITY_OFF);
+
+    /* p20 — pose menu : delta nul, balle scénarisée déjà partie, ville du menu. */
+    CHECK(pg_intro_menu_settle(19) == 1);
+    for (j = 0; j < 5; j++) {
+        u = (float)j / 4.f;
+        pg_intro_camera_delta(19, u, eye, tgt, &fov);
+        NEAR(eye[0], 0.f, 0.0001f);
+        NEAR(eye[1], 0.f, 0.0001f);
+        NEAR(eye[2], 0.f, 0.0001f);
+        NEAR(tgt[0], 0.f, 0.0001f);
+        NEAR(tgt[1], 0.f, 0.0001f);
+        NEAR(tgt[2], 0.f, 0.0001f);
+        NEAR(fov, 0.f, 0.0001f);
+        CHECK(pg_intro_light_weight(19, u) == 0.f);
+    }
+    CHECK(pg_intro_script_ball(19, 0.2f, ball) == 1);
+    CHECK(pg_intro_script_ball(19, 0.9f, ball) == 0);
+    CHECK(pg_intro_script_ball(19, 1.f, ball) == 0);
+    CHECK(pg_intro_shell_on(19, 1.f) == 1);
+    CHECK(pg_intro_section_enabled(19, 1.f, "02-arenes") == 1);
+    CHECK(pg_intro_ozzy(19) == 0);
+    CHECK(pg_intro_cast(19, 0.5f, cast, 8) == 0);
+    CHECK(pg_intro_flying_cars(19) == 0);
+    pg_intro_camera_delta(19, 0.5f, NULL, NULL, NULL); /* ne plante pas */
+    CHECK(pg_intro_script_ball(19, 0.2f, NULL) == 0);
+    CHECK(pg_intro_cast(12, 0.2f, NULL, 4) == 0);
+    CHECK(pg_intro_arena_at(1, 0.2f, 4) == 18);
+    w = pg_intro_light_weight(4, 0.5f);
+    CHECK(w > 0.5f);
+    pg_intro_light_tint(4, rgb, &amb);
+    CHECK(rgb[0] > rgb[2]);
+    CHECK(amb > 0.05f && amb < 0.8f);
+}
+
 /* La caméra et la lumière de l'intro se posent sur celles du menu. */
 static void test_intro_camera_lands(void) {
     PgGame *g = new_game(7);
@@ -3973,6 +4268,7 @@ int main(void) {
     test_pause_freezes_game();
     test_view_texts_outside_intro();
     test_intro();
+    test_intro_scenes();
     test_intro_camera_lands();
     test_intro_replay();
     test_scene();

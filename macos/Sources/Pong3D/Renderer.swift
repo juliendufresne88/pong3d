@@ -937,6 +937,8 @@ final class MetalRenderer {
     private var ceilFlash: Float = 0
     private var ceilAt = SIMD2<Float>(0, 0)
     private var sawIntro = false
+    private var introTrail: [SIMD3<Float>] = []
+    private var introImpactBucket = -1
     /* Pour la souris : lignes du menu (pixels du drawable : x, y, l, h) et caméra de la dernière image. */
     var menuRows: [(Int, SIMD4<Float>)] = []
     var lastViewProj = matrix_identity_float4x4
@@ -1249,10 +1251,12 @@ final class MetalRenderer {
     }
 
     /// Anneau d'énergie pendant l'intro seulement. Effacé dès le menu, pour ne pas couvrir l'interface.
-    private func syncIntroSpectacle(phase: Int32, time: Float, accent: SIMD3<Float>, accent2: SIMD3<Float>) {
+    /// Les plans p01–p20 ont leur propre décor : l'anneau ne tourne que si `emitRing` est vrai.
+    private func syncIntroSpectacle(phase: Int32, time: Float, accent: SIMD3<Float>, accent2: SIMD3<Float>,
+                                    emitRing: Bool) {
         if phase == PG_PHASE_INTRO {
             sawIntro = true
-            guard particlesOn, !planet.active else { return }
+            guard emitRing, particlesOn, !planet.active else { return }
             let capN = profile.introParticleCap
             let perFrame = max(2, Int((6 * profile.particleBoost).rounded()))
             for i in 0..<perFrame {
@@ -1726,6 +1730,11 @@ final class MetalRenderer {
             panel(&ui, 0, 0, W, bar, SIMD4<Float>(0, 0, 0, 0.88))
             panel(&ui, 0, H - bar, W, bar, SIMD4<Float>(0, 0, 0, 0.88))
         }
+        /* p15 : blackout d'un battement avant l'entrée d'Ozzy. Le carton reste par-dessus. */
+        if shot == 14 && unit < 0.16 {
+            let black = 1 - unit / 0.16
+            panel(&ui, 0, 0, W, H, SIMD4<Float>(0, 0, 0, black * 0.94))
+        }
         let it = cstr(bv.intro_text)
         if a > 0.02 && !it.isEmpty && !(shot == 0 && elapsed < 1.6) {
             var size: Float = (shot == 0 ? 46 : (shot >= 18 ? 78 : 54)) * u
@@ -1864,6 +1873,17 @@ final class MetalRenderer {
         func v3(_ t: (Float, Float, Float)) -> SIMD3<Float> { SIMD3<Float>(t.0, t.1, t.2) }
         let accent = v3(pal.accent), accent2 = v3(pal.accent2)
         let beat = fx.beat
+        let introOn = bv.phase == PG_PHASE_INTRO
+        let introLine = Int(bv.intro_line)
+        let introUnit: Float = introOn ? pg_intro_shot_unit(game) : 0
+        let liveArena = Int(pg_arena_current(game))
+        let shownArena = introOn
+            ? Int(pg_intro_arena_at(Int32(introLine), introUnit, Int32(liveArena)))
+            : liveArena
+        func introHides(_ id: String) -> Bool {
+            guard introOn else { return false }
+            return pg_intro_section_enabled(Int32(introLine), introUnit, id) == 0
+        }
 
         var eye: [Float] = [0, 0, 0]
         var tgt: [Float] = [0, 0, 0]
@@ -1880,6 +1900,19 @@ final class MetalRenderer {
             }
         }
         applyTransitCamera(game, phase: bv.phase, eye: &eye, tgt: &tgt, fov: &fov)
+        if introOn {
+            var de = [Float](repeating: 0, count: 3)
+            var dtg = [Float](repeating: 0, count: 3)
+            var dfov: Float = 0
+            pg_intro_camera_delta(Int32(introLine), introUnit, &de, &dtg, &dfov)
+            eye[0] += de[0]; eye[1] += de[1]; eye[2] += de[2]
+            tgt[0] += dtg[0]; tgt[1] += dtg[1]; tgt[2] += dtg[2]
+            fov += dfov
+            planet.syncIntroGlobe(on: pg_intro_globe(Int32(introLine)) != 0, unit: introUnit,
+                                  arena: max(0, shownArena))
+        } else {
+            planet.syncIntroGlobe(on: false, unit: 0, arena: 0)
+        }
         planet.update(dt: min(max(fx.dt, 0), 0.1))
         planet.applyRoomCamera(eye: &eye, tgt: &tgt, fov: &fov)
         if pg_replay_active(game) != 0 {
@@ -1896,6 +1929,18 @@ final class MetalRenderer {
         ldir.withUnsafeMutableBufferPointer { d in
             lcol.withUnsafeMutableBufferPointer { c in
                 pg_scene_light(game, d.baseAddress, c.baseAddress, &amb)
+            }
+        }
+        if introOn {
+            let w = pg_intro_light_weight(Int32(introLine), introUnit)
+            if w > 0.001 {
+                var rgb = [Float](repeating: 1, count: 3)
+                var ambT: Float = amb
+                pg_intro_light_tint(Int32(introLine), &rgb, &ambT)
+                lcol[0] = lcol[0] * (1 - w) + rgb[0] * w
+                lcol[1] = lcol[1] * (1 - w) + rgb[1] * w
+                lcol[2] = lcol[2] * (1 - w) + rgb[2] * w
+                amb = amb * (1 - w) + ambT * w
             }
         }
 
@@ -1926,8 +1971,7 @@ final class MetalRenderer {
         let vpMat = mat4(vp)
         lastViewProj = vpMat
         menuRows.removeAll()
-        let introOn = bv.phase == PG_PHASE_INTRO
-        let kitNow = Int(pg_arena_kit(pg_arena_current(game)))
+        let kitNow = Int(pg_arena_kit(Int32(shownArena)))
         let introHdriTex = introOn ? TextureLibrary.hdri(Cc0Pack.introName(shot: Int(bv.intro_line))) : nil
         let arenaHdriTex = TextureLibrary.hdri(Cc0Pack.arenaHdri(kit: kitNow))
         let envTex = introHdriTex ?? arenaHdriTex
@@ -1948,7 +1992,7 @@ final class MetalRenderer {
         )
         uniforms.contents().copyMemory(from: &uni, byteCount: MemoryLayout<GPUUniforms>.stride)
 
-        syncIntroSpectacle(phase: bv.phase, time: bv.time_sec, accent: accent, accent2: accent2)
+        syncIntroSpectacle(phase: bv.phase, time: bv.time_sec, accent: accent, accent2: accent2, emitRing: false)
         stepParticles(fx.dt)
         fireworks.update(dt: fx.dt)
         let vdt = min(max(fx.dt, 0), 0.1)
@@ -1994,7 +2038,8 @@ final class MetalRenderer {
         }
         /* Contexte commun des sections (arène affichée, caméra, temps). */
         let ctx = makeSectionContext(game: game, bv: bv, dt: fx.dt, beat: beat, eye: eye, tgt: tgt,
-                                     vp: mat4(vp), W: W, H: H, accent: accent, accent2: accent2)
+                                     vp: mat4(vp), W: W, H: H, accent: accent, accent2: accent2,
+                                     arenaOverride: introOn ? shownArena : nil)
         sectionCtx = ctx
         for sec in sections { sec.recolorTable(&tableBoxes, ctx) }
         /* Les bandes LNH remplacent les deux murs translucides et leurs rails.
@@ -2020,11 +2065,22 @@ final class MetalRenderer {
         priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
         priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * fx.padR) * haloK))
 
-        /* Balle : coque texturée par salle, ou cuir mat si le tableau n'est pas là. */
+        /* Balle : coque texturée par salle, ou cuir mat si le tableau n'est pas là.
+           Pendant l'échange, Ozzy et le dernier rebond, une balle scénarisée remplace la balle au repos. */
+        var drawBall = ball
+        var scriptedBall = false
+        if introOn {
+            var sp = [Float](repeating: 0, count: 3)
+            if pg_intro_script_ball(Int32(introLine), introUnit, &sp) != 0 {
+                scriptedBall = true
+                drawBall = SIMD3<Float>(sp[0], sp[1], sp[2])
+            }
+        }
         let rad = bv.ball_radius * (1 + 0.35 * fx.ball)
-        appendVisibleBall(&prioritySpheres, &priorityGlow, &ballShell, ball: ball, rad: rad, flash: fx.ball,
-                          arena: arenaNow, detailed: detailedCast)
-        let shadowK = max(0.15, 1 - ball.y / 6)
+        let ballArena = introOn ? shownArena : arenaNow
+        appendVisibleBall(&prioritySpheres, &priorityGlow, &ballShell, ball: drawBall, rad: rad, flash: fx.ball,
+                          arena: ballArena, detailed: detailedCast)
+        let shadowK = max(0.15, 1 - drawBall.y / 6)
         /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
         if playing {
             let toB = simd_normalize(ball - SIMD3<Float>(eye[0], eye[1], eye[2]))
@@ -2032,9 +2088,35 @@ final class MetalRenderer {
             let d = rad * 2.75
             priorityTransSpheres.append(inst(trs(cp.x, cp.y, cp.z, d, d, d), SIMD3<Float>(0.02, 0.02, 0.05), 0.62))
         }
-        priorityTransSpheres.append(inst(trs(ball.x, 0.012, ball.z, rad * 2.6, 0.01, rad * 2.6), SIMD3<Float>(0, 0, 0), 0.45 * shadowK))
+        priorityTransSpheres.append(inst(trs(drawBall.x, 0.012, drawBall.z, rad * 2.6, 0.01, rad * 2.6), SIMD3<Float>(0, 0, 0), 0.45 * shadowK))
         appendCeilingStrip(&glow, bv: bv, accent: accent)
-        if trail.count > 2 {
+        if introOn && pg_intro_trails(Int32(introLine)) != 0 {
+            introTrail.insert(drawBall, at: 0)
+            if introTrail.count > 16 { introTrail.removeLast(introTrail.count - 16) }
+            if introTrail.count > 2 {
+                let n = Float(introTrail.count)
+                for k in 1..<introTrail.count {
+                    var rgb = [Float](repeating: 0, count: 3)
+                    pg_intro_trail_rgb(Int32(k), &rgb)
+                    let col = SIMD3<Float>(rgb[0], rgb[1], rgb[2])
+                    let f = 1 - Float(k) / n
+                    appendStreak(&glow, introTrail[k], introTrail[k - 1], rad * (0.55 + 1.4 * f), col, 0.72 * f)
+                }
+            }
+            if pg_intro_sparks(Int32(introLine)) != 0 {
+                let bucket = Int(bv.time_sec * 6)
+                if bucket != introImpactBucket {
+                    introImpactBucket = bucket
+                    var rgb = [Float](repeating: 0, count: 3)
+                    pg_intro_trail_rgb(Int32(bucket), &rgb)
+                    impact(at: drawBall, color: SIMD3<Float>(rgb[0], rgb[1], rgb[2]), power: 1.05, arena: shownArena)
+                }
+            }
+        } else if introTrail.count > 0 || introImpactBucket >= 0 {
+            introTrail.removeAll(keepingCapacity: true)
+            introImpactBucket = -1
+        }
+        if !scriptedBall && trail.count > 2 {
             if detailedCast {
                 let st = CharacterDetail.ballStyle(arena: arenaNow)
                 for k in 1..<trail.count {
@@ -2095,13 +2177,15 @@ final class MetalRenderer {
                 }
             }
         }
-        /* Décor 3D propre au monde. */
+        /* Décor 3D propre au monde. Pendant l'intro il attend p20, pour ne pas
+           coller les piliers du monde par défaut sur le gymnase ou le globe. */
         let t = bv.time_sec
-        if bv.world == Int32(PG_WORLD_DISCO) {
+        let menuFrame = !introOn || pg_intro_menu_settle(Int32(introLine)) != 0
+        if menuFrame && bv.world == Int32(PG_WORLD_DISCO) {
             let y = bv.court_ht + 3.2
             litSpheres.append(inst(trs(0, y, 0, 2.2, 2.2, 2.2, ry: t * 0.8), SIMD3<Float>(0.85, 0.85, 0.9), 1, glow: 0.3 + beat))
             glow.append(inst(trs(0, y, 0, 6, 6, 6), accent, 0.25 + 0.35 * beat))
-        } else if bv.world == Int32(PG_WORLD_NEON) || bv.world == Int32(PG_WORLD_RETRO) {
+        } else if menuFrame && (bv.world == Int32(PG_WORLD_NEON) || bv.world == Int32(PG_WORLD_RETRO)) {
             /* Piliers lumineux aux quatre coins. */
             let hx = bv.court_wid * 0.5 + 0.6, hz = bv.court_len * 0.5 + 0.6
             let corners: [(Float, Float)] = [(-1, -1), (1, -1), (-1, 1), (1, 1)]
@@ -2109,38 +2193,64 @@ final class MetalRenderer {
                 opaqueCubes.append(inst(trs(sx * hx, bv.court_ht * 0.5, sz * hz, 0.25, bv.court_ht, 0.25),
                                         sz < 0 ? accent : accent2, 1, glow: 1.0))
             }
-        } else if bv.world == Int32(PG_WORLD_PLAGE) {
+        } else if menuFrame && bv.world == Int32(PG_WORLD_PLAGE) {
             /* Ballons de plage posés hors du terrain. */
             let spots: [(Float, Float)] = [(-9.5, -4), (9.0, 3), (-8.5, 6)]
             for (k, s) in spots.enumerated() {
                 litSpheres.append(inst(trs(s.0, 0.7, s.1, 1.4, 1.4, 1.4, ry: t * 0.3 + Float(k)),
                                        k % 2 == 0 ? accent : accent2, 1, glow: 0.1))
             }
-        } else if bv.world == Int32(PG_WORLD_ESPACE) {
+        } else if menuFrame && bv.world == Int32(PG_WORLD_ESPACE) {
             for k in 0..<6 {
                 let a = t * 0.15 + Float(k) * 1.047
                 let p = SIMD3<Float>(cos(a) * 15, 4 + sin(a * 2) * 1.5, sin(a) * 15)
                 litSpheres.append(inst(trs(p.x, p.y, p.z, 0.8, 0.8, 0.8), k % 2 == 0 ? accent : accent2, 1, glow: 0.6))
             }
         }
-        if !sectionsReplace.contains("stars") { appendStars(&glow, time: t, beat: beat) }
-        if !sectionsReplace.contains("wirecity") { appendWireCity(&glow, &opaqueCubes, time: t, accent: accent, accent2: accent2) }
-        appendArena(&opaqueCubes, &glow, &transCubes, game: game, bv: bv, time: t, accent: accent, accent2: accent2)
-        appendCameos(&opaqueCubes, &glow, &litSpheres, game: game, bv: bv, time: t,
-                     detailed: detailedCast, cast: &charCubes)
-        appendCharacters(&glow, &opaqueCubes, game: game, bv: bv, time: t, eyeZ: eye[2],
+        if menuFrame && !sectionsReplace.contains("stars") { appendStars(&glow, time: t, beat: beat) }
+        if introOn {
+            if pg_intro_flying_cars(Int32(introLine)) != 0 && !sectionsReplace.contains("wirecity") {
+                appendWireCity(&glow, &opaqueCubes, time: t, accent: accent, accent2: accent2)
+            }
+        } else if !sectionsReplace.contains("wirecity") {
+            appendWireCity(&glow, &opaqueCubes, time: t, accent: accent, accent2: accent2)
+        }
+        if introOn {
+            if pg_intro_shell_on(Int32(introLine), introUnit) != 0 {
+                appendArena(&opaqueCubes, &glow, &transCubes, game: game, bv: bv, time: t,
+                            accent: accent, accent2: accent2, arenaOverride: shownArena)
+            }
+        } else {
+            appendArena(&opaqueCubes, &glow, &transCubes, game: game, bv: bv, time: t, accent: accent, accent2: accent2)
+        }
+        if introOn {
+            if pg_intro_ozzy(Int32(introLine)) != 0 {
+                var toss: Float = 0
+                let tossing = pg_intro_toss(Int32(introLine), introUnit, &toss) != 0
+                appendCameos(&opaqueCubes, &glow, &litSpheres, game: game, bv: bv, time: t,
+                             detailed: detailedCast, cast: &charCubes, forceOzzy: true, onlyOzzy: true,
+                             tossU: tossing ? toss : nil)
+            }
+            appendIntroCast(&glow, &opaqueCubes, game: game, bv: bv, time: t,
+                            detailed: detailedCast, cast: &charCubes)
+        } else {
+            appendCameos(&opaqueCubes, &glow, &litSpheres, game: game, bv: bv, time: t,
                          detailed: detailedCast, cast: &charCubes)
+            appendCharacters(&glow, &opaqueCubes, game: game, bv: bv, time: t, eyeZ: eye[2],
+                             detailed: detailedCast, cast: &charCubes)
+        }
         if introOn {
             appendIntroCinema(&opaqueCubes, &glow, &litSpheres, game: game, accent: accent, accent2: accent2)
         }
         if !useRackets { appendPaddleModels(&opaqueCubes, game: game, bv: bv, colL: colL, colR: colR, ps: ps, padL: padL, padR: padR, fx: fx) }
         if !sections.isEmpty {
             let c2 = makeSectionContext(game: game, bv: bv, dt: fx.dt, beat: beat, eye: eye, tgt: tgt,
-                                        vp: mat4(vp), W: W, H: H, accent: accent, accent2: accent2)
+                                        vp: mat4(vp), W: W, H: H, accent: accent, accent2: accent2,
+                                        arenaOverride: introOn ? shownArena : nil)
             sectionCtx = c2
             var sb = SectionBatches(opaqueCubes: opaqueCubes, litSpheres: litSpheres, transCubes: transCubes,
                                     transSpheres: transSpheres, glow: glow)
-            for sec in sections where !debugMuted.contains(sec.id) { sec.append(&sb, c2) }
+            for sec in sections where !debugMuted.contains(sec.id) && !introHides(sec.id) { sec.append(&sb, c2) }
             opaqueCubes = sb.opaqueCubes; litSpheres = sb.litSpheres; transCubes = sb.transCubes
             transSpheres = sb.transSpheres; glow = sb.glow
         }
@@ -2260,7 +2370,7 @@ final class MetalRenderer {
         }
         let sc0 = sectionCtx
         if !showIntroHdri, let c = sc0 {
-            for sec in sections where !debugMuted.contains(sec.id) {
+            for sec in sections where !debugMuted.contains(sec.id) && !introHides(sec.id) {
                 enc.setDepthStencilState(depthOff)
                 enc.setCullMode(.none)
                 sec.drawSky(enc, c)
@@ -2322,7 +2432,7 @@ final class MetalRenderer {
                       count: rBall.1, mesh: sphere, meshVerts: sphereCount)
         enc.setRenderPipelineState(litPipeline)
         if let c = sc0, !sections.isEmpty {
-            for sec in sections where !debugMuted.contains(sec.id) {
+            for sec in sections where !debugMuted.contains(sec.id) && !introHides(sec.id) {
                 enc.setDepthStencilState(depth)
                 enc.setCullMode(.none)
                 sec.drawOpaque(enc, c)
@@ -2349,7 +2459,7 @@ final class MetalRenderer {
         enc.setRenderPipelineState(glowPipeline)
         drawRange(rCrowdG, sphere, sphereCount)
         if let c = sc0 {
-            for sec in sections where !debugMuted.contains(sec.id) {
+            for sec in sections where !debugMuted.contains(sec.id) && !introHides(sec.id) {
                 enc.setDepthStencilState(depthRead)
                 enc.setCullMode(.none)
                 sec.drawAdditive(enc, c)

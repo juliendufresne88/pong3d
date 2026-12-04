@@ -42,10 +42,11 @@ extension MetalRenderer {
 
     func makeSectionContext(game: UnsafeMutablePointer<PgGame>, bv: PgView, dt: Float, beat: Float,
                             eye: [Float], tgt: [Float], vp: float4x4, W: Float, H: Float,
-                            accent: SIMD3<Float>, accent2: SIMD3<Float>) -> SectionContext {
-        var ai = Int(pg_arena_current(game))
+                            accent: SIMD3<Float>, accent2: SIMD3<Float>,
+                            arenaOverride: Int? = nil) -> SectionContext {
+        var ai = arenaOverride ?? Int(pg_arena_current(game))
         var ox: Float = 0, alpha: Float = 1
-        if let cur = arenaBrowseCursor(game, bv) {
+        if arenaOverride == nil, let cur = arenaBrowseCursor(game, bv) {
             if let a = arenaId(forCursor: cur, game: game) { ai = a } else { ai = -1 }
             let e = arenaSlide * arenaSlide * (3 - 2 * arenaSlide)
             ox = arenaSlideDir * 36 * (1 - e)
