@@ -29,6 +29,13 @@ set(PG_CORE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/briefing.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/crowd.c)
 
+set(PG_GEN "${CMAKE_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${PG_GEN}")
+if (NOT EXISTS "${PG_GEN}/version.gen.h")
+    file(WRITE "${PG_GEN}/version.gen.h"
+        "#pragma once\n#define PG_WIN_VERSION \"1.0.0-windows\"\n#define PG_WIN_GIT \"dev\"\n#define PG_WIN_VERSION_FULL PG_WIN_VERSION \"+\" PG_WIN_GIT\n")
+endif()
+
 add_executable(Pong3D WIN32
     src/main.cpp
     src/renderer_d3d11.cpp
@@ -38,24 +45,26 @@ add_executable(Pong3D WIN32
 target_include_directories(Pong3D PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${PG_GEN})
 
 if (MSVC)
-    target_compile_options(Pong3D PRIVATE /W3 /utf-8 /DUNICODE /D_UNICODE)
+    target_compile_options(Pong3D PRIVATE /W3 /utf-8 /DUNICODE /D_UNICODE /DNOMINMAX)
     target_compile_definitions(Pong3D PRIVATE _CRT_SECURE_NO_WARNINGS)
 else()
-    target_compile_options(Pong3D PRIVATE -Wall -Wextra)
+    target_compile_options(Pong3D PRIVATE -Wall -Wextra -Wno-unused-parameter -DUNICODE -D_UNICODE -DNOMINMAX)
     # Le CRT MinGW cherche WinMain sauf avec -municode, qui branche wWinMain.
     target_link_options(Pong3D PRIVATE -municode)
 endif()
 
-# MSVC fournit xaudio2.lib. MinGW-w64 de cette image n'a pas libxaudio2.a
+# MSVC fournit xaudio2.lib. MinGW-w64 de cette image n'a pas toujours libxaudio2.a
 # (seulement libxaudio2_8.a, qui tire une DLL absente de Windows 10).
 # Dans ce cas le client charge XAudio2Create depuis xaudio2_9.dll.
+# XInput est chargé à l'exécution (xinput1_4.dll, puis xinput9_1_0.dll).
 # ole32 et uuid restent liés dans les deux cas. tournament.c et noc.c
 # sont dans le Makefile du cœur mais pas ici : rien dans PG_CORE ne les
 # appelle. crowd.c est ajouté quand l'audio s'en sert.
-set(PG_WIN_LIBS d3d11 dxgi d3dcompiler ole32 uuid)
+set(PG_WIN_LIBS d3d11 dxgi d3dcompiler ole32 uuid user32 gdi32 winmm)
 if (MSVC)
     list(APPEND PG_WIN_LIBS xaudio2)
 else()
@@ -70,6 +79,10 @@ endif()
 target_link_libraries(Pong3D PRIVATE ${PG_WIN_LIBS})
 
 set_target_properties(Pong3D PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/bin")
 
-message(STATUS "Pong 3D (squelette Windows) : client D3D11 encore en TODO")
+message(STATUS "Pong 3D Windows : client D3D11 + XAudio2 + XInput")

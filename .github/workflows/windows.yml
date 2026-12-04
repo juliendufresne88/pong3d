@@ -1,0 +1,27 @@
+name: Windows client
+
+on:
+  push:
+    paths:
+      - "windows/**"
+      - "core/**"
+      - ".github/workflows/windows.yml"
+  pull_request:
+
+jobs:
+  mingw:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64 cmake zip wine xvfb python3 mesa-utils libgl1-mesa-dri
+      - name: Paquet
+        run: bash windows/package.sh
+      - name: Wine
+        run: bash windows/smoke.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pong3d-windows
+          path: |
+            windows/dist/*.zip
+            windows/dist/smoke/*
