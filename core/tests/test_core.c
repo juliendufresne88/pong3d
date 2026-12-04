@@ -2549,6 +2549,194 @@ static void test_v2_series_stats(void) {
     pg_game_destroy(g);
 }
 
+/* Échange court, continu, sans but : assez d'images pour armer le ralenti. */
+static void rally_quiet(PgGame *g, int n, int dt) {
+    int i;
+    g->serve_ms = 0;
+    put_ball(g, 0.0f, 1.4f, -4.0f, 0.0f, 0.0f, 7.0f);
+    for (i = 0; i < n; i++) {
+        g->paddle_l[0] = g->ball[0];
+        g->paddle_r[0] = g->ball[0];
+        g->paddle_l[1] = g->ball[1];
+        g->paddle_r[1] = g->ball[1];
+        pg_game_tick(g, 0, dt);
+    }
+}
+
+/* Balle déjà dans le but : un tick suffit, à 8 ms comme à 16 ms. */
+static void goal_now(PgGame *g, int winner, int dt) {
+    float z = (winner == PG_SIDE_LEFT) ? g->court_len * 0.5f + 0.5f : -g->court_len * 0.5f - 0.5f;
+    float vz = (winner == PG_SIDE_LEFT) ? 12.0f : -12.0f;
+    g->serve_ms = 0;
+    put_ball(g, 0.0f, 2.0f, z, 0.0f, 0.0f, vz);
+    pg_game_tick(g, 0, dt);
+}
+
+static void drain_replay(PgGame *g, int dt, int *max_l, int *max_r, int sl, int sr) {
+    int n = 0, score_ok = 1, hud_ok = 1;
+    while (pg_replay_active(g) && n < 4000) {
+        PgView v;
+        pg_game_tick(g, 0, dt);
+        pg_view(g, &v);
+        if (g->games_l > *max_l) *max_l = g->games_l;
+        if (g->games_r > *max_r) *max_r = g->games_r;
+        /* Le ring conserve le score d'avant le point. La lecture ne doit pas le recopier. */
+        if (g->score_l != sl || g->score_r != sr || v.score_l != sl || v.score_r != sr) score_ok = 0;
+        if (v.games_l != g->games_l || v.games_r != g->games_r) hud_ok = 0;
+        n++;
+    }
+    CHECK(score_ok);
+    CHECK(hud_ok);
+}
+
+static void expect_hud(PgGame *g, int gl, int gr, int sl, int sr) {
+    PgView v;
+    pg_view(g, &v);
+    CHECK(g->games_l == gl && g->games_r == gr);
+    CHECK(v.games_l == gl && v.games_r == gr);
+    CHECK(v.score_l == sl && v.score_r == sr);
+}
+
+/* Manche gagnée une seule fois, à chaque difficulté, avec et sans ralenti.
+ * Le point de set part d'un 6-6 : si la lecture du ring réécrivait score_l/score_r
+ * avant le décompte, 6-6 donnerait la manche au camp droit. */
+static void test_set_counter(void) {
+    int ai, replay, dt_i;
+    int dts[2] = {8, 16};
+    for (ai = 0; ai < PG_AI_COUNT; ai++) {
+        for (dt_i = 0; dt_i < 2; dt_i++) {
+            for (replay = 0; replay < 2; replay++) {
+                int dt = dts[dt_i];
+                int max_l, max_r, oldest;
+                PgGame *g = new_game(80u + (uint32_t)(ai * 8 + dt_i * 2 + replay));
+                pg_opt_set(g, PG_OPT_AI, ai);
+                pg_opt_set(g, PG_OPT_PLAYERS, 1);
+                pg_opt_set(g, PG_OPT_SERIES, 5);
+                pg_opt_set(g, PG_OPT_POINTS, 7);
+                pg_opt_set(g, PG_OPT_WINBY2, 0);
+                pg_debug_begin_play(g);
+
+                g->score_l = 6;
+                g->score_r = 6;
+                if (replay) rally_quiet(g, 36, dt);
+                else { g->replay_count = 0; g->replay_head = 0; g->replay_on = 0; }
+                CHECK(g->score_l == 6 && g->score_r == 6 && g->games_l == 0 && !g->replay_on);
+                goal_now(g, PG_SIDE_LEFT, dt);
+                CHECK(g->score_l == 7 && g->score_r == 6);
+                if (replay) {
+                    CHECK(pg_replay_active(g) == 1);
+                    oldest = (g->replay_head - g->replay_count + PG_REPLAY_CAP) % PG_REPLAY_CAP;
+                    CHECK(g->replay_ring[oldest].score_l == 6 && g->replay_ring[oldest].score_r == 6);
+                } else {
+                    CHECK(pg_replay_active(g) == 0);
+                    CHECK(g->phase == PG_PHASE_OVER);
+                }
+                expect_hud(g, 1, 0, 7, 6);
+                max_l = g->games_l;
+                max_r = g->games_r;
+                drain_replay(g, dt, &max_l, &max_r, 7, 6);
+                CHECK(max_l == 1 && max_r == 0);
+                CHECK(g->phase == PG_PHASE_OVER);
+                expect_hud(g, 1, 0, 7, 6);
+                {
+                    PgView v;
+                    pg_view(g, &v);
+                    CHECK(v.winner == PG_SIDE_LEFT);
+                    CHECK(v.series == 5 && v.series_over == 0);
+                }
+                press(g, PG_KEY_OK);
+                expect_hud(g, 1, 0, 0, 0);
+                CHECK(g->phase == PG_PHASE_PLAY);
+
+                /* Deuxième manche, camp droit : +1, pas un second incrément du premier set. */
+                g->score_l = 6;
+                g->score_r = 6;
+                if (replay) rally_quiet(g, 36, dt);
+                else { g->replay_count = 0; g->replay_head = 0; g->replay_on = 0; }
+                goal_now(g, PG_SIDE_RIGHT, dt);
+                expect_hud(g, 1, 1, 6, 7);
+                max_l = g->games_l;
+                max_r = g->games_r;
+                drain_replay(g, dt, &max_l, &max_r, 6, 7);
+                CHECK(max_l == 1 && max_r == 1);
+                CHECK(g->phase == PG_PHASE_OVER && !g->series_done);
+                CHECK(pg_stat_get(g, PG_STAT_GAMES) == 2);
+                pg_game_destroy(g);
+            }
+        }
+    }
+
+    /* Écart de 2 : 11-10 ne ferme pas la manche, 12-10 la ferme une fois. Service vers l'encaisseur. */
+    {
+        int replay;
+        for (replay = 0; replay < 2; replay++) {
+            PgGame *g = new_game(90u + (uint32_t)replay);
+            int max_l = 0, max_r = 0;
+            pg_opt_set(g, PG_OPT_AI, PG_AI_EXPERT);
+            pg_opt_set(g, PG_OPT_SERIES, 3);
+            pg_opt_set(g, PG_OPT_POINTS, 11);
+            pg_opt_set(g, PG_OPT_WINBY2, 1);
+            pg_debug_begin_play(g);
+            g->score_l = 10;
+            g->score_r = 10;
+            if (replay) rally_quiet(g, 36, 8);
+            else { g->replay_count = 0; g->replay_head = 0; }
+            goal_now(g, PG_SIDE_LEFT, 8);
+            drain_replay(g, 8, &max_l, &max_r, 11, 10);
+            expect_hud(g, 0, 0, 11, 10);
+            CHECK(g->phase == PG_PHASE_PLAY);
+            CHECK(g->serve_toward == PG_SIDE_RIGHT);
+            CHECK(g->serve_ms == PG_SERVE_HOLD_MS);
+            g->serve_ms = 0;
+            if (replay) rally_quiet(g, 36, 8);
+            goal_now(g, PG_SIDE_LEFT, 8);
+            expect_hud(g, 1, 0, 12, 10);
+            max_l = g->games_l;
+            max_r = g->games_r;
+            drain_replay(g, 8, &max_l, &max_r, 12, 10);
+            CHECK(max_l == 1 && max_r == 0 && g->phase == PG_PHASE_OVER);
+            pg_game_destroy(g);
+        }
+    }
+
+    /* Meilleur des 3 : la deuxième manche, ralenti compris, ferme la série. */
+    {
+        PgGame *g = new_game(91);
+        int set, max_l, max_r;
+        pg_opt_set(g, PG_OPT_SERIES, 3);
+        pg_opt_set(g, PG_OPT_POINTS, 5);
+        pg_opt_set(g, PG_OPT_WINBY2, 0);
+        pg_debug_begin_play(g);
+        for (set = 0; set < 2; set++) {
+            g->score_l = 4;
+            g->score_r = 0;
+            rally_quiet(g, 36, 8);
+            goal_now(g, PG_SIDE_LEFT, 8);
+            expect_hud(g, set + 1, 0, 5, 0);
+            max_l = g->games_l;
+            max_r = g->games_r;
+            drain_replay(g, 8, &max_l, &max_r, 5, 0);
+            CHECK(max_l == set + 1 && max_r == 0);
+            CHECK(g->phase == PG_PHASE_OVER);
+            if (set == 0) {
+                CHECK(!g->series_done);
+                press(g, PG_KEY_OK);
+                expect_hud(g, 1, 0, 0, 0);
+            }
+        }
+        CHECK(g->series_done);
+        {
+            PgView v;
+            pg_view(g, &v);
+            CHECK(v.series_over == 1 && v.games_l == 2 && v.games_r == 0);
+            CHECK(v.winner == PG_SIDE_LEFT);
+        }
+        press(g, PG_KEY_OK);
+        CHECK(g->phase == PG_PHASE_TITLE);
+        pg_game_destroy(g);
+    }
+}
+
 static void test_v2_rally(void) {
     PgGame *g = new_game(25);
     pg_debug_begin_play(g);
@@ -4949,6 +5137,7 @@ int main(void) {
     test_v2_options();
     test_v2_rules();
     test_v2_series_stats();
+    test_set_counter();
     test_v2_rally();
     test_v2_spin();
     test_v2_no_tunneling();
