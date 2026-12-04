@@ -34,6 +34,10 @@ final class SectionFoule: PongSection {
     private var ambient: Float = 0
     private var campColor: [SIMD3<Float>] = [SIMD3(0.9, 0.2, 0.2), SIMD3(0.2, 0.4, 0.9)]
     private var agSide: [Float] = [1, 1]
+    /// Indices stables, remplis au rebuild. La boucle d'image ne réalloue pas.
+    private var passIds = [Int](repeating: -1, count: 6)
+    private var passN = 0
+    private var signIndex = -1
 
     func setup(_ k: SectionKit) -> Bool {
         _ = k
@@ -51,6 +55,9 @@ final class SectionFoule: PongSection {
         used = 0
         let gfx = Int(pg_opt_get(c.game, Int32(PG_OPT_GFX)))
         let crowdCap = gfx <= Int(PG_GFX_LIGHT) ? 700 : (gfx == Int(PG_GFX_MEDIUM) ? 1400 : budget)
+        if GfxProfile.current.crowdFullDetail {
+            fouleEmitFixtures(&b, c)
+        }
         for p in people {
             if used >= crowdCap { break }
             fouleEmit(p, &b, c)
@@ -80,6 +87,8 @@ private struct FoulePerson {
     var hasOuter, hasFlag, hasSign, hasScarf: Bool
     var lod: Int
     var fan: Int = 0
+    var nod: UInt8 = 0
+    var flagId: UInt8 = 0
 }
 
 private enum FouleKind {
@@ -174,6 +183,8 @@ extension SectionFoule {
         builtSeed = c.seed
         fansFor = -2
         people.removeAll(keepingCapacity: true)
+        passN = 0
+        signIndex = -1
         let seats = FouleStand.seats()
         people.reserveCapacity(seats.count)
         for seat in seats {
@@ -199,7 +210,7 @@ extension SectionFoule {
             let look = FouleCulture.look(arena: c.arena, uSkin: fouleU(h1 &+ 21), uHair: fouleU(h1 &+ 33),
                                          uHairTex: fouleU(h2 &+ 11), uOutfit: u1)
             let wearHat = look.hat != 0 && fouleU(h0 &+ 6) < 0.7 && kind != FouleKind.sleeper
-            let person = FoulePerson(
+            var person = FoulePerson(
                 x: seat.x + (u2 - 0.5) * 0.05,
                 yBench: seat.yBench,
                 z: seat.z + (fouleU(h2 &+ 3) - 0.5) * 0.05,
@@ -223,16 +234,49 @@ extension SectionFoule {
                 hasScarf: fouleU(h0 &+ 4) < look.scarfChance && kind != FouleKind.sleeper && kind != FouleKind.child,
                 lod: seat.lod
             )
+            if FouleNod.rowIsAdultOnly(arena: c.arena, row: seat.row),
+               person.kind == FouleKind.child || person.scale < 0.9 {
+                person.kind = FouleKind.stand
+                person.scale = 1
+            }
+            let role = FouleNod.role(arena: c.arena, row: seat.row, file: seat.file, slot: seat.slot)
+            if role.nod != 0 {
+                person.nod = role.nod
+                person.flagId = role.flag
+                person.kind = FouleKind.waver
+                person.scale = 1
+                person.lod = 0
+                if role.nod == FouleNod.Nod.pass.rawValue || role.nod == FouleNod.Nod.sign.rawValue {
+                    person.hasFlag = false
+                    person.hasSign = false
+                }
+            }
+            let idx = people.count
             people.append(person)
+            if person.nod == FouleNod.Nod.pass.rawValue, passN < passIds.count {
+                passIds[passN] = idx
+                passN += 1
+            } else if person.nod == FouleNod.Nod.sign.rawValue {
+                signIndex = idx
+            }
         }
     }
 
-    fileprivate func fouleEmit(_ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext) {
+    fileprivate struct FoulePose {
+        var s, bob, armsUp, oneArm: Float
+        var sitting: Bool
+        var benchTop, legH, torsoH, torsoW, torsoD: Float
+        var hipY, torsoY, headR, headY: Float
+        var handHigh: SIMD3<Float>
+    }
+
+    /// Même calcul que le dessin des bras. Le passage de main s'y branche, sans second modèle.
+    fileprivate func foulePose(_ p: FoulePerson, _ c: SectionContext) -> FoulePose {
         let t = c.time
         let s = p.scale
         let ph = p.phase
         let ag = agSide[p.fan == 0 ? 0 : 1]
-        let wave = max(0, sin(t * 2.15 - p.z * 0.38 + ph))
+        let wave = max(0, sin(t * FouleNod.waveAngular - p.z * 0.38 + ph))
         let waveK = wave * wave
         var bob: Float = 0
         var armsUp: Float = 0
@@ -291,6 +335,38 @@ extension SectionFoule {
         let torsoY = hipY + torsoH * 0.5
         let headR: Float = 0.11 * s
         let headY = hipY + torsoH + headR * 0.95 - nod * 0.15
+        let raise = max(armsUp, oneArm)
+        let armL: Float = 0.28 * s
+        let ang = 0.15 + raise * 1.25
+        let ah = armL * (0.55 + 0.45 * raise)
+        let hand = SIMD3<Float>(
+            p.x + 0.02 + raise * 0.08 * s,
+            torsoY + sin(ang) * armL * 0.5 + ah * 0.15 + ah * 0.5,
+            p.z + (torsoD * 0.7 + cos(ang) * 0.02)
+        )
+        return FoulePose(s: s, bob: bob, armsUp: armsUp, oneArm: oneArm, sitting: sitting,
+                         benchTop: benchTop, legH: legH, torsoH: torsoH, torsoW: torsoW, torsoD: torsoD,
+                         hipY: hipY, torsoY: torsoY, headR: headR, headY: headY, handHigh: hand)
+    }
+
+    fileprivate func fouleEmit(_ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext) {
+        let t = c.time
+        let ph = p.phase
+        let pose = foulePose(p, c)
+        let s = pose.s
+        let bob = pose.bob
+        let armsUp = pose.armsUp
+        let oneArm = pose.oneArm
+        let sitting = pose.sitting
+        let benchTop = pose.benchTop
+        let legH = pose.legH
+        let torsoH = pose.torsoH
+        let torsoW = pose.torsoW
+        let torsoD = pose.torsoD
+        let hipY = pose.hipY
+        let torsoY = pose.torsoY
+        let headR = pose.headR
+        let headY = pose.headY
         let pantsPat = (p.pantsMaterial == FouleCloth.wool.rawValue && p.pattern == FoulePattern.plaid.rawValue) ? p.pattern : 0
 
         if p.lod <= 2 && !sitting {
@@ -339,7 +415,12 @@ extension SectionFoule {
         if p.hat != 0 && p.lod <= 2 {
             emitHat(p, &b, c, headY: headY, headR: headR, s: s)
         }
-        if p.hasFlag && p.lod <= 2 {
+        if GfxProfile.current.crowdFullDetail && p.flagId != 0 {
+            let big = p.nod == FouleNod.Nod.pocket.rawValue || p.nod == FouleNod.Nod.canada.rawValue
+            emitNationFlag(p.flagId, p, &b, c, headY: headY, s: s, big: big)
+        } else if p.hasFlag && p.lod <= 2 && GfxProfile.current.crowdFullDetail && FouleNod.isCanadaArena(c.arena) {
+            emitNationFlag(FouleNod.Flag.canada.rawValue, p, &b, c, headY: headY, s: s, big: false)
+        } else if p.hasFlag && p.lod <= 2 {
             let poleH: Float = 0.42 * s
             let fx = p.x + 0.16 * s
             let waveF = sin(t * (6 + 8 * cheer) + p.z + ph)
@@ -479,5 +560,213 @@ extension SectionFoule {
         if used >= budget { return }
         used += 1
         b.glow.append(c.inst(c.trs(x, y, z, sx, sy, sz), rgb, 0.85, glow: glow))
+    }
+
+    fileprivate func addTrans(_ b: inout SectionBatches, _ c: SectionContext,
+                              _ x: Float, _ y: Float, _ z: Float,
+                              _ sx: Float, _ sy: Float, _ sz: Float,
+                              _ rgb: SIMD3<Float>, _ alpha: Float) {
+        if used >= budget { return }
+        used += 1
+        b.transCubes.append(c.inst(c.trs(x, y, z, sx, sy, sz), rgb, alpha))
+    }
+
+    fileprivate func addSphere(_ b: inout SectionBatches, _ c: SectionContext,
+                               _ x: Float, _ y: Float, _ z: Float,
+                               _ diameter: Float, _ rgb: SIMD3<Float>) {
+        if used >= budget { return }
+        used += 1
+        b.litSpheres.append(c.inst(c.trs(x, y, z, diameter, diameter, diameter), rgb, 1))
+    }
+
+    fileprivate func addMatrix(_ b: inout SectionBatches, _ c: SectionContext,
+                               _ m: float4x4, _ rgb: SIMD3<Float>) {
+        if used >= budget { return }
+        used += 1
+        b.opaqueCubes.append(c.inst(m, rgb, 1))
+    }
+
+    /// Bannières, pancarte, passage de main et Mars. Une fois par image, hors de la boucle des spectateurs.
+    fileprivate func fouleEmitFixtures(_ b: inout SectionBatches, _ c: SectionContext) {
+        let navy = SIMD3<Float>(0.02, 0.20, 0.52)
+        let white = SIMD3<Float>(0.96, 0.97, 0.95)
+        let red = SIMD3<Float>(0.78, 0.12, 0.16)
+        for plate in FouleNod.banners {
+            emitPlate(&b, c, plate, field: navy, ink: white, trim: red,
+                      top: FouleNod.lineLegalisation, bottom: FouleNod.lineMondiale)
+        }
+        emitMars(&b, c)
+        guard c.arena == FouleNod.quebecArena else { return }
+        var sign = FouleNod.signPlate
+        if signIndex >= 0 && signIndex < people.count {
+            let hold = foulePose(people[signIndex], c)
+            sign.x = hold.handHigh.x + 0.10
+            sign.y = hold.handHigh.y + 0.12
+            sign.z = people[signIndex].z
+        }
+        let sage = SIMD3<Float>(0.50, 0.70, 0.56)
+        let edge = SIMD3<Float>(0.26, 0.46, 0.34)
+        emitPlate(&b, c, sign, field: sage, ink: white, trim: edge,
+                  top: FouleNod.lineLegal, bottom: FouleNod.lineDepuis)
+        emitPassJoint(&b, c)
+    }
+
+    fileprivate func emitPlate(_ b: inout SectionBatches, _ c: SectionContext, _ plate: FouleNod.Plate,
+                               field: SIMD3<Float>, ink: SIMD3<Float>, trim: SIMD3<Float>,
+                               top: [UInt8], bottom: [UInt8]) {
+        addPlain(&b, c, plate.x, plate.y, plate.z, 0.035, plate.h, plate.w, field)
+        addPlain(&b, c, plate.x + 0.012, plate.y + plate.h * 0.46, plate.z, 0.012, plate.h * 0.06, plate.w * 0.98, trim)
+        addPlain(&b, c, plate.x + 0.012, plate.y - plate.h * 0.46, plate.z, 0.012, plate.h * 0.06, plate.w * 0.98, trim)
+        emitLine(&b, c, plate, top, plate.y + plate.h * 0.20, ink)
+        emitLine(&b, c, plate, bottom, plate.y - plate.h * 0.16, ink)
+    }
+
+    fileprivate func emitLine(_ b: inout SectionBatches, _ c: SectionContext, _ plate: FouleNod.Plate,
+                              _ line: [UInt8], _ yy: Float, _ ink: SIMD3<Float>) {
+        if line.isEmpty { return }
+        let cols = line.count * 4
+        let pix = min(plate.w * 0.90 / Float(cols), plate.h * 0.34 / 6)
+        /* +Z est à gauche de l'écran pour le trois-quarts et la vue de côté. */
+        let zLeft = plate.z + Float(cols) * pix * 0.5
+        let x = plate.x + 0.03
+        for ci in 0..<line.count {
+            let g = line[ci]
+            let bits = FouleNod.glyphBits(g)
+            let accent = g == FouleNod.gEacc
+            for r in 0..<6 {
+                for col in 0..<3 {
+                    let on: Bool
+                    if r == 0 {
+                        on = accent && (col == 0 || col == 2)
+                    } else {
+                        on = (bits & UInt16(1 << ((r - 1) * 3 + col))) != 0
+                    }
+                    if !on { continue }
+                    let pz = zLeft - (Float(ci * 4 + col) + 0.5) * pix
+                    let py = yy + (2.5 - Float(r)) * pix
+                    addPlain(&b, c, x, py, pz, 0.012, pix * 0.88, pix * 0.88, ink)
+                }
+            }
+        }
+    }
+
+    fileprivate func emitPassJoint(_ b: inout SectionBatches, _ c: SectionContext) {
+        guard passN >= 4, passN <= passIds.count else { return }
+        let (i0, i1, s, frac) = FouleNod.passPhase(c.time, count: passN)
+        let ia = passIds[i0]
+        let ib = passIds[i1]
+        guard ia >= 0, ib >= 0, ia < people.count, ib < people.count else { return }
+        let a = foulePose(people[ia], c)
+        let hold = foulePose(people[ib], c)
+        let hand = a.handHigh + (hold.handHigh - a.handHigh) * s
+        let lift = sin(frac * Float.pi) * 0.05
+        let dir: Float = hold.handHigh.z >= a.handHigh.z ? 1 : -1
+        let body = SIMD3<Float>(hand.x, hand.y + lift, hand.z)
+        let tip = SIMD3<Float>(body.x, body.y + 0.004, body.z + dir * 0.07)
+        addPlain(&b, c, body.x, body.y, body.z, 0.02, 0.02, 0.15, SIMD3(0.76, 0.66, 0.46))
+        addGlow(&b, c, tip.x, tip.y, tip.z, 0.038, 0.038, 0.038, SIMD3(1.0, 0.45, 0.12), 0.55)
+        let haze = SIMD3<Float>(0.78, 0.78, 0.76)
+        var i = 0
+        while i < FouleNod.wispCount {
+            var u = (c.time * 0.42 + Float(i) * 0.5).truncatingRemainder(dividingBy: 1)
+            if u < 0 { u += 1 }
+            let alpha = (1 - u) * (i == 0 ? 0.18 : 0.10)
+            addTrans(&b, c, tip.x + sin(c.time + Float(i)) * 0.008, tip.y + 0.02 + u * 0.14, tip.z,
+                     0.012, 0.05, 0.012, haze, alpha)
+            i += 1
+        }
+    }
+
+    fileprivate func emitMars(_ b: inout SectionBatches, _ c: SectionContext) {
+        let m = FouleNod.marsCenter
+        let r = FouleNod.marsRadius
+        addSphere(&b, c, m.x, m.y, m.z, r * 2, SIMD3(0.74, 0.30, 0.16))
+        addSphere(&b, c, m.x + r * 0.35, m.y + r * 0.18, m.z - r * 0.12, r * 0.72, SIMD3(0.46, 0.18, 0.11))
+        addSphere(&b, c, m.x + r * 0.15, m.y - r * 0.26, m.z + r * 0.22, r * 0.48, SIMD3(0.62, 0.36, 0.20))
+        guard FouleNod.marsShowsLeaf, !FouleNod.marsShowsJoint else { return }
+        let leaf = SIMD3<Float>(0.16, 0.48, 0.24)
+        let vein = SIMD3<Float>(0.34, 0.66, 0.36)
+        let faceX = m.x + r * 0.78
+        addPlain(&b, c, faceX, m.y, m.z, 0.018, 0.14, 0.028, vein)
+        var i = 0
+        while i < FouleNod.leafletCount {
+            let ang = (Float(i) - 3) * 0.34
+            let reach: Float = i == 3 ? 0.20 : 0.16
+            let len: Float = i == 3 ? 0.28 : 0.22
+            let model = trsMatrix(faceX, m.y + cos(ang) * reach, m.z + sin(ang) * reach,
+                                  ang, 0, 0, 0.015, len, 0.046)
+            addMatrix(&b, c, model, i == 3 ? vein : leaf)
+            i += 1
+        }
+    }
+
+    fileprivate func emitNationFlag(_ id: UInt8, _ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext,
+                                    headY: Float, s: Float, big: Bool) {
+        let wave = sin(c.time * (6 + 8 * cheer) + p.z + p.phase) * 0.035
+        let w: Float = big ? 0.36 : 0.24
+        let h: Float = big ? 0.26 : 0.18
+        let fx = p.x + 0.16 * s + wave
+        let fy = headY + 0.04
+        let fz = p.z + 0.08 * s
+        addPlain(&b, c, fx, fy - h * 0.15, fz - w * 0.55, 0.018, h + 0.22, 0.018, SIMD3(0.28, 0.20, 0.12))
+        let white = SIMD3<Float>(0.95, 0.95, 0.93)
+        let red = SIMD3<Float>(0.80, 0.10, 0.14)
+        let blue = SIMD3<Float>(0.10, 0.28, 0.70)
+        switch id {
+        case FouleNod.Flag.uruguay.rawValue:
+            let sky = SIMD3<Float>(0.15, 0.42, 0.78)
+            for i in 0..<5 {
+                let bh = h / 5
+                let yy = fy + h * 0.5 - bh * (Float(i) + 0.5)
+                addPlain(&b, c, fx, yy, fz, 0.016, bh * 0.96, w, (i % 2 == 0) ? white : sky)
+            }
+            addPlain(&b, c, fx + 0.012, fy + h * 0.22, fz + w * 0.22, 0.012, h * 0.28, h * 0.28, SIMD3(0.93, 0.74, 0.18))
+        case FouleNod.Flag.georgia.rawValue:
+            addPlain(&b, c, fx, fy, fz, 0.016, h, w, white)
+            addPlain(&b, c, fx + 0.01, fy, fz, 0.012, h * 0.16, w, red)
+            addPlain(&b, c, fx + 0.01, fy, fz, 0.012, h, w * 0.14, red)
+        case FouleNod.Flag.southAfrica.rawValue:
+            addPlain(&b, c, fx, fy + h * 0.22, fz, 0.016, h * 0.48, w, SIMD3(0.78, 0.12, 0.16))
+            addPlain(&b, c, fx, fy - h * 0.22, fz, 0.016, h * 0.48, w, SIMD3(0.08, 0.22, 0.55))
+            addPlain(&b, c, fx + 0.008, fy, fz, 0.014, h * 0.30, w, SIMD3(0.10, 0.48, 0.24))
+            addPlain(&b, c, fx + 0.012, fy + h * 0.16, fz, 0.012, h * 0.06, w * 0.92, SIMD3(0.93, 0.78, 0.16))
+            addPlain(&b, c, fx + 0.014, fy, fz + w * 0.30, 0.012, h * 0.86, w * 0.28, SIMD3(0.06, 0.06, 0.07))
+        case FouleNod.Flag.canada.rawValue:
+            let bw = w / 3
+            for i in 0..<3 {
+                let zz = fz - w * 0.5 + bw * (Float(i) + 0.5)
+                addPlain(&b, c, fx, fy, zz, 0.016, h, bw * 0.98, i == 1 ? white : red)
+            }
+            addPlain(&b, c, fx + 0.012, fy, fz, 0.012, h * 0.55, w * 0.10, red)
+            addPlain(&b, c, fx + 0.014, fy + h * 0.12, fz, 0.01, h * 0.22, w * 0.22, red)
+            addPlain(&b, c, fx + 0.014, fy - h * 0.02, fz - w * 0.08, 0.01, h * 0.16, w * 0.08, red)
+            addPlain(&b, c, fx + 0.014, fy - h * 0.02, fz + w * 0.08, 0.01, h * 0.16, w * 0.08, red)
+        case FouleNod.Flag.malta.rawValue:
+            addPlain(&b, c, fx, fy, fz + w * 0.25, 0.016, h, w * 0.5, white)
+            addPlain(&b, c, fx, fy, fz - w * 0.25, 0.016, h, w * 0.5, red)
+            addPlain(&b, c, fx + 0.01, fy + h * 0.12, fz + w * 0.25, 0.01, h * 0.08, w * 0.16, red)
+            addPlain(&b, c, fx + 0.01, fy + h * 0.12, fz + w * 0.25, 0.01, h * 0.22, w * 0.05, red)
+        case FouleNod.Flag.luxembourg.rawValue:
+            let bh = h / 3
+            addPlain(&b, c, fx, fy + bh, fz, 0.016, bh * 0.98, w, red)
+            addPlain(&b, c, fx, fy, fz, 0.016, bh * 0.98, w, white)
+            addPlain(&b, c, fx, fy - bh, fz, 0.016, bh * 0.98, w, SIMD3(0.52, 0.76, 0.90))
+        case FouleNod.Flag.germany.rawValue:
+            let bh = h / 3
+            addPlain(&b, c, fx, fy + bh, fz, 0.016, bh * 0.98, w, SIMD3(0.08, 0.08, 0.09))
+            addPlain(&b, c, fx, fy, fz, 0.016, bh * 0.98, w, red)
+            addPlain(&b, c, fx, fy - bh, fz, 0.016, bh * 0.98, w, SIMD3(0.90, 0.72, 0.14))
+        case FouleNod.Flag.czechia.rawValue:
+            addPlain(&b, c, fx, fy + h * 0.25, fz, 0.016, h * 0.5, w, white)
+            addPlain(&b, c, fx, fy - h * 0.25, fz, 0.016, h * 0.5, w, red)
+            for i in 0..<4 {
+                let bw = w * 0.10
+                let bh = h * (0.96 - Float(i) * 0.20)
+                let zz = fz + w * 0.5 - bw * (Float(i) + 0.5)
+                addPlain(&b, c, fx + 0.01, fy, zz, 0.012, bh, bw * 0.96, blue)
+            }
+        default:
+            addPlain(&b, c, fx, fy, fz, 0.016, h, w, white)
+        }
     }
 }
