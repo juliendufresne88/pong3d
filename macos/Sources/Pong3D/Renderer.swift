@@ -2008,14 +2008,24 @@ final class MetalRenderer {
         /* Raquettes : matériau lumineux + halo additif. */
         func whiten(_ c: SIMD3<Float>, _ k: Float) -> SIMD3<Float> { c + (SIMD3<Float>(1, 1, 1) - c) * min(max(k, 0), 1) * 0.8 }
         let ps = SIMD3<Float>(bv.paddle_size.0, bv.paddle_size.1, bv.paddle_size.2)
-        let padL = SIMD3<Float>(bv.paddle_l.0, bv.paddle_l.1, bv.paddle_l.2)
-        let padR = SIMD3<Float>(bv.paddle_r.0, bv.paddle_r.1, bv.paddle_r.2)
+        let replaying = pg_replay_active(game) != 0
+        func onCourt(_ p: SIMD3<Float>) -> SIMD3<Float> {
+            guard replaying else { return p }
+            let limit = max(1, bv.court_len * 0.5 - 0.2)
+            let z = min(limit, max(-limit, p.z))
+            let y = max(p.y, 0.45)
+            return SIMD3<Float>(p.x, y, z)
+        }
+        let padL = onCourt(SIMD3<Float>(bv.paddle_l.0, bv.paddle_l.1, bv.paddle_l.2))
+        let padR = onCourt(SIMD3<Float>(bv.paddle_r.0, bv.paddle_r.1, bv.paddle_r.2))
         let colL = whiten(v3(pal.paddle_l), fx.padL), colR = whiten(v3(pal.paddle_r), fx.padR)
         let useRackets = rackets != nil
+        /* Le ralenti rejoue l'échange : pas la pose de service (serve_ms figé après le point). */
+        let serveShown: Int32 = replaying ? 0 : bv.serve_ms
         appendTennisRacket(&priorityOpaque, at: padL, size: ps, color: colL, ownPositiveZ: false,
-                           serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_LEFT), serveMs: bv.serve_ms), side: 0)
+                           serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_LEFT), serveMs: serveShown), side: 0)
         appendTennisRacket(&priorityOpaque, at: padR, size: ps, color: colR, ownPositiveZ: true,
-                           serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_RIGHT), serveMs: bv.serve_ms), side: 1)
+                           serveYaw: serveFaceYaw(game, side: Int32(PG_SIDE_RIGHT), serveMs: serveShown), side: 1)
         let haloK: Float = useRackets ? 0.30 : 1.0
         priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
         priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * fx.padR) * haloK))
@@ -2147,7 +2157,9 @@ final class MetalRenderer {
 
         /* Couloir de vue : en mode « derrière la raquette », on dégage le décor
            entre l'œil et la ligne de fond (fondu / masque), sans toucher à la table. */
-        if pg_opt_get(game, Int32(PG_OPT_CAMERA)) == Int32(PG_CAM_DERRIERE) {
+        /* L'orbite du replay n'est pas la caméra « derrière ». Ce couloir masquerait
+           la raquette et l'avatar du côté où l'œil passe. */
+        if pg_replay_active(game) == 0 && pg_opt_get(game, Int32(PG_OPT_CAMERA)) == Int32(PG_CAM_DERRIERE) {
             let e = SIMD3<Float>(eye[0], eye[1], eye[2])
             let cl = bv.court_len > 0 ? bv.court_len : 20
             CameraCorridor.fadeOpaqueToTrans(&opaqueCubes, &transCubes, eye: e, courtLen: cl)

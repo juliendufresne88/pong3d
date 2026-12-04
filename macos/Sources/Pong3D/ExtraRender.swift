@@ -424,9 +424,18 @@ extension MetalRenderer {
             let zR = -bv.court_len * 0.5 - 1.6
             var atL = SIMD3(bv.paddle_l.0, 0.15, zL)
             var atR = SIMD3(bv.paddle_r.0, 0.15, zR)
+            /* Replay : chaque avatar reste derrière SA raquette (le z du snapshot),
+               pour que l'adversaire ne disparaisse pas au bout opposé. */
+            if pg_replay_active(game) != 0 {
+                let behind: Float = 1.6
+                let sL: Float = bv.paddle_l.2 >= 0 ? 1 : -1
+                let sR: Float = bv.paddle_r.2 >= 0 ? 1 : -1
+                atL = SIMD3(bv.paddle_l.0, 0.15, bv.paddle_l.2 + sL * behind)
+                atR = SIMD3(bv.paddle_r.0, 0.15, bv.paddle_r.2 + sR * behind)
+            }
             /* En vue derrière la raquette, l'avatar du joueur (côté caméra) sort du couloir,
                vers les gradins, pour ne plus masquer la table. L'adversaire reste en place. */
-            if pg_opt_get(game, Int32(PG_OPT_CAMERA)) == Int32(PG_CAM_DERRIERE) {
+            if pg_replay_active(game) == 0 && pg_opt_get(game, Int32(PG_OPT_CAMERA)) == Int32(PG_CAM_DERRIERE) {
                 atL = CameraCorridor.offsetCharacter(atL, eyeZ: eyeZ)
                 atR = CameraCorridor.offsetCharacter(atR, eyeZ: eyeZ)
             }

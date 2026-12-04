@@ -3932,6 +3932,10 @@ static void test_replay(void) {
     pg_game_tick(g, 0, 40);
     CHECK(g->score_r == 1 || g->score_l == 1);
     CHECK(pg_replay_active(g) == 1);
+    CHECK(g->serve_ms == 0);
+    /* Les deux raquettes restent sur leur ligne de fond, y compris l'adverse. */
+    CHECK(g->paddle_l[2] < -8.0f && g->paddle_r[2] > 8.0f);
+    CHECK(g->paddle_l[1] > 0.4f && g->paddle_r[1] > 0.4f);
     pg_ball_get(g, pos, vel, NULL);
     z0 = pos[2];
     /* La touche du point, dans les 250 ms, ne coupe pas le replay. */
@@ -3952,11 +3956,42 @@ static void test_replay(void) {
     CHECK(pg_replay_active(g) == 1);
     CHECK(pg_replay_count(g) == 90);
     CHECK(pg_replay_orbit(g) == 0.0f);
-    pg_game_tick(g, 0, 400);
-    CHECK(pg_replay_active(g) == 1);
+    CHECK(g->serve_ms == 0);
+    /* 120 Hz pendant 1 s : une pose interpolée distincte par image, sans
+     * image figée ni saut d'un échantillon entier (33 ms). */
+    {
+        float prev_z, prev_xl, dz, dx;
+        int frames = 0;
+        pg_ball_get(g, pos, vel, NULL);
+        prev_z = pos[2];
+        prev_xl = g->paddle_l[0];
+        for (i = 0; i < 125; i++) {
+            float z_l, z_r;
+            pg_game_tick(g, 0, 8);
+            CHECK(pg_replay_active(g) == 1);
+            pg_ball_get(g, pos, vel, NULL);
+            dz = pos[2] - prev_z;
+            CHECK(dz > 0.0f);
+            CHECK(dz < 0.08f);
+            dx = g->paddle_l[0] - prev_xl;
+            CHECK(dx > -0.05f && dx < 0.05f);
+            z_l = g->paddle_l[2];
+            z_r = g->paddle_r[2];
+            CHECK(z_l < -8.5f && z_r > 8.5f);
+            CHECK(g->paddle_l[1] > 0.5f && g->paddle_r[1] > 0.5f);
+            CHECK(g->paddle_l[0] > -3.0f && g->paddle_l[0] < 3.0f);
+            CHECK(g->paddle_r[0] > -3.0f && g->paddle_r[0] < 3.0f);
+            prev_z = pos[2];
+            prev_xl = g->paddle_l[0];
+            frames++;
+        }
+        CHECK(frames >= 120);
+        CHECK(g->paddle_l[0] != 0.0f);
+    }
     CHECK(pg_replay_orbit(g) > 0.0f);
     pg_game_tick(g, PG_KEY_BACK, 16);
     CHECK(pg_replay_active(g) == 0);
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS);
     pg_game_destroy(g);
 }
 

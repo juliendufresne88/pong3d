@@ -9,23 +9,57 @@ static int pg_replay_oldest(const PgGame *g) {
     return (g->replay_head - g->replay_count + PG_REPLAY_CAP) % PG_REPLAY_CAP;
 }
 
-static void pg_replay_apply(PgGame *g, int chrono) {
+static const PgReplayFrame *pg_replay_at(const PgGame *g, int chrono) {
     int idx;
-    const PgReplayFrame *f;
     if (chrono < 0) chrono = 0;
     if (chrono >= g->replay_count) chrono = g->replay_count - 1;
     idx = (pg_replay_oldest(g) + chrono) % PG_REPLAY_CAP;
-    f = &g->replay_ring[idx];
-    memcpy(g->ball, f->ball, sizeof g->ball);
-    memcpy(g->ball_vel, f->vel, sizeof g->ball_vel);
-    memcpy(g->paddle_l, f->pad_l, sizeof g->paddle_l);
-    memcpy(g->paddle_r, f->pad_r, sizeof g->paddle_r);
+    return &g->replay_ring[idx];
+}
+
+static void pg_replay_lerp3(float d[3], const float a[3], const float b[3], float t) {
+    d[0] = a[0] + (b[0] - a[0]) * t;
+    d[1] = a[1] + (b[1] - a[1]) * t;
+    d[2] = a[2] + (b[2] - a[2]) * t;
+}
+
+/* Pose l'image `chrono` et la suivante, mélangées par alpha dans [0, 1].
+ * Chaque tick d'affichage (≈ 8 ms à 120 Hz) avance la fraction : la balle
+ * et les deux raquettes bougent à chaque image, sans rester collées à
+ * l'échantillon entier de 33 ms. */
+static void pg_replay_apply(PgGame *g, int chrono, float alpha) {
+    const PgReplayFrame *a, *b;
+    int next;
+    if (alpha < 0.0f) alpha = 0.0f;
+    if (alpha > 1.0f) alpha = 1.0f;
+    if (chrono < 0) chrono = 0;
+    if (g->replay_count <= 1) {
+        chrono = 0;
+        alpha = 0.0f;
+    } else if (chrono >= g->replay_count - 1) {
+        chrono = g->replay_count - 2;
+        alpha = 1.0f;
+    }
+    next = chrono + 1;
+    if (next >= g->replay_count) next = chrono;
+    a = pg_replay_at(g, chrono);
+    b = pg_replay_at(g, next);
+    pg_replay_lerp3(g->ball, a->ball, b->ball, alpha);
+    pg_replay_lerp3(g->ball_vel, a->vel, b->vel, alpha);
+    g->ball_spin[0] = a->spin[0] + (b->spin[0] - a->spin[0]) * alpha;
+    g->ball_spin[1] = a->spin[1] + (b->spin[1] - a->spin[1]) * alpha;
+    pg_replay_lerp3(g->paddle_l, a->pad_l, b->pad_l, alpha);
+    pg_replay_lerp3(g->paddle_r, a->pad_r, b->pad_r, alpha);
+    g->replay_play_i = chrono;
+    g->replay_alpha = alpha;
 }
 
 static void pg_replay_push(PgGame *g) {
     PgReplayFrame *f = &g->replay_ring[g->replay_head];
     memcpy(f->ball, g->ball, sizeof f->ball);
     memcpy(f->vel, g->ball_vel, sizeof f->vel);
+    f->spin[0] = g->ball_spin[0];
+    f->spin[1] = g->ball_spin[1];
     memcpy(f->pad_l, g->paddle_l, sizeof f->pad_l);
     memcpy(f->pad_r, g->paddle_r, sizeof f->pad_r);
     f->score_l = (int16_t)g->score_l;
@@ -80,14 +114,21 @@ void pg_replay_begin(PgGame *g) {
     g->replay_on = 1;
     g->replay_play_i = 0;
     g->replay_play_acc = 0;
+    g->replay_play_ms = 0.0f;
+    g->replay_alpha = 0.0f;
     g->replay_elapsed = 0;
     g->phase = PG_PHASE_PLAY;
-    pg_replay_apply(g, 0);
+    /* Le point a déjà armé le service. Pendant le ralenti on rejoue l'échange,
+     * pas la pose de service : sinon la raquette adverse reste tournée (et le
+     * compte à rebours recouvre la balle). La valeur est rendue à la sortie. */
+    g->serve_ms = 0;
+    pg_replay_apply(g, 0, 0.0f);
     fprintf(stderr, "Replay: %d images, orbite\n", g->replay_count);
 }
 
 void pg_replay_service(PgGame *g, uint32_t edges, int dt_ms) {
-    int step;
+    float span, advance, max_ms, alpha;
+    int i, last;
     if (!g || !g->replay_on) return;
     if (dt_ms < 0) dt_ms = 0;
     if (edges != 0 && g->replay_elapsed >= PG_REPLAY_SKIP_MS) {
@@ -95,19 +136,26 @@ void pg_replay_service(PgGame *g, uint32_t edges, int dt_ms) {
         return;
     }
     g->replay_elapsed += dt_ms;
-    /* 0,75× : 3 s de jeu se lisent en 4 s. */
-    step = (dt_ms * 3) / 4;
-    if (step < 1 && dt_ms > 0) step = 1;
-    g->replay_play_acc += step;
-    while (g->replay_play_acc >= PG_REPLAY_STEP_MS && g->replay_play_i + 1 < g->replay_count) {
-        g->replay_play_acc -= PG_REPLAY_STEP_MS;
-        g->replay_play_i++;
+    /* 0,75× en temps flottant : un seul pas par tick, sans quantifier à la
+     * milliseconde ni forcer un pas d'au moins 1 ms (qui saccadait les dt courts). */
+    advance = (float)dt_ms * 0.75f;
+    g->replay_play_ms += advance;
+    last = g->replay_count - 1;
+    span = (float)PG_REPLAY_STEP_MS;
+    if (last < 1 || span <= 0.0f) {
+        pg_replay_apply(g, 0, 0.0f);
+        return;
     }
-    if (g->replay_play_i + 1 >= g->replay_count && g->replay_play_acc >= PG_REPLAY_STEP_MS) {
+    max_ms = (float)last * span;
+    if (g->replay_play_ms >= max_ms) {
         pg_replay_restore(g);
         return;
     }
-    pg_replay_apply(g, g->replay_play_i);
+    i = (int)(g->replay_play_ms / span);
+    if (i < 0) i = 0;
+    if (i > last - 1) i = last - 1;
+    alpha = (g->replay_play_ms - (float)i * span) / span;
+    pg_replay_apply(g, i, alpha);
 }
 
 int pg_replay_active(const PgGame *g) { return g && g->replay_on ? 1 : 0; }
@@ -143,8 +191,11 @@ void pg_replay_seed(PgGame *g) {
         f->ball[1] = 1.4f + 0.6f * sinf(u * 3.14159265f);
         f->ball[2] = z;
         f->vel[2] = 8.0f;
-        f->pad_l[2] = -PG_COURT_LEN * 0.5f;
-        f->pad_r[2] = PG_COURT_LEN * 0.5f;
+        /* Sur la ligne de fond réelle (0,6 m devant le but), pas dans la vitre. */
+        f->pad_l[0] = sinf(u * 3.14159265f) * 2.0f;
+        f->pad_r[0] = cosf(u * 3.14159265f) * 2.0f;
+        f->pad_l[2] = -PG_COURT_LEN * 0.5f + 0.6f;
+        f->pad_r[2] = PG_COURT_LEN * 0.5f - 0.6f;
         f->pad_l[1] = f->pad_r[1] = 1.4f;
         f->spark = (i == 40 || i == 70) ? 1 : 0;
         g->replay_count++;

@@ -38,6 +38,7 @@ typedef struct PgEvent {
 typedef struct PgReplayFrame {
     float ball[3];
     float vel[3];
+    float spin[2];
     float pad_l[3];
     float pad_r[3];
     int16_t score_l, score_r;
@@ -190,6 +191,7 @@ struct PgGame {
     PgReplayFrame replay_ring[90];
     int replay_count, replay_head, replay_acc_ms;
     int replay_on, replay_play_i, replay_play_acc, replay_elapsed;
+    float replay_play_ms, replay_alpha;
     int replay_spark_pending;
     float replay_hold_ball[3], replay_hold_vel[3];
     float replay_hold_pl[3], replay_hold_pr[3];
