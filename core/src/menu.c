@@ -16,6 +16,7 @@
 #include "internal.h"
 
 #include <stdio.h>
+#include <string.h>
 
 const char *pg_ui(int id) {
     switch (id) {
@@ -176,22 +177,30 @@ static int kNetDynN;
 
 static int pg_net_rebuild(const PgGame *g) {
     int n = 0, i;
+    const char *st;
     kNetDynN = 0;
     if (!g) return 0;
     if (g->net_role == PG_NET_HOST) {
-        kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 2, "En attente d'un adversaire…"};
+        st = g->net_status[0] ? g->net_status : "En attente d'un adversaire…";
+        kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 2, st};
         kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 3, "Adresse"};
         kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 4, "Code de salon"};
+        kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 8, "IP publique"};
+        kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 6, "Pare-feu : autoriser Pong 3D, UDP 47474."};
+        kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 7, "Réseau local : Confidentialité > Réseau local."};
+        kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 9, "Internet : rediriger ce port UDP vers ce Mac."};
         kNetDyn[n++] = (PgItem){PG_ITEM_NET, PG_NET_ACT_CANCEL, "Annuler l'hébergement"};
         kNetDyn[n++] = (PgItem){PG_ITEM_BACK, 0, "Retour"};
     } else {
         kNetDyn[n++] = (PgItem){PG_ITEM_NET, PG_NET_ACT_HOST, "Héberger une partie"};
         kNetDyn[n++] = (PgItem){PG_ITEM_NET, PG_NET_ACT_LAN, "Rejoindre (réseau local)"};
-        for (i = 0; i < g->net_lan_n && n < PG_MENU_MAX - 4; i++)
+        for (i = 0; i < g->net_lan_n && n < PG_MENU_MAX - 6; i++)
             kNetDyn[n++] = (PgItem){PG_ITEM_NET, PG_NET_ACT_JOIN + i, g->net_lan_name[i]};
         kNetDyn[n++] = (PgItem){PG_ITEM_NET, PG_NET_ACT_CODE, "Rejoindre par code ou IP"};
+        if (g->net_status[0] && n < PG_MENU_MAX - 4)
+            kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 5, g->net_status};
         kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 0, "Pas de salle d'attente publique."};
-        kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 1, "En ligne : ouvrir le port UDP (ou Tailscale)."};
+        kNetDyn[n++] = (PgItem){PG_ITEM_INFO, 1, "Même Wi-Fi : code ou IP. Sinon, redirection UDP."};
         kNetDyn[n++] = (PgItem){PG_ITEM_BACK, 0, "Retour"};
     }
     if (n > PG_MENU_MAX) n = PG_MENU_MAX;
@@ -257,16 +266,39 @@ const char *pg_menu_value(PgGame *g, int i) {
         }
         return pg_paddle_model_stats(it->arg);
     case PG_ITEM_NET:
-        if (it->arg == PG_NET_ACT_CODE && g->net_join[0]) return g->net_join;
+        if (it->arg == PG_NET_ACT_CODE) {
+            size_t jn = strlen(g->net_join);
+            int focused = (g->menu_cursor == i);
+            if (jn > 62) jn = 62;
+            if (jn > 0) {
+                memcpy(buf, g->net_join, jn);
+                if (focused) { buf[jn] = '_'; buf[jn + 1] = 0; }
+                else buf[jn] = 0;
+                return buf;
+            }
+            return focused ? "code ou IP:port_" : "code ou IP:port";
+        }
         if (it->arg >= PG_NET_ACT_JOIN && it->arg < PG_NET_ACT_JOIN + 8)
             return pg_net_lan_addr(g, it->arg - PG_NET_ACT_JOIN);
         return "";
     case PG_ITEM_INFO:
-        if (it->arg == 3 && g->net_ip[0]) {
-            snprintf(buf, 64, "%.48s:%d", g->net_ip, g->net_port);
+        if (it->arg == 3) {
+            if (g->net_ip[0]) snprintf(buf, 64, "%.40s:%d", g->net_ip, g->net_port);
+            else snprintf(buf, 64, "introuvable (Wi-Fi)");
             return buf;
         }
-        if (it->arg == 4) return g->net_code[0] ? g->net_code : "";
+        if (it->arg == 4) {
+            if (strlen(g->net_code) == 10) {
+                snprintf(buf, 64, "%.5s-%.5s", g->net_code, g->net_code + 5);
+                return buf;
+            }
+            return g->net_code[0] ? g->net_code : "—";
+        }
+        if (it->arg == 8) {
+            if (g->net_pub[0]) snprintf(buf, 64, "%.40s", g->net_pub);
+            else snprintf(buf, 64, "—");
+            return buf;
+        }
         if (it->arg == 200)
             return (g->arena_sel < 0) ? "Choisi" : "";
         if (it->arg >= 201 && it->arg < 201 + PG_ARENA_COUNT) {
@@ -420,10 +452,8 @@ static int pg_title_handle(PgGame *g, uint32_t edges) {
         case PG_ITEM_PADDLE: pg_opt_set(g, PG_OPT_PADDLE_MODEL, it->arg); break;
         case PG_ITEM_NET:
             g->net_action = it->arg;
-            if (it->arg == PG_NET_ACT_CANCEL) {
-                g->net_role = PG_NET_OFF;
-                g->net_peer_ok = 0;
-            }
+            if (it->arg == PG_NET_ACT_CANCEL)
+                pg_net_set_role(g, PG_NET_OFF);
             break;
         case PG_ITEM_INFO:
             if (it->arg == 10) pg_rank_set_sort(g, (pg_rank_sort_mode(g) + 1) % 4);

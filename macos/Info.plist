@@ -26,5 +26,11 @@
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Pong 3D utilise le réseau local pour héberger ou rejoindre une partie (UDP 47474 et Bonjour).</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_pong3d._udp</string>
+    </array>
 </dict>
 </plist>

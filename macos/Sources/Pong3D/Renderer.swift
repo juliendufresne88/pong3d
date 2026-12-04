@@ -2880,6 +2880,10 @@ final class MetalRenderer {
             navHint(&ui, W: W, H: H, u: u, "Appuyez sur la touche · Échap : annuler")
         } else if page == Int(PG_PAGE_CONTROLS) && curKind == Int(PG_ITEM_BIND) {
             navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée : touche · Échap Retour")
+        } else if pg_net_code_row(game) != 0 {
+            navHint(&ui, W: W, H: H, u: u, "Tapez le code ou l'IP · Entrée : rejoindre · ⌫ efface")
+        } else if page == Int(PG_PAGE_NET) && pg_net_role(game) == Int32(PG_NET_HOST) {
+            navHint(&ui, W: W, H: H, u: u, "Partagez le code ou l'IP · Échap : menu (l'écoute continue)")
         } else if page == Int(PG_PAGE_MAIN) {
             navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée OK · Échap Quitter")
         } else {

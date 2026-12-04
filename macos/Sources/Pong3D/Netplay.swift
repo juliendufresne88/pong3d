@@ -5,21 +5,52 @@ import Foundation
 import Network
 import QuartzCore
 
-/// Multijoueur UDP (Network.framework), sans serveur public.
-/// LAN : Bonjour _pong3d._udp. Internet : IP:port ou code de salon (base32).
+/// Annonce Bonjour séparée de l'écoute UDP : un échec Bonjour ne ferme pas le port.
+private final class BonjourAd: NSObject, NetServiceDelegate {
+    private let service: NetService
+    init(port: Int32) {
+        service = NetService(domain: "local.", type: "_pong3d._udp.", name: "Pong 3D", port: port)
+        super.init()
+        service.delegate = self
+        service.schedule(in: .main, forMode: .common)
+        service.publish()
+    }
+    func stop() {
+        service.stop()
+        service.delegate = nil
+    }
+    func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
+        let code = errorDict[NetService.errorCode]?.intValue ?? -1
+        fputs("Netplay : Bonjour non publié (\(code)). Le code et l'IP restent valides.\n", stderr)
+    }
+}
+
+/// Multijoueur UDP. Pas de serveur public : le code de salon EST l'IPv4 locale + le port.
+/// Internet : redirection UDP, ou plus tard le relais du serveur de classement (non déployé).
+///
+/// macOS 15 bloque le LAN en silence si Info.plist n'a pas NSLocalNetworkUsageDescription
+/// et NSBonjourServices. Lancer le .app (pas le binaire nu). Après chaque signature ad hoc,
+/// réautoriser le pare-feu et « Réseau local » : le cdhash change.
 @MainActor
 final class NetPlay {
     static let defaultPort: UInt16 = 47474
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var conn: NWConnection?
+    private var bonjour: BonjourAd?
+    private var lanEndpoints: [NWEndpoint] = []
     private var isHost = false
+    private var connected = false
     private var lastSend: Double = 0
     private var lastSnap: Double = 0
     private var lastPing: Double = 0
+    private var helloDue: Double = 0
+    private var helloTries = 0
     private var seq: UInt32 = 1
     private var lastRx: Double = 0
+    private var sharePort: UInt16 = NetPlay.defaultPort
     private var gameRef: UnsafeMutablePointer<PgGame>?
+    private(set) var lastDisconnectReason: String?
 
     func tick(game: UnsafeMutablePointer<PgGame>, dt: Float, keys: UInt32 = 0) {
         gameRef = game
@@ -31,12 +62,31 @@ final class NetPlay {
         }
         let now = CACurrentMediaTime()
         let role = Int(pg_net_role(game))
+        if !connected, conn != nil, role != Int(PG_NET_HOST) {
+            var v = PgView()
+            pg_view(game, &v)
+            if v.phase == PG_PHASE_TITLE && pg_menu_page(game) != Int32(PG_PAGE_NET) {
+                disconnect(game, reason: "Connexion annulée.")
+                return
+            }
+        }
         if role == Int(PG_NET_OFF) { return }
-        if role != Int(PG_NET_OFF), lastRx > 0, now - lastRx > 5 {
-            disconnect(game, reason: "Délai dépassé")
+        if connected, lastRx > 0, now - lastRx > 8 {
+            disconnect(game, reason: "Plus de nouvelles de l'adversaire.")
             return
         }
-        if now - lastPing > 1, let c = conn {
+        if role == Int(PG_NET_CLIENT), !connected, let c = conn {
+            if helloTries >= 16 {
+                disconnect(game, reason: "Pas de réponse. Pare-feu UDP \(sharePort), code, ou Réseau local.")
+                return
+            }
+            if now >= helloDue {
+                sendHello(c)
+                helloTries += 1
+                helloDue = now + 0.5
+            }
+        }
+        if now - lastPing > 1, let c = conn, connected {
             var buf = [UInt8](repeating: 0, count: 16)
             let n = buf.withUnsafeMutableBytes { raw in
                 pg_net_pack_ping(raw.bindMemory(to: UInt8.self).baseAddress, 16, NetPlay.clockMs(now), 0)
@@ -48,7 +98,7 @@ final class NetPlay {
             sendInput(game, keys: keys)
             lastSend = now
         }
-        if role == Int(PG_NET_HOST), now - lastSnap > 1.0 / 45.0 {
+        if role == Int(PG_NET_HOST), connected, now - lastSnap > 1.0 / 45.0 {
             sendSnap(game)
             lastSnap = now
         }
@@ -59,69 +109,177 @@ final class NetPlay {
         case Int(PG_NET_ACT_HOST): startHost(game)
         case Int(PG_NET_ACT_LAN): startBrowse(game)
         case Int(PG_NET_ACT_CODE): joinFromText(game)
-        case Int(PG_NET_ACT_CANCEL): disconnect(game, reason: nil)
+        case Int(PG_NET_ACT_CANCEL): disconnect(game, reason: "Hébergement annulé.")
         default:
             if act >= Int(PG_NET_ACT_JOIN), act < Int(PG_NET_ACT_JOIN) + 8 {
-                let addr = String(cString: pg_net_lan_addr(game, Int32(act - Int(PG_NET_ACT_JOIN))))
-                join(addr, game: game)
+                let idx = act - Int(PG_NET_ACT_JOIN)
+                if idx >= 0, idx < lanEndpoints.count {
+                    let name = String(cString: pg_net_lan_addr(game, Int32(idx)))
+                    let label = name.isEmpty ? "partie locale" : name
+                    connect(to: lanEndpoints[idx], label: label, game: game)
+                } else {
+                    let addr = String(cString: pg_net_lan_addr(game, Int32(act - Int(PG_NET_ACT_JOIN))))
+                    join(addr, game: game)
+                }
             }
         }
     }
 
+    /// Écoute UDP sur toutes les interfaces (pas de requiredLocalEndpoint → 0.0.0.0 et ::).
     private func startHost(_ game: UnsafeMutablePointer<PgGame>) {
         stopBrowse()
-        guard let port = NWEndpoint.Port(rawValue: NetPlay.defaultPort) else {
-            pg_net_set_role(game, Int32(PG_NET_OFF))
-            return
-        }
+        tearDown(sendBye: false)
+        isHost = true
+        connected = false
+        pg_net_set_role(game, Int32(PG_NET_HOST))
+        pg_net_set_public(game, "")
+        pg_net_set_status(game, "Ouverture du port UDP…")
         let params = NWParameters.udp
+        params.allowLocalEndpointReuse = true
         params.includePeerToPeer = true
-        do {
-            let l = try NWListener(using: params, on: port)
-            l.service = NWListener.Service(name: "Pong 3D", type: "_pong3d._udp")
-            l.newConnectionHandler = { [weak self] c in
-                Task { @MainActor in
-                    if let self, let g = self.gameRef { self.accept(c, game: g) }
-                }
+        var lastError = "port indisponible"
+        for port in UInt16(47474)...UInt16(47480) {
+            guard let nwPort = NWEndpoint.Port(rawValue: port) else { continue }
+            do {
+                let l = try NWListener(using: params, on: nwPort)
+                wire(l, game: game, port: port)
+                return
+            } catch {
+                lastError = NetPlay.describe(error)
             }
-            l.stateUpdateHandler = { st in
-                if case .failed = st { /* le pare-feu macOS peut bloquer le premier hébergement */ }
-            }
-            l.start(queue: .main)
-            listener = l
-            isHost = true
-            pg_net_set_role(game, Int32(PG_NET_HOST))
-            let ip = localIPv4() ?? "127.0.0.1"
-            var code = [CChar](repeating: 0, count: 16)
-            _ = code.withUnsafeMutableBufferPointer { pg_net_room_encode(ip, Int32(NetPlay.defaultPort), $0.baseAddress, 16) }
-            let cs = code.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
-            pg_net_menu_set_host_info(game, ip, Int32(NetPlay.defaultPort), cs)
-        } catch {
-            pg_net_set_role(game, Int32(PG_NET_OFF))
         }
+        isHost = false
+        pg_net_set_role(game, Int32(PG_NET_OFF))
+        pg_net_set_status(game, "Échec : \(lastError)")
+        fputs("Netplay : \(lastError)\n", stderr)
+    }
+
+    private func wire(_ l: NWListener, game: UnsafeMutablePointer<PgGame>, port: UInt16) {
+        sharePort = port
+        l.newConnectionHandler = { [weak self] c in
+            Task { @MainActor in
+                guard let self, let g = self.gameRef else { c.cancel(); return }
+                self.accept(c, game: g)
+            }
+        }
+        l.stateUpdateHandler = { [weak self] st in
+            Task { @MainActor in
+                guard let self, let g = self.gameRef else { return }
+                self.onListen(st, game: g, planned: port)
+            }
+        }
+        listener = l
+        l.start(queue: .main)
+        publishShare(game, port: port, waiting: true)
+    }
+
+    private func onListen(_ st: NWListener.State, game: UnsafeMutablePointer<PgGame>, planned: UInt16) {
+        switch st {
+        case .ready:
+            let port = listener?.port?.rawValue ?? planned
+            sharePort = port
+            publishShare(game, port: port, waiting: false)
+            bonjour?.stop()
+            bonjour = BonjourAd(port: Int32(port))
+            fetchPublicIP()
+            fputs("Netplay : écoute UDP \(port) sur toutes les interfaces\n", stderr)
+        case .waiting(let err):
+            let why = NetPlay.describe(err)
+            pg_net_set_status(game, "En attente : \(why). Acceptez Réseau local.")
+            fputs("Netplay : écoute en attente \(why)\n", stderr)
+        case .failed(let err):
+            let why = NetPlay.describe(err)
+            fputs("Netplay : écoute échouée \(why)\n", stderr)
+            tearDown(sendBye: false)
+            pg_net_set_role(game, Int32(PG_NET_OFF))
+            pg_net_set_status(game, "Échec : \(why)")
+        case .cancelled:
+            break
+        default:
+            break
+        }
+    }
+
+    private func publishShare(_ game: UnsafeMutablePointer<PgGame>, port: UInt16, waiting: Bool) {
+        let lan = bestLanIPv4()
+        let shareIP = lan?.ip ?? "127.0.0.1"
+        var raw = [CChar](repeating: 0, count: 16)
+        var code = ""
+        let ok = raw.withUnsafeMutableBufferPointer { pg_net_room_encode(shareIP, Int32(port), $0.baseAddress, 16) }
+        if ok != 0 { code = raw.withUnsafeBufferPointer { String(cString: $0.baseAddress!) } }
+        pg_net_menu_set_host_info(game, shareIP, Int32(port), code)
+        if let lan {
+            pg_net_set_status(game, waiting
+                ? "Ouverture UDP \(port) (\(lan.iface))…"
+                : "En écoute UDP \(port) sur \(lan.iface), toutes interfaces.")
+        } else {
+            pg_net_set_status(game, "Écoute sur 127.0.0.1:\(port) seulement. Aucune IP Wi-Fi.")
+        }
+    }
+
+    private func fetchPublicIP() {
+        guard let url = URL(string: "https://api.ipify.org") else { return }
+        var req = URLRequest(url: url, timeoutInterval: 3)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
+            let s = data.flatMap { String(data: $0, encoding: .utf8) }?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let ok = !s.isEmpty && s.count < 40 && s.allSatisfy { $0 == "." || $0.isNumber }
+            guard ok else { return }
+            Task { @MainActor in
+                guard let self, let g = self.gameRef, Int(pg_net_role(g)) == Int(PG_NET_HOST) else { return }
+                pg_net_set_public(g, s)
+            }
+        }.resume()
     }
 
     private func startBrowse(_ game: UnsafeMutablePointer<PgGame>) {
         stopBrowse()
+        lanEndpoints.removeAll()
         pg_net_menu_clear_lan(game)
-        let b = NWBrowser(for: .bonjour(type: "_pong3d._udp", domain: nil), using: .udp)
+        pg_net_set_status(game, "Recherche des parties sur le réseau local…")
+        let params = NWParameters.udp
+        params.includePeerToPeer = true
+        let b = NWBrowser(for: .bonjour(type: "_pong3d._udp", domain: nil), using: params)
         b.browseResultsChangedHandler = { [weak self] results, _ in
             Task { @MainActor in
                 guard let self, let game = self.gameRef else { return }
-                pg_net_menu_clear_lan(game)
-                var i: Int32 = 0
-                for r in results {
-                    if case let .service(name, _, _, _) = r.endpoint {
-                        pg_net_menu_set_lan(game, i, name, name)
-                        i += 1
-                        if i >= 8 { break }
-                    }
-                    _ = self
+                self.applyBrowse(results, game: game)
+            }
+        }
+        b.stateUpdateHandler = { [weak self] st in
+            Task { @MainActor in
+                guard let self, let game = self.gameRef else { return }
+                if case .failed(let err) = st {
+                    pg_net_set_status(game, "Recherche impossible : \(NetPlay.describe(err))")
+                } else if case .waiting(let err) = st {
+                    pg_net_set_status(game, "Recherche en attente : \(NetPlay.describe(err))")
                 }
             }
         }
         b.start(queue: .main)
         browser = b
+    }
+
+    private func applyBrowse(_ results: Set<NWBrowser.Result>, game: UnsafeMutablePointer<PgGame>) {
+        pg_net_menu_clear_lan(game)
+        lanEndpoints.removeAll()
+        let rows = results.compactMap { r -> (String, NWEndpoint)? in
+            if case .service(let name, _, _, _) = r.endpoint { return (name, r.endpoint) }
+            return nil
+        }.sorted { $0.0 < $1.0 }
+        var i: Int32 = 0
+        for (name, endpoint) in rows {
+            lanEndpoints.append(endpoint)
+            pg_net_menu_set_lan(game, i, name, name)
+            i += 1
+            if i >= 8 { break }
+        }
+        if rows.isEmpty {
+            pg_net_set_status(game, "Aucune partie annoncée. Utilisez le code ou l'IP.")
+        } else {
+            pg_net_set_status(game, "\(rows.count) partie(s) sur le réseau local.")
+        }
     }
 
     private func stopBrowse() {
@@ -130,21 +288,29 @@ final class NetPlay {
     }
 
     private func joinFromText(_ game: UnsafeMutablePointer<PgGame>) {
-        /* Colle le presse-papiers si le champ est vide. */
         var text = String(cString: pg_net_join_text(game))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty, let pb = NSPasteboard.general.string(forType: .string) {
             text = pb.trimmingCharacters(in: .whitespacesAndNewlines)
-            pg_net_set_join_text(game, text)
+            if !text.isEmpty { pg_net_set_join_text(game, text) }
         }
-        var ip = [CChar](repeating: 0, count: 32)
+        var ip = [CChar](repeating: 0, count: 48)
+        var err = [CChar](repeating: 0, count: 160)
         var port: Int32 = 0
-        let ok = ip.withUnsafeMutableBufferPointer { buf in
-            pg_net_room_decode(text, buf.baseAddress, 32, &port)
+        let ok = ip.withUnsafeMutableBufferPointer { ib in
+            err.withUnsafeMutableBufferPointer { eb in
+                pg_net_join_target(text, ib.baseAddress, 48, &port, eb.baseAddress, 160)
+            }
         }
-        if ok != 0 {
-            let s = ip.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
-            join("\(s):\(port)", game: game)
+        if ok == 0 {
+            let msg = err.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+            pg_net_set_status(game, msg.isEmpty ? "Code ou adresse illisible." : msg)
+            fputs("Netplay : \(msg)\n", stderr)
+            return
         }
+        let host = ip.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+        pg_net_set_status(game, "Connexion à \(host):\(port)…")
+        join("\(host):\(port)", game: game)
     }
 
     private func join(_ addr: String, game: UnsafeMutablePointer<PgGame>) {
@@ -152,27 +318,49 @@ final class NetPlay {
         let host = parts.first.map(String.init) ?? addr
         let rawPort = UInt16(parts.dropFirst().first.map(String.init) ?? "") ?? NetPlay.defaultPort
         guard !host.isEmpty, rawPort > 0, let port = NWEndpoint.Port(rawValue: rawPort) else {
+            pg_net_set_status(game, "Adresse ou port invalide.")
             fputs("Netplay : adresse ou port invalide « \(addr) »\n", stderr)
             return
         }
+        sharePort = rawPort
         let c = NWConnection(host: NWEndpoint.Host(host), port: port, using: .udp)
+        armClient(c, game: game, label: "\(host):\(rawPort)")
+    }
+
+    private func connect(to endpoint: NWEndpoint, label: String, game: UnsafeMutablePointer<PgGame>) {
+        pg_net_set_status(game, "Connexion à \(label)…")
+        let c = NWConnection(to: endpoint, using: .udp)
+        armClient(c, game: game, label: label)
+    }
+
+    private func armClient(_ c: NWConnection, game: UnsafeMutablePointer<PgGame>, label: String) {
+        tearDown(sendBye: false)
+        isHost = false
+        connected = false
+        helloTries = 0
+        helloDue = 0
+        conn = c
         c.stateUpdateHandler = { [weak self] st in
             Task { @MainActor in
                 guard let self, let game = self.gameRef else { return }
                 if case .ready = st {
+                    /* UDP « prêt » ne veut pas dire que l'hôte a répondu. */
                     self.conn = c
-                    self.isHost = false
                     pg_net_set_role(game, Int32(PG_NET_CLIENT))
-                    pg_net_set_peer(game, 1)
-                    self.lastRx = CACurrentMediaTime()
+                    pg_net_set_peer(game, 0)
+                    pg_net_set_status(game, "Connexion à \(label)…")
                     self.receive(c)
                     self.sendHello(c)
+                    self.helloTries = 1
+                    self.helloDue = CACurrentMediaTime() + 0.5
+                } else if case .waiting(let err) = st {
+                    pg_net_set_status(game, "Connexion en attente : \(NetPlay.describe(err))")
+                } else if case .failed(let err) = st {
+                    self.disconnect(game, reason: "Connexion impossible : \(NetPlay.describe(err))")
                 }
-                if case .failed = st { self.disconnect(game, reason: "Connexion perdue") }
             }
         }
         c.start(queue: .main)
-        conn = c
     }
 
     private func accept(_ c: NWConnection, game: UnsafeMutablePointer<PgGame>) {
@@ -182,14 +370,23 @@ final class NetPlay {
             Task { @MainActor in
                 guard let self, let game = self.gameRef else { return }
                 if case .ready = st {
-                    pg_net_set_peer(game, 1)
                     self.lastRx = CACurrentMediaTime()
                     self.receive(c)
+                } else if case .failed(let err) = st {
+                    self.disconnect(game, reason: "Adversaire déconnecté : \(NetPlay.describe(err))")
                 }
-                if case .failed = st { self.disconnect(game, reason: "Adversaire déconnecté") }
             }
         }
         c.start(queue: .main)
+    }
+
+    private func markConnected(_ game: UnsafeMutablePointer<PgGame>, _ msg: String) {
+        if !connected {
+            connected = true
+            pg_net_set_peer(game, 1)
+            pg_net_set_status(game, msg)
+        }
+        lastRx = CACurrentMediaTime()
     }
 
     private func sendHello(_ c: NWConnection) {
@@ -226,10 +423,9 @@ final class NetPlay {
             Task { @MainActor in
                 guard let self else { return }
                 if let data, let game = self.gameRef {
-                    self.lastRx = CACurrentMediaTime()
                     self.handlePacket(data, game: game, conn: c)
                 }
-                if err == nil { self.receive(c) }
+                if err == nil, self.conn === c { self.receive(c) }
             }
         }
     }
@@ -238,27 +434,41 @@ final class NetPlay {
         let n = Int32(data.count)
         data.withUnsafeBytes { raw in
             guard let p = raw.bindMemory(to: UInt8.self).baseAddress else { return }
+            let problem = Int(pg_net_header_problem(p, n))
+            if problem == 3 {
+                pg_net_set_status(game, "Version de protocole différente. Mettez les deux jeux à jour.")
+                return
+            }
+            if problem != 0 { return }
             let typ = Int(pg_net_pkt_type(p, n))
-            if typ == 4 { /* SNAP */
+            if typ == 4 {
                 var s = PgNetSnap()
-                if pg_net_unpack_snap(p, n, &s) != 0 { pg_net_apply_snap(game, &s) }
-            } else if typ == 3 { /* INPUT */
+                if pg_net_unpack_snap(p, n, &s) != 0 {
+                    pg_net_apply_snap(game, &s)
+                    markConnected(game, "Connecté. L'hôte lance la partie (Retour, puis Jouer).")
+                }
+            } else if typ == 3 {
                 var inp = PgNetInput()
-                if pg_net_unpack_input(p, n, &inp) != 0 { pg_net_set_remote_input(game, &inp) }
-            } else if typ == 5 { /* PING */
+                if pg_net_unpack_input(p, n, &inp) != 0 {
+                    pg_net_set_remote_input(game, &inp)
+                    markConnected(game, "Adversaire connecté. Retour, puis Jouer.")
+                }
+            } else if typ == 5 {
                 var tms: UInt32 = 0, pong: Int32 = 0
                 if pg_net_unpack_ping(p, n, &tms, &pong) != 0, pong == 0 {
                     var buf = [UInt8](repeating: 0, count: 16)
                     let k = buf.withUnsafeMutableBytes { pg_net_pack_ping($0.bindMemory(to: UInt8.self).baseAddress, 16, tms, 1) }
                     if k > 0 { self.send(c, buf, Int(k)) }
+                    markConnected(game, isHost ? "Adversaire connecté. Retour, puis Jouer." : "Connecté.")
                 }
             } else if typ == 6 {
                 var tms: UInt32 = 0, pong: Int32 = 0
                 if pg_net_unpack_ping(p, n, &tms, &pong) != 0 {
                     let now = NetPlay.clockMs(CACurrentMediaTime())
                     pg_net_set_ping(game, Int32(clamping: now &- tms))
+                    lastRx = CACurrentMediaTime()
                 }
-            } else if typ == 1, isHost { /* HELLO */
+            } else if typ == 1, isHost {
                 var w = PgNetWelcome()
                 w.ok = 1
                 w.side = Int32(PG_SIDE_RIGHT)
@@ -267,66 +477,125 @@ final class NetPlay {
                     buf.withUnsafeMutableBytes { pg_net_pack_welcome($0.bindMemory(to: UInt8.self).baseAddress, 128, p) }
                 }
                 if k > 0 { send(c, buf, Int(k)) }
-                pg_net_set_peer(game, 1)
+                markConnected(game, "Adversaire connecté. Retour, puis Jouer.")
+            } else if typ == 2, !isHost {
+                var w = PgNetWelcome()
+                if pg_net_unpack_welcome(p, n, &w) != 0, w.ok != 0 {
+                    pg_net_apply_welcome(game, &w)
+                    markConnected(game, "Connecté. L'hôte lance la partie (Retour, puis Jouer).")
+                } else {
+                    pg_net_set_status(game, "L'hôte a refusé la connexion.")
+                }
             } else if typ == 7 {
-                disconnect(game, reason: "L'adversaire a quitté")
+                disconnect(game, reason: "L'adversaire a quitté.")
             }
         }
     }
 
     private func send(_ c: NWConnection, _ buf: [UInt8], _ n: Int) {
+        guard n > 0 else { return }
         c.send(content: Data(buf.prefix(n)), completion: .contentProcessed { _ in })
     }
 
-    /// Horloge en millisecondes tronquée sur 32 bits (le paquet de ping n'en porte pas plus) : jamais de trap, soustraction modulaire côté appelant.
     nonisolated static func clockMs(_ t: Double) -> UInt32 {
         UInt32(truncatingIfNeeded: Int64(t * 1000))
     }
 
-    /// Dernier motif de déconnexion (affiché par l'interface au besoin).
-    private(set) var lastDisconnectReason: String?
+    private static func describe(_ error: NWError) -> String {
+        switch error {
+        case .posix(let c) where c == .EADDRINUSE:
+            return "port déjà utilisé"
+        case .posix(let c) where c == .EACCES || c == .EPERM:
+            return "accès refusé (pare-feu)"
+        case .dns(let code) where code < 0:
+            return "réseau local refusé (\(code))"
+        default:
+            let s = "\(error)"
+            return s.count > 72 ? String(s.prefix(72)) : s
+        }
+    }
+
+    private static func describe(_ error: Error) -> String {
+        if let nw = error as? NWError { return describe(nw) }
+        let s = error.localizedDescription
+        return s.count > 72 ? String(s.prefix(72)) : s
+    }
 
     func disconnect(_ game: UnsafeMutablePointer<PgGame>, reason: String?) {
         lastDisconnectReason = reason
         if let reason { fputs("Netplay : \(reason)\n", stderr) }
+        tearDown(sendBye: true)
+        stopBrowse()
+        pg_net_set_role(game, Int32(PG_NET_OFF))
+        pg_net_set_peer(game, 0)
+        if let reason, !reason.isEmpty { pg_net_set_status(game, reason) }
+        if pg_phase_of(game) != Int32(PG_PHASE_TITLE) {
+            pg_debug_set_phase(game, Int32(PG_PHASE_TITLE))
+        }
+    }
+
+    private func pg_phase_of(_ game: UnsafeMutablePointer<PgGame>) -> Int32 {
+        var v = PgView()
+        pg_view(game, &v)
+        return v.phase
+    }
+
+    private func tearDown(sendBye: Bool) {
         if let c = conn {
-            var buf = [UInt8](repeating: 0, count: 16)
-            let k = buf.withUnsafeMutableBytes { pg_net_pack_bye($0.bindMemory(to: UInt8.self).baseAddress, 16) }
-            if k > 0 {
-                /* Le BYE doit partir avant l'annulation : on ferme à la fin de l'envoi. */
-                c.send(content: Data(buf.prefix(Int(k))), completion: .contentProcessed { _ in c.cancel() })
+            if sendBye {
+                var buf = [UInt8](repeating: 0, count: 16)
+                let k = buf.withUnsafeMutableBytes { pg_net_pack_bye($0.bindMemory(to: UInt8.self).baseAddress, 16) }
+                if k > 0 {
+                    c.send(content: Data(buf.prefix(Int(k))), completion: .contentProcessed { _ in c.cancel() })
+                } else {
+                    c.cancel()
+                }
             } else {
                 c.cancel()
             }
         }
         conn = nil
-        listener?.cancel(); listener = nil
-        stopBrowse()
-        pg_net_set_role(game, Int32(PG_NET_OFF))
-        pg_net_set_peer(game, 0)
-        /* Retour au menu, plein écran inchangé. */
-        pg_debug_set_phase(game, Int32(PG_PHASE_TITLE))
+        listener?.cancel()
+        listener = nil
+        bonjour?.stop()
+        bonjour = nil
+        connected = false
+        isHost = false
+        helloTries = 0
     }
 
-    private func localIPv4() -> String? {
-        var addr: String?
+    private struct LanIP { var ip: String; var iface: String }
+
+    /// en0 (Wi-Fi) de préférence. Jamais 127.0.0.0/8 ni 169.254.0.0/16.
+    private func bestLanIPv4() -> LanIP? {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
         defer { freeifaddrs(ifaddr) }
+        var best: (score: Int, ip: String, iface: String)?
         var p: UnsafeMutablePointer<ifaddrs>? = first
         while let q = p {
             if let sa = q.pointee.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET) {
                 let name = String(cString: q.pointee.ifa_name)
-                if name != "lo0" {
+                let skip = name == "lo0" || name.hasPrefix("awdl") || name.hasPrefix("llw")
+                    || name.hasPrefix("utun") || name.hasPrefix("bridge") || name.hasPrefix("gif")
+                    || name.hasPrefix("stf")
+                if !skip {
                     var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                    getnameinfo(sa, socklen_t(sa.pointee.sa_len),
-                                &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)
-                    let ip = host.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
-                    if !ip.hasPrefix("127.") { addr = ip; break }
+                    if getnameinfo(sa, socklen_t(sa.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                        let ip = host.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+                        if !ip.hasPrefix("127.") && !ip.hasPrefix("169.254.") {
+                            var score = 10
+                            if name == "en0" { score = 100 }
+                            else if name == "en1" { score = 90 }
+                            else if name.hasPrefix("en") { score = 80 }
+                            if best == nil || score > best!.score { best = (score, ip, name) }
+                        }
+                    }
                 }
             }
             p = q.pointee.ifa_next
         }
-        return addr
+        if let b = best { return LanIP(ip: b.ip, iface: b.iface) }
+        return nil
     }
 }

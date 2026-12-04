@@ -387,12 +387,17 @@ final class GameView: MTKView {
                 else if row == 1003 { m |= UInt32(PG_KEY_BACK) }
             }
         } else if bv.phase == PG_PHASE_TITLE {
+            let wasCursor = Int(pg_menu_cursor(game))
             if !capturing, mouseFresh, let row = menuRow(at: mousePix), row < 1000 { _ = pg_menu_set_cursor(game, Int32(row)) }
             if pendingClick && !capturing, let row = menuRow(at: mousePix) {
                 if row == 1003 { m |= UInt32(PG_KEY_BACK) | UInt32(PG_KEY_ANY) }   /* bouton ‹ Retour */
                 else {
                     _ = pg_menu_set_cursor(game, Int32(row))
-                    m |= UInt32(PG_KEY_OK) | UInt32(PG_KEY_ANY)
+                    /* Premier clic sur le champ code : focus. Entrée (ou second clic) rejoint. */
+                    let focusOnly = wasCursor != row
+                        && pg_menu_kind(game, Int32(row)) == Int32(PG_ITEM_NET)
+                        && pg_menu_arg(game, Int32(row)) == Int32(PG_NET_ACT_CODE)
+                    if !focusOnly { m |= UInt32(PG_KEY_OK) | UInt32(PG_KEY_ANY) }
                 }
             }
         } else if bv.phase == PG_PHASE_SELECT || bv.phase == PG_PHASE_PAUSE {
@@ -633,8 +638,33 @@ final class GameView: MTKView {
             }
             if event.keyCode == 53, !event.isARepeat, quitAllowed() { openQuit(); return }
         }
+        if handleNetCodeKey(event) { return }
         guard focus.acceptsKeys else { return }
         held.insert(event.keyCode)
+    }
+
+    /// Ligne « Rejoindre par code ou IP » : les caractères remplissent le champ.
+    /// Entrée et Entrée du pavé lancent la connexion (PG_KEY_OK). Pas de NSTextField :
+    /// le menu est dessiné par le jeu, donc le clavier ne doit pas être avalé ailleurs.
+    private func handleNetCodeKey(_ event: NSEvent) -> Bool {
+        guard game != nil, pg_net_code_row(game) != 0 else { return false }
+        if event.modifierFlags.contains(.command) { return false }
+        let code = event.keyCode
+        if code == 36 || code == 76 {
+            if !event.isARepeat { held.insert(code) }
+            return true
+        }
+        if code == 51 || code == 117 {
+            _ = pg_net_join_edit(game, 8)
+            return true
+        }
+        if code == 53 || code == 123 || code == 124 || code == 125 || code == 126 {
+            return false
+        }
+        guard let s = event.charactersIgnoringModifiers, s.unicodeScalars.count == 1,
+              let u = s.unicodeScalars.first, u.value >= 32, u.value < 127 else { return true }
+        _ = pg_net_join_edit(game, Int32(u.value))
+        return true
     }
 
     // MARK: section 1 — « Êtes-vous sûr de vouloir quitter ? »
