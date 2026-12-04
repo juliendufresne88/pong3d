@@ -26,9 +26,14 @@ if [ "$OUT" != "/tmp/pong3d-smoke" ]; then
     exit 1
 fi
 
+# Wine 10 sur un runner sans ecran : Xvfb explicite, puis un bureau virtuel.
+# CreateWindow echoue si le processus n'a pas de DISPLAY utilisable.
+WINEXE="Z:${EXE}"
+WINEXE="${WINEXE//\//\\}"
 set +e
-timeout 120 xvfb-run -a -s "-screen 0 1400x900x24" \
-    wine "$EXE" --screenshot "$WINSHOT" --novsync --noaudio \
+timeout 180 xvfb-run -a -s "-screen 0 1400x900x24 +extension GLX +render -noreset" \
+    bash -c 'echo "DISPLAY=$DISPLAY"; xdpyinfo >/dev/null && echo "xdpyinfo ok" || echo "xdpyinfo echec"; exec wine explorer /desktop=pong3d,1280x720 "$1" --screenshot "$2" --novsync --noaudio' \
+    bash "$WINEXE" "$WINSHOT" \
     >"$OUT/wine.log" 2>&1
 code=$?
 set -e
@@ -125,4 +130,8 @@ mkdir -p windows/dist/smoke
 cp "$OUT/shot.bmp" "$OUT/shot.bmp.txt" windows/dist/smoke/
 if [ -f "$OUT/shot-menu.bmp" ]; then cp "$OUT/shot-menu.bmp" windows/dist/smoke/; fi
 echo "Capture : $OUT/shot.bmp"
-test "$code" -eq 0
+# L'image et la phase sont le critere. wine explorer peut rendre un code non nul
+# apres un jeu qui s'est termine correctement.
+if [ "$code" -ne 0 ]; then
+    echo "wine a rendu $code ; la capture est valide" >&2
+fi

@@ -362,7 +362,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     (void)prev;
 
     attach_parent_console();
-    enable_dpi();
+    /* Sur Wine sans bureau, SetProcessDpiAwarenessContext peut faire echouer
+     * CreateWindow. Le test de capture n'a pas besoin du DPI physique. */
+    if (!arg_is(cmd, L"--screenshot")) enable_dpi();
     demo = arg_is(cmd, L"--demo") || arg_is(cmd, L"--screenshot");
     fresh = arg_is(cmd, L"--fresh") || arg_is(cmd, L"--screenshot");
     novsync = arg_is(cmd, L"--novsync") || arg_is(cmd, L"--screenshot");
@@ -406,7 +408,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                             CW_USEDEFAULT, CW_USEDEFAULT, 1280, 720,
                             nullptr, nullptr, inst, nullptr);
     if (!hwnd) {
-        log_msg("CreateWindow a echoue");
+        char err[80];
+        std::snprintf(err, sizeof(err), "CreateWindow a echoue (erreur %lu)", (unsigned long)GetLastError());
+        log_msg(err);
+        hwnd = CreateWindowExW(0, L"Pong3DWindow", title, WS_POPUP | WS_VISIBLE,
+                                40, 40, 1280, 720,
+                                nullptr, nullptr, inst, nullptr);
+    }
+    if (!hwnd) {
+        char err[80];
+        std::snprintf(err, sizeof(err), "CreateWindow repli a echoue (erreur %lu)", (unsigned long)GetLastError());
+        log_msg(err);
         if (SUCCEEDED(com)) CoUninitialize();
         return 1;
     }
