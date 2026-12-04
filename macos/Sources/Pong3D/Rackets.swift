@@ -13,6 +13,8 @@ private let racketShaderSrc = """
 using namespace metal;
 
 struct Uniforms {
+    /* Même préfixe que GPUUniforms (Renderer.swift) : viewProj puis 10 float4,
+       jusqu'à screen inclus. invViewProj et cc0 suivent dans le tampon et sont ignorés. */
     float4x4 viewProj;
     float4 camera;
     float4 light;

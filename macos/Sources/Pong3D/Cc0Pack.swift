@@ -8,9 +8,11 @@ enum Cc0Pack {
     /// Ciel de la cinématique (20 plans). Le logo et le titre final restent froids.
     static func introName(shot: Int) -> String {
         switch shot {
-        case 0, 18, 19: return "hdri-lutte"
-        case 1, 4, 10, 12: return "hdri-stade"
-        case 5, 8, 15: return "hdri-orlando"
+        case 0, 18, 19: return "hdri-lutte"   /* logo, titre, pose menu */
+        case 1, 4, 12: return "hdri-stade"    /* gymnase, Québec, quatre */
+        case 3, 5, 11: return "hdri-orlando"  /* globe, côtes, Wyatt */
+        case 6, 14, 17: return "hdri-cirque"  /* nuits, Ozzy, balle */
+        case 8: return "hdri-lutte"           /* givre */
         default: return shot % 2 == 0 ? "hdri-cirque" : "hdri-stade"
         }
     }
