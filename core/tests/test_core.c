@@ -3918,6 +3918,86 @@ static void test_intro_replay(void) {
     pg_game_destroy(g);
 }
 
+/* Rallye enregistré à 8 ms (120 Hz), relu à 8 ms en ralenti 0,75×.
+ * Chaque image d'affichage doit avancer la balle : pas de palier, pas de
+ * grille de 33 ms (qui faisait osciller le pas d'environ 25 %). */
+static void test_replay_120hz(void) {
+    PgGame *g = new_game(11);
+    float pos[3], vel[3];
+    float prev[3], prev_roll, min_step, max_step;
+    float xl_min, xl_max, xr_min, xr_max, prev_xl, prev_xr;
+    int n, frames, stuck, oldest;
+    pg_opt_set(g, PG_OPT_PLAYERS, 2);
+    pg_debug_begin_play(g);
+    CHECK(g->players == 2);
+    CHECK(g->serve_ms == 0);
+    put_ball(g, 0.0f, 3.2f, -5.0f, 0.0f, 0.0f, 8.0f);
+    for (n = 0; n < 500 && !pg_replay_active(g); n++) {
+        g->paddle_l[0] = sinf(n * 0.07f) * 2.2f;
+        g->paddle_r[0] = cosf(n * 0.05f) * 2.2f;
+        g->paddle_vel_l[0] = g->paddle_vel_l[1] = 0.0f;
+        g->paddle_vel_r[0] = g->paddle_vel_r[1] = 0.0f;
+        pg_game_tick(g, 0, 8);
+    }
+    CHECK(pg_replay_active(g) == 1);
+    CHECK(pg_replay_count(g) > 120);
+    CHECK(pg_replay_count(g) < PG_REPLAY_CAP);
+    oldest = (g->replay_head - g->replay_count + PG_REPLAY_CAP) % PG_REPLAY_CAP;
+    CHECK(g->replay_ring[(oldest + 1) % PG_REPLAY_CAP].span_ms == 8.0f);
+    pg_ball_get(g, prev, vel, NULL);
+    prev_roll = g->ball_roll;
+    min_step = 1.0e9f;
+    max_step = 0.0f;
+    xl_min = xl_max = prev_xl = g->paddle_l[0];
+    xr_min = xr_max = prev_xr = g->paddle_r[0];
+    frames = 0;
+    stuck = 0;
+    for (n = 0; n < 120; n++) {
+        float step, dx, dy, dz;
+        float xl, xr;
+        pg_game_tick(g, 0, 8);
+        CHECK(pg_replay_active(g) == 1);
+        pg_ball_get(g, pos, vel, NULL);
+        dx = pos[0] - prev[0];
+        dy = pos[1] - prev[1];
+        dz = pos[2] - prev[2];
+        step = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (!(step > 1.0e-4f)) stuck++;
+        if (step < min_step) min_step = step;
+        if (step > max_step) max_step = step;
+        CHECK(dz > 0.0f);
+        CHECK(g->ball_roll > prev_roll);
+        xl = g->paddle_l[0];
+        xr = g->paddle_r[0];
+        CHECK(fabsf(xl - prev_xl) < 0.2f);
+        CHECK(fabsf(xr - prev_xr) < 0.2f);
+        prev_xl = xl;
+        prev_xr = xr;
+        CHECK(fabsf(xl) <= PG_COURT_WID * 0.5f);
+        CHECK(fabsf(xr) <= PG_COURT_WID * 0.5f);
+        CHECK(g->paddle_l[1] > 0.4f && g->paddle_l[1] < PG_COURT_HT);
+        CHECK(g->paddle_r[1] > 0.4f && g->paddle_r[1] < PG_COURT_HT);
+        CHECK(g->paddle_l[2] < -8.5f && g->paddle_r[2] > 8.5f);
+        CHECK(isfinite(xl) && isfinite(xr) && isfinite(pos[2]) && isfinite(g->ball_roll));
+        if (xl < xl_min) xl_min = xl;
+        if (xl > xl_max) xl_max = xl;
+        if (xr < xr_min) xr_min = xr;
+        if (xr > xr_max) xr_max = xr;
+        prev[0] = pos[0];
+        prev[1] = pos[1];
+        prev[2] = pos[2];
+        prev_roll = g->ball_roll;
+        frames++;
+    }
+    CHECK(frames == 120);
+    CHECK(stuck == 0);
+    CHECK(min_step > 1.0e-4f);
+    CHECK(max_step / min_step < 1.08f);
+    CHECK(xl_max - xl_min > 0.5f);
+    CHECK(xr_max - xr_min > 0.5f);
+    pg_game_destroy(g);
+}
+
 static void test_replay(void) {
     PgGame *g = new_game(3);
     float pos[3], vel[3], z0;
@@ -3954,7 +4034,7 @@ static void test_replay(void) {
     pg_replay_seed(NULL);
     pg_replay_seed(g);
     CHECK(pg_replay_active(g) == 1);
-    CHECK(pg_replay_count(g) == 90);
+    CHECK(pg_replay_count(g) == PG_REPLAY_CAP);
     CHECK(pg_replay_orbit(g) == 0.0f);
     CHECK(g->serve_ms == 0);
     /* 120 Hz pendant 1 s : une pose interpolée distincte par image, sans
@@ -4078,6 +4158,7 @@ int main(void) {
     test_winner_screen();
     test_full_solo_match_ends();
     test_replay();
+    test_replay_120hz();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;

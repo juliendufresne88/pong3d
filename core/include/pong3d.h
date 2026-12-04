@@ -160,6 +160,7 @@ typedef struct PgView {
     const char *name_l;     /* "Vous", "Ordinateur", "Joueur 1"... */
     const char *name_r;
     int serve_ms;           /* > 0 : balle au centre, service dans serve_ms ms */
+    float ball_roll;        /* angle de coque (rad) pendant le ralenti */
 } PgView;
 
 typedef struct PgVert {

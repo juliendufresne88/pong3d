@@ -427,11 +427,14 @@ extension MetalRenderer {
             /* Replay : chaque avatar reste derrière SA raquette (le z du snapshot),
                pour que l'adversaire ne disparaisse pas au bout opposé. */
             if pg_replay_active(game) != 0 {
-                let behind: Float = 1.6
+                let behind: Float = 1.8
+                /* Décalé vers les gradins : dans l'axe de la raquette, l'avatar
+                 * masque le cordage quand l'orbite passe derrière la ligne de fond. */
+                let clear: Float = 2.8
                 let sL: Float = bv.paddle_l.2 >= 0 ? 1 : -1
                 let sR: Float = bv.paddle_r.2 >= 0 ? 1 : -1
-                atL = SIMD3(bv.paddle_l.0, 0.15, bv.paddle_l.2 + sL * behind)
-                atR = SIMD3(bv.paddle_r.0, 0.15, bv.paddle_r.2 + sR * behind)
+                atL = SIMD3(bv.paddle_l.0 - clear, 0.15, bv.paddle_l.2 + sL * behind)
+                atR = SIMD3(bv.paddle_r.0 - clear, 0.15, bv.paddle_r.2 + sR * behind)
             }
             /* En vue derrière la raquette, l'avatar du joueur (côté caméra) sort du couloir,
                vers les gradins, pour ne plus masquer la table. L'adversaire reste en place. */
