@@ -231,10 +231,20 @@ void pg_scene_camera(const PgGame *g, float eye[3], float target[3], float up[3]
         return;
     }
     if (cam == PG_CAM_DESSUS) {
-        if (eye) pg_v3(eye, 0.0f, len * 1.30f, 0.0f);
+        /* Vue verticale au-dessus du centre. La hauteur (1,55 × longueur,
+         * soit 31 pour le terrain 20) cadre toute la table, les raquettes
+         * et la balle avec de la marge, et reste au-dessus du volume de
+         * jeu (plafond du terrain à y = 6, toit de salle à y = 14, hors
+         * de l'axe). up = (0, 0, -1) : la visée est l'axe +Y, donc un
+         * up monde (0, 1, 0) annule le produit vectoriel de lookAt et
+         * la matrice de vue s'effondre. -Z met le fond de la table en
+         * haut de l'écran. */
+        float lift = len * 1.55f;
+        if (lift < ht + 18.0f) lift = ht + 18.0f;
+        if (eye) pg_v3(eye, 0.0f, lift, 0.0f);
         if (target) pg_v3(target, 0.0f, 0.0f, 0.0f);
         if (up) pg_v3(up, 0.0f, 0.0f, -1.0f);
-        if (fov_deg) *fov_deg = 48.0f;
+        if (fov_deg) *fov_deg = 54.0f;
         return;
     }
     /* Côté. */
