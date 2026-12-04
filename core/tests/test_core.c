@@ -5,10 +5,15 @@
  * (vitesses, effets) : ils vérifient des invariants et des contrats. */
 #include "../src/internal.h"
 
+#include <arpa/inet.h>
 #include <math.h>
+#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 static int g_fail = 0;
 static int g_checks = 0;
@@ -3845,6 +3850,132 @@ static void test_net_protocol(void) {
     (void)buf2;
 }
 
+/* Champ code : saisie, Entrée = action rejoindre, hôte affiche IP et code, UDP sur 0.0.0.0. */
+static int udp_wait(int fd, int ms) {
+    fd_set r;
+    struct timeval tv;
+    FD_ZERO(&r);
+    FD_SET(fd, &r);
+    tv.tv_sec = ms / 1000;
+    tv.tv_usec = (ms % 1000) * 1000;
+    return select(fd + 1, &r, NULL, NULL, &tv);
+}
+
+static void test_net_join_and_udp(void) {
+    PgGame *g = new_game(11);
+    int i, codeRow = -1, hostRow = -1, seen = 0;
+    char ip[32], err[160], code[16];
+    int port = 0;
+    uint8_t pkt[128];
+    int n, hs, cs, got;
+    struct sockaddr_in addr, from;
+    socklen_t flen;
+    to_title(g);
+    CHECK(pg_opt_get(g, PG_OPT_PLAYERS) == 1);
+    for (i = 0; i < pg_menu_count(g); i++)
+        if (pg_menu_kind(g, i) == PG_ITEM_PAGE && pg_menu_arg(g, i) == PG_PAGE_NET) break;
+    CHECK(i < pg_menu_count(g));
+    nav_to(g, i);
+    press(g, PG_KEY_OK);
+    CHECK(pg_menu_page(g) == PG_PAGE_NET);
+    for (i = 0; i < pg_menu_count(g); i++) {
+        if (pg_menu_kind(g, i) == PG_ITEM_NET && pg_menu_arg(g, i) == PG_NET_ACT_CODE) codeRow = i;
+        if (pg_menu_kind(g, i) == PG_ITEM_NET && pg_menu_arg(g, i) == PG_NET_ACT_HOST) hostRow = i;
+    }
+    CHECK(codeRow > hostRow && hostRow == 0);
+    nav_to(g, codeRow);
+    CHECK(pg_net_code_row(g) == 1);
+    CHECK(strstr(pg_menu_value(g, codeRow), "code ou IP") != NULL);
+    CHECK(pg_net_join_edit(g, 1) == 0 && pg_net_join_edit(g, ' ') == 0);
+    CHECK(pg_net_join_edit(g, '1') && pg_net_join_edit(g, '0') && pg_net_join_edit(g, '.'));
+    CHECK(pg_net_join_edit(g, '0') && pg_net_join_edit(g, '.') && pg_net_join_edit(g, '0'));
+    CHECK(pg_net_join_edit(g, '.') && pg_net_join_edit(g, '8'));
+    CHECK(strcmp(pg_net_join_text(g), "10.0.0.8") == 0);
+    CHECK(strstr(pg_menu_value(g, codeRow), "10.0.0.8_") != NULL);
+    CHECK(pg_net_join_edit(g, 8) == 1);
+    CHECK(strcmp(pg_net_join_text(g), "10.0.0.") == 0);
+    CHECK(pg_net_join_edit(g, 0) == 1 && pg_net_join_text(g)[0] == 0);
+    CHECK(pg_net_join_target("", ip, 32, &port, err, 160) == 0);
+    CHECK(strstr(err, "Champ vide") != NULL);
+    CHECK(pg_net_join_target("???", ip, 32, &port, err, 160) == 0);
+    CHECK(strstr(err, "illisible") != NULL);
+    CHECK(pg_net_join_target("  10.0.0.8  ", ip, 32, &port, err, 160) == 1);
+    CHECK(strcmp(ip, "10.0.0.8") == 0 && port == PG_NET_PORT_DEFAULT);
+    CHECK(pg_net_room_encode("192.168.1.20", 47474, code, 16));
+    CHECK(pg_net_join_target(code, ip, 32, &port, err, 160) == 1);
+    CHECK(strcmp(ip, "192.168.1.20") == 0 && port == 47474);
+    pg_net_set_join_text(g, "10.0.0.8:47474");
+    press(g, PG_KEY_OK); /* Entrée sur le champ : l'action de rejoindre part */
+    CHECK(pg_net_menu_action(g) == PG_NET_ACT_CODE);
+    pg_net_menu_ack(g);
+    nav_to(g, hostRow);
+    press(g, PG_KEY_OK);
+    CHECK(pg_net_menu_action(g) == PG_NET_ACT_HOST);
+    pg_net_set_role(g, PG_NET_HOST);
+    CHECK(pg_opt_get(g, PG_OPT_PLAYERS) == 2);
+    pg_net_menu_set_host_info(g, "192.168.1.20", 47474, "ABCDEFGHJK");
+    pg_net_set_status(g, "En écoute UDP 47474");
+    pg_net_set_public(g, "203.0.113.9");
+    for (i = 0; i < pg_menu_count(g); i++) {
+        const char *v = pg_menu_value(g, i);
+        const char *lb = pg_menu_label(g, i);
+        if (v && strstr(v, "192.168.1.20:47474")) seen |= 1;
+        if (v && strstr(v, "ABCDE-FGHJK")) seen |= 2;
+        if (v && strstr(v, "203.0.113.9")) seen |= 4;
+        if (lb && strstr(lb, "En écoute UDP 47474")) seen |= 8;
+        if (lb && strstr(lb, "Pare-feu")) seen |= 16;
+        if (lb && strstr(lb, "Réseau local")) seen |= 32;
+    }
+    CHECK(seen == 63);
+    n = pg_net_pack_hello(pkt, (int)sizeof(pkt), 1);
+    CHECK(n > 8 && pg_net_header_problem(pkt, n) == 0);
+    pkt[4] = 99;
+    CHECK(pg_net_header_problem(pkt, n) == 3 && pg_net_pkt_type(pkt, n) == 0);
+    pg_net_set_role(g, PG_NET_OFF);
+    CHECK(pg_opt_get(g, PG_OPT_PLAYERS) == 1);
+    pg_game_destroy(g);
+
+    /* L'écoute de test est sur INADDR_ANY (0.0.0.0), pas seulement 127.0.0.1. */
+    hs = socket(AF_INET, SOCK_DGRAM, 0);
+    cs = socket(AF_INET, SOCK_DGRAM, 0);
+    CHECK(hs >= 0 && cs >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_port = 0;
+    CHECK(bind(hs, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    flen = sizeof(addr);
+    CHECK(getsockname(hs, (struct sockaddr *)&addr, &flen) == 0);
+    CHECK(addr.sin_addr.s_addr == htonl(INADDR_ANY) && addr.sin_port != 0);
+    memset(&from, 0, sizeof(from));
+    from.sin_family = AF_INET;
+    from.sin_port = addr.sin_port;
+    from.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    n = pg_net_pack_hello(pkt, (int)sizeof(pkt), 7);
+    CHECK(sendto(cs, pkt, (size_t)n, 0, (struct sockaddr *)&from, sizeof(from)) == n);
+    CHECK(udp_wait(hs, 500) > 0);
+    flen = sizeof(from);
+    got = (int)recvfrom(hs, pkt, sizeof(pkt), 0, (struct sockaddr *)&from, &flen);
+    {
+        uint32_t feat = 0;
+        CHECK(got == n && pg_net_unpack_hello(pkt, got, &feat) == 1 && feat == 7);
+    }
+    /* Le paquet hello a été consommé : on en renvoie un pour répondre welcome dessus.
+     * Ici on répond welcome à l'expéditeur loopback. */
+    {
+        PgNetWelcome w, w2;
+        memset(&w, 0, sizeof(w));
+        w.ok = 1; w.seed = 99; w.side = 1;
+        n = pg_net_pack_welcome(pkt, (int)sizeof(pkt), &w);
+        CHECK(sendto(hs, pkt, (size_t)n, 0, (struct sockaddr *)&from, flen) == n);
+        CHECK(udp_wait(cs, 500) > 0);
+        got = (int)recv(cs, pkt, sizeof(pkt), 0);
+        CHECK(got == n && pg_net_unpack_welcome(pkt, got, &w2) && w2.ok == 1 && w2.seed == 99);
+    }
+    close(hs);
+    close(cs);
+}
+
 static void test_debug_score_over(void) {
     PgGame *g = new_game(3);
     pg_debug_begin_play(g);
@@ -5161,6 +5292,7 @@ int main(void) {
     test_paddle_coast();
     test_characters();
     test_net_protocol();
+    test_net_join_and_udp();
     test_debug_score_over();
     test_ranking();
     test_arenas();

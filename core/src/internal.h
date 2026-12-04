@@ -171,8 +171,8 @@ struct PgGame {
     uint32_t net_in_seq, net_remote_keys;
     float net_remote_x, net_remote_y;
     int net_remote_ptr, net_event_flags, net_action;
-    int net_lan_n;
-    char net_ip[64], net_code[24], net_join[64];
+    int net_lan_n, net_saved_players;
+    char net_ip[64], net_code[24], net_join[64], net_pub[48], net_status[128];
     char net_lan_name[8][48];
     char net_lan_addr[8][64];
     int player_elo, player_points, player_elo_delta, opp_elo_delta;

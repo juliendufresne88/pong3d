@@ -1,4 +1,10 @@
-/* Réseau : protocole binaire versionné, code de salon, simulation boucle locale. */
+/* Réseau : protocole binaire versionné (hôte autoritaire, état synchronisé).
+ * Le code de salon encode l'IPv4 LAN + le port (Crockford). Sans serveur de
+ * rendez-vous, ce code ne traverse pas Internet : deux machines hors LAN
+ * doivent utiliser l'IP publique et une redirection UDP. Le serveur de
+ * classement (en parallèle) pourra plus tard servir de relais : code court
+ * aléatoire, échange d'adresses ou relais des paquets. Rien n'est déployé. */
+
 #include "internal.h"
 
 #include <math.h>
@@ -215,6 +221,13 @@ int pg_net_pkt_type(const uint8_t *p, int n) {
     if (!pg_chk(p, n, -1, PG_NET_HDR)) return 0;
     return (int)p[5];
 }
+int pg_net_header_problem(const uint8_t *p, int n) {
+    if (!p || n < PG_NET_HDR) return 1;
+    if (pg_ru32(p) != PG_NET_MAGIC) return 2;
+    if (p[4] != (uint8_t)PG_NET_VERSION) return 3;
+    if (pg_ru16(p + 6) > (uint16_t)n) return 4;
+    return 0;
+}
 
 /* Crockford base32 (sans I, L, O, U). 6 octets IPv4+port → 10 caractères. */
 static const char kB32[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -374,19 +387,120 @@ void pg_net_local_input(const PgGame *g, uint32_t keys, PgNetInput *in) {
 
 void pg_net_set_role(PgGame *g, int role) {
     if (!g) return;
+    if ((role == PG_NET_HOST || role == PG_NET_CLIENT) && g->net_role == PG_NET_OFF)
+        g->net_saved_players = g->players >= 1 ? g->players : 1;
     g->net_role = role;
+    /* Deux raquettes humaines : l'ordinateur ne joue pas à la place du distant. */
+    if (role == PG_NET_HOST || role == PG_NET_CLIENT)
+        g->players = 2;
     if (role == PG_NET_OFF) {
         g->net_remote_keys = 0;
         g->net_remote_ptr = 0;
         g->net_ping_ms = -1;
         g->net_peer_ok = 0;
+        if (g->net_saved_players == 1 || g->net_saved_players == 2)
+            g->players = g->net_saved_players;
     }
 }
 
 int pg_net_role(const PgGame *g) { return g ? g->net_role : PG_NET_OFF; }
 int pg_net_ping_ms(const PgGame *g) { return g ? g->net_ping_ms : -1; }
 void pg_net_set_ping(PgGame *g, int ms) { if (g) g->net_ping_ms = ms; }
-void pg_net_set_peer(PgGame *g, int ok) { if (g) g->net_peer_ok = ok ? 1 : 0; }
+void pg_net_set_peer(PgGame *g, int ok) {
+    if (!g) return;
+    g->net_peer_ok = ok ? 1 : 0;
+    if (g->net_peer_ok && (g->net_role == PG_NET_HOST || g->net_role == PG_NET_CLIENT))
+        g->players = 2;
+}
+
+static void pg_net_copy(char *dst, int cap, const char *text) {
+    if (!dst || cap <= 0) return;
+    dst[0] = 0;
+    if (!text || cap == 1) return;
+    strncpy(dst, text, (size_t)cap - 1);
+    dst[cap - 1] = 0;
+}
+
+void pg_net_set_status(PgGame *g, const char *text) {
+    if (!g) return;
+    pg_net_copy(g->net_status, (int)sizeof(g->net_status), text);
+}
+const char *pg_net_status(const PgGame *g) { return g ? g->net_status : ""; }
+void pg_net_set_public(PgGame *g, const char *ip) {
+    if (!g) return;
+    pg_net_copy(g->net_pub, (int)sizeof(g->net_pub), ip);
+}
+const char *pg_net_public(const PgGame *g) { return g ? g->net_pub : ""; }
+
+int pg_net_join_edit(PgGame *g, int ch) {
+    size_t n;
+    int ok;
+    if (!g) return 0;
+    if (ch == 0) {
+        if (!g->net_join[0]) return 0;
+        g->net_join[0] = 0;
+        return 1;
+    }
+    if (ch == 8 || ch == 127) {
+        n = strlen(g->net_join);
+        if (n == 0) return 0;
+        g->net_join[n - 1] = 0;
+        return 1;
+    }
+    ok = (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')
+        || ch == '.' || ch == ':' || ch == '-' || ch == '[' || ch == ']';
+    if (!ok) return 0;
+    n = strlen(g->net_join);
+    if (n + 1 >= sizeof(g->net_join)) return 0;
+    g->net_join[n] = (char)ch;
+    g->net_join[n + 1] = 0;
+    return 1;
+}
+
+int pg_net_code_row(const PgGame *g) {
+    int i;
+    if (!g || g->phase != PG_PHASE_TITLE || g->menu_page != PG_PAGE_NET) return 0;
+    i = g->menu_cursor;
+    return pg_menu_kind(g, i) == PG_ITEM_NET && pg_menu_arg(g, i) == PG_NET_ACT_CODE;
+}
+
+int pg_net_join_target(const char *text, char *ip, int ip_cap, int *port, char *err, int err_cap) {
+    char buf[64];
+    const char *end;
+    int n, a, b, c, d;
+    if (err && err_cap > 0) err[0] = 0;
+    if (!text) text = "";
+    while (*text == ' ' || *text == '\t' || *text == '\n' || *text == '\r') text++;
+    end = text + strlen(text);
+    while (end > text && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\n' || end[-1] == '\r')) end--;
+    n = (int)(end - text);
+    if (n <= 0) {
+        if (err && err_cap > 0)
+            snprintf(err, (size_t)err_cap, "Champ vide. Tapez un code ou une IP, puis Entrée.");
+        return 0;
+    }
+    if (n >= (int)sizeof(buf)) n = (int)sizeof(buf) - 1;
+    memcpy(buf, text, (size_t)n);
+    buf[n] = 0;
+    if (pg_net_room_decode(buf, ip, ip_cap, port)) return 1;
+    if (strchr(buf, ':') == NULL && sscanf(buf, "%d.%d.%d.%d", &a, &b, &c, &d) == 4
+        && a >= 0 && a <= 255 && b >= 0 && b <= 255 && c >= 0 && c <= 255 && d >= 0 && d <= 255) {
+        if (ip && ip_cap >= 16) snprintf(ip, (size_t)ip_cap, "%d.%d.%d.%d", a, b, c, d);
+        if (port) *port = PG_NET_PORT_DEFAULT;
+        return 1;
+    }
+    if (err && err_cap > 0)
+        snprintf(err, (size_t)err_cap, "Code ou adresse illisible.");
+    return 0;
+}
+
+void pg_net_apply_welcome(PgGame *g, const PgNetWelcome *w) {
+    if (!g || !w || !w->ok) return;
+    /* Pas de pg_opt_set : le côté et la raquette ne doivent pas s'écrire dans les préférences. */
+    g->players = 2;
+    g->net_peer_ok = 1;
+    (void)w;
+}
 int pg_net_peer_ok(const PgGame *g) { return g ? g->net_peer_ok : 0; }
 
 /* File à délai + pertes pour le test en boucle locale. */
