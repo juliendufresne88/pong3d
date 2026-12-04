@@ -13,9 +13,9 @@ import simd
 // ARENES-PURE-BEGIN  (partie sans Metal/CPong3D : testée seule par test/run-test.sh)
 
 /// Face intérieure du mur des gradins. Même formule que `pg_stand_inner_x` :
-/// nez − (12 + 6) girons de 0,80 m − promenoir de 0,85 m.
+/// bord avant − 24 rangs de 0,80 m − dégagement de 0,55 m.
 fileprivate enum StandBay {
-    static let inner: Float = -12.85 - 18 * 0.80 - 0.85
+    static let inner: Float = -13.05 - 24 * 0.80 - 0.55
 }
 
 

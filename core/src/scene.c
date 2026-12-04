@@ -46,7 +46,7 @@
 #define PG_CAM_HT_OVER_COURT   (8.0f / 6.0f)
 #define PG_CAM_THREE_QUARTER   0.46f
 #define PG_CAM_EZ_SCALE        1.08f
-#define PG_CAM_HT_LIFT         1.12f
+#define PG_CAM_HT_LIFT         1.28f
 #define PG_CAM_FOV             50.0f
 #define PG_CAM_TARGET_Y        1.2f
 #define PG_CAM_ZOOM_MIN        0.15f
@@ -251,7 +251,7 @@ void pg_scene_camera(const PgGame *g, float eye[3], float target[3], float up[3]
         return;
     }
     /* Côté : un peu plus haut pour garder le râteau des gradins dans le cadre. */
-    if (eye) pg_v3(eye, len * 0.95f, ht * 1.40f, 0.0f);
+    if (eye) pg_v3(eye, len * 0.95f, ht * 1.70f, 0.0f);
     if (target) pg_v3(target, 0.0f, ht * 0.42f, 0.0f);
 }
 

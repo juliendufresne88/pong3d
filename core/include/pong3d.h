@@ -830,32 +830,37 @@ void pg_audio_set_crowd_sides(PgGame *g, int host, int arena_l, int arena_r);
 int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
 
 /* ---------- Gradins ----------
- * Géométrie unique, partagée par tous les paliers graphiques.
- * Rang 0 = premier rang : le plus bas et le plus près du terrain.
- * Les rangs suivants reculent (x diminue) et montent.
- * Râteau = atan(contremarche / giron) en degrés. Plafond : 45.
- * Les pieds des spectateurs sont sur le giron, en retrait du nez et de la contremarche.
+ * Sol plat, partagé par Léger, Moyen et Hard as Fuck. Aucune pente :
+ * tous les rangs ont le même plancher (râteau 0). Le rang 0 est le plus
+ * près du terrain ; les suivants reculent de PG_STAND_ROW_DEPTH sans monter.
+ * Deux files par rang, même hauteur, écart PG_STAND_FILE_GAP.
+ *
+ * Identifiant de siège, dense :
+ *   index = (rang * PG_STAND_FILES + file) * PG_STAND_SLOTS + slot
+ *   rang 0..23, file 0..1, slot 0..42. 24×2×43 = 2064.
+ * Même plafond que les visages uniques (2 064 / salle, 55 728 / 27 salles).
+ * L'ancienne grille 12 × 2 × 86 n'est plus la géométrie : un décodeur qui
+ * fige ces trois entiers doit lire PG_STAND_ROWS, PG_STAND_FILES, PG_STAND_SLOTS.
  */
-#define PG_STAND_FLOOR_Y           (-0.25f)
-#define PG_STAND_FRONT_NOSING      (-12.85f)
-#define PG_STAND_LOWER_ROWS        12
-#define PG_STAND_UPPER_ROWS        6
-#define PG_STAND_LOWER_TREAD       0.800f
-#define PG_STAND_UPPER_TREAD       0.800f
-#define PG_STAND_LOWER_RISER       0.464f
-#define PG_STAND_UPPER_RISER       0.562f
-#define PG_STAND_LOWER_TOP0        0.40f
-#define PG_STAND_Z0                (-13.0f)
-#define PG_STAND_Z1                13.0f
-#define PG_STAND_SECTION_W         5.60f
-#define PG_STAND_AISLE_W           1.20f
+#define PG_STAND_ROWS              24
+#define PG_STAND_FILES             2
+#define PG_STAND_SLOTS             43
+#define PG_STAND_ROW_DEPTH         0.800f
+#define PG_STAND_FILE_INSET        0.200f
+#define PG_STAND_FILE_GAP          0.400f
+#define PG_STAND_SEAT_PITCH        0.520f
+#define PG_STAND_AISLE_W           1.200f
 #define PG_STAND_SECTIONS          4
-#define PG_STAND_SEATS_PER_SECTION 12
-#define PG_STAND_SEAT_PITCH        0.45f
-#define PG_STAND_FOOT_INSET        0.40f
-#define PG_STAND_CONCOURSE         0.85f
+#define PG_STAND_FLOOR_TOP         0.000f
+#define PG_STAND_FRONT             (-13.05f)
+#define PG_STAND_SLAB_T            0.220f
+#define PG_STAND_REAR_GAP          0.550f
 #define PG_STAND_WALL_T            0.40f
 #define PG_STAND_HALL_HALF_X       16.0f
+#define PG_STAND_ARENAS            27
+/* Alias conservés pour les appelants qui lisaient l'ancien nez. */
+#define PG_STAND_FRONT_NOSING      PG_STAND_FRONT
+#define PG_STAND_FLOOR_Y           PG_STAND_FLOOR_TOP
 
 #define PG_STAND_BOX_STEP      0
 #define PG_STAND_BOX_AISLE     1
