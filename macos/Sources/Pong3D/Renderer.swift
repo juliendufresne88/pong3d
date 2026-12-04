@@ -913,6 +913,8 @@ final class MetalRenderer {
     private var introShotLogged = -1
     /// Ligne de diagnostic des 10 premières secondes. Vide ensuite.
     var introDebugLine = ""
+    /// Bandeau du classement (chargé hors du fil de rendu).
+    var lbStatus = ""
     var introSkipNote = ""
     weak var tournament: TournamentController?
     var bevelFrames = true
@@ -2802,6 +2804,10 @@ final class MetalRenderer {
             drawArenaPick(&ui, game: game, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat, panelFill: panelFill)
             return
         }
+        if pg_menu_page(game) == Int32(PG_PAGE_BOARD) {
+            drawLeaderboard(&ui, game: game, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat, panelFill: panelFill)
+            return
+        }
         let A4 = SIMD4<Float>(accent, 1), B4 = SIMD4<Float>(accent2, 1)
         let soft = SIMD4<Float>(0.88, 0.90, 0.96, 1)
         let dimText = SIMD4<Float>(0.66, 0.70, 0.80, 1)
@@ -2882,6 +2888,8 @@ final class MetalRenderer {
             navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée : touche · Échap Retour")
         } else if page == Int(PG_PAGE_MAIN) {
             navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée OK · Échap Quitter")
+        } else if page == Int(PG_PAGE_IDENTITY) {
+            navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · ←→ Lettre ou pays · Entrée OK · Échap Retour")
         } else {
             navHint(&ui, W: W, H: H, u: u, cstr(pg_ui(Int32(PG_UI_MENU_HINT))))
         }
@@ -2895,6 +2903,71 @@ final class MetalRenderer {
             textC(&ui, W * 0.5, (H - ch) * 0.5 + 166 * u, 19 * u, "Mode modification : lettres, chiffres et flèches acceptés",
                   SIMD4<Float>(accent2, 0.6 + 0.4 * beat))
         }
+    }
+
+    /// Top 10 : rang, nom, score, pays (pastille + code), victoires / défaites, ratio.
+    private func drawLeaderboard(_ ui: inout [UIVert], game: UnsafeMutablePointer<PgGame>, W: Float, H: Float, u: Float,
+                                 accent: SIMD3<Float>, accent2: SIMD3<Float>, beat: Float, panelFill: SIMD4<Float>) {
+        let A4 = SIMD4<Float>(accent, 1), B4 = SIMD4<Float>(accent2, 1)
+        let soft = SIMD4<Float>(0.88, 0.90, 0.96, 1)
+        let dim = SIMD4<Float>(0.66, 0.70, 0.80, 1)
+        glowTitle(&ui, W * 0.5, 36 * u, 92 * u, "CLASSEMENT", accent, accent2, beat)
+        textC(&ui, W * 0.5, 128 * u, 20 * u, lbStatus.isEmpty ? "Classement" : lbStatus, B4)
+        navHeaderEnd = ui.count
+        let n = Int(pg_menu_count(game))
+        let cur = Int(pg_menu_cursor(game))
+        let pw = min(W - 80 * u, 1180 * u)
+        let px = (W - pw) * 0.5
+        let py = 168 * u
+        let rowH = min(46 * u, (H - py - 120 * u) / Float(max(n + 1, 1)))
+        let ph = 78 * u + Float(n) * rowH + 16 * u
+        frame(&ui, px, py, pw, ph, panelFill, SIMD4<Float>(accent, 0.85), 3 * u)
+        text(&ui, px + 28 * u, py + 16 * u, 28 * u, "Top 10", A4, .title)
+        let hx = px + 24 * u
+        let hy = py + 58 * u
+        text(&ui, hx, hy, 15 * u, "Rang", dim)
+        text(&ui, hx + 90 * u, hy, 15 * u, "Joueur", dim)
+        text(&ui, hx + pw * 0.48, hy, 15 * u, "Score", dim)
+        text(&ui, hx + pw * 0.62, hy, 15 * u, "Pays", dim)
+        text(&ui, hx + pw * 0.78, hy, 15 * u, "V/D", dim)
+        textR(&ui, px + pw - 28 * u, hy, 15 * u, "%", dim)
+        for i in 0..<n {
+            let y = py + 78 * u + Float(i) * rowH
+            let sel = i == cur
+            let kind = Int(pg_menu_kind(game, Int32(i)))
+            let arg = Int(pg_menu_arg(game, Int32(i)))
+            menuRows.append((i, SIMD4<Float>(px + 14 * u, y, pw - 28 * u, rowH - 4 * u)))
+            if sel {
+                frame(&ui, px + 14 * u, y, pw - 28 * u, rowH - 6 * u, SIMD4<Float>(accent, 0.22 + 0.10 * beat), B4, 2 * u)
+            }
+            if arg >= 430, arg < 440 {
+                var namePtr: UnsafePointer<CChar>?
+                var ccPtr: UnsafePointer<CChar>?
+                var score: Int32 = 0, wins: Int32 = 0, losses: Int32 = 0, played: Int32 = 0
+                if pg_lb_view_fields(game, Int32(arg - 430), &namePtr, &ccPtr, &score, &wins, &losses, &played) != 0,
+                   let namePtr, let ccPtr {
+                    let name = String(cString: namePtr)
+                    let cc = String(cString: ccPtr)
+                    let ratio = played > 0 ? (wins * 100) / played : 0
+                    text(&ui, hx, y + 6 * u, 22 * u, "#\(arg - 429)", sel ? B4 : soft)
+                    text(&ui, hx + 90 * u, y + 6 * u, 22 * u, name, sel ? SIMD4<Float>(1, 1, 1, 1) : soft)
+                    text(&ui, hx + pw * 0.48, y + 6 * u, 22 * u, "\(score)", sel ? B4 : soft)
+                    panel(&ui, hx + pw * 0.62, y + 8 * u, 22 * u, 16 * u, SIMD4<Float>(flagColor(cc), 1))
+                    text(&ui, hx + pw * 0.62 + 28 * u, y + 6 * u, 20 * u, canonicalFlagLabel(cc), sel ? B4 : dim)
+                    text(&ui, hx + pw * 0.78, y + 6 * u, 20 * u, "\(wins)-\(losses)", dim)
+                    textR(&ui, px + pw - 28 * u, y + 6 * u, 20 * u, "\(ratio) %", dim)
+                }
+            } else {
+                let label = cstr(pg_menu_label(game, Int32(i)))
+                let value = cstr(pg_menu_value(game, Int32(i)))
+                text(&ui, hx, y + 6 * u, 20 * u, label, sel ? SIMD4<Float>(1, 1, 1, 1) : soft)
+                if !value.isEmpty {
+                    textR(&ui, px + pw - 28 * u, y + 6 * u, 18 * u, value, sel ? B4 : dim)
+                }
+            }
+            _ = kind
+        }
+        navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée sur Retour · Échap Retour")
     }
 }
 

@@ -482,10 +482,69 @@ int pg_prefs_dirty(const PgGame *g);
 void pg_prefs_clear_dirty(PgGame *g);
 
 /* Menus à pages (écran titre) */
-enum { PG_PAGE_MAIN = 0, PG_PAGE_MODE, PG_PAGE_RULES, PG_PAGE_WORLD, PG_PAGE_CONTROLS, PG_PAGE_OPTIONS, PG_PAGE_STATS, PG_PAGE_NET, PG_PAGE_PADDLE, PG_PAGE_CAMEOS, PG_PAGE_RANKING, PG_PAGE_ARENA, PG_PAGE_COUNT };
+enum { PG_PAGE_MAIN = 0, PG_PAGE_MODE, PG_PAGE_RULES, PG_PAGE_WORLD, PG_PAGE_CONTROLS, PG_PAGE_OPTIONS, PG_PAGE_STATS, PG_PAGE_NET, PG_PAGE_PADDLE, PG_PAGE_CAMEOS, PG_PAGE_RANKING, PG_PAGE_ARENA, PG_PAGE_BOARD, PG_PAGE_IDENTITY, PG_PAGE_COUNT };
 enum { PG_ITEM_PLAY = 0, PG_ITEM_PAGE, PG_ITEM_OPTION, PG_ITEM_BIND, PG_ITEM_RESET_BINDS, PG_ITEM_RESET_STATS, PG_ITEM_STAT, PG_ITEM_WORLD, PG_ITEM_BACK, PG_ITEM_NET, PG_ITEM_PADDLE, PG_ITEM_INFO, PG_ITEM_QUIT /* « Quitter » : lève pg_pause_take_quit_request */,
        PG_ITEM_TOURNAMENT /* « Tournoi des nations » : lève pg_menu_take_tournament_request */,
-       PG_ITEM_REPLAY /* « Revoir l'intro » : relance la cinématique */ };
+       PG_ITEM_REPLAY /* conservé : la cinématique se relance encore par pg_intro_start, plus depuis le menu */,
+       PG_ITEM_IDENT /* nom et pays : 0 nom, 1 lettre, 2 ajouter, 3 effacer, 4 pays, 5 confirmer */ };
+
+/* Classement des joueurs (top 10 local + cache du classement mondial).
+ * score = (points du joueur × difficulté) + manches gagnées × 50
+ *   solo Facile ×1, Normal ×3/2, Difficile ×2, Expert ×5/2 ; deux joueurs ×1.
+ * Division entière. Joueur nommé = camp humain en solo, joueur 1 à deux.
+ * Fichier JSON version 1. Un texte corrompu est refusé : la mémoire ne bouge pas. */
+#define PG_LB_CAP 10
+typedef struct PgLbSlot {
+    char name[40];
+    char country[8];
+    int score;
+    int wins, losses, played, sets;
+} PgLbSlot;
+typedef struct PgLbSubmit {
+    char name[40];
+    char country[8];
+    int score, won, sets_won, sets_lost, points_for, points_against, duration_ms;
+    long long ts;
+} PgLbSubmit;
+int pg_lb_name_ok(const char *name);
+int pg_lb_country_ok(const char *code);
+int pg_lb_country_count(void);
+const char *pg_lb_country_code(int i);
+const char *pg_lb_country_label(int i);
+const char *pg_lb_name(const PgGame *g);
+const char *pg_lb_country(const PgGame *g);
+const char *pg_lb_country_name(const PgGame *g);
+const char *pg_lb_glyph(const PgGame *g);
+const char *pg_lb_hint(const PgGame *g);
+const char *pg_lb_formula(void);
+int pg_lb_score(int points_for, int players, int ai_level, int sets_won);
+int pg_lb_offer(PgGame *g, const char *name, const char *country,
+                int score, int won, int sets_won, int sets_lost,
+                int points_for, int points_against, int duration_ms);
+int pg_lb_local_count(const PgGame *g);
+int pg_lb_remote_count(const PgGame *g);
+int pg_lb_local_at(const PgGame *g, int i, PgLbSlot *out);
+int pg_lb_view_is_remote(const PgGame *g);
+int pg_lb_view_count(const PgGame *g);
+int pg_lb_view_at(const PgGame *g, int i, PgLbSlot *out);
+int pg_lb_view_fields(const PgGame *g, int i, const char **name, const char **country,
+                      int *score, int *wins, int *losses, int *played);
+void pg_lb_remote_begin(PgGame *g);
+int pg_lb_remote_add(PgGame *g, const char *name, const char *country,
+                     int score, int wins, int losses, int played, int sets);
+void pg_lb_remote_end(PgGame *g);
+int pg_lb_pending(const PgGame *g);
+int pg_lb_take_pending(PgGame *g, PgLbSubmit *out);
+int pg_lb_dirty(const PgGame *g);
+void pg_lb_clear_dirty(PgGame *g);
+int pg_lb_ident_step(PgGame *g, int what, int dir);
+int pg_lb_ident_activate(PgGame *g, int what);
+int pg_lb_canonical(const PgLbSubmit *s, char *buf, int cap);
+int pg_lb_hmac_hex(const char *key, const char *msg, char *hex, int cap);
+int pg_lb_pack(const PgLbSubmit *s, const char *key, char *json, int jcap, char *hex, int hcap);
+int pg_lb_export(const PgGame *g, char *buf, int cap);
+int pg_lb_import(PgGame *g, const char *text);
+int pg_lb_sha256_selftest(void);
 int pg_menu_page(const PgGame *g);
 const char *pg_menu_page_title(int page);
 int pg_menu_count(const PgGame *g);

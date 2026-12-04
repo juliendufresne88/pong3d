@@ -170,6 +170,7 @@ final class GameView: MTKView {
     var inputFocused = false
     weak var hostWindow: NSWindow?
     var net: NetPlay?
+    let board = LeaderboardNet()
     var logoKeysPrev: UInt32 = 0
 
     func boot() {
@@ -180,6 +181,7 @@ final class GameView: MTKView {
         if let saved = UserDefaults.standard.string(forKey: GameView.prefsKey) {
             _ = saved.withCString { pg_prefs_load(game, $0) }
         }
+        board.load(game)
         /* Benchmark : écrase le préréglage sauvé. Défaut C = Hard as Fuck (2). */
         Bench.applyQuality(game)
         audio = SpeakerAudio(game: game)
@@ -425,7 +427,9 @@ final class GameView: MTKView {
     }
 
     func savePrefs() {
-        guard game != nil, pg_prefs_dirty(game) != 0 else { return }
+        guard game != nil else { return }
+        board.save(game)
+        guard pg_prefs_dirty(game) != 0 else { return }
         var buf = [CChar](repeating: 0, count: 8192)
         let n = buf.withUnsafeMutableBufferPointer { pg_prefs_save(game, $0.baseAddress, Int32($0.count)) }
         if n > 0 {
@@ -845,15 +849,21 @@ final class GameView: MTKView {
             latchLogoKeys = true
         }
         if renderer.krackhead.presenting && !quitOwns {
-            let raw = mask() | pad
-            let edges = raw & ~logoKeysPrev
-            logoKeysPrev = raw
-            if edges != 0 || pendingClick {
+            var probe = PgView()
+            pg_view(game, &probe)
+            if probe.phase != PG_PHASE_INTRO {
                 renderer.krackhead.dismiss()
-                pendingClick = false
+            } else {
+                let raw = mask() | pad
+                let edges = raw & ~logoKeysPrev
+                logoKeysPrev = raw
+                if edges != 0 || pendingClick {
+                    renderer.krackhead.dismiss()
+                    pendingClick = false
+                }
+                tickKeys = 0
+                latchLogoKeys = true
             }
-            tickKeys = 0
-            latchLogoKeys = true
         }
         pg_game_tick(game, tickKeys, Int32(ms))
         if latchLogoKeys { pg_keys_latch(game, mask() | pad) }
@@ -975,6 +985,8 @@ final class GameView: MTKView {
         }
         pollDebugCommands(now: now)
         syncGfx(now: now)
+        board.service(game)
+        renderer.lbStatus = board.status
         renderer.draw(view: self, game: game, fx: fx)
         if BenchTelemetry.enabled {
             var detail = 2

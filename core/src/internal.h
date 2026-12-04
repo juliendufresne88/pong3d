@@ -214,7 +214,28 @@ struct PgGame {
     float replay_hold_ball[3], replay_hold_vel[3];
     float replay_hold_pl[3], replay_hold_pr[3];
     int replay_hold_serve_ms, replay_hold_serve_toward, replay_hold_phase;
+
+    /* Classement local + cache mondial, identité du joueur. */
+    char lb_name[40];
+    char lb_cc[8];
+    int lb_cc_i;
+    int lb_glyph;
+    char lb_err[48];
+    int lb_dirty;
+    int lb_pf, lb_pa, lb_sw, lb_sl, lb_sent;
+    double lb_t0;
+    int lb_pending;
+    PgLbSubmit lb_pend;
+    PgLbSlot lb_local[PG_LB_CAP];
+    int lb_local_n;
+    PgLbSlot lb_remote[PG_LB_CAP];
+    int lb_remote_n;
 };
+
+void pg_lb_init(PgGame *g);
+void pg_lb_note_game(PgGame *g, int winner);
+void pg_lb_close_series(PgGame *g);
+void pg_lb_series_reset(PgGame *g);
 
 void pg_glass_init(PgGame *g);
 void pg_glass_free(PgGame *g);

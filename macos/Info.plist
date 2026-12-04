@@ -26,5 +26,9 @@
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <key>PongLeaderboardURL</key>
+    <string></string>
+    <key>PongLeaderboardKey</key>
+    <string>dev-pong3d-build-key</string>
 </dict>
 </plist>

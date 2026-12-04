@@ -93,5 +93,9 @@ ui-render-*
 
 # Sorties de build (2026-12-02). .gitignore, .github et .swiftpm restent suivis.
 dist/
+
+# Serveur de classement (déploiement local, secrets)
+server/node_modules/
+server/.dev.vars
 .swiftpm/build/
 .swiftpm/xcode/
