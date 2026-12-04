@@ -910,6 +910,7 @@ final class MetalRenderer {
     let planet = PlanetTravel()
     let krackhead = KrackheadLogo()
     private var logoRing = 0
+    private var introShotLogged = -1
     weak var tournament: TournamentController?
     var bevelFrames = true
     var depthResetPipeline: MTLRenderPipelineState?
@@ -1700,6 +1701,12 @@ final class MetalRenderer {
                                   W: Float, H: Float, u: Float, accent: SIMD3<Float>, accent2: SIMD3<Float>) {
         let elapsed = Float(pg_intro_elapsed_ms(game)) / 1000
         let shot = Int(pg_intro_line(game))
+        if shot != introShotLogged {
+            introShotLogged = shot
+            let title = String(cString: pg_intro_text(game))
+            let sid = String(cString: pg_intro_shot_id(game))
+            fputs("Intro \(sid) t=\(String(format: "%.2f", elapsed)) s — \(title)\n", stderr)
+        }
         let unit = pg_intro_shot_unit(game)
         let dur = max(1, Float(pg_intro_duration_ms()) / 1000)
         let fadeIn = min(1, max(0, unit / 0.12))
@@ -1801,7 +1808,17 @@ final class MetalRenderer {
               let rpd = view.currentRenderPassDescriptor,
               let cmd = queue.makeCommandBuffer() else { return }
         FrameRing.begin(cmd)
-        if krackhead.presenting {
+        var logoCover = krackhead.presenting
+        if logoCover {
+            var probe = PgView()
+            pg_view(game, &probe)
+            /* p01 = le logo (0–10 s). Dès p02, la cinématique et ses cartons passent devant. */
+            if probe.phase != PG_PHASE_INTRO || probe.intro_line > 0 {
+                krackhead.dismiss()
+                logoCover = false
+            }
+        }
+        if logoCover {
             cmd.addCompletedHandler { _ in gate.release() }
             submitted = true
             drawKrackheadOpening(view: view, rpd: rpd, cmd: cmd, drawable: drawable, fx: fx)

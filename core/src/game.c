@@ -253,6 +253,11 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
     g->keys_prev = keys;
 }
 
+void pg_keys_latch(PgGame *g, uint32_t keys) {
+    if (!g) return;
+    g->keys_prev = keys;
+}
+
 static const char *pg_side_name(const PgGame *g, int side) {
     if (g->players == 1)
         return pg_ui(side == pg_opt_get(g, PG_OPT_SIDE) ? PG_UI_YOU : PG_UI_CPU);

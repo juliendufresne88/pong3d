@@ -16,8 +16,8 @@ import Foundation
 /// 4. Voix — fichier optionnel `vocal-bus`. Sans fichier, les cris des 30
 ///    personnages et les répliques d'Ozzy viennent du cœur.
 ///
-/// L'ident d'intro « Krackhead Productions » n'existe que ici : le cœur reste
-/// silencieux en `PG_PHASE_INTRO`.
+/// Intro 114 s : une seule nappe (basse sombre + pulsation), sur ce directeur,
+/// ajoutée au bus musique pendant que le cœur est muet. Le menu reprend ensuite.
 final class AudioDirector: @unchecked Sendable {
     static let musicCap: Float = 0.25
     static let crowdCap: Float = 0.16
@@ -36,8 +36,9 @@ final class AudioDirector: @unchecked Sendable {
     private var sfxClip: Clip?
     private var crowdClip: Clip?
     private var vocalClip: Clip?
-    private var introPhase = 0.0
-    private var introNoise: UInt32 = 0xA3C5_19E1
+    private var introWasOn = false
+    private var introLastElapsed: Float = 0
+    private var introTail: Float = 0
 
     func takeResumeKick() -> Bool {
         let k = resumeKick
@@ -120,12 +121,26 @@ final class AudioDirector: @unchecked Sendable {
                 mr = ml
             }
             if introOn {
-                let shot = Int(pg_intro_line(game))
-                let unit = pg_intro_shot_unit(game)
-                let elapsed = Float(pg_intro_elapsed_ms(game)) / 1000
-                let k = introCue(shot: shot, unit: unit, elapsed: elapsed, inv: inv)
+                introWasOn = true
+                introLastElapsed = Float(pg_intro_elapsed_ms(game)) / 1000
+                introTail = 0
+            } else if introWasOn {
+                introWasOn = false
+                /* Fin naturelle (près de 114 s) : fondu qui chevauche le menu.
+                   Skip avant ça : coupe immédiate, pas de queue. */
+                introTail = introLastElapsed >= 111 ? 1.5 : 0
+            }
+            var bed: Float = 0
+            if introOn {
+                bed = introBed(elapsed: introLastElapsed)
+            } else if introTail > 0 {
+                bed = introBed(elapsed: 114) * (introTail / 1.5)
+            }
+            if bed != 0 {
+                let vol = Float(pg_opt_get(game, Int32(PG_OPT_MUSIC_VOL))) / 10
+                let k = bed * vol
                 ml += k
-                mr += k * 0.92
+                mr += k * 0.94
             }
             if let sfx = sfxClip {
                 let s = sfx.next() * 0.45
@@ -151,6 +166,9 @@ final class AudioDirector: @unchecked Sendable {
             dst[i * 2] = ml
             dst[i * 2 + 1] = mr
             i += 1
+        }
+        if introTail > 0 {
+            introTail = max(0, introTail - Float(frames) / Float(rate))
         }
     }
 
@@ -204,50 +222,31 @@ final class AudioDirector: @unchecked Sendable {
         return (kick * 0.55 + bass + lead + hat) * eq * AudioDirector.musicCap
     }
 
-    /// Bande originale de l'intro (p01–p20). Le cœur C reste silencieux.
-    private func introCue(shot: Int, unit: Float, elapsed: Float, inv: Double) -> Float {
-        introPhase += inv
-        if introPhase > 64 { introPhase -= 64 }
-        let t = Float(introPhase)
+    /// Une seule piste, 114 s, calée sur `pg_intro_elapsed_ms` (p01–p20).
+    /// Nappe : fondamentale ré grave, quinte, octave. Pulsation lente qui
+    /// se resserre après 70 s. Pic brut ≤ 0,09, puis × volume musique.
+    private func introBed(elapsed t: Float) -> Float {
         let tau: Float = 6.2831853
-        func shaped(_ s: Float) -> Float {
-            let v = s * 4
-            if v > 0.32 { return 0.32 }
-            if v < -0.32 { return -0.32 }
-            return v
+        let fadeIn = min(1, max(0, t / 0.8))
+        var rise = t / 90
+        if rise > 1 { rise = 1 }
+        let body = 0.040 + 0.028 * rise
+        let pad = sin(t * 36.71 * tau) * 0.62
+            + sin(t * 55.00 * tau + 0.35) * 0.28
+            + sin(t * 73.42 * tau + 1.1) * 0.12
+        let breathe = 0.82 + 0.18 * sin(t * 0.11 * tau)
+        let period: Float = t < 70 ? 1.70 : 1.25
+        let ph = t.truncatingRemainder(dividingBy: period)
+        let pulse = sin(ph * 90) * exp(-ph * 7.5)
+        let pulseGain: Float = t < 50 ? 0.012 : (t < 90 ? 0.020 : 0.028)
+        var s = pad * breathe * body + pulse * pulseGain
+        if t > 111.5 {
+            let u = max(0, (114 - t) / 2.5)
+            s *= 0.35 + 0.65 * u
         }
-        func noise() -> Float {
-            introNoise ^= introNoise << 13
-            introNoise ^= introNoise >> 17
-            introNoise ^= introNoise << 5
-            return Float(introNoise & 0xFFFF) / 32768.0 - 1
-        }
-        switch shot {
-        case 0:
-            var s = noise() * (elapsed > 2 && elapsed < 8.2 ? 0.012 : 0)
-            let frac = t.truncatingRemainder(dividingBy: 0.37)
-            let click = sin(t * 90) * exp(-frac * 28)
-            if elapsed > 2.1 && elapsed < 8 { s += click * 0.05 }
-            if elapsed > 8.05 && elapsed < 8.20 { s += sin(t * 420) * 0.12 }
-            if elapsed > 8.55 && elapsed < 8.75 { s += sin(t * 360) * 0.10 }
-            return shaped(s)
-        case 1...3:
-            return shaped(sin(t * 55 * tau) * 0.028 + noise() * 0.008)
-        case 4...10:
-            return shaped(noise() * (0.018 + 0.01 * sin(t * 1.7)) + sin(t * 98 * tau) * 0.012)
-        case 11...14:
-            return shaped((sin(t * 110 * tau) * 0.03 + sin(t * 165 * tau) * 0.016) * (0.7 + 0.3 * unit))
-        case 15:
-            let riff = sin(t * 82 * tau)
-            return shaped(riff * riff * riff * 0.045 + noise() * 0.01)
-        case 16, 17:
-            let beat = t.truncatingRemainder(dividingBy: 0.48)
-            return shaped(sin(beat * 40) * exp(-beat * 10) * 0.07 + noise() * 0.012)
-        case 18:
-            return shaped(sin(t * 70 * tau) * exp(-unit * 3.2) * 0.08 + noise() * 0.02 * (1 - unit))
-        default:
-            return shaped(sin(t * 48 * tau) * (1 - unit) * 0.03)
-        }
+        if s > 0.09 { s = 0.09 }
+        if s < -0.09 { s = -0.09 }
+        return s * fadeIn
     }
 
     /// Part gauche / droite. Le camp dont le pays est celui de la salle est à ×1,35.

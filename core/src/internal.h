@@ -102,6 +102,7 @@ struct PgGame {
     int mus_paused;       /* A1 : 1 pendant la pause, pour recaler sans rafale */
     float mus_smooth;     /* lissage du bus musique seulement */
     int music_ext;        /* 1 : le client macOS joue la musique (pas de double) */
+    int mus_from_intro;   /* 1 : fondu doux du menu après PG_PHASE_INTRO */
     int deck_tgt;         /* 0 ou 1, platine qui monte */
     float deck_xf;        /* 0 = platine 0, 1 = platine 1 */
     int deck_world[2];

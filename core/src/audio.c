@@ -623,6 +623,7 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
     if ((unsigned)frames > room) frames = (int)room;
 
     sfx_gain = pg_opt_get(g, PG_OPT_MUTE) ? 0.0f : (float)pg_opt_get(g, PG_OPT_SFX_VOL) / 10.0f;
+    if (g->phase == PG_PHASE_INTRO) g->mus_from_intro = 1;
     on = pg_audio_music_on(g);
     /* Bus musique : curseur × 0,42. music_ext le coupe (le client ne l'arme plus). */
     mus_gain = on ? (float)pg_opt_get(g, PG_OPT_MUSIC_VOL) / 10.0f * 0.42f : 0.0f;
@@ -673,8 +674,12 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
             g->mus_clock += 1.0;
         }
         if (on && !g->music_ext) {
-            float k = 1.0f - expf(-inv_sr / 0.05f);
+            /* Après l'intro, le menu entre en ~1,4 s. Ensuite le lissage reste court. */
+            float tau = (g->mus_from_intro) ? 1.4f : 0.05f;
+            float k = 1.0f - expf(-inv_sr / tau);
             g->mus_smooth += (mus_gain - g->mus_smooth) * k;
+            if (g->mus_from_intro && mus_gain > 0.0f && g->mus_smooth > mus_gain * 0.92f)
+                g->mus_from_intro = 0;
         } else if (!on || g->music_ext) {
             g->mus_smooth = 0.0f;
         }

@@ -172,6 +172,8 @@ void pg_game_destroy(PgGame *g);
 
 /* keys = masque maintenu (pas un évènement). dt_ms plafonné à 5000. */
 void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms);
+/* Mémorise le masque sans le traiter comme une touche nouvelle (pas de skip). */
+void pg_keys_latch(PgGame *g, uint32_t keys);
 void pg_view(const PgGame *g, PgView *out);
 
 int pg_poll_event(PgGame *g);
