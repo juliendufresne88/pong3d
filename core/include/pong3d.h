@@ -284,8 +284,10 @@ enum {
     PG_OPT_CAMEO_SAMURAI,
     PG_OPT_CAMEO_LUCHADOR,
     PG_OPT_OZZY_SMOKE,  /* 0 / 1 : fumée cartoonesque de l'arbitre */
+    PG_OPT_GFX,         /* PG_GFX_* : Léger / Moyen / Hard as Fuck (local, jamais imposé par l'hôte Netplay) */
     PG_OPT_COUNT
 };
+enum { PG_GFX_LIGHT = 0, PG_GFX_MEDIUM = 1, PG_GFX_HARD = 2 };
 int pg_opt_get(const PgGame *g, int opt);
 int pg_opt_set(PgGame *g, int opt, int value);   /* 1 si la valeur est permise (et appliquée) */
 int pg_opt_step(PgGame *g, int opt, int dir);    /* valeur suivante / précédente ; renvoie la nouvelle */
@@ -442,6 +444,19 @@ enum {
 void pg_audio_ui(PgGame *g, int kind);
 
 const char *pg_build_id(void);
+
+/* Ozzy, l'arbitre (option PG_OPT_CAMEO_OZZY) : il met chaque balle en jeu, premier service compris.
+ * Pendant le délai de service, la balle visible est celle qu'il lance : elle part de sa main
+ * et se pose exactement sur la balle de service avant le GO (la vraie balle reste immobile). */
+typedef struct PgOzzy {
+    float pos[3];   /* pieds, au bord du filet ; décalé hors de l'axe en caméra de côté */
+    float face[2];  /* direction (x, z) normalisée vers le centre de la table */
+    float raise;    /* 0 bras baissé … 1 bras levé */
+    float toss[3];  /* position de la balle lancée (valide si tossing) */
+    int tossing;    /* 1 : dessiner la balle en toss[] à la place de la vraie */
+} PgOzzy;
+/* 0 si Ozzy est désactivé (out mis à zéro). */
+int pg_ozzy_state(const PgGame *g, PgOzzy *out);
 
 /* Crochets de test. Les clients n'ont pas à s'en servir. */
 void pg_debug_begin_play(PgGame *g);

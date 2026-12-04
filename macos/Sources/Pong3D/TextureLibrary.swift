@@ -44,6 +44,7 @@ enum TextureLibrary {
     nonisolated(unsafe) private static var loader: MTKTextureLoader?
     nonisolated(unsafe) private static var cache: [String: PongMaterial] = [:]
     nonisolated(unsafe) private static var hdriCache: [String: MTLTexture] = [:]
+    nonisolated(unsafe) private static var fileCache: [String: MTLTexture] = [:]
     nonisolated(unsafe) private static var hdriMiss: Set<String> = []
     nonisolated(unsafe) private static var matPending: Set<String> = []
     nonisolated(unsafe) private static var hdriPending: Set<String> = []
@@ -52,6 +53,7 @@ enum TextureLibrary {
     nonisolated(unsafe) private static var aliases: [String: String] = [:]
     nonisolated(unsafe) private static var flat: (albedo: MTLTexture, normal: MTLTexture, rough: MTLTexture, ao: MTLTexture, metal: MTLTexture)?
     nonisolated(unsafe) static private(set) var sampler: MTLSamplerState?
+    nonisolated(unsafe) private static var samplerAnisotropy = 0
     nonisolated(unsafe) static private(set) var neutralEnv: MTLTexture?
     nonisolated(unsafe) static private(set) var root: String = ""
     nonisolated(unsafe) static private(set) var hdriRoot: String = ""
@@ -65,14 +67,48 @@ enum TextureLibrary {
         let sibling = URL(fileURLWithPath: root).deletingLastPathComponent().appendingPathComponent("hdri-cc0").path
         let hdriCandidates = [sibling] + AppPaths.assetDirs("hdri-cc0")
         hdriRoot = hdriCandidates.first { FileManager.default.fileExists(atPath: $0 + "/index.json") } ?? sibling
-        let sd = MTLSamplerDescriptor()
-        sd.minFilter = .linear; sd.magFilter = .linear; sd.mipFilter = .linear
-        sd.sAddressMode = .repeat; sd.tAddressMode = .repeat; sd.maxAnisotropy = 8
-        sampler = dev.makeSamplerState(descriptor: sd)
+        setAnisotropy(8)
         flat = (solid(dev, 0xFF9A9A9A), solid(dev, 0xFFFF8080), solid(dev, 0xFFB0B0B0), solid(dev, 0xFFFFFFFF), solid(dev, 0xFF000000))
         neutralEnv = solid(dev, 0xFF3A3A3A)
         loadAliases()
         for n in ["hdri-lutte", "hdri-cirque", "hdri-stade", "hdri-orlando"] { _ = hdri(n) }
+    }
+
+    /// Échantillonneur répété des matériaux PBR (4× Léger, 8× Moyen, 16× Hard as Fuck).
+    static func setAnisotropy(_ n: Int) {
+        guard let device else { return }
+        let a = max(1, min(16, n))
+        if sampler != nil && samplerAnisotropy == a { return }
+        let sd = MTLSamplerDescriptor()
+        sd.minFilter = .linear; sd.magFilter = .linear; sd.mipFilter = .linear
+        sd.sAddressMode = .repeat; sd.tAddressMode = .repeat; sd.maxAnisotropy = a
+        sampler = device.makeSamplerState(descriptor: sd)
+        samplerAnisotropy = a
+    }
+
+    /// Décode en arrière-plan les sols, métaux, verres et reflets de toutes les arènes (Hard as Fuck : la mémoire le permet),
+    /// pour que le passage d'une arène à l'autre n'attende jamais un JPEG.
+    static func preloadArenaKits() {
+        var mats = Set<String>(), envs = Set<String>()
+        for kit in 0..<32 {
+            mats.insert(Cc0Pack.court(kit: kit))
+            mats.insert(Cc0Pack.metal(kit: kit))
+            envs.insert(Cc0Pack.arenaHdri(kit: kit))
+            for w in 0..<5 { mats.insert(Cc0Pack.glass(world: w, kit: kit)) }
+        }
+        for m in mats.sorted() { _ = material(m) }
+        for e in envs.sorted() { _ = hdri(e) }
+    }
+
+    /// Carte hors pack (Terre, lumières de nuit) : décodée une fois, gardée pour les renderers suivants (changement de palier).
+    static func file(_ path: String, srgb: Bool = false) -> MTLTexture? {
+        let key = (srgb ? "s:" : "l:") + path
+        lock.lock()
+        if let t = fileCache[key] { lock.unlock(); return t }
+        lock.unlock()
+        guard let t = loadAbsolute(path, srgb: srgb) else { return nil }
+        lock.lock(); fileCache[key] = t; lock.unlock()
+        return t
     }
 
     /// Matériaux présents sur le disque (dossiers avec albedo.jpg).
@@ -152,7 +188,8 @@ enum TextureLibrary {
     private static func buildMaterial(_ requested: String, _ flat: Flat) -> PongMaterial {
         lock.lock(); let key = resolve(requested); lock.unlock()
         let m: PongMaterial
-        if let key, let a = load(key + "/albedo.jpg", srgb: false) {
+        /* Albedo = couleur encodée sRGB : décodé en linéaire par le GPU. Normale, rugosité, AO, métal restent des données. */
+        if let key, let a = load(key + "/albedo.jpg", srgb: true) {
             m = PongMaterial(name: key, requested: requested, albedo: a,
                              normal: load(key + "/normal.jpg", srgb: false) ?? flat.normal,
                              rough: load(key + "/rough.jpg", srgb: false) ?? flat.rough,

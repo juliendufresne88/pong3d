@@ -75,15 +75,13 @@ void pg_match_start(PgGame *g, int new_series) {
     g->paddle_size[1] = PG_PADDLE_H * sc;
     g->paddle_size[2] = PG_PADDLE_T;
     pg_paddles_reset(g);
-    pg_ball_reset(g, PG_SIDE_RIGHT);
-    g->ball_vel[2] = pg_rules_serve_speed(g);
-    g->ball_spin[0] = g->ball_spin[1] = 0.0f;
-    g->serve_ms = 0;
+    g->phase = PG_PHASE_PLAY;
+    /* Premier service armé comme les suivants : 3-2-1, Ozzy lance la balle, GO. */
+    pg_phys_arm_serve(g, PG_SIDE_RIGHT);
     pg_ai_reset(g);
     g->score_l = 0;
     g->score_r = 0;
     g->rally = 0;
-    g->phase = PG_PHASE_PLAY;
 }
 
 #define PG_MOVE_P1 (PG_KEY_P1_LEFT | PG_KEY_P1_RIGHT | PG_KEY_P1_UP | PG_KEY_P1_DOWN)

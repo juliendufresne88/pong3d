@@ -134,6 +134,7 @@ struct PgGame {
     float crowd_lp;     /* passe-bas */
     float crowd_hp;     /* phase de la modulation lente, 0..1 */
     float crowd_gain;   /* amplitude lissée */
+    float crowd_cheer;  /* clameur : 0,65 au point, 1 à la balle de match, décroît en ~0,9 s */
     int crowd_have;     /* 1 : crowd_ext est fourni par le client */
     PgCrowdOut crowd_ext;
 };
@@ -146,6 +147,8 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b);
 /* Franchissements du délai de service : 1500 ms, 1000 ms, et 0 (GO). */
 void pg_audio_serve_tick(PgGame *g, int prev_ms, int new_ms);
 void pg_settings_init(PgGame *g);
+/* Balle au centre, immobile, compte à rebours armé (« 3 »). */
+void pg_phys_arm_serve(PgGame *g, int toward_side);
 void pg_series_game_over(PgGame *g, int winner);
 void pg_rally_point(PgGame *g);
 void pg_menu_to_main(PgGame *g);

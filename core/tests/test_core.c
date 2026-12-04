@@ -1924,6 +1924,10 @@ static void test_v2_rules(void) {
     pg_opt_set(g, PG_OPT_PADDLE, 0);
     pg_match_start(g, 1);
     CHECK(g->paddle_size[0] < PG_PADDLE_W);
+    /* Le premier service est armé comme les suivants : balle immobile au centre pendant le 3-2-1. */
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS && g->serve_toward == PG_SIDE_RIGHT);
+    CHECK(g->ball_vel[0] == 0.0f && g->ball_vel[1] == 0.0f && g->ball_vel[2] == 0.0f);
+    g->serve_ms = 0; /* ce test injecte directement les buts */
     /* Partie jusqu'à 11 avec écart de 2 dans le vrai moteur : 10-10 puis 11-10 ne gagne pas. */
     g->score_l = 10;
     g->score_r = 10;
@@ -2266,6 +2270,43 @@ static void nav_to(PgGame *g, int row) {
     for (guard = 0; guard < 64 && pg_menu_cursor(g) != row; guard++)
         press(g, pg_menu_cursor(g) < row ? PG_KEY_P1_DOWN : PG_KEY_P1_UP);
     CHECK(pg_menu_cursor(g) == row);
+}
+
+/* Graphismes : Léger / Moyen / Hard as Fuck, défaut Hard as Fuck, borné, sauvegardé, en tête de la page Options. */
+static void test_gfx_option(void) {
+    PgGame *g = new_game(91), *h = new_game(92);
+    char buf[8192];
+    int i, row = -1;
+    CHECK(PG_OPT_COUNT <= 32);
+    CHECK(pg_opt_default(PG_OPT_GFX) == PG_GFX_HARD && pg_opt_get(g, PG_OPT_GFX) == PG_GFX_HARD);
+    CHECK(pg_opt_get(NULL, PG_OPT_GFX) == PG_GFX_HARD);
+    CHECK(strcmp(pg_opt_name(PG_OPT_GFX), "Graphismes") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_GFX, PG_GFX_LIGHT), "Léger") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_GFX, PG_GFX_MEDIUM), "Moyen") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_GFX, PG_GFX_HARD), "Hard as Fuck") == 0);
+    CHECK(pg_opt_step(g, PG_OPT_GFX, 1) == PG_GFX_HARD);          /* plafond : pas de retour à Léger */
+    CHECK(pg_opt_step(g, PG_OPT_GFX, -1) == PG_GFX_MEDIUM);
+    CHECK(pg_opt_step(g, PG_OPT_GFX, -1) == PG_GFX_LIGHT);
+    CHECK(pg_opt_step(g, PG_OPT_GFX, -1) == PG_GFX_LIGHT);
+    CHECK(pg_opt_set(g, PG_OPT_GFX, 3) == 0 && pg_opt_set(g, PG_OPT_GFX, -1) == 0);
+    CHECK(pg_opt_get(g, PG_OPT_GFX) == PG_GFX_LIGHT);
+    CHECK(pg_opt_set(g, PG_OPT_GFX, PG_GFX_MEDIUM) == 1);
+    CHECK(pg_prefs_save(g, buf, (int)sizeof(buf)) > 0);
+    CHECK(pg_prefs_load(h, buf) > 0 && pg_opt_get(h, PG_OPT_GFX) == PG_GFX_MEDIUM);
+    to_title(h);
+    for (i = 0; i < pg_menu_count(h); i++)
+        if (pg_menu_kind(h, i) == PG_ITEM_PAGE && pg_menu_arg(h, i) == PG_PAGE_OPTIONS) row = i;
+    CHECK(row > 0);
+    nav_to(h, row);
+    press(h, PG_KEY_OK);
+    CHECK(pg_menu_page(h) == PG_PAGE_OPTIONS);
+    CHECK(pg_menu_kind(h, 0) == PG_ITEM_OPTION && pg_menu_arg(h, 0) == PG_OPT_GFX);
+    CHECK(strcmp(pg_menu_value(h, 0), "Moyen") == 0);
+    nav_to(h, 0);
+    press(h, PG_KEY_P1_RIGHT);
+    CHECK(pg_opt_get(h, PG_OPT_GFX) == PG_GFX_HARD);
+    pg_game_destroy(g);
+    pg_game_destroy(h);
 }
 
 static void test_v2_menu_pages(void) {
@@ -3420,7 +3461,7 @@ static void test_audio_serve_count(void) {
     quiet.share_l = 0.5f;
     pg_audio_set_crowd(g, &quiet);
     pg_debug_begin_play(g);
-    /* Le premier service d'une manche n'arme pas le délai : pas de 3-2-1. */
+    /* Crochet de test : pas de délai armé, donc pas de 3-2-1 (pg_match_start, lui, l'arme). */
     CHECK(g->serve_ms == 0);
     render_peak(g, 2000, &pl, &pr);
     CHECK(pl == 0.0f && pr == 0.0f);
@@ -3544,6 +3585,124 @@ static void test_audio_crowd(void) {
     pg_game_destroy(g);
 }
 
+static int ozzy_whistling(const PgGame *g) {
+    int v;
+    for (v = 0; v < PG_VOICES; v++)
+        if (g->voice[v].on && g->voice[v].f0 > 2500.0f) return 1;
+    return 0;
+}
+
+/* Ozzy met en jeu chaque balle, premier service compris ; sa balle se pose sur la vraie avant le GO. */
+static void test_ozzy_serve(void) {
+    PgOzzy oz, prev;
+    float d, maxStep = 0.0f;
+    int k, ticks = 0, sawRaise = 0;
+    PgGame *g = new_game(31);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    pg_opt_set(g, PG_OPT_CAMEO_OZZY, 0);
+    CHECK(pg_ozzy_state(g, &oz) == 0 && oz.tossing == 0);
+    CHECK(pg_ozzy_state(NULL, &oz) == 0 && pg_ozzy_state(g, NULL) == 0);
+    pg_opt_set(g, PG_OPT_CAMEO_OZZY, 1);
+    pg_opt_set(g, PG_OPT_CAMERA, PG_CAM_TROIS_QUARTS);
+    pg_match_start(g, 1);
+    CHECK(pg_ozzy_state(g, &oz) == 1 && oz.tossing == 1);
+    /* Au bord du filet, hors du terrain, face à la table (-X). */
+    CHECK(oz.pos[0] > g->court_wid * 0.5f && oz.pos[2] == 0.0f);
+    NEAR(oz.face[0], -1.0f, 1e-5f);
+    NEAR(oz.face[1], 0.0f, 1e-5f);
+    /* Départ : la balle est dans sa main, loin de la balle de service. */
+    CHECK(oz.raise == 0.0f && oz.toss[0] > g->court_wid * 0.5f);
+    prev = oz;
+    while (g->serve_ms > 0 && ticks < 400) {
+        pg_physics_tick(g, 16);
+        ticks++;
+        CHECK(g->ball_vel[2] == 0.0f || g->serve_ms == 0);
+        if (g->serve_ms <= 0) break;
+        CHECK(pg_ozzy_state(g, &oz) == 1 && oz.tossing == 1);
+        CHECK(oz.raise >= prev.raise && oz.raise <= 1.0f);
+        if (oz.raise >= 1.0f) sawRaise = 1;
+        CHECK(oz.toss[1] < g->court_ht && oz.toss[1] > 0.0f);
+        d = sqrtf((oz.toss[0] - prev.toss[0]) * (oz.toss[0] - prev.toss[0]) +
+                  (oz.toss[1] - prev.toss[1]) * (oz.toss[1] - prev.toss[1]) +
+                  (oz.toss[2] - prev.toss[2]) * (oz.toss[2] - prev.toss[2]));
+        if (d > maxStep) maxStep = d;
+        prev = oz;
+    }
+    CHECK(sawRaise);
+    /* Trajectoire continue (pas de saut d'une image à l'autre) et posée sur la balle avant le GO. */
+    CHECK(maxStep < 0.5f);
+    NEAR(prev.toss[0], g->ball[0], 1e-4f);
+    NEAR(prev.toss[1], g->ball[1], 1e-4f);
+    NEAR(prev.toss[2], g->ball[2], 1e-4f);
+    /* GO : la vraie balle part, Ozzy ne la tient plus, et il siffle. */
+    CHECK(g->serve_ms == 0 && g->ball_vel[2] > 0.0f);
+    CHECK(pg_ozzy_state(g, &oz) == 1 && oz.tossing == 0 && oz.raise == 0.0f);
+    CHECK(ozzy_whistling(g));
+    for (k = 0; k < 10; k++) { float pl, pr; render_peak(g, 4800, &pl, &pr); }
+    CHECK(!ozzy_whistling(g));
+    /* Sans Ozzy : même délai, mais pas de sifflet. */
+    pg_opt_set(g, PG_OPT_CAMEO_OZZY, 0);
+    pg_debug_arm_serve(g, PG_SIDE_LEFT);
+    while (g->serve_ms > 0) pg_physics_tick(g, 16);
+    CHECK(!ozzy_whistling(g));
+    /* Caméra de côté : Ozzy recule hors de l'axe œil → filet, toujours tourné vers la table. */
+    pg_opt_set(g, PG_OPT_CAMEO_OZZY, 1);
+    pg_opt_set(g, PG_OPT_CAMERA, PG_CAM_COTE);
+    pg_debug_arm_serve(g, PG_SIDE_RIGHT);
+    CHECK(pg_ozzy_state(g, &oz) == 1 && oz.pos[2] < -1.0f);
+    CHECK(oz.face[0] < 0.0f && oz.face[1] > 0.0f);
+    NEAR(oz.face[0] * oz.face[0] + oz.face[1] * oz.face[1], 1.0f, 1e-4f);
+    pg_game_destroy(g);
+}
+
+/* Fin de manche : la salle se lève (plus fort qu'en jeu, bien plus qu'en pause) ; un point déclenche une clameur. */
+static void test_audio_crowd_ovation(void) {
+    float pl, pr, play = 0.0f, over = 0.0f, pause = 0.0f, burst = 0.0f;
+    int k;
+    PgCrowdOut c;
+    PgGame *g = new_game(15);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    pg_opt_set(g, PG_OPT_SFX_VOL, 10);
+    memset(&c, 0, sizeof(c));
+    c.share_l = 0.5f;
+    c.intensity = 0.5f;
+    pg_audio_set_crowd(g, &c);
+    pg_debug_begin_play(g);
+    for (k = 0; k < 12; k++) render_peak(g, 4000, &pl, &pr);
+    for (k = 0; k < 8; k++) { render_peak(g, 4000, &pl, &pr); if (peak_of(pl, pr) > play) play = peak_of(pl, pr); }
+    pg_debug_set_phase(g, PG_PHASE_OVER);
+    for (k = 0; k < 12; k++) render_peak(g, 4000, &pl, &pr);
+    for (k = 0; k < 8; k++) { render_peak(g, 4000, &pl, &pr); if (peak_of(pl, pr) > over) over = peak_of(pl, pr); }
+    pg_debug_set_phase(g, PG_PHASE_PAUSE);
+    for (k = 0; k < 12; k++) render_peak(g, 4000, &pl, &pr);
+    for (k = 0; k < 8; k++) { render_peak(g, 4000, &pl, &pr); if (peak_of(pl, pr) > pause) pause = peak_of(pl, pr); }
+    CHECK(play > 0.0f && over > play * 1.3f && over > pause * 2.0f && over <= 1.0f);
+
+    pg_debug_set_phase(g, PG_PHASE_PLAY);
+    for (k = 0; k < 12; k++) render_peak(g, 4000, &pl, &pr);
+    CHECK(g->crowd_cheer == 0.0f);
+    pg_audio_trigger(g, PG_EVT_SCORE, PG_SIDE_LEFT, 0);
+    CHECK(g->crowd_cheer >= 0.65f);
+    pg_audio_trigger(g, PG_EVT_GAMEOVER, 0, 0);
+    CHECK(g->crowd_cheer == 1.0f);
+    /* Réponse rapide : la clameur dépasse le lit de jeu dans les 50 ms (2 400 trames à 48 kHz). */
+    render_peak(g, 2400, &pl, &pr);
+    for (k = 0; k < 4; k++) { render_peak(g, 2400, &pl, &pr); if (peak_of(pl, pr) > burst) burst = peak_of(pl, pr); }
+    CHECK(burst > play * 1.3f && burst <= 1.0f);
+    for (k = 0; k < 40; k++) render_peak(g, 4800, &pl, &pr);
+    CHECK(g->crowd_cheer < 0.02f);
+
+    /* Salle muette : ni ovation ni clameur. */
+    c.intensity = 0.0f;
+    pg_audio_set_crowd(g, &c);
+    pg_audio_trigger(g, PG_EVT_GAMEOVER, 0, 0);
+    pg_debug_set_phase(g, PG_PHASE_OVER);
+    for (k = 0; k < 20; k++) render_peak(g, 4000, &pl, &pr);
+    render_peak(g, 1000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_game_destroy(g);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -3584,6 +3743,8 @@ int main(void) {
     test_audio_ui_menu();
     test_audio_serve_count();
     test_audio_crowd();
+    test_audio_crowd_ovation();
+    test_ozzy_serve();
     test_ai_basics();
     test_ai_menu_toggle();
     test_v2_options();
@@ -3596,6 +3757,7 @@ int main(void) {
     test_v2_side_camera();
     test_v2_bindings();
     test_v2_prefs();
+    test_gfx_option();
     test_v2_worlds();
     test_v2_menu_pages();
     test_menus_nav_20261130();

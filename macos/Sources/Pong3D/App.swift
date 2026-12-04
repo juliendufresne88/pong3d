@@ -78,6 +78,13 @@ final class GameView: MTKView {
     var renderer: MetalRenderer!
     var audio: SpeakerAudio!
     var lastTime = CACurrentMediaTime()
+    /* Reste fractionnaire des millisecondes du tick : à 120 Hz, 8,33 ms ne doit pas devenir 8. */
+    var msCarry: Double = 0
+    /* Palier Graphismes appliqué, et valeur demandée en attente (on laisse le choix se poser avant de reconstruire). */
+    var gfxLevel: Int32 = -1
+    var gfxWanted: Int32 = -1
+    var gfxWantedAt: Double = 0
+    var gfxPendingRebuild = false
     var fpsFrames = 0
     var fpsT0: Double = 0
     var lastSave = CACurrentMediaTime()
@@ -333,6 +340,9 @@ final class GameView: MTKView {
             switch c {
             case "play": pg_debug_begin_play(game)
             case "model": _ = pg_opt_set(game, Int32(PG_OPT_PADDLE_MODEL), n)
+            case "gfx": _ = pg_opt_set(game, Int32(PG_OPT_GFX), n)
+            case "mute": if w.count > 1 { renderer.debugMuted.formSymmetricDifference([String(w[1])]) }
+            case "fps": preferredFramesPerSecond = n > 0 ? Int(n) : renderer.profile.framesPerSecond(screen: window?.screen)
             case "phase": pg_debug_set_phase(game, n)
             case "arena": pg_menu_open_arena(game); pg_arena_goto(game, n)
             case "point": pg_debug_force_score(game, pg_opt_get(game, Int32(PG_OPT_SIDE)))
@@ -625,6 +635,8 @@ final class GameView: MTKView {
 
     func frame() {
         guard game != nil, renderer != nil, audio != nil else { return }
+        let frameState = MetalRenderer.signposter.beginInterval("image")
+        defer { MetalRenderer.signposter.endInterval("image", frameState) }
         let now = CACurrentMediaTime()
         var dt = Float(now - lastTime)
         lastTime = now
@@ -642,7 +654,10 @@ final class GameView: MTKView {
         if !quitOwns, !debugQueue.isEmpty {
             if debugGap { debugGap = false } else { inject = debugQueue.removeFirst() | UInt32(PG_KEY_ANY); debugGap = true }
         }
-        pg_game_tick(game, quitOwns ? 0 : (kp | inject | mouseMask(keyboardOrPad: kp)), Int32(dt * 1000))
+        let msExact = Double(dt) * 1000 + msCarry
+        let ms = msExact.rounded(.down)
+        msCarry = msExact - ms
+        pg_game_tick(game, quitOwns ? 0 : (kp | inject | mouseMask(keyboardOrPad: kp)), Int32(ms))
         /* « Quitter » (menu initial) ou « Quitter le jeu » (pause) : confirmation existante, Échap = Non. */
         if pg_pause_take_quit_request(game) != 0 { openQuit(escBack: true) }
         /* « Tournoi des nations » (menu principal) : même écran que la touche T. */
@@ -717,17 +732,73 @@ final class GameView: MTKView {
             fpsFrames = 0
             fpsT0 = now
             let cs = PongCrowdSupport.last
-            let line = String(format: "fps=%.1f dt_ms=%.1f foule_g=%.3f base_g=%.3f ferveur=%.2f pop=%.2f\n", fps, Double(dt) * 1000,
-                              cs.share_l, cs.base_l, cs.intensity, cs.popularity)
-            if let p = AppPaths.capturePath("fps.txt") { try? line.data(using: .utf8)?.write(to: URL(fileURLWithPath: p)) }
+            let gpu = FrameRing.takeGpuStats()
+            let line = String(format: "fps=%.1f dt_ms=%.2f foule_g=%.3f base_g=%.3f ferveur=%.2f pop=%.2f gfx=%d cible=%d msaa=%d edr=%d gpu_ms=%.2f gpu_max_ms=%.2f attente_max_ms=%.1f taille=%dx%d\n",
+                              fps, Double(dt) * 1000, cs.share_l, cs.base_l, cs.intensity, cs.popularity,
+                              renderer.profile.level, preferredFramesPerSecond, sampleCount, renderer.profile.edr ? 1 : 0,
+                              gpu.avg, gpu.max, renderer.drawableWaitMax, Int(drawableSize.width), Int(drawableSize.height))
+            renderer.drawableWaitMax = 0
+            let full = line.dropLast() + " " + renderer.frameStats + (renderer.debugMuted.isEmpty ? "" : " muet=" + renderer.debugMuted.sorted().joined(separator: ",")) + "\n"
+            if let p = AppPaths.capturePath("fps.txt") { try? full.data(using: .utf8)?.write(to: URL(fileURLWithPath: p)) }
         }
         pollDebugCommands(now: now)
+        syncGfx(now: now)
         renderer.draw(view: self, game: game, fx: fx)
         syncPlayPresentation()
         if now - lastSave > 1.0 {
             lastSave = now
             savePrefs()
         }
+    }
+
+    /// Palier Graphismes : la vue (format, MSAA, EDR, cadence) et le renderer suivent l'option.
+    /// La reconstruction part après l'image en cours, une fois le choix stable 0,35 s (flèches tenues dans Options).
+    func syncGfx(now: Double) {
+        let want = pg_opt_get(game, Int32(PG_OPT_GFX))
+        if want == gfxLevel { gfxWanted = want; return }
+        if want != gfxWanted { gfxWanted = want; gfxWantedAt = now; return }
+        guard now - gfxWantedAt >= 0.35, !gfxPendingRebuild else { return }
+        gfxPendingRebuild = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.gfxPendingRebuild = false
+            self.applyGfx(want)
+        }
+    }
+
+    @discardableResult
+    func applyGfx(_ level: Int32) -> Bool {
+        guard let device else { return false }
+        let p = GfxProfile.forOption(level)
+        gfxLevel = level
+        gfxWanted = level
+        if let r = renderer, r.profile == p { return true }
+        let old = renderer
+        p.apply(to: self, device: device)
+        guard let r = MetalRenderer(device: device, profile: p, queue: old?.queue) else {
+            fputs("Graphismes : impossible de construire le palier \(p.name).\n", stderr)
+            if let old { old.profile.apply(to: self, device: device); GfxProfile.current = old.profile; RenderTarget.configure(old.profile, device: device) }
+            return false
+        }
+        if let old {
+            r.quit = old.quit
+            r.padName = old.padName
+            r.hotRow = old.hotRow
+            r.bevelFrames = old.bevelFrames
+            r.navHold = old.navHold
+            r.tournament = old.tournament
+            r.particlesOn = old.particlesOn
+            r.trailOn = old.trailOn
+        }
+        renderer = r
+        fputs("Graphismes : \(p.name) (\(colorPixelFormat == .rgba16Float ? "RGBA16F EDR" : "BGRA8"), MSAA \(sampleCount)×, \(preferredFramesPerSecond) i/s)\n", stderr)
+        return true
+    }
+
+    /// Changement d'écran (externe 60 Hz ↔ ProMotion 120 Hz) : la cadence suit.
+    func screenChanged() {
+        guard let r = renderer else { return }
+        preferredFramesPerSecond = r.profile.framesPerSecond(screen: window?.screen ?? NSScreen.main)
     }
 
     /// Plein écran = option utilisateur uniquement (tous les états). Curseur caché seulement en PLAY.
@@ -854,19 +925,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
     var view: GameView!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard let device = MTLCreateSystemDefaultDevice(), let renderer = MetalRenderer(device: device) else {
+        guard let device = MTLCreateSystemDefaultDevice() else {
             fputs("Metal indisponible.\n", stderr)
             NSApp.terminate(nil)
             return
         }
         let view = GameView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), device: device)
-        view.colorPixelFormat = .bgra8Unorm
-        view.depthStencilPixelFormat = .depth32Float
         view.clearColor = MTLClearColor(red: 0.02, green: 0.03, blue: 0.06, alpha: 1)
-        view.preferredFramesPerSecond = 60
-        view.renderer = renderer
-        view.delegate = self
+        /* Les préférences (dont le palier Graphismes) sont lues avant de construire le renderer qui en dépend. */
         view.boot()
+        if let env = ProcessInfo.processInfo.environment["PONG3D_GFX"] {
+            let v: Int32? = ["leger": PG_GFX_LIGHT, "léger": PG_GFX_LIGHT, "light": PG_GFX_LIGHT, "0": PG_GFX_LIGHT,
+                             "moyen": PG_GFX_MEDIUM, "medium": PG_GFX_MEDIUM, "1": PG_GFX_MEDIUM,
+                             "hard": PG_GFX_HARD, "2": PG_GFX_HARD][env.lowercased()].map { Int32($0) }
+            if let v { _ = pg_opt_set(view.game, Int32(PG_OPT_GFX), v) }
+        }
+        guard view.applyGfx(pg_opt_get(view.game, Int32(PG_OPT_GFX))) else {
+            fputs("Metal indisponible.\n", stderr)
+            NSApp.terminate(nil)
+            return
+        }
+        view.delegate = self
         view.net = NetPlay()
         self.view = view
         window = NSWindow(
@@ -881,9 +960,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.delegate = self
         view.hostWindow = window
+        NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak view] _ in
+            MainActor.assumeIsolated { view?.screenChanged() }
+        }
         window.center()
         window.makeKeyAndOrderFront(nil)
         view.window?.makeFirstResponder(view)
+        view.screenChanged()
         if #available(macOS 14.0, *) {
             NSApplication.shared.activate()
         } else {

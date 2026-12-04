@@ -4,6 +4,7 @@ import CoreText
 import Foundation
 import Metal
 import MetalKit
+import os
 import simd
 
 // v2 (intégration, Master-Bait) : matériaux + brouillard + ambiance hémisphérique,
@@ -15,7 +16,6 @@ private let shaderSrc = """
 #include <metal_stdlib>
 using namespace metal;
 
-constexpr sampler cc0Repeat(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
 constexpr sampler cc0Clamp(filter::linear, address::clamp_to_edge);
 
 struct Uniforms {
@@ -316,7 +316,8 @@ Tp makeTp(float3 p, float3 w, float sc) {
     t.mode = w.x > 0.9 ? 1 : (w.y > 0.9 ? 2 : (w.z > 0.9 ? 3 : 0));
     return t;
 }
-float3 tpSample(texture2d<float> tex, Tp t) {
+/* Échantillonneur lié par le Renderer : anisotropie 4× / 8× / 16× selon le palier Graphismes. */
+float3 tpSample(texture2d<float> tex, sampler cc0Repeat, Tp t) {
     if (t.mode == 1) return tex.sample(cc0Repeat, t.uv[0], gradient2d(t.dx[0], t.dy[0])).rgb;
     if (t.mode == 2) return tex.sample(cc0Repeat, t.uv[1], gradient2d(t.dx[1], t.dy[1])).rgb;
     if (t.mode == 3) return tex.sample(cc0Repeat, t.uv[2], gradient2d(t.dx[2], t.dy[2])).rgb;
@@ -326,7 +327,7 @@ float3 tpSample(texture2d<float> tex, Tp t) {
     return x * t.w.x + y * t.w.y + z * t.w.z;
 }
 /* Normale « whiteout » : la normale tangente de chaque plan est ramenée dans le repère monde de ce plan, puis mélangée. */
-float3 tpNormal(texture2d<float> tex, Tp t, float3 ng, float strength) {
+float3 tpNormal(texture2d<float> tex, sampler cc0Repeat, Tp t, float3 ng, float strength) {
     float3 nx = float3(0.0), ny = float3(0.0), nz = float3(0.0);
     bool useX = t.mode == 0 || t.mode == 1, useY = t.mode == 0 || t.mode == 2, useZ = t.mode == 0 || t.mode == 3;
     if (useX) {
@@ -355,7 +356,8 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
                       texture2d<float> roughT [[texture(2)]],
                       texture2d<float> aoT [[texture(3)]],
                       texture2d<float> metalT [[texture(4)]],
-                      texture2d<float> envMap [[texture(5)]]) {
+                      texture2d<float> envMap [[texture(5)]],
+                      sampler cc0Repeat [[sampler(0)]]) {
     float role = i.extra.y;
     float glow = saturate(i.extra.x);
     float sc = (role > 2.5) ? 0.12 : ((role > 1.5) ? 3.5 : 0.20);
@@ -363,11 +365,12 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float3 axisW = abs(nGeom);
     axisW = axisW / max(axisW.x + axisW.y + axisW.z, 1e-4);
     Tp tp = makeTp(i.world, axisW, sc);
-    float3 alb = tpSample(albedoT, tp);
-    float3 n = tpNormal(normalT, tp, nGeom, 0.35);
-    float roughS = dot(tpSample(roughT, tp), float3(0.3333));
-    float ao = clamp(dot(tpSample(aoT, tp), float3(0.3333)), 0.0, 1.0);
-    float metalness = clamp(dot(tpSample(metalT, tp), float3(0.3333)), 0.0, 1.0);
+    /* Albédo sRGB : filtré et mipmappé en linéaire, puis ramené en espace d'affichage (le nuanceur travaille en sRGB). */
+    float3 alb = pow(max(tpSample(albedoT, cc0Repeat, tp), float3(1e-4)), float3(1.0 / 2.2));
+    float3 n = tpNormal(normalT, cc0Repeat, tp, nGeom, 0.35);
+    float roughS = dot(tpSample(roughT, cc0Repeat, tp), float3(0.3333));
+    float ao = clamp(dot(tpSample(aoT, cc0Repeat, tp), float3(0.3333)), 0.0, 1.0);
+    float metalness = clamp(dot(tpSample(metalT, cc0Repeat, tp), float3(0.3333)), 0.0, 1.0);
     float luma = max(dot(alb, float3(0.2126, 0.7152, 0.0722)), 0.05);
     float3 rel = clamp(alb / luma, 0.30, 2.2);
     float3 tint = i.color.rgb;
@@ -651,6 +654,8 @@ final class MetalRenderer {
     let device: MTLDevice
     let queue: MTLCommandQueue
     let litPipeline: MTLRenderPipelineState
+    /// Même nuanceur sans mélange : les lots pleins (alpha 1) profitent de l'élimination des surfaces cachées du GPU.
+    let litOpaquePipeline: MTLRenderPipelineState
     let glowPipeline: MTLRenderPipelineState
     let bgPipeline: MTLRenderPipelineState
     let introPipeline: MTLRenderPipelineState
@@ -660,10 +665,16 @@ final class MetalRenderer {
     let depth: MTLDepthStencilState
     let depthRead: MTLDepthStencilState
     let depthOff: MTLDepthStencilState
+    /// Fonds plein écran (z = 1) tracés après l'opaque : seuls les pixels encore au plan lointain sont ombrés.
+    let depthSky: MTLDepthStencilState
     let cube: MTLBuffer
     let cubeCount: Int
     let sphere: MTLBuffer
     let sphereCount: Int
+    /// Sphère du palier Moyen (16×24) pour les petites instances : à ces tailles l'écart de silhouette reste sous le pixel.
+    let sphereLod: MTLBuffer?
+    let sphereLodCount: Int
+    static let lodScale: Float = 0.2   // diamètre (sphère unité de rayon 0,5)
     /* Anneaux de 3 tampons : le GPU lit encore la trame N-1 pendant que le CPU écrit la trame N (voir FrameRing). */
     private let instancesRing: RingBuffer
     private let uniformsRing: RingBuffer
@@ -672,10 +683,20 @@ final class MetalRenderer {
     var uniforms: MTLBuffer { uniformsRing.current }
     var uiVerts: MTLBuffer { uiVertsRing.current }
     private let atlas: FontAtlas
-    /* Tampon d'instances : 65 536 (6 Mo par tranche) ; le plafond de 16 384 effaçait sol, métal et verre PBR dans les arènes denses. */
-    let cap = 65536
+    /// Palier Graphismes figé dans les pipelines de ce renderer (format, MSAA) ; un autre palier = un autre renderer.
+    let profile: GfxProfile
+    /* Tampon d'instances par palier : 16 384 / 32 768 / 131 072 (12 Mo par tranche en Hard as Fuck). */
+    let cap: Int
     var sections: [PongSection] = []
     var sectionsReplace: Set<String> = []
+    /// Sections coupées par la commande de capture `mute` (mesure du coût GPU de chacune).
+    var debugMuted: Set<String> = []
+    /// Instances par lot de la dernière image (fps.txt, captures).
+    var frameStats = ""
+    /// Plus longue attente de drawable (ms) depuis la dernière lecture : le compositeur peut retenir la chaîne ~1 s.
+    var drawableWaitMax: Double = 0
+    /// Intervalles « image », « drawable » et « encodage » pour Instruments (Points of Interest).
+    static let signposter = OSSignposter(subsystem: "Pong3D", category: .pointsOfInterest)
     var sectionCtx: SectionContext?
     var quit = QuitDialog()
     let fireworks = FireworksShow()
@@ -689,6 +710,7 @@ final class MetalRenderer {
     let uiCap = 60000
 
     private var particles: [Particle] = []
+    private var ozzySmokeAcc: Float = 0
     private var trail: [SIMD3<Float>] = []
     private var rng: UInt32 = 0x1234567
     var particlesOn = true
@@ -724,9 +746,13 @@ final class MetalRenderer {
     var navStaticHeader = false
     private var navScratch: [UIVert] = []
 
-    init?(device: MTLDevice) {
+    init?(device: MTLDevice, profile: GfxProfile = GfxProfile.current, queue sharedQueue: MTLCommandQueue? = nil) {
         self.device = device
-        guard let queue = device.makeCommandQueue() else { return nil }
+        self.profile = profile
+        self.cap = profile.instanceCap
+        GfxProfile.current = profile
+        RenderTarget.configure(profile, device: device)
+        guard let queue = sharedQueue ?? device.makeCommandQueue() else { return nil }
         self.queue = queue
         let lib: MTLLibrary
         do {
@@ -746,8 +772,7 @@ final class MetalRenderer {
         vd.layouts[0].stride = 24
 
         func blended(_ d: MTLRenderPipelineDescriptor, additive: Bool) {
-            d.colorAttachments[0].pixelFormat = .bgra8Unorm
-            d.depthAttachmentPixelFormat = .depth32Float
+            RenderTarget.apply(d)
             d.colorAttachments[0].isBlendingEnabled = true
             if additive {
                 d.colorAttachments[0].sourceRGBBlendFactor = .one
@@ -777,14 +802,12 @@ final class MetalRenderer {
         let bgDesc = MTLRenderPipelineDescriptor()
         bgDesc.vertexFunction = lib.makeFunction(name: "bgVS")
         bgDesc.fragmentFunction = lib.makeFunction(name: "bgPS")
-        bgDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
-        bgDesc.depthAttachmentPixelFormat = .depth32Float
+        RenderTarget.apply(bgDesc)
 
         let introDesc = MTLRenderPipelineDescriptor()
         introDesc.vertexFunction = lib.makeFunction(name: "bgVS")
         introDesc.fragmentFunction = lib.makeFunction(name: "introSkyPS")
-        introDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
-        introDesc.depthAttachmentPixelFormat = .depth32Float
+        RenderTarget.apply(introDesc)
 
         let pbrDesc = MTLRenderPipelineDescriptor()
         pbrDesc.vertexFunction = lib.makeFunction(name: "meshVS")
@@ -797,9 +820,8 @@ final class MetalRenderer {
         let drDesc = MTLRenderPipelineDescriptor()
         drDesc.vertexFunction = lib.makeFunction(name: "bgVS")
         drDesc.fragmentFunction = lib.makeFunction(name: "bgPS")
-        drDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
+        RenderTarget.apply(drDesc)
         drDesc.colorAttachments[0].writeMask = []
-        drDesc.depthAttachmentPixelFormat = .depth32Float
         let drPipe = try? device.makeRenderPipelineState(descriptor: drDesc)
         let uiVD = MTLVertexDescriptor()
         uiVD.attributes[0].format = .float2
@@ -820,6 +842,9 @@ final class MetalRenderer {
 
         do {
             litPipeline = try device.makeRenderPipelineState(descriptor: litDesc)
+            let litOpaqueDesc = litDesc.copy() as! MTLRenderPipelineDescriptor
+            litOpaqueDesc.colorAttachments[0].isBlendingEnabled = false
+            litOpaquePipeline = try device.makeRenderPipelineState(descriptor: litOpaqueDesc)
             glowPipeline = try device.makeRenderPipelineState(descriptor: glowDesc)
             bgPipeline = try device.makeRenderPipelineState(descriptor: bgDesc)
             introPipeline = try device.makeRenderPipelineState(descriptor: introDesc)
@@ -843,6 +868,11 @@ final class MetalRenderer {
         guard let depth = device.makeDepthStencilState(descriptor: on),
               let depthRead = device.makeDepthStencilState(descriptor: rd),
               let depthOff = device.makeDepthStencilState(descriptor: off) else { return nil }
+        let sky = MTLDepthStencilDescriptor()
+        sky.depthCompareFunction = .lessEqual
+        sky.isDepthWriteEnabled = false
+        guard let depthSky = device.makeDepthStencilState(descriptor: sky) else { return nil }
+        self.depthSky = depthSky
         self.depth = depth
         self.depthRead = depthRead
         self.depthOff = depthOff
@@ -854,9 +884,11 @@ final class MetalRenderer {
 
         var cv = [PgVert](repeating: PgVert(), count: 64)
         let cn = Int(cv.withUnsafeMutableBufferPointer { pg_mesh_cube($0.baseAddress, 64) })
-        let sn0 = Int(pg_mesh_sphere(nil, 0, 16, 24))
+        let sn0 = Int(pg_mesh_sphere(nil, 0, profile.sphereStacks, profile.sphereSlices))
         var sv = [PgVert](repeating: PgVert(), count: max(sn0, 1))
-        let sn = Int(sv.withUnsafeMutableBufferPointer { pg_mesh_sphere($0.baseAddress, Int32(sn0), 16, 24) })
+        let sn = Int(sv.withUnsafeMutableBufferPointer {
+            pg_mesh_sphere($0.baseAddress, Int32(sn0), profile.sphereStacks, profile.sphereSlices)
+        })
         guard cn > 0, sn > 0,
               let cube = device.makeBuffer(bytes: cv, length: cn * MemoryLayout<PgVert>.stride, options: .storageModeShared),
               let sphere = device.makeBuffer(bytes: sv, length: sn * MemoryLayout<PgVert>.stride, options: .storageModeShared)
@@ -865,6 +897,17 @@ final class MetalRenderer {
         self.cubeCount = cn
         self.sphere = sphere
         self.sphereCount = sn
+        let lodStacks: Int32 = 16, lodSlices: Int32 = 24
+        if profile.sphereStacks > lodStacks {
+            let ln0 = Int(pg_mesh_sphere(nil, 0, lodStacks, lodSlices))
+            var lv = [PgVert](repeating: PgVert(), count: max(ln0, 1))
+            let ln = Int(lv.withUnsafeMutableBufferPointer { pg_mesh_sphere($0.baseAddress, Int32(ln0), lodStacks, lodSlices) })
+            self.sphereLod = ln > 0 ? device.makeBuffer(bytes: lv, length: ln * MemoryLayout<PgVert>.stride, options: .storageModeShared) : nil
+            self.sphereLodCount = self.sphereLod == nil ? 0 : ln
+        } else {
+            self.sphereLod = nil
+            self.sphereLodCount = 0
+        }
 
         guard let instances = RingBuffer(device: device, length: cap * MemoryLayout<GPUInstance>.stride, label: "instances"),
               let uniforms = RingBuffer(device: device, length: MemoryLayout<GPUUniforms>.stride, label: "uniforms"),
@@ -876,9 +919,11 @@ final class MetalRenderer {
         self.atlas = atlas
         /* RacketKit (9 textures 1024² + mipmaps bloquants) n'est jamais dessiné : on ne l'instancie pas
          * tant que `rackets?.draw` n'est pas branché, ce qui libère la VRAM et le démarrage (P0-10 / P1-7). */
+        TextureLibrary.configure(device: device)
+        TextureLibrary.setAnisotropy(profile.anisotropy)
+        if profile.preloadAllKits { TextureLibrary.preloadArenaKits() }
         fireworks.setup(device: device)
         planet.setup(device: device)
-        TextureLibrary.configure(device: device)
         let kit = SectionKit(device: device, queue: queue, cube: cube, cubeCount: cubeCount,
                              sphere: sphere, sphereCount: sphereCount, uniforms: uniforms.bufs[0])
         for sec in PongSectionRegistry.make() {
@@ -921,10 +966,22 @@ final class MetalRenderer {
         emit(at: p, color: color, count: Int(2 + 4 * pw), speed: 3.8, life: 0.55, size: 0.10, kind: 3, up: 0.25)
     }
 
+    /// Fumée d'Ozzy : vraies volutes (particules de fumée) qui montent et se dissipent, ~5 bouffées par seconde.
+    private func ozzySmoke(_ oz: PgOzzy, dt: Float) {
+        ozzySmokeAcc += max(0, min(dt, 0.1)) * 5
+        guard ozzySmokeAcc >= 1 else { return }
+        ozzySmokeAcc -= 1
+        let f = SIMD3<Float>(oz.face.0, 0, oz.face.1), side = SIMD3<Float>(oz.face.1, 0, -oz.face.0)
+        let mouth = SIMD3<Float>(oz.pos.0, oz.pos.1 + 1.33, oz.pos.2) + f * 0.2 + side * 0.08
+        emit(at: mouth, color: SIMD3<Float>(0.82, 0.82, 0.86), count: 1, speed: 0.22, life: 1.8, size: 0.07, kind: 1, up: 0.8)
+    }
+
     private func emit(at p: SIMD3<Float>, color: SIMD3<Float>, count: Int, speed: Float, life: Float, size: Float, kind: Int, up: Float) {
-        guard particlesOn, count > 0 else { return }
-        for _ in 0..<count {
-            if particles.count >= 500 { particles.removeFirst() }
+        let n = Int((Float(count) * profile.particleBoost).rounded())
+        guard particlesOn, n > 0 else { return }
+        let capN = profile.particleCap
+        if particles.count + n > capN { particles.removeFirst(min(particles.count, particles.count + n - capN)) }
+        for _ in 0..<min(n, capN) {
             let th = rnd() * 6.2831853
             let ph = (rnd() - 0.2) * 2.6
             let s = speed * (0.35 + rnd() * 0.85)
@@ -942,8 +999,9 @@ final class MetalRenderer {
         if phase == PG_PHASE_INTRO {
             sawIntro = true
             guard particlesOn, !planet.active else { return }
-            let capN = 360
-            for i in 0..<6 {
+            let capN = profile.introParticleCap
+            let perFrame = max(2, Int((6 * profile.particleBoost).rounded()))
+            for i in 0..<perFrame {
                 if particles.count >= capN { particles.removeFirst() }
                 let a = time * 1.55 + Float(i) * 1.05 + rnd() * 0.15
                 let ring: Float = 2.2 + rnd() * 4.4
@@ -1329,11 +1387,19 @@ final class MetalRenderer {
     // MARK: dessin
 
     func draw(view: MTKView, game: UnsafeMutablePointer<PgGame>, fx: FeedbackFX = FeedbackFX()) {
-        guard let drawable = view.currentDrawable,
+        let sp = Self.signposter
+        let waitStart = CACurrentMediaTime()
+        let waitState = sp.beginInterval("drawable")
+        let drawableOpt = view.currentDrawable
+        sp.endInterval("drawable", waitState)
+        drawableWaitMax = max(drawableWaitMax, (CACurrentMediaTime() - waitStart) * 1000)
+        guard let drawable = drawableOpt,
               let rpd = view.currentRenderPassDescriptor,
               let cmd = queue.makeCommandBuffer(),
               let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
         FrameRing.begin(cmd)
+        let encodeState = sp.beginInterval("encodage")
+        defer { sp.endInterval("encodage", encodeState) }
 
         var bv = PgView()
         pg_view(game, &bv)
@@ -1421,12 +1487,21 @@ final class MetalRenderer {
         let vdt = min(max(fx.dt, 0), 0.1)
         for i in 0..<2 { stringFlex[i].1 += vdt }
         ceilFlash = max(0, ceilFlash - vdt * 1.7)
-        let ball = SIMD3<Float>(bv.ball.0, bv.ball.1, bv.ball.2)
+        var ball = SIMD3<Float>(bv.ball.0, bv.ball.1, bv.ball.2)
+        /* Délai de service avec Ozzy : la balle visible est celle qu'il lance, posée sur la vraie avant le GO. */
+        var ozzy = PgOzzy()
+        let ozzyOn = pg_ozzy_state(game, &ozzy) != 0
+        if ozzyOn && ozzy.tossing != 0 { ball = SIMD3<Float>(ozzy.toss.0, ozzy.toss.1, ozzy.toss.2) }
+        if ozzyOn && pg_opt_get(game, Int32(PG_OPT_OZZY_SMOKE)) != 0 && bv.phase != PG_PHASE_INTRO {
+            ozzySmoke(ozzy, dt: fx.dt)
+        }
         let playing = bv.phase == PG_PHASE_PLAY || bv.phase == PG_PHASE_PAUSE
-        if bv.phase == PG_PHASE_PLAY && trailOn {
+        if ozzy.tossing != 0 {
+            trail.removeAll()
+        } else if bv.phase == PG_PHASE_PLAY && trailOn {
             if let last = trail.first, simd_distance(last, ball) > 4 { trail.removeAll() }
             trail.insert(ball, at: 0)
-            if trail.count > 34 { trail.removeLast() }
+            if trail.count > profile.trailSegments { trail.removeLast(trail.count - profile.trailSegments) }
         } else if !playing || !trailOn {
             trail.removeAll()
         }
@@ -1574,7 +1649,7 @@ final class MetalRenderer {
             sectionCtx = c2
             var sb = SectionBatches(opaqueCubes: opaqueCubes, litSpheres: litSpheres, transCubes: transCubes,
                                     transSpheres: transSpheres, glow: glow)
-            for sec in sections { sec.append(&sb, c2) }
+            for sec in sections where !debugMuted.contains(sec.id) { sec.append(&sb, c2) }
             opaqueCubes = sb.opaqueCubes; litSpheres = sb.litSpheres; transCubes = sb.transCubes
             transSpheres = sb.transSpheres; glow = sb.glow
         }
@@ -1628,9 +1703,23 @@ final class MetalRenderer {
         let rCourtT = pushLot(courtItems.filter { $0.color.w < 0.999 })
         let rMetalT = pushLot(metalItems.filter { $0.color.w < 0.999 })
         let rGlass = pushLot(glassItems)
-        for l in [opaqueCubes, litSpheres, transCubes, transSpheres, glow, qCubes, qSph, qGlow] {
+        /* Lots pleins (alpha 1) sans mélange ; les quelques instances translucides du lot opaque passent après. */
+        let solidCubes = opaqueCubes.filter { $0.color.w >= 0.999 }, softCubes = opaqueCubes.filter { $0.color.w < 0.999 }
+        let solidSph = litSpheres.filter { $0.color.w >= 0.999 }, softSph = litSpheres.filter { $0.color.w < 0.999 }
+        /* Pleins et additifs ne dépendent pas de l'ordre : on peut sortir les petites sphères vers le maillage allégé. */
+        let lodOn = sphereLod != nil && !debugMuted.contains("nolod")
+        func isSmall(_ i: GPUInstance) -> Bool {
+            let m = i.model
+            func axis(_ c: SIMD4<Float>) -> Float { simd_length(SIMD3<Float>(c.x, c.y, c.z)) }
+            return max(axis(m.columns.0), axis(m.columns.1), axis(m.columns.2)) <= Self.lodScale
+        }
+        let bigSph = lodOn ? solidSph.filter { !isSmall($0) } : solidSph, smallSph = lodOn ? solidSph.filter(isSmall) : []
+        let bigGlow = lodOn ? glow.filter { !isSmall($0) } : glow, smallGlow = lodOn ? glow.filter(isSmall) : []
+        for l in [solidCubes, bigSph, transCubes, transSpheres, bigGlow, qCubes, qSph, qGlow] {
             ranges.append(pushLot(l))
         }
+        let rSoftCubes = pushLot(softCubes), rSoftSph = pushLot(softSph)
+        let rSmallSph = pushLot(smallSph), rSmallGlow = pushLot(smallGlow)
         #if DEBUG
         if truncated > 0 { fputs("Renderer : \(truncated) instances tronquées (cap \(cap))\n", stderr) }
         #endif
@@ -1643,30 +1732,35 @@ final class MetalRenderer {
         }
 
         let showIntroHdri = introOn && introHdriTex != nil
-        if showIntroHdri, let tex = introHdriTex {
-            enc.setRenderPipelineState(introPipeline)
-            enc.setDepthStencilState(depthOff)
-            enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
-            enc.setFragmentTexture(tex, index: 0)
-            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        } else if !sectionsReplace.contains("skybg"), !(sectionCtx.map { c in sections.contains { $0.coversSkyOpaque(c) } } ?? false) {
-            enc.setRenderPipelineState(bgPipeline)
-            enc.setDepthStencilState(depthOff)
-            enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
-            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        }
         let sc0 = sectionCtx
-        if !showIntroHdri, let c = sc0 {
-            for sec in sections {
-                enc.setDepthStencilState(depthOff)
-                enc.setCullMode(.none)
-                sec.drawSky(enc, c)
+        /* Fond et ciels : après toute la géométrie opaque, test de profondeur ≤ sans écriture. Ils sont au plan
+           lointain (z = 1) : les pixels déjà couverts par la salle ne passent plus dans ces nuanceurs coûteux
+           (ciel A5 additif : ni HSR ni rejet précoce s'il est tracé en premier). Même image. */
+        func drawBackdrop() {
+            if showIntroHdri, let tex = introHdriTex {
+                enc.setRenderPipelineState(introPipeline)
+                enc.setDepthStencilState(depthSky)
+                enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
+                enc.setFragmentTexture(tex, index: 0)
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            } else if !debugMuted.contains("bg"), !sectionsReplace.contains("skybg"), !(sc0.map { c in sections.contains { $0.coversSkyOpaque(c) } } ?? false) {
+                enc.setRenderPipelineState(bgPipeline)
+                enc.setDepthStencilState(depthSky)
+                enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            }
+            if !showIntroHdri, let c = sc0 {
+                for sec in sections where !debugMuted.contains(sec.id) {
+                    enc.setDepthStencilState(depthSky)
+                    enc.setCullMode(.none)
+                    sec.drawSky(enc, c)
+                }
             }
         }
 
         let stride = MemoryLayout<GPUInstance>.stride
-        func drawRange(_ r: (Int, Int), _ mesh: MTLBuffer, _ count: Int) {
-            guard r.1 > 0 else { return }
+        func drawRange(_ r: (Int, Int), _ mesh: MTLBuffer, _ count: Int, _ key: String = "") {
+            guard r.1 > 0, key.isEmpty || !debugMuted.contains(key) else { return }
             enc.setVertexBuffer(mesh, offset: 0, index: 0)
             enc.setVertexBuffer(uniforms, offset: 0, index: 1)
             enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
@@ -1675,7 +1769,7 @@ final class MetalRenderer {
         }
         let envBound = envTex ?? TextureLibrary.neutralEnv
         func drawPbr(_ r: (Int, Int), _ mat: PongMaterial, opaque: Bool = false) {
-            guard r.1 > 0, let envBound else { return }
+            guard r.1 > 0, let envBound, !debugMuted.contains("pbr") else { return }
             enc.setRenderPipelineState(opaque ? pbrOpaquePipeline : pbrPipeline)
             enc.setVertexBuffer(cube, offset: 0, index: 0)
             enc.setVertexBuffer(uniforms, offset: 0, index: 1)
@@ -1687,43 +1781,52 @@ final class MetalRenderer {
             enc.setFragmentTexture(mat.ao, index: 3)
             enc.setFragmentTexture(mat.metal, index: 4)
             enc.setFragmentTexture(envBound, index: 5)
+            enc.setFragmentSamplerState(TextureLibrary.sampler, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: r.1)
         }
+        frameStats = "cubes=\(ranges[0].1) sph=\(ranges[1].1) tcubes=\(ranges[2].1) tsph=\(ranges[3].1) glow=\(ranges[4].1) pbr=\(rCourt.1 + rMetal.1 + rCourtT.1 + rMetalT.1 + rGlass.1) soft=\(rSoftCubes.1 + rSoftSph.1) lod=\(rSmallSph.1 + rSmallGlow.1) sphTri=\(sphereCount / 3)"
         enc.setCullMode(.none)
-        enc.setRenderPipelineState(litPipeline)
+        enc.setRenderPipelineState(litOpaquePipeline)
         enc.setDepthStencilState(depth)
-        drawRange(ranges[0], cube, cubeCount)
+        drawRange(ranges[0], cube, cubeCount, "opaque")
         drawPbr(rCourt, courtMat, opaque: true)
         drawPbr(rMetal, metalMat, opaque: true)
-        enc.setRenderPipelineState(litPipeline)
+        enc.setRenderPipelineState(litOpaquePipeline)
         enc.setDepthStencilState(depth)
-        drawRange(ranges[1], sphere, sphereCount)
+        drawRange(ranges[1], sphere, sphereCount, "lsph")
+        if let lod = sphereLod { drawRange(rSmallSph, lod, sphereLodCount, "lsph") }
         if let c = sc0, !sections.isEmpty {
-            for sec in sections {
+            for sec in sections where !debugMuted.contains(sec.id) {
                 enc.setDepthStencilState(depth)
                 enc.setCullMode(.none)
                 sec.drawOpaque(enc, c)
             }
-            enc.setRenderPipelineState(litPipeline)
             enc.setCullMode(.none)
         }
+        drawBackdrop()
+        enc.setRenderPipelineState(litPipeline)
+        enc.setDepthStencilState(depth)
+        drawRange(rSoftCubes, cube, cubeCount, "opaque")
+        drawRange(rSoftSph, sphere, sphereCount, "lsph")
+        enc.setCullMode(.none)
         enc.setDepthStencilState(depthRead)
-        drawRange(ranges[2], cube, cubeCount)
-        drawRange(ranges[3], sphere, sphereCount)
+        drawRange(ranges[2], cube, cubeCount, "trans")
+        drawRange(ranges[3], sphere, sphereCount, "trans")
         drawPbr(rCourtT, courtMat)
         drawPbr(rMetalT, metalMat)
         drawPbr(rGlass, glassMat)
         enc.setRenderPipelineState(glowPipeline)
-        drawRange(ranges[4], sphere, sphereCount)
+        drawRange(ranges[4], sphere, sphereCount, "glow")
+        if let lod = sphereLod { drawRange(rSmallGlow, lod, sphereLodCount, "glow") }
         if let c = sc0 {
-            for sec in sections {
+            for sec in sections where !debugMuted.contains(sec.id) {
                 enc.setDepthStencilState(depthRead)
                 enc.setCullMode(.none)
                 sec.drawAdditive(enc, c)
             }
         }
-        fireworks.draw(enc, viewProj: mat4(vp), W: W, H: H, time: bv.time_sec)
-        planet.draw(enc, W: W, H: H, beat: beat)
+        if !debugMuted.contains("fw") { fireworks.draw(enc, viewProj: mat4(vp), W: W, H: H, time: bv.time_sec) }
+        if !debugMuted.contains("planet") { planet.draw(enc, W: W, H: H, beat: beat) }
 
         // MARK: interface
         var ui: [UIVert] = []
@@ -1855,7 +1958,8 @@ final class MetalRenderer {
         var uiTop: [UIVert] = []
         drawQuitConfirm(&ui, &uiTop, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
 
-        if !ui.isEmpty {
+        frameStats += " ui=\(ui.count)"
+        if !ui.isEmpty, !debugMuted.contains("ui") {
             let n = min(ui.count, uiCap)
             ui.withUnsafeBytes { raw in
                 if let base = raw.baseAddress {
@@ -2137,10 +2241,29 @@ enum FrameRing {
     nonisolated(unsafe) private(set) static var slot = 0
     private static let semaphore = DispatchSemaphore(value: count)
 
+    private static let gpuLock = NSLock()
+    nonisolated(unsafe) private static var gpuSum: Double = 0
+    nonisolated(unsafe) private static var gpuMax: Double = 0
+    nonisolated(unsafe) private static var gpuN = 0
+
     static func begin(_ cmd: MTLCommandBuffer) {
         semaphore.wait()
         slot = (slot + 1) % count
-        cmd.addCompletedHandler { _ in semaphore.signal() }
+        cmd.addCompletedHandler { cb in
+            let ms = (cb.gpuEndTime - cb.gpuStartTime) * 1000
+            if ms > 0 {
+                gpuLock.lock(); gpuSum += ms; gpuMax = max(gpuMax, ms); gpuN += 1; gpuLock.unlock()
+            }
+            semaphore.signal()
+        }
+    }
+
+    /// Temps GPU moyen et maximal (ms) depuis le dernier appel, pour `fps.txt`.
+    static func takeGpuStats() -> (avg: Double, max: Double) {
+        gpuLock.lock(); defer { gpuLock.unlock() }
+        let r = (gpuN > 0 ? gpuSum / Double(gpuN) : 0, gpuMax)
+        gpuSum = 0; gpuMax = 0; gpuN = 0
+        return r
     }
 }
 
