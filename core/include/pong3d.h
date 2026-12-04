@@ -929,6 +929,59 @@ float pg_stand_front_nosing(void);
 void pg_stand_roof(float *cx, float *sx, float *sz);
 void pg_stand_floor_extra(float *cx, float *sx);
 
+/* ---------- Boissons dans les gradins (Hard as Fuck) ----------
+ * Répartition déterministe par siège. L'identifiant est celui des gradins plats :
+ *   index = (rang * PG_STAND_FILES + file) * PG_STAND_SLOTS + slot
+ * Environ un spectateur sur cinq a un verre (toujours entre 15 % et 25 %).
+ * Parmi eux, Gatorade et jus à parts à peu près égales.
+ * Le client pose le verre avec pg_crowd_drink_rest (plancher ou garde-corps
+ * du bloc) ou, s'il est tenu, sur la main animée. Les rangs lointains
+ * (lod 4) ont visible = 0 : on ne les dessine pas.
+ * PG_SPEC_CHILD et PG_SPEC_SLEEPER sont les mêmes codes que FouleKind :
+ * ces deux-là ne tiennent pas le verre, il descend au plancher. */
+enum {
+    PG_DRINK_NONE = 0,
+    PG_DRINK_BOTTLE = 1,
+    PG_DRINK_CUP = 2,
+    PG_DRINK_CARTON = 3
+};
+enum { PG_DRINK_GATORADE = 0, PG_DRINK_JUICE = 1 };
+enum {
+    PG_LIQ_G_ORANGE = 0,
+    PG_LIQ_G_LEMON = 1,
+    PG_LIQ_G_PUNCH = 2,
+    PG_LIQ_J_ORANGE = 3,
+    PG_LIQ_J_APPLE = 4,
+    PG_LIQ_J_GRAPE = 5,
+    PG_LIQ_COUNT = 6
+};
+enum { PG_DRINK_HELD = 0, PG_DRINK_FLOOR = 1, PG_DRINK_RAIL = 2 };
+#define PG_SPEC_CHILD 4
+#define PG_SPEC_SLEEPER 5
+
+typedef struct PgCrowdDrink {
+    int kind;    /* PG_DRINK_* */
+    int brand;   /* PG_DRINK_GATORADE ou PG_DRINK_JUICE */
+    int liquid;  /* PG_LIQ_* */
+    int place;   /* PG_DRINK_HELD / FLOOR / RAIL */
+    int sip;     /* 1 : ce spectateur porte le verre à la bouche pendant une clameur */
+} PgCrowdDrink;
+
+typedef struct PgDrinkRest {
+    float x, y, z; /* centre du récipient, au repos */
+    float height;  /* hauteur totale : le bas est à y - height/2 */
+    int surface;   /* PG_DRINK_FLOOR ou PG_DRINK_RAIL (HELD : point de repli près du buste) */
+    int visible;   /* 0 si le rang est trop loin pour un accessoire */
+} PgDrinkRest;
+
+int pg_crowd_seat_index(int row, int file, int slot);
+void pg_crowd_drink(unsigned seed, int row, int file, int slot, int spec_kind, PgCrowdDrink *out);
+float pg_crowd_drink_height(int kind);
+int pg_crowd_drink_rest(const PgCrowdDrink *d, int row, int file, int slot, PgDrinkRest *out);
+int pg_crowd_cooler_count(void);
+/* y est le plancher (PG_STAND_FLOOR_TOP). x est côté terrain du garde-corps avant du bloc. */
+int pg_crowd_cooler(int i, float *x, float *y, float *z);
+
 #ifdef __cplusplus
 }
 #endif

@@ -4996,6 +4996,174 @@ static void test_stand_rake(void) {
     CHECK(pg_stand_box(boxes, &((PgStandBox){0})) == 0);
 }
 
+/* Même mélange que SectionFoule : la graine du siège, puis le seuil de type. */
+static unsigned drink_spec_hash(unsigned a, unsigned b) {
+    unsigned x = a + b * 0x9E3779B9u;
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x;
+}
+
+static int drink_spec_kind(unsigned seed, const PgStandSeat *s) {
+    unsigned h0 = drink_spec_hash(seed, (unsigned)(s->global_row * 4096 + s->slot * 17 + s->section * 257));
+    float u0 = (float)(h0 & 0x00FFFFFFu) / (float)0x01000000u;
+    if (u0 < 0.10f) return PG_SPEC_CHILD;
+    if (u0 >= 0.42f && u0 < 0.50f) return PG_SPEC_SLEEPER;
+    return 0;
+}
+
+/* Hard as Fuck : Gatorade et jus, tenus ou posés, via l'index de siège des gradins plats. */
+static void test_crowd_drinks(void) {
+    int arena, row, file, slot, i;
+    PgCrowdDrink a, b;
+    CHECK(PG_STAND_ROWS == 24 && PG_STAND_FILES == 2 && PG_STAND_SLOTS == 43);
+    CHECK(PG_STAND_ROWS * PG_STAND_FILES * PG_STAND_SLOTS == 2064);
+    NEAR(PG_STAND_AISLE_W, 1.20f, 1e-5f);
+    NEAR(PG_STAND_FLOOR_TOP, 0.0f, 1e-6f);
+    CHECK(pg_crowd_cooler_count() == PG_STAND_SECTIONS);
+    CHECK(pg_crowd_seat_index(0, 0, 0) == 0);
+    CHECK(pg_crowd_seat_index(3, 1, 7) == (3 * PG_STAND_FILES + 1) * PG_STAND_SLOTS + 7);
+    CHECK(pg_crowd_seat_index(-1, 0, 0) < 0);
+    CHECK(pg_crowd_seat_index(PG_STAND_ROWS, 0, 0) < 0);
+    CHECK(pg_crowd_drink_height(PG_DRINK_NONE) == 0.0f);
+    CHECK(pg_crowd_drink_height(PG_DRINK_BOTTLE) > pg_crowd_drink_height(PG_DRINK_CUP));
+
+    pg_crowd_drink(0xA11Cu, 2, 1, 9, 0, &a);
+    pg_crowd_drink(0xA11Cu, 2, 1, 9, 0, &b);
+    CHECK(a.kind == b.kind && a.brand == b.brand && a.liquid == b.liquid && a.place == b.place && a.sip == b.sip);
+    pg_crowd_drink(0xA11Cu, 2, 1, 9, PG_SPEC_CHILD, &b);
+    if (a.kind != PG_DRINK_NONE && a.place == PG_DRINK_HELD) {
+        CHECK(b.place == PG_DRINK_FLOOR && b.sip == 0 && b.kind == a.kind);
+    }
+    pg_crowd_drink(0xA11Cu, 4, 0, 0, 0, &b);
+    pg_crowd_drink(0xA11Cu, 4, 0, 0, 0, &a);
+    CHECK(a.kind == b.kind && a.place == b.place && a.liquid == b.liquid);
+
+    for (i = 0; i < pg_crowd_cooler_count(); i++) {
+        float x, y, z, rx = 0.0f, top = 0.0f, z0 = 0.0f, z1 = 0.0f;
+        PgStandBox box;
+        int bi, got = 0;
+        CHECK(pg_crowd_cooler(i, &x, &y, &z) == 1);
+        NEAR(y, PG_STAND_FLOOR_TOP, 1e-5f);
+        CHECK(x < -PG_COURT_WID * 0.5f);
+        for (bi = 0; bi < pg_stand_box_count(); bi++) {
+            pg_stand_box(bi, &box);
+            if (box.kind == PG_STAND_BOX_RAIL && box.section == i && box.sz > 0.5f) {
+                rx = box.x;
+                top = box.y + box.sy * 0.5f;
+                z0 = box.z - box.sz * 0.5f;
+                z1 = box.z + box.sz * 0.5f;
+                got = 1;
+            }
+        }
+        CHECK(got);
+        CHECK(x > rx);
+        CHECK(z > z0 && z < z1);
+        (void)top;
+    }
+    CHECK(pg_crowd_cooler(PG_STAND_SECTIONS, NULL, NULL, NULL) == 0);
+
+    printf("boissons (gradins plats %d×%d×%d, allée %.2f m, sol y=%.0f) :\n",
+           PG_STAND_ROWS, PG_STAND_FILES, PG_STAND_SLOTS, PG_STAND_AISLE_W, PG_STAND_FLOOR_TOP);
+    for (arena = 0; arena < PG_ARENA_COUNT; arena++) {
+        unsigned seed = pg_arena_seed(arena);
+        int seats = 0, drinks = 0, gat = 0, juice = 0;
+        int held = 0, floor = 0, rail = 0, drawn = 0;
+        int gbot = 0, gcup = 0, jbot = 0, jcart = 0, jcup = 0;
+        int liq[PG_LIQ_COUNT];
+        for (i = 0; i < PG_LIQ_COUNT; i++) liq[i] = 0;
+        for (row = 0; row < PG_STAND_ROWS; row++) {
+            for (file = 0; file < PG_STAND_FILES; file++) {
+                for (slot = 0; slot < PG_STAND_SLOTS; slot++) {
+                    int index = pg_crowd_seat_index(row, file, slot);
+                    PgStandSeat seat;
+                    PgCrowdDrink d;
+                    PgDrinkRest rest;
+                    int spec;
+                    CHECK(index == (row * PG_STAND_FILES + file) * PG_STAND_SLOTS + slot);
+                    CHECK(pg_stand_seat(index, &seat) == 1);
+                    CHECK(seat.global_row == row && seat.tier == file && seat.slot == slot);
+                    spec = drink_spec_kind(seed, &seat);
+                    pg_crowd_drink(seed, row, file, slot, spec, &d);
+                    seats++;
+                    if (d.kind == PG_DRINK_NONE) {
+                        CHECK(pg_crowd_drink_rest(&d, row, file, slot, &rest) == 0);
+                        continue;
+                    }
+                    drinks++;
+                    if (d.brand == PG_DRINK_GATORADE) {
+                        gat++;
+                        CHECK(d.liquid >= PG_LIQ_G_ORANGE && d.liquid <= PG_LIQ_G_PUNCH);
+                        CHECK(d.kind == PG_DRINK_BOTTLE || d.kind == PG_DRINK_CUP);
+                        if (d.kind == PG_DRINK_BOTTLE) gbot++;
+                        else gcup++;
+                    } else {
+                        juice++;
+                        CHECK(d.liquid >= PG_LIQ_J_ORANGE && d.liquid <= PG_LIQ_J_GRAPE);
+                        if (d.kind == PG_DRINK_BOTTLE) jbot++;
+                        else if (d.kind == PG_DRINK_CARTON) jcart++;
+                        else jcup++;
+                    }
+                    liq[d.liquid]++;
+                    if (d.place == PG_DRINK_HELD) held++;
+                    else if (d.place == PG_DRINK_FLOOR) floor++;
+                    else rail++;
+                    if (spec == PG_SPEC_CHILD || spec == PG_SPEC_SLEEPER) CHECK(d.place != PG_DRINK_HELD);
+                    CHECK(pg_crowd_drink_rest(&d, row, file, slot, &rest) == 1);
+                    CHECK(rest.visible == (seat.lod < 4));
+                    if (rest.visible) drawn++;
+                    NEAR(rest.height, pg_crowd_drink_height(d.kind), 1e-6f);
+                    if (d.place != PG_DRINK_HELD) {
+                        float bottom = rest.y - rest.height * 0.5f;
+                        if (rest.surface == PG_DRINK_FLOOR) {
+                            NEAR(bottom, seat.foot_y, 1e-4f);
+                            CHECK(fabsf(rest.z - seat.foot_z) < 0.2f);
+                            CHECK(fabsf(rest.x - seat.foot_x) < 0.05f);
+                        } else if (row == 0) {
+                            float rx = 0.0f, top = 0.0f, z0 = 0.0f, z1 = 0.0f;
+                            int bi, got = 0;
+                            PgStandBox box;
+                            for (bi = 0; bi < pg_stand_box_count(); bi++) {
+                                pg_stand_box(bi, &box);
+                                if (box.kind == PG_STAND_BOX_RAIL && box.section == seat.section && box.sz > 0.5f) {
+                                    rx = box.x; top = box.y + box.sy * 0.5f;
+                                    z0 = box.z - box.sz * 0.5f; z1 = box.z + box.sz * 0.5f;
+                                    got = 1;
+                                }
+                            }
+                            CHECK(got);
+                            NEAR(rest.x, rx, 1e-4f);
+                            NEAR(bottom, top, 1e-3f);
+                            CHECK(rest.z >= z0 && rest.z <= z1);
+                        } else {
+                            CHECK(rest.x > seat.foot_x);
+                            CHECK(bottom >= PG_STAND_FLOOR_TOP - 1e-3f);
+                            CHECK(bottom < 0.08f);
+                        }
+                    }
+                }
+            }
+        }
+        CHECK(seats == 2064);
+        CHECK(drinks * 100 >= seats * 15 && drinks * 100 <= seats * 25);
+        CHECK(gat * 100 >= drinks * 40 && gat * 100 <= drinks * 60);
+        CHECK(juice * 100 >= drinks * 40 && juice * 100 <= drinks * 60);
+        CHECK(held > 0 && floor > 0 && rail > 0);
+        CHECK(gbot > 0 && gcup > 0 && jbot > 0 && jcart > 0 && jcup > 0);
+        CHECK(drawn < drinks && drawn > drinks / 3);
+        for (i = 0; i < PG_LIQ_COUNT; i++) CHECK(liq[i] > 0);
+        printf("  salle %2d  buv %3d/%d (%5.1f%%)  gat %3d (bout %3d gobelet %3d)  jus %3d (bout %3d berlingot %3d gobelet %3d)\n",
+               arena, drinks, seats, 100.0 * drinks / seats, gat, gbot, gcup, juice, jbot, jcart, jcup);
+        printf("           liquide  or %3d  citron %3d  punch %3d  |  orange %3d  pomme %3d  raisin %3d\n",
+               liq[0], liq[1], liq[2], liq[3], liq[4], liq[5]);
+        printf("           tenu %3d  sol %3d  rail/nez %3d  dessinés %3d  glacières %d\n",
+               held, floor, rail, drawn, pg_crowd_cooler_count());
+    }
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -5085,6 +5253,7 @@ int main(void) {
     test_replay();
     test_replay_120hz();
     test_stand_rake();
+    test_crowd_drinks();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;
