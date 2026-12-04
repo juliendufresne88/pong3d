@@ -16,7 +16,7 @@
 typedef struct PgAiLevel { int react_ms; float vmax; float err; int predict; } PgAiLevel;
 
 static const PgAiLevel kLevels[PG_AI_COUNT] = {
-    {480, 2.4f, 3.2f, 0}, /* Facile : lent, imprécis, facile à passer */
+    {200, 4.2f, 1.4f, 0}, /* Facile : réaction un peu lente, visée imparfaite, tient l'échange */
     {140, 5.5f, 1.2f, 0}, /* Normal (réglage de la démo) */
     {90, 7.2f, 0.70f, 1}, /* Difficile */
     {45, 9.0f, 0.30f, 2}, /* Expert */
