@@ -40,8 +40,8 @@ struct FouleLook {
     var scarfChance: Float
 }
 
-/// Gradins ×10 : même hall (32 × 36), douze rangées et deux files, vers le plafond
-/// de la salle (sous-face à y ≈ 14) sans le traverser.
+/// Place d'un spectateur. Miroir Swift de `pg_stand_seat` (pong3d.h) pour le test
+/// compilé sans le cœur C. Le jeu, lui, appelle le cœur.
 struct FouleSeat {
     var row: Int
     var file: Int
@@ -55,11 +55,25 @@ struct FouleSeat {
 enum FouleStand {
     static let L: Float = 32
     static let D: Float = 36
+    /// Ancien coefficient « ×10 ». Conservé pour l'effectif de référence du hall d'origine.
     static let populationScale = 10
-    static let rows = 12
-    static let files = 2
+    static let rows = 18
+    static let lowerRows = 12
+    static let upperRows = 6
+    static let sections = 4
+    static let seatsPerSection = 12
+    static let lowerRiser: Float = 0.464
+    static let upperRiser: Float = 0.562
+    static let tread: Float = 0.800
+    static let frontNosing: Float = -12.85
+    static let lowerTop0: Float = 0.40
+    static let footInset: Float = 0.40
+    static let z0: Float = -13
+    static let sectionW: Float = 5.60
+    static let aisleW: Float = 1.20
+    static let pitch: Float = 0.45
 
-    /// Effectif de l'ancien hall (5 rangées, un pas large). La foule actuelle en a dix fois plus.
+    /// Effectif de l'ancien hall (5 rangées, un pas large) : 204. Sert de référence historique.
     static func baselineCount() -> Int {
         let z0 = -D * 0.3
         let z1 = D * 0.3
@@ -75,27 +89,64 @@ enum FouleStand {
         return n
     }
 
-    static func benchY(_ r: Int) -> Float { 0.40 + Float(r) * 0.58 }
-    static func benchX(_ r: Int) -> Float { -L * 0.5 + 0.95 + Float(r) * 0.50 }
+    static func rakeDeg(tier: Int) -> Float {
+        let riser = tier == 0 ? lowerRiser : upperRiser
+        return atan(riser / tread) * 180 / .pi
+    }
+
+    /// Nez (bord côté terrain), arrière, dessus. Rang 0 = le plus près et le plus bas.
+    static func rowGeom(_ r: Int) -> (nosing: Float, back: Float, top: Float, foot: Float) {
+        if r < lowerRows {
+            let nosing = frontNosing - Float(r) * tread
+            let top = lowerTop0 + Float(r) * lowerRiser
+            return (nosing, nosing - tread, top, nosing - footInset)
+        }
+        let k = r - lowerRows
+        let lowerBack = frontNosing - Float(lowerRows) * tread
+        let lowerTop = lowerTop0 + Float(lowerRows - 1) * lowerRiser
+        let nosing = lowerBack - Float(k) * tread
+        let top = lowerTop + upperRiser + Float(k) * upperRiser
+        return (nosing, nosing - tread, top, nosing - footInset)
+    }
+
+    static func benchY(_ r: Int) -> Float { rowGeom(min(max(r, 0), rows - 1)).top }
+    static func benchX(_ r: Int) -> Float { rowGeom(min(max(r, 0), rows - 1)).foot }
+
+    static func seatZ(_ section: Int, _ slot: Int) -> Float {
+        var z = z0
+        let seg = section * 2
+        if seg > 0 {
+            for i in 0..<seg { z += (i % 2 == 0) ? sectionW : aisleW }
+        }
+        let used = Float(seatsPerSection) * pitch
+        let pad = (sectionW - used) * 0.5
+        return z + pad + (Float(slot) + 0.5) * pitch
+    }
+
+    static func footOnTread(_ x: Float, _ y: Float, _ z: Float) -> Bool {
+        for r in 0..<rows {
+            let g = rowGeom(r)
+            if x < g.back + 0.12 || x > g.nosing - 0.12 { continue }
+            if abs(y - g.top) > 0.03 { continue }
+            for s in 0..<sections {
+                let zA = seatZ(s, 0) - pitch * 0.5 - 0.02
+                let zB = seatZ(s, seatsPerSection - 1) + pitch * 0.5 + 0.02
+                if z >= zA && z <= zB { return true }
+            }
+        }
+        return false
+    }
 
     static func seats() -> [FouleSeat] {
-        let z0 = -D * 0.42
-        let z1 = D * 0.42
-        let step: Float = 0.35
         var out: [FouleSeat] = []
-        out.reserveCapacity(baselineCount() * populationScale + 64)
+        out.reserveCapacity(rows * sections * seatsPerSection)
         for r in 0..<rows {
-            let fromCourt = (rows - 1) - r
-            let lod = fromCourt < 4 ? 0 : (fromCourt < 8 ? 2 : 4)
-            let y = benchY(r)
-            for f in 0..<files {
-                let x = benchX(r) + Float(f) * 0.22
-                var z = z0 + step * 0.5
-                var slot = 0
-                while z < z1 {
-                    out.append(FouleSeat(row: r, file: f, slot: slot, x: x, yBench: y, z: z, lod: lod))
-                    z += step
-                    slot += 1
+            let g = rowGeom(r)
+            let lod = r < 5 ? 0 : (r < 13 ? 2 : 4)
+            for s in 0..<sections {
+                for slot in 0..<seatsPerSection {
+                    out.append(FouleSeat(row: r, file: s, slot: slot, x: g.foot, yBench: g.top,
+                                         z: seatZ(s, slot), lod: lod))
                 }
             }
         }
@@ -227,11 +278,21 @@ enum FouleCulture {
         let base = FouleStand.baselineCount()
         let seats = FouleStand.seats()
         check(base == 204, "effectif de référence \(base)")
-        check(seats.count >= base * FouleStand.populationScale, "foule au moins ×10 (\(seats.count)/\(base))")
-        check(seats.count <= base * (FouleStand.populationScale + 2), "foule pas au-delà de ×12")
+        check(seats.count == FouleStand.rows * FouleStand.sections * FouleStand.seatsPerSection,
+              "places \(seats.count)")
         check(seats.map(\.row).max() == FouleStand.rows - 1, "rangées jusqu'en haut")
+        let lo = FouleStand.rakeDeg(tier: 0)
+        let hi = FouleStand.rakeDeg(tier: 1)
+        check(lo >= 30 && lo <= 45, "râteau bas \(lo)")
+        check(hi >= 30 && hi <= 45 && hi <= 40, "râteau haut \(hi)")
+        check(lo < hi, "le balcon est un peu plus raide")
         let topY = seats.map(\.yBench).max() ?? 0
         check(topY > 6 && topY < 12, "gradins vers le plafond, sans le traverser")
+        let front = seats.filter { $0.row == 0 }
+        let rear = seats.filter { $0.row == FouleStand.rows - 1 }
+        check((front.map(\.x).max() ?? 0) > (rear.map(\.x).max() ?? 0), "le premier rang est le plus près du terrain")
+        check((front.map(\.yBench).max() ?? 0) < (rear.map(\.yBench).min() ?? 0), "le fond est plus haut")
+        check(seats.allSatisfy { FouleStand.footOnTread($0.x, $0.yBench, $0.z) }, "pieds sur le giron")
         let lod0 = seats.filter { $0.lod == 0 }.count
         let lod4 = seats.filter { $0.lod == 4 }.count
         check(lod0 > 0 && lod4 > 0 && lod0 < seats.count, "niveaux de détail")

@@ -829,6 +829,91 @@ void pg_crowd_local_mix(int host, int arena_l, int arena_r, float share_l, float
 void pg_audio_set_crowd_sides(PgGame *g, int host, int arena_l, int arena_r);
 int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
 
+/* ---------- Gradins ----------
+ * Géométrie unique, partagée par tous les paliers graphiques.
+ * Rang 0 = premier rang : le plus bas et le plus près du terrain.
+ * Les rangs suivants reculent (x diminue) et montent.
+ * Râteau = atan(contremarche / giron) en degrés. Plafond : 45.
+ * Les pieds des spectateurs sont sur le giron, en retrait du nez et de la contremarche.
+ */
+#define PG_STAND_FLOOR_Y           (-0.25f)
+#define PG_STAND_FRONT_NOSING      (-12.85f)
+#define PG_STAND_LOWER_ROWS        12
+#define PG_STAND_UPPER_ROWS        6
+#define PG_STAND_LOWER_TREAD       0.800f
+#define PG_STAND_UPPER_TREAD       0.800f
+#define PG_STAND_LOWER_RISER       0.464f
+#define PG_STAND_UPPER_RISER       0.562f
+#define PG_STAND_LOWER_TOP0        0.40f
+#define PG_STAND_Z0                (-13.0f)
+#define PG_STAND_Z1                13.0f
+#define PG_STAND_SECTION_W         5.60f
+#define PG_STAND_AISLE_W           1.20f
+#define PG_STAND_SECTIONS          4
+#define PG_STAND_SEATS_PER_SECTION 12
+#define PG_STAND_SEAT_PITCH        0.45f
+#define PG_STAND_FOOT_INSET        0.40f
+#define PG_STAND_CONCOURSE         0.85f
+#define PG_STAND_WALL_T            0.40f
+#define PG_STAND_HALL_HALF_X       16.0f
+
+#define PG_STAND_BOX_STEP      0
+#define PG_STAND_BOX_AISLE     1
+#define PG_STAND_BOX_RISER     2
+#define PG_STAND_BOX_NOSING    3
+#define PG_STAND_BOX_SHADOW    4
+#define PG_STAND_BOX_LIGHT     5
+#define PG_STAND_BOX_RAIL      6
+#define PG_STAND_BOX_CONCOURSE 7
+#define PG_STAND_BOX_PARAPET   8
+#define PG_STAND_BOX_BAND      9
+
+typedef struct PgStandRow {
+    int index;
+    int tier;
+    int row;
+    float nosing_x;
+    float back_x;
+    float top_y;
+    float foot_x;
+    float riser;
+    float tread;
+} PgStandRow;
+
+typedef struct PgStandSeat {
+    int index;
+    int tier;
+    int row;
+    int global_row;
+    int section;
+    int slot;
+    float foot_x;
+    float foot_y;
+    float foot_z;
+    int lod;
+} PgStandSeat;
+
+typedef struct PgStandBox {
+    float x, y, z;
+    float sx, sy, sz;
+    int kind;
+    int section;
+} PgStandBox;
+
+int pg_stand_row_count(void);
+int pg_stand_row(int index, PgStandRow *out);
+float pg_stand_rake_deg(int tier);
+int pg_stand_seat_count(void);
+int pg_stand_seat(int index, PgStandSeat *out);
+int pg_stand_foot_on_tread(float x, float y, float z);
+int pg_stand_box_count(void);
+int pg_stand_box(int index, PgStandBox *out);
+float pg_stand_wall_x(void);
+float pg_stand_inner_x(void);
+float pg_stand_front_nosing(void);
+void pg_stand_roof(float *cx, float *sx, float *sz);
+void pg_stand_floor_extra(float *cx, float *sx);
+
 #ifdef __cplusplus
 }
 #endif

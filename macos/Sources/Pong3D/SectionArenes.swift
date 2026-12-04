@@ -12,6 +12,12 @@ import simd
 
 // ARENES-PURE-BEGIN  (partie sans Metal/CPong3D : testée seule par test/run-test.sh)
 
+/// Face intérieure du mur des gradins. Même formule que `pg_stand_inner_x` :
+/// nez − (12 + 6) girons de 0,80 m − promenoir de 0,85 m.
+fileprivate enum StandBay {
+    static let inner: Float = -12.85 - 18 * 0.80 - 0.85
+}
+
 
 fileprivate func arenesHex(_ h: UInt32) -> SIMD3<Float> {
     SIMD3<Float>(Float((h >> 16) & 0xFF) / 255, Float((h >> 8) & 0xFF) / 255, Float(h & 0xFF) / 255)
@@ -158,15 +164,15 @@ struct ArenesBuilder {
         }
     }
 
-    /// Quatre bannières à trois bandes sur le mur gauche (x = -16), au-dessus des gradins.
+    /// Quatre bannières à trois bandes sur le mur du fond des gradins, au-dessus du promenoir.
     mutating func wallBanners(_ cols: [UInt32]) {
+        let x = StandBay.inner + 0.18
         for (i, z) in ([-12, -4, 4, 12] as [Float]).enumerated() {
-            let x: Float = -15.68
-            box(x, 11.6, z, 0.08, 0.14, 2.0, SIMD3<Float>(0.85, 0.7, 0.3), glow: 0.2)
+            box(x, 12.5, z, 0.08, 0.14, 2.0, SIMD3<Float>(0.85, 0.7, 0.3), glow: 0.2)
             for j in 0..<3 {
-                box(x, 7.2, z - 0.6 + Float(j) * 0.6, 0.05, 4.4, 0.6, arenesHex(cols[(j + i) % cols.count]), glow: 0.12)
+                box(x, 9.6, z - 0.6 + Float(j) * 0.6, 0.05, 2.9, 0.6, arenesHex(cols[(j + i) % cols.count]), glow: 0.12)
             }
-            box(x + 0.02, 6.6, z, 0.05, 0.6, 1.0, arenesHex(cols[i % cols.count]), glow: 0.12)
+            box(x + 0.02, 9.15, z, 0.05, 0.45, 1.0, arenesHex(cols[i % cols.count]), glow: 0.12)
         }
     }
 
@@ -819,13 +825,13 @@ extension ArenesBuilder {
     /// Bannières : galons or haut/bas, glands, médaillon aux couleurs du lieu.
     mutating func bannerTrims(_ cols: [UInt32]) {
         let gold = SIMD3<Float>(0.86, 0.7, 0.3)
+        let x = StandBay.inner + 0.22
         for (i, z) in ([-12, -4, 4, 12] as [Float]).enumerated() {
-            let x: Float = -15.62
-            box(x, 11.45, z, 0.06, 0.12, 1.86, gold, glow: 0.2)
-            box(x, 7.15, z, 0.06, 0.1, 1.86, gold, glow: 0.2)
-            for dz in [-0.8, 0.0, 0.8] as [Float] { box(x, 6.35, z + dz, 0.05, 0.3, 0.08, gold); orb(x, 6.3, z + dz, 0.12, 0.12, 0.12, gold) }
-            box(x - 0.01, 9.1, z, 0.04, 0.8, 0.8, arenesHex(cols[(i + 1) % cols.count]), ry: 0, glow: 0.2)
-            box(x - 0.02, 9.1, z, 0.04, 0.8, 0.8, arenesHex(cols[(i + 2) % cols.count]), ry: Float.pi / 4, glow: 0.2)
+            box(x, 12.35, z, 0.06, 0.12, 1.86, gold, glow: 0.2)
+            box(x, 9.5, z, 0.06, 0.1, 1.86, gold, glow: 0.2)
+            for dz in [-0.8, 0.0, 0.8] as [Float] { box(x, 9.05, z + dz, 0.05, 0.22, 0.08, gold); orb(x, 9.0, z + dz, 0.10, 0.10, 0.10, gold) }
+            box(x - 0.01, 11.0, z, 0.04, 0.7, 0.7, arenesHex(cols[(i + 1) % cols.count]), ry: 0, glow: 0.2)
+            box(x - 0.02, 11.0, z, 0.04, 0.7, 0.7, arenesHex(cols[(i + 2) % cols.count]), ry: Float.pi / 4, glow: 0.2)
         }
     }
 
@@ -833,28 +839,29 @@ extension ArenesBuilder {
     mutating func sconces(_ cols: [UInt32]) {
         let warm = SIMD3<Float>(1.0, 0.82, 0.55)
         var k = 0
-        for z in stride(from: Float(-14), through: 14, by: 4) {
+        let wx = StandBay.inner + 0.22
+        for z in stride(from: Float(-12), through: 12, by: 4) {
             let tint = simd_mix(warm, arenesHex(cols[k % cols.count]), SIMD3<Float>(repeating: 0.3))
-            box(-15.7, 5.2, z, 0.3, 0.08, 0.12, SIMD3<Float>(0.2, 0.2, 0.22))
-            box(-15.5, 5.3, z, 0.22, 0.3, 0.22, tint, glow: 1.3)
-            halo(-15.4, 5.45, z, 1.6, tint, 0.22)
-            if abs(z) <= 10 { box(-11.6, 0.012, z, 2.2, 0.01, 1.6, tint, glow: 0.6, a: 0.16) }
+            box(wx, 10.15, z, 0.28, 0.08, 0.12, SIMD3<Float>(0.2, 0.2, 0.22))
+            box(wx + 0.12, 10.25, z, 0.20, 0.28, 0.20, tint, glow: 1.3)
+            halo(wx + 0.2, 10.4, z, 1.4, tint, 0.22)
+            if abs(z) <= 10 { box(-11.2, 0.012, z, 1.6, 0.01, 1.4, tint, glow: 0.6, a: 0.16) }
             k += 1
         }
     }
 
-    /// Rampe d'éclairage sous le plafond partiel (x < -7,5 : jamais au-dessus de la table).
+    /// Rampe d'éclairage sous le toit des gradins (x < -12,5 : jamais au-dessus de la table).
     mutating func lightRig(_ cols: [UInt32]) {
         let steel = SIMD3<Float>(0.28, 0.29, 0.32)
-        box(-9.2, 12.6, 0, 0.18, 0.18, 26, steel)
-        box(-13.2, 12.6, 0, 0.18, 0.18, 26, steel)
-        for z in stride(from: Float(-12), through: 12, by: 6) { box(-11.2, 12.6, z, 4.2, 0.12, 0.12, steel) }
+        box(-17.2, 12.6, 0, 0.18, 0.18, 26, steel)
+        box(-22.4, 12.6, 0, 0.18, 0.18, 26, steel)
+        for z in stride(from: Float(-12), through: 12, by: 6) { box(-19.8, 12.6, z, 5.6, 0.12, 0.12, steel) }
         var k = 0
         for z in stride(from: Float(-11), through: 11, by: 5.5) {
             let c = simd_mix(SIMD3<Float>(1, 0.95, 0.85), arenesHex(cols[k % cols.count]), SIMD3<Float>(repeating: 0.45))
-            box(-9.2, 12.15, z, 0.3, 0.4, 0.3, SIMD3<Float>(0.12, 0.12, 0.13), rz: 0.35)
-            box(-9.0, 12.0, z, 0.2, 0.06, 0.2, c, glow: 1.5)
-            halo(-9.0, 11.9, z, 1.2, c, 0.2)
+            box(-17.2, 12.15, z, 0.3, 0.4, 0.3, SIMD3<Float>(0.12, 0.12, 0.13), rz: 0.35)
+            box(-17.0, 12.0, z, 0.2, 0.06, 0.2, c, glow: 1.5)
+            halo(-17.0, 11.9, z, 1.2, c, 0.2)
             k += 1
         }
     }

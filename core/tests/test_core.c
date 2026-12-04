@@ -4898,6 +4898,107 @@ static void test_audio_beds_clean(void) {
     pg_game_destroy(g);
 }
 
+/* Râteau des gradins : atan(contremarche / giron) dans [30°, 45°],
+ * pente qui s'éloigne du terrain, chaque pied de spectateur sur un giron. */
+static void test_stand_rake(void) {
+    int t, i, n, rows, boxes, steps, risers;
+    float prev_x = 0.0f, prev_y = 0.0f;
+    PgStandRow front, back, row;
+    CHECK(pg_stand_row_count() >= 15);
+    CHECK(pg_stand_row_count() == PG_STAND_LOWER_ROWS + PG_STAND_UPPER_ROWS);
+    for (t = 0; t < 2; t++) {
+        float deg = pg_stand_rake_deg(t);
+        float riser = (t == 0) ? PG_STAND_LOWER_RISER : PG_STAND_UPPER_RISER;
+        float tread = (t == 0) ? PG_STAND_LOWER_TREAD : PG_STAND_UPPER_TREAD;
+        float expect = atan2f(riser, tread) * (180.0f / 3.14159265358979323846f);
+        if (!(deg >= 30.0f && deg <= 45.0f))
+            fprintf(stderr, "râteau palier %d = %.3f deg (contremarche %.3f, giron %.3f)\n", t, deg, riser, tread);
+        NEAR(deg, expect, 0.02f);
+        CHECK(deg >= 30.0f && deg <= 45.0f);
+        CHECK(riser >= 0.35f && riser <= 0.60f);
+        CHECK(tread >= 0.78f && tread <= 0.92f);
+    }
+    CHECK(pg_stand_rake_deg(0) <= pg_stand_rake_deg(1));
+    CHECK(pg_stand_rake_deg(1) <= 40.0f);
+    rows = pg_stand_row_count();
+    CHECK(pg_stand_row(0, &front) == 1);
+    CHECK(pg_stand_row(rows - 1, &back) == 1);
+    CHECK(front.nosing_x > back.nosing_x);
+    CHECK(front.top_y < back.top_y);
+    CHECK(front.nosing_x < -PG_COURT_WID * 0.5f - 1.0f);
+    CHECK(back.back_x > pg_stand_inner_x());
+    CHECK(pg_stand_inner_x() > pg_stand_wall_x());
+    for (i = 0; i < rows; i++) {
+        CHECK(pg_stand_row(i, &row) == 1);
+        NEAR(row.nosing_x - row.back_x, row.tread, 1e-4f);
+        NEAR(row.foot_x, row.nosing_x - PG_STAND_FOOT_INSET, 1e-4f);
+        CHECK(row.foot_x < row.nosing_x - 0.25f);
+        CHECK(row.foot_x > row.back_x + 0.25f);
+        if (i > 0) {
+            CHECK(row.nosing_x < prev_x - 0.5f);
+            CHECK(row.top_y > prev_y + 0.30f);
+        }
+        prev_x = row.nosing_x;
+        prev_y = row.top_y;
+    }
+    n = pg_stand_seat_count();
+    CHECK(n == rows * PG_STAND_SECTIONS * PG_STAND_SEATS_PER_SECTION);
+    CHECK(n > 0);
+    for (i = 0; i < n; i++) {
+        PgStandSeat s;
+        CHECK(pg_stand_seat(i, &s) == 1);
+        CHECK(pg_stand_foot_on_tread(s.foot_x, s.foot_y, s.foot_z) == 1);
+        CHECK(s.foot_y > PG_STAND_FLOOR_Y);
+        CHECK(s.lod == 0 || s.lod == 2 || s.lod == 4);
+        if (s.global_row < 5) CHECK(s.lod == 0);
+        if (s.global_row >= 13) CHECK(s.lod == 4);
+        if (i > 0 && (i % (PG_STAND_SECTIONS * PG_STAND_SEATS_PER_SECTION)) == 0) {
+            PgStandSeat p;
+            pg_stand_seat(i - 1, &p);
+            CHECK(s.foot_x < p.foot_x);
+            CHECK(s.foot_y > p.foot_y);
+        }
+    }
+    CHECK(pg_stand_seat(-1, &((PgStandSeat){0})) == 0);
+    CHECK(pg_stand_foot_on_tread(0.0f, 1.0f, 0.0f) == 0);
+    {
+        float ex = back.foot_x, ey = back.top_y + 1.55f;
+        float hx = front.foot_x, hy = front.top_y + 1.80f;
+        float denom = 0.0f - ex;
+        float tparam = (hx - ex) / denom;
+        float y_at = ey + tparam * (0.80f - ey);
+        CHECK(y_at > hy + 0.20f);
+    }
+    boxes = pg_stand_box_count();
+    CHECK(boxes > rows * 4);
+    steps = 0;
+    risers = 0;
+    for (i = 0; i < boxes; i++) {
+        PgStandBox b;
+        float top, x0, x1;
+        int k, hit = 0;
+        CHECK(pg_stand_box(i, &b) == 1);
+        CHECK(b.sx > 0.0f && b.sy > 0.0f && b.sz > 0.0f);
+        top = b.y + b.sy * 0.5f;
+        x0 = b.x - b.sx * 0.5f;
+        x1 = b.x + b.sx * 0.5f;
+        CHECK(x1 < -PG_COURT_WID * 0.5f);
+        if (b.kind == PG_STAND_BOX_STEP || b.kind == PG_STAND_BOX_AISLE) {
+            steps++;
+            for (k = 0; k < rows; k++) {
+                pg_stand_row(k, &row);
+                if (fabsf(top - row.top_y) < 0.02f && fabsf(x0 - row.back_x) < 0.02f && fabsf(x1 - row.nosing_x) < 0.02f)
+                    hit = 1;
+            }
+            CHECK(hit);
+        }
+        if (b.kind == PG_STAND_BOX_RISER) risers++;
+    }
+    CHECK(steps == rows * (PG_STAND_SECTIONS * 2 - 1));
+    CHECK(risers == steps);
+    CHECK(pg_stand_box(boxes, &((PgStandBox){0})) == 0);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -4986,6 +5087,7 @@ int main(void) {
     test_full_solo_match_ends();
     test_replay();
     test_replay_120hz();
+    test_stand_rake();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;
