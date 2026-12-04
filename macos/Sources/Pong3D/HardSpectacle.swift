@@ -534,7 +534,7 @@ final class HardSpectacle {
         float2 p = float2(float((id << 1) & 2), float(id & 2));
         FSIn o;
         o.pos = float4(p * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-        o.uv = float2(p.x, 1.0 - p.y);
+        o.uv = p;
         return o;
     }
     float3 tap13(texture2d<float> tex, float2 uv, float2 t) {
