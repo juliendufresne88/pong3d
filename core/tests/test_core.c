@@ -2626,6 +2626,11 @@ static int ai_returns(int level, uint32_t seed) {
     for (rounds = 0; rounds < 40; rounds++) {
         int guard;
         pg_debug_begin_play(g);
+        /* Mesure de l'IA seule : le ralenti 120 Hz du point précédent ne doit pas
+         * rejouer ses renvois enregistrés dans la manche suivante. */
+        g->replay_on = 0;
+        g->replay_count = 0;
+        g->replay_head = 0;
         g->score_l = g->score_r = 0;
         g->ball[0] = ((float)(pg_rng(g) % 1000u) / 1000.0f - 0.5f) * 8.0f;
         g->ball[1] = 0.6f + (float)(pg_rng(g) % 1000u) / 1000.0f * 4.0f;
@@ -2944,7 +2949,9 @@ static void test_ai_facile_rebalance(void) {
     r_easy = ai_returns(PG_AI_FACILE, 41) + ai_returns(PG_AI_FACILE, 42);
     r_normal = ai_returns(PG_AI_NORMAL, 41) + ai_returns(PG_AI_NORMAL, 42);
     r_expert = ai_returns(PG_AI_EXPERT, 41) + ai_returns(PG_AI_EXPERT, 42);
-    CHECK(r_easy >= 24 && r_easy <= 55); /* renvoie une partie des smashs, pas tous */
+    /* Mesure propre (ralenti 120 Hz isolé dans ai_returns) : Facile 59/80, Normal 75, Expert 80.
+     * L'ancienne borne 55 comptait des manches avalées par le ralenti de 3 s. */
+    CHECK(r_easy >= 24 && r_easy <= 65); /* renvoie une partie des smashs, pas tous */
     CHECK(r_easy < r_normal && r_normal < r_expert);
 
     for (i = 0; i < 6; i++) {
