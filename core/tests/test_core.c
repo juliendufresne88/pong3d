@@ -987,7 +987,51 @@ static void test_intro_scenes(void) {
     CHECK(w > 0.5f);
     pg_intro_light_tint(4, rgb, &amb);
     CHECK(rgb[0] > rgb[2]);
-    CHECK(amb > 0.05f && amb < 0.8f);
+    CHECK(amb > 0.5f && amb < 0.8f);
+
+    /* p02 et p05 : gymnase clair, érable chaud, pas de voile magenta. */
+    for (i = 0; i < 2; i++) {
+        int line = i == 0 ? 1 : 4;
+        float top[3], bot[3], ac[3], ac2[3], fogc[3], lit[3], dens = 1.f, ambg = 0.f;
+        CHECK(pg_intro_grade_on(line) == 1);
+        pg_intro_grade_colors(line, top, bot, ac, ac2, fogc, lit, &dens, &ambg);
+        CHECK(ambg >= 0.55f);
+        CHECK(dens < 0.02f);
+        CHECK(lit[0] > 0.9f && lit[0] > lit[2]);
+        CHECK(ac[0] > ac[1] && ac[1] > ac[2]);          /* or, pas magenta */
+        CHECK(ac[1] > 0.5f);
+        CHECK(ac2[0] > 0.7f && ac2[1] < 0.25f);        /* bancs rouges */
+        CHECK(top[0] > 0.9f && top[1] > 0.85f);        /* plafond clair */
+        CHECK(fogc[0] > fogc[2]);
+        CHECK(!(ac[0] > 0.7f && ac[2] > 0.7f && ac[1] < 0.35f));
+    }
+    /* p06–p11 : chaque salle a une lumière propre, assez claire, sans magenta. */
+    for (i = 5; i <= 10; i++) {
+        float top[3], bot[3], ac[3], ac2[3], fogc[3], lit[3], dens = 1.f, ambg = 0.f;
+        CHECK(pg_intro_grade_on(i) == 1);
+        pg_intro_grade_colors(i, top, bot, ac, ac2, fogc, lit, &dens, &ambg);
+        CHECK(ambg >= 0.40f);
+        CHECK(dens < 0.02f);
+        CHECK(top[0] + top[1] + top[2] > 0.55f);
+        CHECK(!(ac[0] > 0.7f && ac[2] > 0.7f && ac[1] < 0.35f));
+        (void)bot; (void)ac2; (void)fogc; (void)lit;
+    }
+    /* Russie : intérieur lisible, beaucoup plus clair qu'un fond violet. */
+    {
+        float top[3], bot[3], ac[3], ac2[3], fogc[3], lit[3], dens = 1.f, ambg = 0.f;
+        pg_intro_grade_colors(8, top, bot, ac, ac2, fogc, lit, &dens, &ambg);
+        CHECK(ambg >= 0.55f);
+        CHECK(top[0] > 0.75f && top[1] > 0.8f && top[2] > 0.85f);
+        CHECK(ac[1] > 0.7f);
+    }
+    CHECK(pg_intro_grade_on(0) == 0);
+    CHECK(pg_intro_grade_on(19) == 0);
+    /* p14 : la caméra se rapproche du personnage tant que le carrousel tourne. */
+    pg_intro_camera_delta(13, 0.35f, eye, tgt, &fov);
+    CHECK(eye[1] < -8.f);
+    CHECK(eye[2] < -14.f);
+    CHECK(fov < -8.f);
+    CHECK(tgt[1] > 1.f);
 }
 
 /* La caméra et la lumière de l'intro se posent sur celles du menu. */

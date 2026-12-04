@@ -1931,9 +1931,33 @@ final class MetalRenderer {
                 pg_scene_light(game, d.baseAddress, c.baseAddress, &amb)
             }
         }
+        var gradeOn = false
+        var gTop = SIMD3<Float>(0, 0, 0), gBot = SIMD3<Float>(0, 0, 0)
+        var gAcc = SIMD3<Float>(0, 0, 0), gAcc2 = SIMD3<Float>(0, 0, 0)
+        var gFog = SIMD3<Float>(0, 0, 0)
+        var gFogD: Float = 0.031
         if introOn {
             let w = pg_intro_light_weight(Int32(introLine), introUnit)
-            if w > 0.001 {
+            if pg_intro_grade_on(Int32(introLine)) != 0 {
+                var top = [Float](repeating: 0, count: 3)
+                var bot = [Float](repeating: 0, count: 3)
+                var ac = [Float](repeating: 0, count: 3)
+                var ac2 = [Float](repeating: 0, count: 3)
+                var fogc = [Float](repeating: 0, count: 3)
+                var lit = [Float](repeating: 0, count: 3)
+                var dens: Float = 0.031
+                var ambG: Float = amb
+                pg_intro_grade_colors(Int32(introLine), &top, &bot, &ac, &ac2, &fogc, &lit, &dens, &ambG)
+                gradeOn = true
+                gTop = SIMD3(top[0], top[1], top[2])
+                gBot = SIMD3(bot[0], bot[1], bot[2])
+                gAcc = SIMD3(ac[0], ac[1], ac[2])
+                gAcc2 = SIMD3(ac2[0], ac2[1], ac2[2])
+                gFog = SIMD3(fogc[0], fogc[1], fogc[2])
+                gFogD = dens
+                lcol[0] = lit[0]; lcol[1] = lit[1]; lcol[2] = lit[2]
+                amb = ambG
+            } else if w > 0.001 {
                 var rgb = [Float](repeating: 1, count: 3)
                 var ambT: Float = amb
                 pg_intro_light_tint(Int32(introLine), &rgb, &ambT)
@@ -1981,11 +2005,11 @@ final class MetalRenderer {
             light: SIMD4<Float>(ldir[0], ldir[1], ldir[2], 1),
             params: SIMD4<Float>(amb, bv.time_sec, beat, Float(bv.world)),
             lightColor: SIMD4<Float>(lcol[0], lcol[1], lcol[2], 1),
-            fog: SIMD4<Float>(v3(pal.fog), 0.031),
-            bgTop: SIMD4<Float>(simd_min(v3(pal.bg_top) * 1.55 + SIMD3<Float>(0.025, 0.03, 0.05), SIMD3<Float>(repeating: 1)), 1),
-            bgBottom: SIMD4<Float>(simd_min(v3(pal.bg_bottom) * 1.55 + SIMD3<Float>(0.025, 0.03, 0.05), SIMD3<Float>(repeating: 1)), 1),
-            accent: SIMD4<Float>(accent, 1),
-            accent2: SIMD4<Float>(accent2, 1),
+            fog: SIMD4<Float>(gradeOn ? gFog : v3(pal.fog), gradeOn ? gFogD : 0.031),
+            bgTop: SIMD4<Float>(gradeOn ? gTop : simd_min(v3(pal.bg_top) * 1.55 + SIMD3<Float>(0.025, 0.03, 0.05), SIMD3<Float>(repeating: 1)), 1),
+            bgBottom: SIMD4<Float>(gradeOn ? gBot : simd_min(v3(pal.bg_bottom) * 1.55 + SIMD3<Float>(0.025, 0.03, 0.05), SIMD3<Float>(repeating: 1)), 1),
+            accent: SIMD4<Float>(gradeOn ? gAcc : accent, 1),
+            accent2: SIMD4<Float>(gradeOn ? gAcc2 : accent2, 1),
             screen: SIMD4<Float>(W, H, aspect, sectionsReplace.contains("stars") ? 1 : 0),
             invViewProj: vpMat.inverse,
             cc0: SIMD4<Float>(envTex == nil ? 0 : 1, introOn ? 1 : 0, 0, 0)
@@ -2042,6 +2066,19 @@ final class MetalRenderer {
                                      arenaOverride: introOn ? shownArena : nil)
         sectionCtx = ctx
         for sec in sections { sec.recolorTable(&tableBoxes, ctx) }
+        /* Gymnase : le plateau du monde Néon est violet. Ici, érable doré et lignes crème. */
+        if introOn, tableBoxes.count > 13 {
+            let mode = Int(pg_intro_mode(Int32(introLine)))
+            if mode == Int(PG_INTRO_MODE_GYM) || mode == Int(PG_INTRO_MODE_QUEBEC) || mode == Int(PG_INTRO_MODE_QC4) {
+                let maple = SIMD3<Float>(0.86, 0.58, 0.28)
+                let cream = SIMD3<Float>(0.97, 0.95, 0.90)
+                tableBoxes[0].color = SIMD4<Float>(maple, 1)
+                for i in [1, 10, 11, 12, 13] where i < tableBoxes.count {
+                    let a = tableBoxes[i].color.w
+                    tableBoxes[i].color = SIMD4<Float>(cream, max(a, 0.92))
+                }
+            }
+        }
         /* Les bandes LNH remplacent les deux murs translucides et leurs rails.
            La table reste prioritaire : la foule ne peut pas prendre ses slots. */
         let rinkOn = sections.contains { $0.id == "rink-lnh" }
@@ -2232,6 +2269,7 @@ final class MetalRenderer {
                              tossU: tossing ? toss : nil)
             }
             appendIntroCast(&glow, &opaqueCubes, game: game, bv: bv, time: t,
+                            eye: SIMD3<Float>(eye[0], eye[1], eye[2]),
                             detailed: detailedCast, cast: &charCubes)
         } else {
             appendCameos(&opaqueCubes, &glow, &litSpheres, game: game, bv: bv, time: t,

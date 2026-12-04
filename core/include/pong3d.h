@@ -340,6 +340,11 @@ int pg_intro_script_ball(int line, float unit, float out[3]);
 int pg_intro_toss(int line, float unit, float *u);
 float pg_intro_light_weight(int line, float unit);
 void pg_intro_light_tint(int line, float rgb[3], float *ambient);
+/* 1 si le plan remplace le voile du monde (néon violet) par une lumière de décor. */
+int pg_intro_grade_on(int line);
+void pg_intro_grade_colors(int line, float bg_top[3], float bg_bottom[3],
+                           float accent[3], float accent2[3], float fog[3], float light[3],
+                           float *fog_density, float *ambient);
 void pg_intro_trail_rgb(int index, float rgb[3]);
 
 /* --- Adversaire ordinateur (démo solo) ---

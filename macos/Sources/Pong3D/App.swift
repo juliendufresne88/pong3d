@@ -132,6 +132,11 @@ final class GameView: MTKView {
     var fsUserExit = false
     /* true quand c'est le jeu (option / Cmd-Ctrl-F) qui demande la bascule ; false = bouton vert macOS ou menu Fenêtre. */
     var fsAppToggle = false
+    /// Le plein écran sauvé attend que la fenêtre soit devant. Sinon macOS 14 l'envoie dans un Space caché.
+    var fsLaunchReadyAt: Double = 0
+    func fullscreenLaunchReady() -> Bool {
+        fsLaunchReadyAt <= 0 || CACurrentMediaTime() >= fsLaunchReadyAt
+    }
     var focus = FocusGate()
     var padGuard = NeutralGuard()
     var resumeGuard = NeutralGuard()
@@ -1027,7 +1032,7 @@ final class GameView: MTKView {
         let playing = bv.phase == PG_PHASE_PLAY
         let wantFS = pg_opt_get(game, Int32(PG_OPT_FULLSCREEN)) != 0
         let isFS = w.styleMask.contains(.fullScreen)
-        if !fsBusy, wantFS != isFS {
+        if !fsBusy, wantFS != isFS, fullscreenLaunchReady() {
             fsBusy = true
             fsUserExit = !wantFS
             fsAppToggle = true
@@ -1145,7 +1150,7 @@ final class GameView: MTKView {
         guard game != nil, let w = window ?? hostWindow else { return }
         let wantFS = pg_opt_get(game, Int32(PG_OPT_FULLSCREEN)) != 0
         let isFS = w.styleMask.contains(.fullScreen)
-        if wantFS, !isFS, !fsBusy, !fsUserExit {
+        if wantFS, !isFS, !fsBusy, !fsUserExit, fullscreenLaunchReady() {
             fsBusy = true
             fsAppToggle = true
             requestFullScreenToggle(w)
@@ -1236,14 +1241,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MTKViewDelegate, NSWin
             MainActor.assumeIsolated { view?.screenChanged() }
         }
         window.center()
+        /* D'abord au premier plan, puis seulement le plein écran. `open` sur macOS 14
+           pousse l'app dans un Space caché si le plein écran part avant l'activation. */
+        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        view.fsLaunchReadyAt = CACurrentMediaTime() + 0.45
         view.window?.makeFirstResponder(view)
         view.screenChanged()
-        if #available(macOS 14.0, *) {
-            NSApplication.shared.activate()
-        } else {
-            NSApplication.shared.activate(ignoringOtherApps: true)
-        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

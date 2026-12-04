@@ -23,9 +23,8 @@ extension MetalRenderer {
         switch mode {
         case Int(PG_INTRO_MODE_LOGO):
             appendWaxLogo(&cubes, &glow, &spheres, unit: unit, elapsed: elapsed, budget: cap)
-        case Int(PG_INTRO_MODE_GYM), Int(PG_INTRO_MODE_QUEBEC):
-            take(&glow, inst(trs(0, 6.2, 0, 2.4, 8, 1.2), SIMD3<Float>(1, 0.92, 0.75), 0.22))
-            take(&glow, inst(trs(0, 0.08, 0, 6, 0.04, 3), SIMD3<Float>(0.85, 0.25, 0.18), 0.18))
+        case Int(PG_INTRO_MODE_GYM), Int(PG_INTRO_MODE_QUEBEC), Int(PG_INTRO_MODE_QC4):
+            appendQuebecGym(&cubes, &glow, take: take)
         case Int(PG_INTRO_MODE_CRANE):
             let n = Int(pg_intro_satellite_count(Int32(line)))
             let open = smooth01((unit - 0.12) / 0.7)
@@ -56,10 +55,40 @@ extension MetalRenderer {
         case Int(PG_INTRO_MODE_OZZY):
             take(&glow, inst(trs(2.2, 5.5, 0.2, 1.4, 8, 1.4), SIMD3<Float>(1, 0.9, 0.7), 0.28))
             take(&glow, inst(trs(-2.2, 0.2, 0, 6, 0.06, 2), SIMD3<Float>(1, 0.85, 0.55), 0.22))
+        case Int(PG_INTRO_MODE_ROSTER):
+            take(&glow, inst(trs(0, 6.5, 1.2, 3.2, 8, 3.2), SIMD3<Float>(1, 0.94, 0.82), 0.34))
         default:
             _ = accent2
             break
         }
+    }
+
+    /// Parquet d'érable, lignes de gymnase, bancs rouges, bannières du Québec.
+    private func appendQuebecGym(_ cubes: inout [GPUInstance], _ glow: inout [GPUInstance],
+                                 take: (inout [GPUInstance], GPUInstance) -> Void) {
+        let maple = SIMD3<Float>(0.86, 0.58, 0.28)
+        let cream = SIMD3<Float>(0.97, 0.95, 0.90)
+        let red = SIMD3<Float>(0.78, 0.10, 0.12)
+        let blue = SIMD3<Float>(0.08, 0.22, 0.62)
+        let warm = SIMD3<Float>(1, 0.93, 0.78)
+        take(&cubes, inst(trs(0, -0.20, 0, 28, 0.06, 32), maple, 1, role: 1, env: 0.08))
+        take(&cubes, inst(trs(0, -0.155, 0, 0.12, 0.02, 18), cream, 1))
+        take(&cubes, inst(trs(-6, -0.155, 0, 0.08, 0.02, 18), cream, 1))
+        take(&cubes, inst(trs(6, -0.155, 0, 0.08, 0.02, 18), cream, 1))
+        take(&cubes, inst(trs(0, -0.155, -8, 12, 0.02, 0.08), cream, 1))
+        take(&cubes, inst(trs(0, -0.155, 8, 12, 0.02, 0.08), cream, 1))
+        for (i, y) in [0.35, 0.85, 1.35, 1.85].enumerated() {
+            let z: Float = -1.2
+            take(&cubes, inst(trs(-11.2, y, z, 1.4, 0.22, 16), red * (0.85 + Float(i) * 0.04), 1))
+        }
+        take(&cubes, inst(trs(-9.4, 4.2, -6, 0.08, 1.6, 2.4), blue, 1))
+        take(&glow, inst(trs(-9.35, 4.2, -6, 0.06, 0.18, 2.2), cream, 0.95))
+        take(&cubes, inst(trs(-9.4, 4.2, 6, 0.08, 1.6, 2.4), blue, 1))
+        take(&glow, inst(trs(-9.35, 4.2, 6, 0.06, 1.3, 0.16), cream, 0.95))
+        for x in [-6, 0, 6] as [Float] {
+            take(&glow, inst(trs(x, 7.2, 0, 2.8, 0.18, 1.1), warm, 0.55))
+        }
+        _ = cubes
     }
 
     private static let waxRows: [Character: [UInt8]] = [
@@ -169,7 +198,7 @@ extension MetalRenderer {
     /// Personnages du plan. Un à la fois dans le carrousel et les coupes, pour rester dans le budget.
     func appendIntroCast(_ glow: inout [GPUInstance], _ cubes: inout [GPUInstance],
                          game: UnsafeMutablePointer<PgGame>, bv: PgView, time t: Float,
-                         detailed: Bool, cast: inout [GPUInstance]) {
+                         eye: SIMD3<Float>, detailed: Bool, cast: inout [GPUInstance]) {
         let line = Int32(pg_intro_line(game))
         let unit = pg_intro_shot_unit(game)
         let mode = Int(pg_intro_mode(line))
@@ -186,6 +215,13 @@ extension MetalRenderer {
                              detailed: detailed, cast: &cast)
             appendCharFigure(&glow, &cubes, id: Int(ids[1]), at: SIMD3<Float>(0, 0.15, zR),
                              scale: 1, yaw: 3.14, time: t, hit: 0.35 * abs(sin(t * 6 + 1)),
+                             detailed: detailed, cast: &cast)
+            return
+        }
+        if mode == Int(PG_INTRO_MODE_ROSTER) {
+            let yaw = atan2(eye.x, eye.z)
+            appendCharFigure(&glow, &cubes, id: Int(ids[0]), at: SIMD3<Float>(0, 0.05, 0),
+                             scale: 2.75, yaw: yaw, time: t, hit: 0,
                              detailed: detailed, cast: &cast)
             return
         }

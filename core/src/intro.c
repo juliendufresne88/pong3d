@@ -316,8 +316,8 @@ static const PgIntroScene kScenes[PG_INTRO_SHOTS] = {
     { .id = "p01", .mode = PG_INTRO_MODE_LOGO, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1, .logo = 1, .decor_cap = 220 },
     { .id = "p02", .mode = PG_INTRO_MODE_GYM, .pinned_arena = 18,
-      .lock_after = -1.f, .lock_arena = -1, .shell = 1, .decor_cap = 16,
-      .light_r = 0.96f, .light_g = 0.72f, .light_b = 0.42f, .light_w = 1.f, .amb = 0.24f },
+      .lock_after = -1.f, .lock_arena = -1, .shell = 1, .decor_cap = 40,
+      .light_r = 1.00f, .light_g = 0.90f, .light_b = 0.74f, .light_w = 1.f, .amb = 0.66f },
     { .id = "p03", .mode = PG_INTRO_MODE_CRANE, .pinned_arena = 18,
       .lock_after = -1.f, .lock_arena = -1, .satellites = 1, .arena_n = 4,
       .arenas = {20, 21, 2, 9}, .shell = 1, .decor_cap = 40,
@@ -328,34 +328,34 @@ static const PgIntroScene kScenes[PG_INTRO_SHOTS] = {
       .shell = 1, .decor_cap = 0,
       .light_r = 0.62f, .light_g = 0.74f, .light_b = 0.95f, .light_w = 1.f, .amb = 0.16f },
     { .id = "p05", .mode = PG_INTRO_MODE_QUEBEC, .pinned_arena = 18,
-      .lock_after = -1.f, .lock_arena = -1, .shell = 1, .crowd = 1, .decor_cap = 12,
-      .light_r = 1.00f, .light_g = 0.84f, .light_b = 0.62f, .light_w = 1.f, .amb = 0.26f },
+      .lock_after = -1.f, .lock_arena = -1, .shell = 1, .crowd = 1, .decor_cap = 40,
+      .light_r = 1.00f, .light_g = 0.90f, .light_b = 0.74f, .light_w = 1.f, .amb = 0.66f },
     { .id = "p06", .mode = PG_INTRO_MODE_COASTS, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1,
       .arena_n = 2, .arenas = {23, 26}, .shell = 1, .lighthouse = 1, .decor_cap = 12,
-      .light_r = 0.72f, .light_g = 0.82f, .light_b = 0.95f, .light_w = 1.f, .amb = 0.18f },
+      .light_r = 0.92f, .light_g = 0.94f, .light_b = 0.90f, .light_w = 1.f, .amb = 0.52f },
     { .id = "p07", .mode = PG_INTRO_MODE_AMERICA, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1,
       .arena_n = 4, .arenas = {0, 5, 2, 4}, .shell = 1, .crowd = 1,
       .night_city = PG_INTRO_CITY_URBAN, .decor_cap = 8,
-      .light_r = 0.45f, .light_g = 0.62f, .light_b = 1.00f, .light_w = 1.f, .amb = 0.10f },
+      .light_r = 0.95f, .light_g = 0.88f, .light_b = 0.72f, .light_w = 1.f, .amb = 0.42f },
     { .id = "p08", .mode = PG_INTRO_MODE_MEXICO, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1,
       .arena_n = 5, .arenas = {8, 9, 10, 11, 12}, .shell = 1, .decor_cap = 8,
-      .light_r = 1.00f, .light_g = 0.78f, .light_b = 0.42f, .light_w = 1.f, .amb = 0.30f },
+      .light_r = 1.00f, .light_g = 0.86f, .light_b = 0.58f, .light_w = 1.f, .amb = 0.62f },
     { .id = "p09", .mode = PG_INTRO_MODE_RUSSIA, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1,
       .arena_n = 5, .arenas = {13, 14, 15, 16, 17}, .shell = 1, .decor_cap = 8,
-      .light_r = 0.72f, .light_g = 0.80f, .light_b = 0.95f, .light_w = 1.f, .amb = 0.14f },
+      .light_r = 0.96f, .light_g = 0.94f, .light_b = 0.88f, .light_w = 1.f, .amb = 0.60f },
     { .id = "p10", .mode = PG_INTRO_MODE_SOUTH, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1,
       .arena_n = 4, .arenas = {1, 3, 7, 6}, .shell = 1, .decor_cap = 8,
-      .light_r = 0.95f, .light_g = 0.55f, .light_b = 0.32f, .light_w = 1.f, .amb = 0.22f },
+      .light_r = 1.00f, .light_g = 0.82f, .light_b = 0.58f, .light_w = 1.f, .amb = 0.56f },
     { .id = "p11", .mode = PG_INTRO_MODE_CANADA, .pinned_arena = -1,
       .lock_after = -1.f, .lock_arena = -1,
       .arena_n = 7, .arenas = {19, 20, 21, 22, 23, 24, 25}, .shell = 1, .crowd = 1,
       .decor_cap = 8,
-      .light_r = 0.78f, .light_g = 0.84f, .light_b = 0.90f, .light_w = 1.f, .amb = 0.20f },
+      .light_r = 0.94f, .light_g = 0.95f, .light_b = 0.90f, .light_w = 1.f, .amb = 0.54f },
     { .id = "p12", .mode = PG_INTRO_MODE_WYATT, .pinned_arena = 1,
       .lock_after = -1.f, .lock_arena = -1,
       .char_n = 1, .chars = {0}, .shell = 1, .decor_cap = 8,
@@ -363,12 +363,12 @@ static const PgIntroScene kScenes[PG_INTRO_SHOTS] = {
     { .id = "p13", .mode = PG_INTRO_MODE_QC4, .pinned_arena = 18,
       .lock_after = -1.f, .lock_arena = -1,
       .char_n = 4, .chars = {22, 23, 24, 25},
-      .shell = 1, .crowd = 1, .decor_cap = 8,
-      .light_r = 0.95f, .light_g = 0.78f, .light_b = 0.55f, .light_w = 1.f, .amb = 0.24f },
+      .shell = 1, .crowd = 1, .decor_cap = 40,
+      .light_r = 1.00f, .light_g = 0.90f, .light_b = 0.74f, .light_w = 1.f, .amb = 0.66f },
     { .id = "p14", .mode = PG_INTRO_MODE_ROSTER, .pinned_arena = -1,
       .roster_all = 1, .cycle_arenas = 27, .lock_after = 0.78f, .lock_arena = 18,
-      .shell = 1, .decor_cap = 8,
-      .light_r = 0.85f, .light_g = 0.80f, .light_b = 0.95f, .light_w = 1.f, .amb = 0.20f },
+      .shell = 1, .decor_cap = 12,
+      .light_r = 1.00f, .light_g = 0.94f, .light_b = 0.84f, .light_w = 1.f, .amb = 0.58f },
     { .id = "p15", .mode = PG_INTRO_MODE_OZZY, .pinned_arena = 18,
       .lock_after = -1.f, .lock_arena = -1,
       .ozzy = 1, .shell = 1, .decor_cap = 12,
@@ -638,16 +638,17 @@ void pg_intro_camera_delta(int line, float unit, float eye[3], float target[3], 
         if (fov) *fov = -2.f;
         return;
     case PG_INTRO_MODE_ROSTER:
-        if (u > 0.78f) {
-            k = (u - 0.78f) / 0.22f;
+        if (unit > 0.78f) {
+            k = (unit - 0.78f) / 0.22f;
             pg_intro_set3(eye, 0.f, -2.4f * k, -11.f * k);
             pg_intro_set3(target, 0.f, 0.15f * k, 0.f);
             if (fov) *fov = -10.f * k;
             return;
         }
-        pg_intro_set3(eye, sinf(u * 12.f) * 2.5f, -0.4f, 0.f);
-        pg_intro_set3(target, 0.f, 0.7f, 0.f);
-        if (fov) *fov = 4.f;
+        /* Plan serré : le personnage au centre de la table, pas un point au fond. */
+        pg_intro_set3(eye, sinf(unit * 4.f) * 1.6f, -11.5f, -20.f);
+        pg_intro_set3(target, 0.f, 1.35f, 0.f);
+        if (fov) *fov = -12.f;
         return;
     case PG_INTRO_MODE_OZZY:
         k = pg_intro_smooth(unit / 0.25f);
@@ -741,8 +742,144 @@ float pg_intro_light_weight(int line, float unit) {
     return s->light_w;
 }
 
+static void pg_intro_grade_set(int mode, float bg_top[3], float bg_bottom[3],
+                               float accent[3], float accent2[3], float fog[3], float light[3],
+                               float *fog_density, float *ambient) {
+    switch (mode) {
+    case PG_INTRO_MODE_GYM:
+    case PG_INTRO_MODE_QUEBEC:
+    case PG_INTRO_MODE_QC4:
+        /* Gymnase : ~4200 K, clé haute. Érable doré, bancs rouges. Pas de magenta. */
+        pg_intro_set3(bg_top, 0.98f, 0.93f, 0.80f);
+        pg_intro_set3(bg_bottom, 0.78f, 0.55f, 0.30f);
+        pg_intro_set3(accent, 0.98f, 0.74f, 0.34f);
+        pg_intro_set3(accent2, 0.82f, 0.12f, 0.11f);
+        pg_intro_set3(fog, 0.90f, 0.78f, 0.58f);
+        pg_intro_set3(light, 1.00f, 0.90f, 0.74f);
+        if (fog_density) *fog_density = 0.006f;
+        if (ambient) *ambient = 0.66f;
+        return;
+    case PG_INTRO_MODE_COASTS:
+        pg_intro_set3(bg_top, 0.78f, 0.88f, 0.96f);
+        pg_intro_set3(bg_bottom, 0.42f, 0.55f, 0.62f);
+        pg_intro_set3(accent, 0.98f, 0.94f, 0.78f);
+        pg_intro_set3(accent2, 0.18f, 0.48f, 0.72f);
+        pg_intro_set3(fog, 0.78f, 0.86f, 0.92f);
+        pg_intro_set3(light, 0.92f, 0.94f, 0.90f);
+        if (fog_density) *fog_density = 0.010f;
+        if (ambient) *ambient = 0.52f;
+        return;
+    case PG_INTRO_MODE_AMERICA:
+        pg_intro_set3(bg_top, 0.22f, 0.26f, 0.38f);
+        pg_intro_set3(bg_bottom, 0.12f, 0.12f, 0.16f);
+        pg_intro_set3(accent, 1.00f, 0.62f, 0.28f);
+        pg_intro_set3(accent2, 0.25f, 0.82f, 1.00f);
+        pg_intro_set3(fog, 0.28f, 0.30f, 0.38f);
+        pg_intro_set3(light, 0.95f, 0.88f, 0.72f);
+        if (fog_density) *fog_density = 0.012f;
+        if (ambient) *ambient = 0.42f;
+        return;
+    case PG_INTRO_MODE_MEXICO:
+        pg_intro_set3(bg_top, 0.98f, 0.82f, 0.52f);
+        pg_intro_set3(bg_bottom, 0.72f, 0.42f, 0.24f);
+        pg_intro_set3(accent, 0.95f, 0.62f, 0.22f);
+        pg_intro_set3(accent2, 0.15f, 0.55f, 0.32f);
+        pg_intro_set3(fog, 0.92f, 0.72f, 0.46f);
+        pg_intro_set3(light, 1.00f, 0.86f, 0.58f);
+        if (fog_density) *fog_density = 0.008f;
+        if (ambient) *ambient = 0.62f;
+        return;
+    case PG_INTRO_MODE_RUSSIA:
+        /* Intérieur clair : lustres chauds, air froid, gradins rouges lisibles. */
+        pg_intro_set3(bg_top, 0.86f, 0.90f, 0.96f);
+        pg_intro_set3(bg_bottom, 0.55f, 0.58f, 0.66f);
+        pg_intro_set3(accent, 1.00f, 0.88f, 0.62f);
+        pg_intro_set3(accent2, 0.78f, 0.16f, 0.18f);
+        pg_intro_set3(fog, 0.78f, 0.84f, 0.92f);
+        pg_intro_set3(light, 0.96f, 0.94f, 0.88f);
+        if (fog_density) *fog_density = 0.008f;
+        if (ambient) *ambient = 0.60f;
+        return;
+    case PG_INTRO_MODE_SOUTH:
+        pg_intro_set3(bg_top, 0.98f, 0.72f, 0.42f);
+        pg_intro_set3(bg_bottom, 0.62f, 0.38f, 0.22f);
+        pg_intro_set3(accent, 0.95f, 0.55f, 0.22f);
+        pg_intro_set3(accent2, 0.55f, 0.72f, 0.38f);
+        pg_intro_set3(fog, 0.90f, 0.62f, 0.40f);
+        pg_intro_set3(light, 1.00f, 0.82f, 0.58f);
+        if (fog_density) *fog_density = 0.008f;
+        if (ambient) *ambient = 0.56f;
+        return;
+    case PG_INTRO_MODE_CANADA:
+        pg_intro_set3(bg_top, 0.88f, 0.92f, 0.96f);
+        pg_intro_set3(bg_bottom, 0.48f, 0.54f, 0.58f);
+        pg_intro_set3(accent, 0.95f, 0.92f, 0.78f);
+        pg_intro_set3(accent2, 0.75f, 0.14f, 0.16f);
+        pg_intro_set3(fog, 0.80f, 0.86f, 0.90f);
+        pg_intro_set3(light, 0.94f, 0.95f, 0.90f);
+        if (fog_density) *fog_density = 0.009f;
+        if (ambient) *ambient = 0.54f;
+        return;
+    case PG_INTRO_MODE_ROSTER:
+        pg_intro_set3(bg_top, 0.92f, 0.90f, 0.84f);
+        pg_intro_set3(bg_bottom, 0.48f, 0.40f, 0.32f);
+        pg_intro_set3(accent, 1.00f, 0.86f, 0.55f);
+        pg_intro_set3(accent2, 0.30f, 0.72f, 0.95f);
+        pg_intro_set3(fog, 0.82f, 0.78f, 0.70f);
+        pg_intro_set3(light, 1.00f, 0.94f, 0.84f);
+        if (fog_density) *fog_density = 0.008f;
+        if (ambient) *ambient = 0.58f;
+        return;
+    default:
+        pg_intro_set3(bg_top, 0, 0, 0);
+        pg_intro_set3(bg_bottom, 0, 0, 0);
+        pg_intro_set3(accent, 0, 0, 0);
+        pg_intro_set3(accent2, 0, 0, 0);
+        pg_intro_set3(fog, 0, 0, 0);
+        pg_intro_set3(light, 0, 0, 0);
+        if (fog_density) *fog_density = 0.f;
+        if (ambient) *ambient = 0.f;
+        return;
+    }
+}
+
+int pg_intro_grade_on(int line) {
+    const PgIntroScene *s = pg_intro_scene_at(line);
+    if (!s) return 0;
+    switch (s->mode) {
+    case PG_INTRO_MODE_GYM:
+    case PG_INTRO_MODE_QUEBEC:
+    case PG_INTRO_MODE_QC4:
+    case PG_INTRO_MODE_COASTS:
+    case PG_INTRO_MODE_AMERICA:
+    case PG_INTRO_MODE_MEXICO:
+    case PG_INTRO_MODE_RUSSIA:
+    case PG_INTRO_MODE_SOUTH:
+    case PG_INTRO_MODE_CANADA:
+    case PG_INTRO_MODE_ROSTER:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+void pg_intro_grade_colors(int line, float bg_top[3], float bg_bottom[3],
+                           float accent[3], float accent2[3], float fog[3], float light[3],
+                           float *fog_density, float *ambient) {
+    const PgIntroScene *s = pg_intro_scene_at(line);
+    int mode = s ? s->mode : -1;
+    pg_intro_grade_set(mode, bg_top, bg_bottom, accent, accent2, fog, light, fog_density, ambient);
+}
+
 void pg_intro_light_tint(int line, float rgb[3], float *ambient) {
     const PgIntroScene *s = pg_intro_scene_at(line);
+    float top[3], bot[3], ac[3], ac2[3], fog[3], light[3], dens, amb;
+    if (pg_intro_grade_on(line)) {
+        pg_intro_grade_colors(line, top, bot, ac, ac2, fog, light, &dens, &amb);
+        if (rgb) pg_intro_set3(rgb, light[0], light[1], light[2]);
+        if (ambient) *ambient = amb;
+        return;
+    }
     if (rgb) {
         if (!s) pg_intro_set3(rgb, 1.f, 1.f, 1.f);
         else pg_intro_set3(rgb, s->light_r, s->light_g, s->light_b);
