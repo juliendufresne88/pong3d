@@ -4,6 +4,7 @@ import CoreText
 import Foundation
 import Metal
 import MetalKit
+import os
 import simd
 
 // v2 (intégration, Master-Bait) : matériaux + brouillard + ambiance hémisphérique,
@@ -692,6 +693,10 @@ final class MetalRenderer {
     var debugMuted: Set<String> = []
     /// Instances par lot de la dernière image (fps.txt, captures).
     var frameStats = ""
+    /// Plus longue attente de drawable (ms) depuis la dernière lecture : le compositeur peut retenir la chaîne ~1 s.
+    var drawableWaitMax: Double = 0
+    /// Intervalles « image », « drawable » et « encodage » pour Instruments (Points of Interest).
+    static let signposter = OSSignposter(subsystem: "Pong3D", category: .pointsOfInterest)
     var sectionCtx: SectionContext?
     var quit = QuitDialog()
     let fireworks = FireworksShow()
@@ -1382,11 +1387,19 @@ final class MetalRenderer {
     // MARK: dessin
 
     func draw(view: MTKView, game: UnsafeMutablePointer<PgGame>, fx: FeedbackFX = FeedbackFX()) {
-        guard let drawable = view.currentDrawable,
+        let sp = Self.signposter
+        let waitStart = CACurrentMediaTime()
+        let waitState = sp.beginInterval("drawable")
+        let drawableOpt = view.currentDrawable
+        sp.endInterval("drawable", waitState)
+        drawableWaitMax = max(drawableWaitMax, (CACurrentMediaTime() - waitStart) * 1000)
+        guard let drawable = drawableOpt,
               let rpd = view.currentRenderPassDescriptor,
               let cmd = queue.makeCommandBuffer(),
               let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
         FrameRing.begin(cmd)
+        let encodeState = sp.beginInterval("encodage")
+        defer { sp.endInterval("encodage", encodeState) }
 
         var bv = PgView()
         pg_view(game, &bv)

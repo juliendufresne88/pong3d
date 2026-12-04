@@ -635,6 +635,8 @@ final class GameView: MTKView {
 
     func frame() {
         guard game != nil, renderer != nil, audio != nil else { return }
+        let frameState = MetalRenderer.signposter.beginInterval("image")
+        defer { MetalRenderer.signposter.endInterval("image", frameState) }
         let now = CACurrentMediaTime()
         var dt = Float(now - lastTime)
         lastTime = now
@@ -731,10 +733,11 @@ final class GameView: MTKView {
             fpsT0 = now
             let cs = PongCrowdSupport.last
             let gpu = FrameRing.takeGpuStats()
-            let line = String(format: "fps=%.1f dt_ms=%.2f foule_g=%.3f base_g=%.3f ferveur=%.2f pop=%.2f gfx=%d cible=%d msaa=%d edr=%d gpu_ms=%.2f gpu_max_ms=%.2f taille=%dx%d\n",
+            let line = String(format: "fps=%.1f dt_ms=%.2f foule_g=%.3f base_g=%.3f ferveur=%.2f pop=%.2f gfx=%d cible=%d msaa=%d edr=%d gpu_ms=%.2f gpu_max_ms=%.2f attente_max_ms=%.1f taille=%dx%d\n",
                               fps, Double(dt) * 1000, cs.share_l, cs.base_l, cs.intensity, cs.popularity,
                               renderer.profile.level, preferredFramesPerSecond, sampleCount, renderer.profile.edr ? 1 : 0,
-                              gpu.avg, gpu.max, Int(drawableSize.width), Int(drawableSize.height))
+                              gpu.avg, gpu.max, renderer.drawableWaitMax, Int(drawableSize.width), Int(drawableSize.height))
+            renderer.drawableWaitMax = 0
             let full = line.dropLast() + " " + renderer.frameStats + (renderer.debugMuted.isEmpty ? "" : " muet=" + renderer.debugMuted.sorted().joined(separator: ",")) + "\n"
             if let p = AppPaths.capturePath("fps.txt") { try? full.data(using: .utf8)?.write(to: URL(fileURLWithPath: p)) }
         }
