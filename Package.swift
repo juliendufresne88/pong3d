@@ -11,7 +11,7 @@ let package = Package(
         .target(
             name: "CPong3D",
             path: "core",
-            exclude: ["tests", "Makefile", "backup", "build"],
+            exclude: ["tests", "Makefile", "build", "tools", "src/lb_countries.inc"],
             sources: ["src"],
             publicHeadersPath: "include",
             cSettings: [

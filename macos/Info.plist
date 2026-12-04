@@ -32,5 +32,9 @@
     <array>
         <string>_pong3d._udp</string>
     </array>
+    <key>PongLeaderboardURL</key>
+    <string></string>
+    <key>PongLeaderboardKey</key>
+    <string>dev-pong3d-build-key</string>
 </dict>
 </plist>
