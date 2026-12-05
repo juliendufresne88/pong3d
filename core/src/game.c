@@ -133,6 +133,9 @@ void pg_match_start(PgGame *g, int new_series) {
     g->score_l = 0;
     g->score_r = 0;
     g->rally = 0;
+    g->smash_ms[0] = g->smash_ms[1] = 0;
+    g->smash_cd[0] = g->smash_cd[1] = 0;
+    g->smash_fx = 0.0f;
     g->phase = PG_PHASE_PLAY;
     pg_glass_wear_reset(g);
 }
@@ -223,6 +226,24 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
             pg_intro_tick(g, dt_ms);
         } else if (g->phase == PG_PHASE_PLAY) {
             uint32_t pk = pg_play_keys(g, keys, dt_ms);
+            int s;
+            for (s = 0; s < 2; s++) {
+                if (g->smash_ms[s] > 0) { g->smash_ms[s] -= dt_ms; if (g->smash_ms[s] < 0) g->smash_ms[s] = 0; }
+                if (g->smash_cd[s] > 0) { g->smash_cd[s] -= dt_ms; if (g->smash_cd[s] < 0) g->smash_cd[s] = 0; }
+            }
+            if (g->smash_fx > 0.0f) {
+                g->smash_fx -= (float)dt_ms / 450.0f;
+                if (g->smash_fx < 0.0f) g->smash_fx = 0.0f;
+            }
+            if (pg_opt_get(g, PG_OPT_SMASH) && g->serve_ms <= 0 && (edges & (PG_KEY_SMASH | PG_KEY_OK))) {
+                int side = (g->players == 1)
+                    ? pg_human_side(g)
+                    : (g->ball_vel[2] < 0.0f ? PG_SIDE_LEFT : PG_SIDE_RIGHT);
+                if (side >= 0 && side <= 1 && g->smash_cd[side] <= 0) {
+                    g->smash_ms[side] = 170;
+                    g->smash_cd[side] = 750;
+                }
+            }
             pg_replay_record(g, dt_ms);
             {
                 int follow = g->ptr_on && !pg_human_dir_held(g, keys);
@@ -376,6 +397,9 @@ void pg_debug_begin_play(PgGame *g) {
     g->ball_spin[0] = g->ball_spin[1] = 0.0f;
     g->rally = 0;
     g->serve_ms = 0;
+    g->smash_ms[0] = g->smash_ms[1] = 0;
+    g->smash_cd[0] = g->smash_cd[1] = 0;
+    g->smash_fx = 0.0f;
     pg_ai_reset(g);
 }
 
@@ -430,4 +454,13 @@ void pg_debug_force_over(PgGame *g) {
 float pg_char_hit(const PgGame *g, int side) {
     if (!g) return 0.0f;
     return g->char_hit[side == PG_SIDE_RIGHT ? 1 : 0];
+}
+
+float pg_smash_fx(const PgGame *g) {
+    return g ? g->smash_fx : 0.0f;
+}
+
+int pg_smash_armed(const PgGame *g, int side) {
+    if (!g || (side != PG_SIDE_LEFT && side != PG_SIDE_RIGHT)) return 0;
+    return (pg_opt_get(g, PG_OPT_SMASH) && g->smash_ms[side] > 0) ? 1 : 0;
 }

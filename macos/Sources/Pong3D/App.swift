@@ -135,6 +135,8 @@ final class GameView: MTKView {
     var gfxPendingRebuild = false
     var fpsFrames = 0
     var fpsT0: Double = 0
+    var hudFpsFrames = 0
+    var hudFpsT0: Double = 0
     var lastSave = CACurrentMediaTime()
     var msAccum = 0.0
     var benchArena = Int.min
@@ -285,6 +287,13 @@ final class GameView: MTKView {
         let face = pg_pad_mask(game, 0, 0, action.face)
         var m = action.directions | face
         if action.directions != 0 { m |= UInt32(PG_KEY_ANY) }
+        if bv.phase == PG_PHASE_PLAY {
+            let smashPressed = GCController.controllers().contains {
+                guard let gp = $0.extendedGamepad else { return false }
+                return gp.rightTrigger.value > 0.45 || gp.buttonX.isPressed
+            }
+            if smashPressed { m |= UInt32(PG_KEY_SMASH) }
+        }
         return m
     }
 
@@ -418,6 +427,8 @@ final class GameView: MTKView {
         } else if bv.phase != PG_PHASE_PLAY && pendingClick {
             if menuRow(at: mousePix) == 1003 { m |= UInt32(PG_KEY_BACK) | UInt32(PG_KEY_ANY) }   /* briefing : ‹ Retour */
             else { m |= UInt32(PG_KEY_OK) | UInt32(PG_KEY_ANY) } /* intro, briefing, plongée, fin de manche */
+        } else if bv.phase == PG_PHASE_PLAY && pendingClick {
+            m |= UInt32(PG_KEY_SMASH)
         }
         renderer.hotRow = (mouseInside && bv.phase != PG_PHASE_PLAY) ? (menuRow(at: mousePix) ?? -1) : -1
         let recent = CACurrentMediaTime() - mouseMovedAt < 3.0
@@ -981,16 +992,22 @@ final class GameView: MTKView {
             /* Le son est déclenché par le cœur (audio.c) ; ici, les effets visuels. */
             let type = Int(pg_event_type(game))
             let a = Int(pg_event_a(game))
+            let b = Int(pg_event_b(game))
             if type == PG_EVT_HIT {
+                let smash = b > 0
                 if a == PG_SIDE_LEFT {
-                    fx.padL = 1; fx.ball = 1
-                    renderer.impact(at: ballPos, color: cL, power: 1.05, arena: arenaNow)
+                    fx.padL = 1; fx.ball = smash ? 1.45 : 1
+                    if smash { fx.flash = max(fx.flash, 0.24); fx.color = SIMD3<Float>(1.0, 0.85, 0.22) }
+                    renderer.impact(at: ballPos, color: smash ? SIMD3<Float>(1.0, 0.88, 0.25) : cL,
+                                    power: smash ? 1.95 : 1.05, arena: arenaNow)
                     renderer.noteStringHit(side: 0, ball: ballPos,
                                            paddle: SIMD3<Float>(bv.paddle_l.0, bv.paddle_l.1, bv.paddle_l.2),
                                            ownPositiveZ: false)
                 } else if a == PG_SIDE_RIGHT {
-                    fx.padR = 1; fx.ball = 1
-                    renderer.impact(at: ballPos, color: cR, power: 1.05, arena: arenaNow)
+                    fx.padR = 1; fx.ball = smash ? 1.45 : 1
+                    if smash { fx.flash = max(fx.flash, 0.24); fx.color = SIMD3<Float>(1.0, 0.85, 0.22) }
+                    renderer.impact(at: ballPos, color: smash ? SIMD3<Float>(1.0, 0.88, 0.25) : cR,
+                                    power: smash ? 1.95 : 1.05, arena: arenaNow)
                     renderer.noteStringHit(side: 1, ball: ballPos,
                                            paddle: SIMD3<Float>(bv.paddle_r.0, bv.paddle_r.1, bv.paddle_r.2),
                                            ownPositiveZ: true)
@@ -1031,6 +1048,14 @@ final class GameView: MTKView {
         audio.pump()
         fx.beat = pg_audio_beat(game)
         net?.tick(game: game, dt: dt, keys: quitOwns ? 0 : kp)
+        hudFpsFrames += 1
+        if hudFpsT0 == 0 {
+            hudFpsT0 = now
+        } else if now - hudFpsT0 >= 0.5 {
+            renderer.liveFPS = Double(hudFpsFrames) / (now - hudFpsT0)
+            hudFpsFrames = 0
+            hudFpsT0 = now
+        }
         fpsFrames += 1
         if now - fpsT0 >= 2.0 {
             let fps = Double(fpsFrames) / (now - fpsT0)
@@ -1109,6 +1134,7 @@ final class GameView: MTKView {
             r.tournament = old.tournament
             r.particlesOn = old.particlesOn
             r.trailOn = old.trailOn
+            r.liveFPS = old.liveFPS
         }
         renderer = r
         fputs("Graphismes : \(p.name) (\(colorPixelFormat == .rgba16Float ? "RGBA16F EDR" : "BGRA8"), MSAA \(sampleCount)×, \(preferredFramesPerSecond) i/s)\n", stderr)

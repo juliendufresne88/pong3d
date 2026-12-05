@@ -3374,7 +3374,7 @@ static void test_gfx_option(void) {
     PgGame *g = new_game(91), *h = new_game(92);
     char buf[8192];
     int i, row = -1;
-    CHECK(PG_OPT_COUNT <= 32);
+    CHECK(PG_OPT_COUNT <= 64);
     CHECK(pg_opt_default(PG_OPT_GFX) == PG_GFX_HARD && pg_opt_get(g, PG_OPT_GFX) == PG_GFX_HARD);
     CHECK(pg_opt_get(NULL, PG_OPT_GFX) == PG_GFX_HARD);
     CHECK(strcmp(pg_opt_name(PG_OPT_GFX), "Graphismes") == 0);
@@ -5907,6 +5907,128 @@ static void test_leaderboard(void) {
     pg_game_destroy(h);
 }
 
+static void test_v2_improvements_20261205(void) {
+    PgGame *g = new_game(2026);
+    PgGame *h = new_game(2027);
+    char buf[8192];
+    float rgb[3];
+
+    /* 1. Valeurs par défaut, bornes et sauvegarde/rechargement des 6 nouvelles options. */
+    CHECK(pg_opt_default(PG_OPT_BALL_COLOR) == PG_BALLCOL_AUTO);
+    CHECK(pg_opt_default(PG_OPT_REPLAY) == 1);
+    CHECK(pg_opt_default(PG_OPT_BLOOM) == PG_BLOOM_SOFT);
+    CHECK(pg_opt_default(PG_OPT_CROWD) == PG_CROWD_FULL);
+    CHECK(pg_opt_default(PG_OPT_SHOW_FPS) == 0);
+    CHECK(pg_opt_default(PG_OPT_SMASH) == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_BALL_COLOR, PG_BALLCOL_YELLOW), "Jaune fluo") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_BLOOM, PG_BLOOM_OFF), "Désactivé") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_CROWD, PG_CROWD_REDUCED), "Réduite") == 0);
+    CHECK(pg_opt_step(g, PG_OPT_BLOOM, -1) == PG_BLOOM_OFF);
+    CHECK(pg_opt_step(g, PG_OPT_BLOOM, -1) == PG_BLOOM_OFF); /* borné */
+    CHECK(pg_opt_set(g, PG_OPT_BALL_COLOR, PG_BALLCOL_ORANGE) == 1);
+    CHECK(pg_opt_set(g, PG_OPT_REPLAY, 0) == 1);
+    CHECK(pg_opt_set(g, PG_OPT_BLOOM, PG_BLOOM_SPECTACLE) == 1);
+    CHECK(pg_opt_set(g, PG_OPT_CROWD, PG_CROWD_OFF) == 1);
+    CHECK(pg_opt_set(g, PG_OPT_SHOW_FPS, 1) == 1);
+    CHECK(pg_opt_set(g, PG_OPT_SMASH, 1) == 1);
+    CHECK(pg_prefs_save(g, buf, (int)sizeof(buf)) > 0);
+    CHECK(pg_prefs_load(h, buf) > 0);
+    CHECK(pg_opt_get(h, PG_OPT_BALL_COLOR) == PG_BALLCOL_ORANGE);
+    CHECK(pg_opt_get(h, PG_OPT_REPLAY) == 0);
+    CHECK(pg_opt_get(h, PG_OPT_BLOOM) == PG_BLOOM_SPECTACLE);
+    CHECK(pg_opt_get(h, PG_OPT_CROWD) == PG_CROWD_OFF);
+    CHECK(pg_opt_get(h, PG_OPT_SHOW_FPS) == 1);
+    CHECK(pg_opt_get(h, PG_OPT_SMASH) == 1);
+
+    /* 2. Couleurs de balle fixes et contraste Auto sur la salle du Québec (18). */
+    pg_opt_set(g, PG_OPT_BALL_COLOR, PG_BALLCOL_CYAN);
+    pg_ball_color_rgb(g, rgb);
+    CHECK(rgb[0] < 0.2f && rgb[1] > 0.9f && rgb[2] > 0.9f);
+    pg_opt_set(g, PG_OPT_BALL_COLOR, PG_BALLCOL_AUTO);
+    pg_arena_set_choice(g, 18); /* Québec : table claire */
+    pg_ball_color_rgb(g, rgb);
+    CHECK(rgb[0] > 0.95f && rgb[1] < 0.60f && rgb[2] < 0.20f); /* orange vif contrasté */
+
+    /* 3. Option Ralentis 3 s désactivée : aucun replay après un point. */
+    pg_opt_set(g, PG_OPT_REPLAY, 0);
+    pg_debug_begin_play(g);
+    {
+        int i;
+        for (i = 0; i < 40; i++) pg_game_tick(g, 0, 8);
+        CHECK(pg_replay_count(g) == 0);
+        pg_debug_force_score(g, PG_SIDE_RIGHT);
+        CHECK(pg_replay_active(g) == 0);
+    }
+
+    /* 4. Option Coup Smash désactivée : vitesse inchangée même en appuyant sur PG_KEY_SMASH. */
+    {
+        float sp_off = 0.0f, sp_on = 0.0f;
+        int sm_ev = 0, i;
+        PgGame *a = new_game(3001);
+        PgGame *b = new_game(3001);
+        float p0[3] = {0.0f, 1.4f, 8.6f}, v0[3] = {0.0f, 0.0f, 10.0f};
+        pg_opt_set(a, PG_OPT_SIDE, PG_SIDE_RIGHT);
+        pg_opt_set(b, PG_OPT_SIDE, PG_SIDE_RIGHT);
+        pg_opt_set(a, PG_OPT_SMASH, 0);
+        pg_opt_set(b, PG_OPT_SMASH, 1);
+        pg_debug_begin_play(a);
+        pg_debug_begin_play(b);
+        pg_ball_set(a, p0, v0);
+        pg_ball_set(b, p0, v0);
+        pg_game_tick(a, PG_KEY_SMASH, 16);
+        pg_game_tick(b, PG_KEY_SMASH, 16);
+        CHECK(pg_smash_armed(a, PG_SIDE_RIGHT) == 0);
+        CHECK(pg_smash_armed(b, PG_SIDE_RIGHT) == 1);
+        for (i = 0; i < 20; i++) {
+            pg_game_tick(a, 0, 16);
+            pg_game_tick(b, 0, 16);
+            while (pg_poll_event(a)) {
+                if (pg_event_type(a) == PG_EVT_HIT && pg_event_a(a) == PG_SIDE_RIGHT) {
+                    float pos[3], vel[3], r;
+                    CHECK(pg_event_b(a) == 0);
+                    pg_ball_get(a, pos, vel, &r);
+                    sp_off = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
+                }
+            }
+            while (pg_poll_event(b)) {
+                if (pg_event_type(b) == PG_EVT_HIT && pg_event_a(b) == PG_SIDE_RIGHT) {
+                    float pos[3], vel[3], r;
+                    sm_ev = pg_event_b(b);
+                    pg_ball_get(b, pos, vel, &r);
+                    sp_on = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
+                }
+            }
+        }
+        CHECK(sp_off > 10.0f && sp_on > sp_off * 1.10f);
+        CHECK(sp_on <= pg_rules_max_speed(b) + 1e-4f);
+        CHECK(sm_ev == 1);
+        CHECK(pg_smash_fx(b) > 0.0f);
+        CHECK(pg_smash_armed(b, PG_SIDE_RIGHT) == 0); /* consommé */
+        pg_game_destroy(a);
+        pg_game_destroy(b);
+    }
+
+    /* 5. Paquet Welcome réseau avec toutes les nouvelles options (>= 33) sans débordement. */
+    {
+        PgNetWelcome w, gw;
+        uint8_t pkt[256];
+        int n;
+        memset(&w, 0, sizeof(w));
+        w.seed = 42u;
+        w.side = PG_SIDE_RIGHT;
+        w.ok = 1;
+        w.opt[PG_OPT_SMASH] = 1;
+        w.opt[PG_OPT_BLOOM] = PG_BLOOM_NORMAL;
+        n = pg_net_pack_welcome(pkt, (int)sizeof(pkt), &w);
+        CHECK(n > 16 && n <= 256);
+        CHECK(pg_net_unpack_welcome(pkt, n, &gw) == 1);
+        CHECK(gw.ok == 1 && gw.opt[PG_OPT_SMASH] == 1 && gw.opt[PG_OPT_BLOOM] == PG_BLOOM_NORMAL);
+    }
+
+    pg_game_destroy(g);
+    pg_game_destroy(h);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -6002,6 +6124,7 @@ int main(void) {
     test_crowd_drinks();
     test_unique_faces();
     test_leaderboard();
+    test_v2_improvements_20261205();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;

@@ -392,9 +392,20 @@ final class HardSpectacle {
 
     /// Bloom puis composite dans un encodeur dont la couleur est le drawable (échantillon 1).
     /// L'appelant dessine l'interface par-dessus, sans tone mapping.
-    func beginPresent(_ cmd: MTLCommandBuffer, target: MTLTexture) -> MTLRenderCommandEncoder? {
+    /// `bloomOption` : 0 = Désactivé (passe bloom sautée), 1 = Doux, 2 = Normal, 3 = Spectacle.
+    func beginPresent(_ cmd: MTLCommandBuffer, target: MTLTexture, bloomOption: Int = 1) -> MTLRenderCommandEncoder? {
         guard ready, let hdr = hdrResolved, let depth = postDepth, down.count == Self.mips, up.count == Self.mips - 1 else { return nil }
-        encodeBloom(cmd, source: hdr)
+        let gain: Float
+        let headroom: Float
+        switch bloomOption {
+        case 0:  gain = 0.0;  headroom = 0.35
+        case 2:  gain = 0.48; headroom = 0.70
+        case 3:  gain = 0.72; headroom = 0.85
+        default: gain = Self.bloomGain; headroom = 0.55
+        }
+        if gain > 0.001 {
+            encodeBloom(cmd, source: hdr)
+        }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .dontCare
@@ -410,9 +421,10 @@ final class HardSpectacle {
         enc.setFragmentTexture(hdr, index: 0)
         enc.setFragmentTexture(up[0], index: 1)
         var p = push(texelX: 0, texelY: 0)
-        p.intensity = Self.bloomGain
+        p.intensity = gain
         p.contrast = Self.contrast
         p.vibrance = Self.vibrance
+        p.pad = headroom
         enc.setFragmentBytes(&p, length: MemoryLayout<BloomPush>.stride, index: 0)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         return enc
@@ -593,22 +605,26 @@ final class HardSpectacle {
         float3 d = detail.sample(lin, i.uv).rgb;
         return float4(u * 0.5 + d * 0.5, 1.0);
     }
-    float curveEDR(float x) {
-        /* C1 continu : linéaire 1:1 jusqu'à 0,80, puis épaule douce vers 1,35 max (jamais éblouissant). */
+    float curveEDR(float x, float head) {
+        /* C1 continu : linéaire 1:1 jusqu'à 0,80, puis épaule douce vers 0,80 + head. */
         if (x <= 0.80) return x;
+        float h = max(head, 0.25);
         float over = x - 0.80;
-        return 0.80 + 0.55 * (over / (over + 0.55));
+        return 0.80 + h * (over / (over + h));
     }
     fragment float4 gradePS(FSIn i [[stage_in]], texture2d<float> scene [[texture(0)]],
                             texture2d<float> bloom [[texture(1)]], constant BloomPush &p [[buffer(0)]]) {
-        float3 x = scene.sample(lin, i.uv).rgb + bloom.sample(lin, i.uv).rgb * p.intensity;
+        float3 x = scene.sample(lin, i.uv).rgb;
+        if (p.intensity > 0.001) {
+            x += bloom.sample(lin, i.uv).rgb * p.intensity;
+        }
         x = max((x - 0.18) * p.contrast + 0.18, 0.0);
         float y = max(dot(x, float3(0.2126, 0.7152, 0.0722)), 1e-5);
         float sat = length(x - y);
         float vib = 1.0 + p.vibrance * (1.0 - saturate(sat * 1.6));
         x = y + (x - y) * vib;
         y = max(dot(x, float3(0.2126, 0.7152, 0.0722)), 1e-5);
-        float m = curveEDR(y);
+        float m = curveEDR(y, p.pad > 0.05 ? p.pad : 0.55);
         return float4(max((x / y) * m, 0.0), 1.0);
     }
 

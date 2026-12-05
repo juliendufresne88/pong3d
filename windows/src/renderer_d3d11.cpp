@@ -236,6 +236,7 @@ struct PgWinRenderer {
     int quitOpen = 0, quitSel = 1, tourOpen = 0;
     float viewProj[16] = {};
     float ballFlash = 0;
+    float liveFps = 0;
     char note[160] = {};
     char version[80] = {};
     wchar_t adapter[128] = {};
@@ -1252,6 +1253,9 @@ extern "C" void pg_win_renderer_set_version(PgWinRenderer *r, const char *versio
     if (!version) r->version[0] = 0;
     else std::snprintf(r->version, sizeof(r->version), "%s", version);
 }
+extern "C" void pg_win_renderer_set_fps(PgWinRenderer *r, float fps) {
+    if (r) r->liveFps = fps > 0.f ? fps : 0.f;
+}
 
 extern "C" void pg_win_renderer_burst(PgWinRenderer *r, float x, float y, float z,
                                      float cr, float cg, float cb, float power) {
@@ -1421,9 +1425,11 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                    boxes[i].glow, translucent);
         }
     }
+    float ballCol[3] = {pal.ball[0], pal.ball[1], pal.ball[2]};
+    pg_ball_color_rgb(game, ballCol);
     {
-        Rgba cL = rgb3(pal.paddle_l, 1);
-        Rgba cR = rgb3(pal.paddle_r, 1);
+        Rgba cL = pg_smash_armed(game, PG_SIDE_LEFT) ? Rgba{1.f, 0.86f, 0.22f, 1.f} : rgb3(pal.paddle_l, 1);
+        Rgba cR = pg_smash_armed(game, PG_SIDE_RIGHT) ? Rgba{1.f, 0.86f, 0.22f, 1.f} : rgb3(pal.paddle_r, 1);
         float psx = view.paddle_size[0], psy = view.paddle_size[1], psz = view.paddle_size[2];
         if (psx < 0.05f) { psx = PG_PADDLE_W; psy = PG_PADDLE_H; psz = PG_PADDLE_T; }
         box_at(r, &L, view.paddle_l[0], view.paddle_l[1], view.paddle_l[2], psx, psy, psz, cL, 0.35f, 0);
@@ -1431,7 +1437,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         {
             float rad = view.ball_radius * (1.f + 0.28f * r->ballFlash);
             if (rad < 0.05f) rad = PG_BALL_RADIUS;
-            Rgba ball = rgb3(pal.ball, 1);
+            Rgba ball = rgb3(ballCol, 1);
             if (r->ballFlash > 0) {
                 ball.r = clampf(ball.r + r->ballFlash * 0.4f, 0, 1);
                 ball.g = clampf(ball.g + r->ballFlash * 0.4f, 0, 1);
@@ -1454,7 +1460,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         float f = 1.f - (float)i / (float)r->trailN;
         box_at(r, &L, r->trail[i][0], r->trail[i][1], r->trail[i][2],
                0.12f * f + 0.04f, 0.12f * f + 0.04f, 0.12f * f + 0.04f,
-               Rgba{pal.ball[0], pal.ball[1], pal.ball[2], 0.35f * f}, 0.4f, 1);
+               Rgba{ballCol[0], ballCol[1], ballCol[2], 0.35f * f}, 0.4f, 1);
     }
     if (pg_opt_get(game, PG_OPT_PARTICLES)) {
         for (i = 0; i < r->partN; i++) {
@@ -1501,6 +1507,23 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     }
     if (r->tourOpen) draw_tour(r, W, H, u, &pal);
     if (r->quitOpen) draw_quit(r, W, H, u, &pal);
+    if (view.phase != PG_PHASE_INTRO && pg_opt_get(game, PG_OPT_SHOW_FPS) != 0) {
+        char fbuf[64];
+        int fpsI = (int)(r->liveFps + 0.5f);
+        if (pg_net_role(game) != PG_NET_OFF) {
+            int ping = pg_net_ping_ms(game);
+            if (ping >= 0) std::snprintf(fbuf, sizeof(fbuf), "%d FPS  |  %d ms", fpsI, ping);
+            else std::snprintf(fbuf, sizeof(fbuf), "%d FPS  |  - ms", fpsI);
+        } else {
+            std::snprintf(fbuf, sizeof(fbuf), "%d FPS", fpsI);
+        }
+        float fsz = 15.f * u;
+        float tw = measure(fbuf, fsz);
+        float bw = tw + 20.f * u, bh = 28.f * u;
+        float bx = W - 18.f * u - bw, by = 14.f * u;
+        frame_box(r, bx, by, bw, bh, Rgba{0.03f, 0.03f, 0.08f, 0.78f}, rgb3(pal.accent2, 0.85f), 1.5f * u);
+        text_at(r, bx + 10.f * u, by + 6.f * u, fsz, fbuf, Rgba{0.94f, 0.96f, 1.f, 1.f});
+    }
     if (!r->version[0]) { /* déjà posé dans le HUD de jeu */ }
     else if (view.phase != PG_PHASE_PLAY && view.phase != PG_PHASE_PAUSE && view.phase != PG_PHASE_OVER)
         text_at(r, 12.f * u, H - 20.f * u, 12.f * u, r->version, Rgba{0.62f, 0.66f, 0.74f, 1});

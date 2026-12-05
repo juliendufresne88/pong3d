@@ -77,9 +77,10 @@ static float4 fouleFaceShade(VOut i, constant Uniforms &u, const device FouleFac
     float child = step(10.0, lodTag);
     float lod = lodTag - child * 20.0;
     float dist = length(u.camera.xyz - i.world);
+    float faceFade = smoothstep(16.0, 6.5, dist);
+    float microFade = smoothstep(10.5, 4.5, dist);
     float detail = lod < 0.5 ? 2.0 : (lod < 3.5 ? 1.0 : 0.0);
-    if (dist < 9.0) detail = 2.0;
-    else if (u.cc0.y > 0.5 && detail < 1.0) detail = 1.0;
+    if (dist < 8.5) detail = 2.0;
 
     float3 n = fouleN(i.nrm);
     float2 p = float2(n.z, n.y);
@@ -152,49 +153,52 @@ static float4 fouleFaceShade(VOut i, constant Uniforms &u, const device FouleFac
     float browBreak = crowdHash(float3(p * (8.0 + f.brow_dense * 6.0), f.seed));
     browBand *= mix(0.35, 1.0, smoothstep(0.15, 0.75, browBreak + f.brow_dense * 0.45));
 
-    if (detail > 0.5) {
-        float pore = crowdHash(float3(floor(p * (46.0 + f.seed * 10.0)), f.seed));
-        base *= 0.93 + 0.09 * pore;
-        if (detail > 1.5) {
-            float pore2 = crowdHash(float3(floor(p * 92.0 + 3.1), f.seed + 2.0));
-            base *= 0.96 + 0.05 * pore2;
+    if (detail > 0.5 && faceFade > 0.02) {
+        if (microFade > 0.02) {
+            float pore = crowdHash(float3(floor(p * (46.0 + f.seed * 10.0)), f.seed));
+            base *= mix(1.0, 0.97 + 0.04 * pore, microFade);
+            if (detail > 1.5) {
+                float pore2 = crowdHash(float3(floor(p * 92.0 + 3.1), f.seed + 2.0));
+                base *= mix(1.0, 0.985 + 0.025 * pore2, microFade);
+            }
         }
-        float fore = abs(sin((p.y - 0.28) * (26.0 + age * 18.0)));
+        float fore = abs(sin((p.y - 0.28) * (24.0 + age * 14.0)));
         fore *= smoothstep(0.22, 0.40, p.y) * smoothstep(0.55, 0.15, abs(p.x));
-        fore *= age * (0.40 + browUp);
+        fore *= age * (0.32 + 0.55 * browUp);
         float2 crowC = float2(gap + eyeR * 1.35, eyeY);
         float crowD = length(float2(abs(p.x), p.y) - crowC);
-        float crow = abs(sin(crowD * 42.0)) * exp(-crowD * crowD / 0.012);
-        crow *= age * (0.25 + squint + smile);
-        float naso = exp(-fouleSq(abs(p.x) - (0.06 + f.nose_w * 0.04 + saturate(-p.y) * 0.08)) / 0.0022);
-        naso *= smoothstep(0.06, -0.12, p.y) * smoothstep(-0.48, -0.12, p.y) * age * (0.35 + smile * 0.45);
-        base *= 1.0 - 0.32 * saturate(fore * 0.65 + crow + naso);
+        float crow = abs(sin(crowD * 36.0)) * exp(-crowD * crowD / 0.012);
+        crow *= age * (0.20 + 0.65 * (squint + smile));
+        float naso = exp(-fouleSq(abs(p.x) - (0.06 + f.nose_w * 0.04 + saturate(-p.y) * 0.08)) / 0.0025);
+        naso *= smoothstep(0.06, -0.12, p.y) * smoothstep(-0.48, -0.12, p.y) * age * (0.28 + smile * 0.35);
+        base *= 1.0 - 0.14 * faceFade * saturate(fore * 0.55 + crow * 0.8 + naso * 0.8);
     }
 
     float ao = 1.0;
-    ao *= mix(1.0, 0.36, saturate(socket));
-    ao *= mix(1.0, 0.48, saturate(nostril) * (detail > 0.5 ? 1.0 : 0.6));
-    ao *= mix(1.0, 0.60, saturate(corner) * 0.75);
+    ao *= mix(1.0, 0.74, saturate(socket) * (0.45 + 0.55 * faceFade));
+    ao *= mix(1.0, 0.72, saturate(nostril) * microFade);
+    ao *= mix(1.0, 0.82, saturate(corner) * 0.65 * faceFade);
     base *= ao;
 
-    float eyeL = smoothstep(eyeR, eyeR * 0.84, length(el));
-    float eyeRt = smoothstep(eyeR, eyeR * 0.84, length(er));
-    base = mix(base, float3(0.93, 0.91, 0.88), max(eyeL, eyeRt) * 0.96);
+    float eyeVis = 0.42 + 0.58 * faceFade;
+    float eyeL = smoothstep(eyeR, eyeR * 0.82, length(el));
+    float eyeRt = smoothstep(eyeR, eyeR * 0.82, length(er));
+    base = mix(base, float3(0.87, 0.85, 0.83), max(eyeL, eyeRt) * 0.88 * eyeVis);
     float irisR = eyeR * (0.46 + f.pupil * 0.1);
-    float iL = smoothstep(irisR, irisR * 0.78, length(el));
-    float iR = smoothstep(irisR, irisR * 0.78, length(er));
-    base = mix(base, float3(f.iris_r, f.iris_g, f.iris_b), max(iL, iR));
+    float iL = smoothstep(irisR, irisR * 0.76, length(el));
+    float iR = smoothstep(irisR, irisR * 0.76, length(er));
+    base = mix(base, float3(f.iris_r, f.iris_g, f.iris_b), max(iL, iR) * eyeVis);
     float pup = irisR * (0.40 + f.pupil * 0.22);
-    base = mix(base, float3(0.02, 0.015, 0.012), max(smoothstep(pup, pup * 0.65, length(el)), smoothstep(pup, pup * 0.65, length(er))));
+    base = mix(base, float3(0.04, 0.03, 0.028), max(smoothstep(pup, pup * 0.62, length(el)), smoothstep(pup, pup * 0.62, length(er))) * eyeVis);
 
-    if (detail > 1.5) {
+    if (detail > 1.5 && microFade > 0.02) {
         float arcL = exp(-fouleSq(length(el) - eyeR * 0.96) / (eyeR * eyeR * 0.07)) * smoothstep(0.0, 0.02, el.y);
         float arcR = exp(-fouleSq(length(er) - eyeR * 0.96) / (eyeR * eyeR * 0.07)) * smoothstep(0.0, 0.02, er.y);
-        base = mix(base, hair * 0.22, saturate(arcL + arcR));
+        base = mix(base, hair * 0.35, saturate(arcL + arcR) * 0.65 * microFade);
     }
-    base = mix(base, hair * (0.72 + f.brow_shift * 0.25), saturate(browBand));
-    base = mix(base, lip, lipM * (1.0 - mouthHole));
-    base = mix(base, float3(0.05, 0.018, 0.016), saturate(mouthHole));
+    base = mix(base, hair * (0.72 + f.brow_shift * 0.25), saturate(browBand) * (0.55 + 0.45 * faceFade));
+    base = mix(base, lip, lipM * (1.0 - mouthHole * 0.75) * (0.55 + 0.45 * faceFade));
+    base = mix(base, float3(0.18, 0.07, 0.07), saturate(mouthHole) * (0.35 + 0.65 * faceFade));
 
     if (beard > 0.5 && beard < 1.5) {
         float zone = smoothstep(0.06, -0.08, p.y);
@@ -244,13 +248,16 @@ static float4 fouleFaceShade(VOut i, constant Uniforms &u, const device FouleFac
     rough = mix(rough, 0.18, lipM * f.lip_gloss);
     rough = mix(rough, 0.10, max(eyeL, eyeRt));
     float3 nFace = n;
-    if (detail > 0.5) {
-        float p0 = crowdHash(float3(p * 58.0, f.seed));
-        float px = crowdHash(float3(p * 58.0 + float2(0.03, 0.0), f.seed));
-        float py = crowdHash(float3(p * 58.0 + float2(0.0, 0.03), f.seed));
-        float poreAmp = detail > 1.5 ? 0.24 : 0.12;
-        nFace = fouleN(n + float3(nose * (0.42 + f.nose_bridge * 0.4) - socket * 0.5 - nostril * 0.28 + lipM * 0.08,
-                                  (py - p0) * poreAmp + lipM * f.lip_full * 0.12,
+    if (detail > 0.5 && faceFade > 0.02) {
+        float poreAmp = (detail > 1.5 ? 0.06 : 0.025) * microFade;
+        float px = 0.0, py = 0.0, p0 = 0.0;
+        if (poreAmp > 0.002) {
+            p0 = crowdHash(float3(p * 58.0, f.seed));
+            px = crowdHash(float3(p * 58.0 + float2(0.03, 0.0), f.seed));
+            py = crowdHash(float3(p * 58.0 + float2(0.0, 0.03), f.seed));
+        }
+        nFace = fouleN(n + float3((nose * (0.28 + f.nose_bridge * 0.25) - socket * 0.16 - nostril * 0.10 * microFade + lipM * 0.06) * faceFade,
+                                  (py - p0) * poreAmp + lipM * f.lip_full * 0.08 * faceFade,
                                   (p0 - px) * poreAmp));
     }
     float4 col = fouleLit(base, nFace, rough, i.extra.x, lipM * f.lip_gloss, i, u);

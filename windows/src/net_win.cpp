@@ -520,7 +520,7 @@ void handle_packet(PgGame *g, const uint8_t *p, int n, const sockaddr_in &from, 
         PgNetWelcome w = {};
         w.ok = 1;
         w.side = PG_SIDE_RIGHT;
-        uint8_t buf[128];
+        uint8_t buf[256];
         int k = pg_net_pack_welcome(buf, (int)sizeof(buf), &w);
         if (k > 0) send_to_peer(g_net.sock, g_net.peer, buf, k);
         mark_connected(g, "Adversaire connecte. Retour, puis Jouer.", now);

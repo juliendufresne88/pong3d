@@ -60,7 +60,9 @@ enum {
     PG_KEY_OK = 1u << 10,
     PG_KEY_QUITMENU = 1u << 11,
     /* Posé par le client quand N'IMPORTE QUELLE touche est enfoncée : sert à sauter l'intro. */
-    PG_KEY_ANY = 1u << 12
+    PG_KEY_ANY = 1u << 12,
+    /* Coup Smash (Espace / clic / R2 en jeu lorsque l'option PG_OPT_SMASH est active). */
+    PG_KEY_SMASH = 1u << 13
 };
 
 enum {
@@ -413,15 +415,27 @@ enum {
     PG_OPT_CAMEO_LUCHADOR,
     PG_OPT_OZZY_SMOKE,  /* 0 / 1 : fumée cartoonesque de l'arbitre */
     PG_OPT_GFX,         /* PG_GFX_* : Léger / Moyen / Hard as Fuck (local, jamais imposé par l'hôte Netplay) */
+    PG_OPT_BALL_COLOR,  /* PG_BALLCOL_* : Auto / Blanc / Jaune fluo / Orange vif / Cyan (local) */
+    PG_OPT_REPLAY,      /* 0 / 1 : ralentis de 3 s sur les points (défaut 1) */
+    PG_OPT_BLOOM,       /* PG_BLOOM_* : Désactivé / Doux / Normal / Spectacle (local) */
+    PG_OPT_CROWD,       /* PG_CROWD_* : Complète / Réduite / Désactivée (local) */
+    PG_OPT_SHOW_FPS,    /* 0 / 1 : afficher FPS et Ping dans le HUD (local) */
+    PG_OPT_SMASH,       /* 0 / 1 : coup Smash (défaut 0, jeu classique inchangé) */
     PG_OPT_COUNT
 };
 enum { PG_GFX_LIGHT = 0, PG_GFX_MEDIUM = 1, PG_GFX_HARD = 2 };
+enum { PG_BALLCOL_AUTO = 0, PG_BALLCOL_WHITE = 1, PG_BALLCOL_YELLOW = 2, PG_BALLCOL_ORANGE = 3, PG_BALLCOL_CYAN = 4 };
+enum { PG_BLOOM_OFF = 0, PG_BLOOM_SOFT = 1, PG_BLOOM_NORMAL = 2, PG_BLOOM_SPECTACLE = 3 };
+enum { PG_CROWD_FULL = 0, PG_CROWD_REDUCED = 1, PG_CROWD_OFF = 2 };
 int pg_opt_get(const PgGame *g, int opt);
 int pg_opt_set(PgGame *g, int opt, int value);   /* 1 si la valeur est permise (et appliquée) */
 int pg_opt_step(PgGame *g, int opt, int dir);    /* valeur suivante / précédente ; renvoie la nouvelle */
 int pg_opt_default(int opt);
 const char *pg_opt_name(int opt);
 const char *pg_opt_text(int opt, int value);     /* "" si valeur non permise */
+void pg_ball_color_rgb(const PgGame *g, float out[3]); /* couleur RGB de la balle (Auto haute visibilité ou teinte choisie) */
+float pg_smash_fx(const PgGame *g);              /* 0..1 après un coup Smash réussi */
+int pg_smash_armed(const PgGame *g, int side);   /* 1 si la fenêtre Smash du camp est armée */
 
 /* Règles et séries */
 int pg_rules_target(const PgGame *g);
@@ -729,7 +743,7 @@ typedef struct PgNetSnap {
 typedef struct PgNetWelcome {
     uint32_t seed;
     int side, char_id, paddle_model, ok;
-    int opt[32];
+    int opt[64];
 } PgNetWelcome;
 int pg_net_pack_hello(uint8_t *out, int cap, uint32_t feat);
 int pg_net_unpack_hello(const uint8_t *p, int n, uint32_t *feat);

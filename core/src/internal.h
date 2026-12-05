@@ -114,6 +114,9 @@ struct PgGame {
     int rally;
     float ball_spin[2];
     float ball_roll; /* coque : interpolé pendant le ralenti */
+    int smash_ms[2]; /* fenêtre Coup Smash armée (ms restants), par côté */
+    int smash_cd[2]; /* recharge Coup Smash (ms restants), par côté */
+    float smash_fx;  /* éclat visuel Coup Smash (0..1) */
     uint16_t bind[PG_ACT_COUNT][PG_BIND_SLOTS];
     int bind_capture;
     int ptr_on;          /* souris : cible active */

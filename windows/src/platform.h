@@ -36,6 +36,7 @@ void pg_win_renderer_set_note(PgWinRenderer *r, const char *note);
 void pg_win_renderer_set_quit(PgWinRenderer *r, int open, int sel);
 void pg_win_renderer_set_tour(PgWinRenderer *r, int open);
 void pg_win_renderer_set_version(PgWinRenderer *r, const char *version);
+void pg_win_renderer_set_fps(PgWinRenderer *r, float fps);
 /* Éclat visuel (raquette, mur, point). Le son est déjà déclenché par le cœur. */
 void pg_win_renderer_burst(PgWinRenderer *r, float x, float y, float z, float cr, float cg, float cb, float power);
 

@@ -153,6 +153,7 @@ void pg_replay_record(PgGame *g, int dt_ms) {
     float span, dt_s;
     int cut;
     if (!g || g->replay_on || g->phase != PG_PHASE_PLAY || g->serve_ms > 0) return;
+    if (!pg_opt_get(g, PG_OPT_REPLAY)) return;
     if (dt_ms <= 0) return;
     if (dt_ms > 5000) dt_ms = 5000;
     if (g->replay_count == 0) {
@@ -217,7 +218,7 @@ static int pg_replay_prepare(PgGame *g) {
 }
 
 void pg_replay_begin(PgGame *g) {
-    if (!g || g->replay_on || g->replay_count < PG_REPLAY_MIN) return;
+    if (!g || g->replay_on || !pg_opt_get(g, PG_OPT_REPLAY) || g->replay_count < PG_REPLAY_MIN) return;
     if (!pg_replay_prepare(g)) return;
     pg_replay_hold(g);
     g->replay_on = 1;

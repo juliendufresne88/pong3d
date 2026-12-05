@@ -967,6 +967,8 @@ final class MetalRenderer {
     /// Bandeau du classement (chargé hors du fil de rendu).
     var lbStatus = ""
     var introSkipNote = ""
+    /// Cadence d'affichage mesurée (mise à jour toutes les 0,5 s par GameView).
+    var liveFPS: Double = 0
     weak var tournament: TournamentController?
     var bevelFrames = true
     var depthResetPipeline: MTLRenderPipelineState?
@@ -1561,15 +1563,25 @@ final class MetalRenderer {
         put(trs(0.05, 0.02, -0.078, 0.10, 0.12, 0.012), color, glow: 0.9)
     }
 
-    /// Balle mate, ou coque texturée selon la salle (Hard as Fuck).
+    /// Balle mate, ou coque texturée selon la salle (Hard as Fuck), ou couleur haute visibilité forcée.
     private func appendVisibleBall(_ lit: inout [GPUInstance], _ glow: inout [GPUInstance],
                                    _ shell: inout [GPUInstance],
                                    ball: SIMD3<Float>, rad: Float, flash: Float,
-                                   arena: Int, detailed: Bool, spin: Float, hdr: SIMD3<Float>? = nil) {
+                                   arena: Int, detailed: Bool, spin: Float, hdr: SIMD3<Float>? = nil,
+                                   colorOverride: SIMD3<Float>? = nil) {
         if let hdr {
             let k: Float = 1 + flash * 0.35
             glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.0, rad * 2.0, rad * 2.0), hdr * (0.72 * k), 0.32))
             glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 3.1, rad * 3.1, rad * 3.1), hdr * (0.30 * k), 0.14))
+        }
+        if let ov = colorOverride {
+            let seam = ov * 0.22
+            let hi = ov * 0.4 + SIMD3<Float>(0.6, 0.6, 0.6)
+            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2, rad * 2, rad * 2, ry: spin), ov, 1, glow: 0.42 + flash * 0.35))
+            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.16, rad * 2.06, rad * 2.06, ry: spin), seam, 1, glow: 0.08))
+            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.06, rad * 0.12, rad * 2.06, ry: spin * 0.4), hi, 1, glow: 0.22))
+            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 3.1, rad * 3.1, rad * 3.1), ov, 0.26 + 0.18 * flash))
+            return
         }
         if detailed {
             let st = CharacterDetail.ballStyle(arena: arena)
@@ -2404,6 +2416,12 @@ final class MetalRenderer {
         if hardFrame && fx.padR > 0.04 {
             priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.9, ps.y * 2.1, 1.3), v3(pal.paddle_r) * (1.25 * fx.padR), 0.28))
         }
+        if pg_smash_armed(game, Int32(PG_SIDE_LEFT)) != 0 {
+            priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.85, ps.y * 2.05, 1.35), SIMD3<Float>(1.0, 0.82, 0.18), 0.42, glow: 1.2))
+        }
+        if pg_smash_armed(game, Int32(PG_SIDE_RIGHT)) != 0 {
+            priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.85, ps.y * 2.05, 1.35), SIMD3<Float>(1.0, 0.82, 0.18), 0.42, glow: 1.2))
+        }
 
         /* Balle : coque texturée par salle, ou cuir mat si le tableau n'est pas là.
            Pendant l'échange, Ozzy et le dernier rebond, une balle scénarisée remplace la balle au repos. */
@@ -2419,13 +2437,20 @@ final class MetalRenderer {
         let rad = bv.ball_radius * (1 + 0.35 * fx.ball)
         let ballArena = introOn ? shownArena : arenaNow
         let shellSpin = replaying ? bv.ball_roll : (drawBall.x * 1.8 + drawBall.z * 1.2)
+        let ballColOpt = pg_opt_get(game, Int32(PG_OPT_BALL_COLOR))
+        var coreBallArr: [Float] = [1, 1, 1]
+        pg_ball_color_rgb(game, &coreBallArr)
+        let coreBallRgb = SIMD3<Float>(coreBallArr[0], coreBallArr[1], coreBallArr[2])
+        let ballColorOverride: SIMD3<Float>? = (!introOn && ballColOpt != Int32(PG_BALLCOL_AUTO)) ? coreBallRgb : nil
         let ballLook = hardFrame ? HardSpectacle.ballLook(vel: SIMD3<Float>(bv.ball_vel.0, bv.ball_vel.1, bv.ball_vel.2),
                                                           spinX: bv.ball_spin.0, spinY: bv.ball_spin.1) : nil
         let ballSpeed01 = ballLook?.speed ?? 0
         let introK: Float = introOn ? 0.55 : 1
+        let activeBallHdr = ballColorOverride ?? ballLook?.color
         if let ballLook {
+            let hdrRgb = ballColorOverride ?? ballLook.color
             let bp = SIMD4<Float>(drawBall.x, drawBall.y, drawBall.z, (0.65 + 0.85 * ballLook.speed + 0.45 * fx.ball) * introK)
-            let bcRgb = ballLook.color * ((0.55 + 0.30 * ballLook.speed) * introK)
+            let bcRgb = hdrRgb * ((0.55 + 0.30 * ballLook.speed) * introK)
             let bc = SIMD4<Float>(bcRgb.x, bcRgb.y, bcRgb.z, 1)
             let raw = uniforms.contents()
             let oPos = MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballPos)!
@@ -2434,7 +2459,8 @@ final class MetalRenderer {
             withUnsafeBytes(of: bc) { raw.advanced(by: oRgb).copyMemory(from: $0.baseAddress!, byteCount: 16) }
         }
         appendVisibleBall(&prioritySpheres, &priorityGlow, &ballShell, ball: drawBall, rad: rad, flash: fx.ball,
-                          arena: ballArena, detailed: detailedCast, spin: shellSpin, hdr: ballLook.map { $0.color * introK })
+                          arena: ballArena, detailed: detailedCast, spin: shellSpin,
+                          hdr: activeBallHdr.map { $0 * introK }, colorOverride: ballColorOverride)
         let shadowK = max(0.15, 1 - drawBall.y / 6)
         /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
         if playing {
@@ -2473,7 +2499,18 @@ final class MetalRenderer {
             introImpactBucket = -1
         }
         if !scriptedBall && trail.count > 2 {
-            if detailedCast {
+            if let ov = ballColorOverride {
+                let n = Float(trail.count)
+                let mul: Float = hardFrame ? (1.05 + 0.45 * ballSpeed01) : 1
+                for k in 1..<trail.count {
+                    let f = 1 - Float(k) / n
+                    let thick = rad * (0.34 + 1.28 * f)
+                    appendStreak(&glow, trail[k], trail[k - 1], thick, ov * mul, 0.52 * f)
+                    if hardFrame {
+                        appendStreak(&glow, trail[k], trail[k - 1], thick * 1.65, ov * mul * 0.25, 0.22 * f)
+                    }
+                }
+            } else if detailedCast {
                 let st = CharacterDetail.ballStyle(arena: arenaNow)
                 let mul: Float = hardFrame ? (0.95 + 0.45 * ballSpeed01) : 1
                 for k in 1..<trail.count {
@@ -2995,6 +3032,24 @@ final class MetalRenderer {
         if hardFrame && !planet.active && bv.phase != PG_PHASE_TITLE && bv.phase != PG_PHASE_INTRO {
             hudWordmark(&ui, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
         }
+        if !planet.active && bv.phase != PG_PHASE_INTRO && pg_opt_get(game, Int32(PG_OPT_SHOW_FPS)) != 0 {
+            let fpsInt = max(0, Int(liveFPS.rounded()))
+            var badge = fpsInt > 0 ? "\(fpsInt) FPS" : "— FPS"
+            if pg_net_role(game) != Int32(PG_NET_OFF) {
+                let ping = Int(pg_net_ping_ms(game))
+                badge += ping >= 0 ? "  ·  \(ping) ms" : "  ·  — ms"
+            }
+            let fsz: Float = 18 * u
+            let tw = measure(badge, fsz)
+            let padX: Float = 14 * u
+            let bh: Float = 32 * u
+            let bw = tw + padX * 2
+            let bx = W - 22 * u - bw
+            let by = 18 * u
+            panel(&ui, bx, by, bw, bh, SIMD4<Float>(0.02, 0.03, 0.07, 0.72))
+            panel(&ui, bx, by + bh - max(1.5, 2 * u), bw, max(1.5, 2 * u), SIMD4<Float>(accent2, 0.85))
+            text(&ui, bx + padX, by + 6 * u, fsz, badge, SIMD4<Float>(0.92, 0.96, 1.0, 1))
+        }
         var uiTop: [UIVert] = []
         drawQuitConfirm(&ui, &uiTop, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
 
@@ -3015,7 +3070,8 @@ final class MetalRenderer {
             drawTitleHDR(enc, W: W, H: H)
             spec.encodeSparks(enc, uniforms: uniforms, depthRead: depthRead, screen: SIMD2<Float>(W, H))
             enc.endEncoding()
-            if let next = spec.beginPresent(cmd, target: drawable.texture) {
+            let bloomOpt = Int(pg_opt_get(game, Int32(PG_OPT_BLOOM)))
+            if let next = spec.beginPresent(cmd, target: drawable.texture, bloomOption: bloomOpt) {
                 enc = next
                 post = true
             } else {

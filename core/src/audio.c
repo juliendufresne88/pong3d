@@ -260,7 +260,6 @@ static void pg_crowd_react(PgGame *g, int side) {
 
 void pg_audio_trigger(PgGame *g, int type, int a, int b) {
     float dur;
-    (void)b;
     if (!g) return;
     switch (type) {
     case PG_EVT_HIT:
@@ -271,6 +270,10 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
             /* Cire concassée : choc sourd + bruit étouffé. Gain d'impact ~0,45. */
             pg_voice_start(g, PG_WAVE_TRI, f0, f0 * 0.45f, dur, 0.45f, pan);
             pg_voice_start(g, PG_WAVE_NOISE, 1.0f, 1.0f, dur * 0.7f, 0.16f, pan);
+            if (b > 0) {
+                /* Accent Coup Smash : impact grave supplémentaire, borné sous le limiteur. */
+                pg_voice_start(g, PG_WAVE_SAW, f0 * 1.45f, f0 * 0.35f, dur * 1.4f, 0.22f, pan);
+            }
             pg_cry(g, a);
         } else {
             /* Verre : bruit brillant + tintement court. */

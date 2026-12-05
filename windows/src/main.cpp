@@ -101,7 +101,10 @@ static uint32_t xinput_mask(PgGame *g) {
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_START) b |= PG_PAD_MENU;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) b |= PG_PAD_LEFT;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) b |= PG_PAD_RIGHT;
-        return pg_pad_mask(g, sx, sy, b);
+        uint32_t m = pg_pad_mask(g, sx, sy, b);
+        if (st.Gamepad.bRightTrigger > 110 || (st.Gamepad.wButtons & XINPUT_GAMEPAD_X))
+            m |= PG_KEY_SMASH;
+        return m;
     }
     return 0;
 }
@@ -404,6 +407,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     uint32_t seed;
     int demo, fresh, novsync, noaudio, audio_ok = 0;
     int frame = 0, playFrames = 0, bright = 0, menuSaved = 0;
+    int fpsFrames = 0;
+    double fpsAccumMs = 0.0;
     wchar_t shot[MAX_PATH];
     wchar_t menuShot[MAX_PATH];
     wchar_t title[160];
@@ -583,6 +588,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         if (dt_ms > 50.0) dt_ms = 50.0;
         dt = (int)dt_ms;
         if (dt < 1) dt = 1;
+        fpsFrames++;
+        fpsAccumMs += dt_ms;
+        if (fpsAccumMs >= 500.0) {
+            pg_win_renderer_set_fps(g_rend, (float)(fpsFrames * 1000.0 / fpsAccumMs));
+            fpsFrames = 0;
+            fpsAccumMs = 0.0;
+        }
 
         pg_view(g_game, &view);
         edge = g_edge_vk;
@@ -664,6 +676,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                     (void)pg_pause_set_cursor(g_game, id);
             }
             if (g_click) {
+                if (view.phase == PG_PHASE_PLAY) {
+                    keys |= PG_KEY_SMASH;
+                }
                 kind = 0; id = 0;
                 if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id)) {
                     if (kind == 1) {
@@ -721,11 +736,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         while (pg_poll_event(g_game)) {
             int type = pg_event_type(g_game);
             int a = pg_event_a(g_game);
+            int b = pg_event_b(g_game);
             float cr = 1, cg = 1, cb = 1, power = 0.6f;
             if (type == PG_EVT_HIT) {
                 if (a == PG_SIDE_LEFT) { cr = 0.2f; cg = 0.85f; cb = 1.f; power = 1.1f; }
                 else if (a == PG_SIDE_RIGHT) { cr = 1.f; cg = 0.25f; cb = 0.55f; power = 1.1f; }
                 else { cr = 0.9f; cg = 0.9f; cb = 0.95f; power = 0.45f; }
+                if ((a == PG_SIDE_LEFT || a == PG_SIDE_RIGHT) && b > 0) {
+                    cr = 1.f; cg = 0.88f; cb = 0.25f; power = 1.95f;
+                }
                 pg_win_renderer_burst(g_rend, view.ball[0], view.ball[1], view.ball[2], cr, cg, cb, power);
             } else if (type == PG_EVT_SCORE || type == PG_EVT_GAMEOVER) {
                 pg_win_renderer_burst(g_rend, view.ball[0], view.ball[1], view.ball[2], 1.f, 0.85f, 0.3f, 1.6f);

@@ -55,6 +55,7 @@ final class SectionFoule: PongSection {
     }
 
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
+        if pg_opt_get(c.game, Int32(PG_OPT_CROWD)) == Int32(PG_CROWD_OFF) { return }
         drinkGPU.draw(enc, c, drinkLabels)
         if let cube {
             NationFlags.draw(enc, flagQuads, cube, cubeCount, c.uniforms)
@@ -66,6 +67,11 @@ final class SectionFoule: PongSection {
         flagSerial = 0
         fouleUpdateCheer(c)
         if c.arena < 0 { return }
+        let crowdOpt = Int(pg_opt_get(c.game, Int32(PG_OPT_CROWD)))
+        if crowdOpt == Int(PG_CROWD_OFF) {
+            drinkLabels.removeAll(keepingCapacity: true)
+            return
+        }
         fouleRebuildIfNeeded(c)
         let iC = b.opaqueCubes.count
         let iS = b.litSpheres.count
@@ -75,20 +81,23 @@ final class SectionFoule: PongSection {
         drinkLabels.removeAll(keepingCapacity: true)
         let gfx = Int(pg_opt_get(c.game, Int32(PG_OPT_GFX)))
         let hard = gfx == Int(PG_GFX_HARD)
-        let crowdCap = gfx <= Int(PG_GFX_LIGHT) ? 700 : (gfx == Int(PG_GFX_MEDIUM) ? 1400 : budget)
-        if GfxProfile.current.crowdFullDetail {
+        var crowdCap = gfx <= Int(PG_GFX_LIGHT) ? 700 : (gfx == Int(PG_GFX_MEDIUM) ? 1400 : budget)
+        let reduced = crowdOpt == Int(PG_CROWD_REDUCED)
+        if reduced { crowdCap = min(crowdCap / 2, hard ? 1800 : 600) }
+        if GfxProfile.current.crowdFullDetail && !reduced {
             fouleEmitFixtures(&b, c)
         }
         /* Un pas régulier : les rangs du fond restent visibles quand le palier
            ne peut pas dessiner tout le monde. Hard as Fuck (budget large) garde tout le monde. */
-        let stride = max(1, people.count / max(1, crowdCap / 14))
+        var stride = max(1, people.count / max(1, crowdCap / 14))
+        if reduced { stride = max(stride, 2) }
         var pi = 0
         while pi < people.count {
             if used >= crowdCap { break }
             fouleEmit(people[pi], &b, c, hard: hard)
             pi += stride
         }
-        if hard { fouleEmitCoolers(&b, c) }
+        if hard && !reduced { fouleEmitCoolers(&b, c) }
         if cheer > 0.15 && used + 24 < crowdCap {
             fouleSparks(&b, c)
         }
