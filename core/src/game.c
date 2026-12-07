@@ -93,6 +93,7 @@ PgGame *pg_game_create(uint32_t seed) {
     g->char_id[0] = g->char_id[1] = 0;
     g->arena_sel = -1;
     pg_rank_init(g);
+    pg_lb_init(g);
     pg_scene_init(g);
     pg_glass_init(g);
     pg_paddles_init(g);
@@ -100,8 +101,11 @@ PgGame *pg_game_create(uint32_t seed) {
     pg_physics_init(g);
     g->mus_world = -1;
     g->deck_world[0] = g->deck_world[1] = -1;
-    /* Intro au lancement, même mécanisme de phases que Bloc-Fugeur 3D. */
-    pg_intro_start(g);
+    /* Le menu s'ouvre directement. La cinématique reste disponible via pg_intro_start. */
+    g->phase = PG_PHASE_TITLE;
+    g->intro_done = 1;
+    g->menu_page = PG_PAGE_MAIN;
+    g->menu_cursor = 0;
     return g;
 }
 
@@ -117,6 +121,7 @@ void pg_match_start(PgGame *g, int new_series) {
     if (new_series) {
         g->games_l = g->games_r = 0;
         g->series_done = 0;
+        pg_lb_series_reset(g);
     }
     sc = pg_rules_paddle_scale(g);
     g->paddle_size[0] = PG_PADDLE_W * sc;

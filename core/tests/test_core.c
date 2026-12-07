@@ -68,8 +68,13 @@ static int phase_of(const PgGame *g) {
 
 static void confirm_select(PgGame *g) {
     int n = 0, ph;
-    while (n++ < 16) {
+    while (n++ < 20) {
         ph = phase_of(g);
+        /* « Jouer » ouvre d'abord le nom : Entrée confirme, puis la sélection. */
+        if (ph == PG_PHASE_TITLE && pg_menu_page(g) == PG_PAGE_IDENTITY) {
+            press(g, PG_KEY_OK);
+            continue;
+        }
         if (ph != PG_PHASE_SELECT && ph != PG_PHASE_ARENA &&
             ph != PG_PHASE_BRIEFING && ph != PG_PHASE_TRANSIT) break;
         press(g, PG_KEY_OK);
@@ -78,8 +83,8 @@ static void confirm_select(PgGame *g) {
 
 static PgGame *game_in_play(uint32_t seed) {
     PgGame *g = new_game(seed);
-    press(g, PG_KEY_OK); /* saute l'intro */
-    press(g, PG_KEY_OK); /* ouvre la sélection */
+    press(g, PG_KEY_OK); /* Jouer : nom déjà prêt */
+    press(g, PG_KEY_OK); /* confirmer, ouvre la sélection */
     confirm_select(g);
     CHECK(phase_of(g) == PG_PHASE_PLAY);
     return g;
@@ -433,8 +438,8 @@ static void test_menu_flow(void) {
     PgGame *g = new_game(7);
     PgView v;
     pg_view(g, &v);
-    CHECK(v.phase == PG_PHASE_INTRO);
-    /* Saut d'intro par Entrée. */
+    CHECK(v.phase == PG_PHASE_TITLE);
+    /* Entrée ouvre l'identité ; la sélection attend la confirmation. */
     step(g, PG_KEY_OK, 16);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     CHECK(pg_intro_done(g) == 1);
@@ -478,9 +483,11 @@ static void test_menu_flow(void) {
 
 static void test_menu_handle_direct(void) {
     PgGame *g = new_game(5);
-    /* Arguments dégénérés. */
+    /* Arguments dégénérés. L'intro n'est plus au lancement : on la démarre exprès. */
     CHECK(pg_menu_handle(NULL, PG_KEY_OK) == 0);
     CHECK(pg_menu_handle(g, 0) == 0);
+    CHECK(phase_of(g) == PG_PHASE_TITLE);
+    pg_intro_start(g);
     CHECK(phase_of(g) == PG_PHASE_INTRO);
     /* Touches de jeu sans effet pendant l'intro. */
     CHECK(pg_menu_handle(g, PG_KEY_P1_LEFT | PG_KEY_PAUSE | PG_KEY_QUITMENU) == 0);
@@ -492,6 +499,8 @@ static void test_menu_handle_direct(void) {
     /* Titre : seules Entrée/Espace lancent. */
     CHECK(pg_menu_handle(g, PG_KEY_PAUSE | PG_KEY_BACK | PG_KEY_QUITMENU | PG_KEY_P1_UP) == 0);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
+    CHECK(pg_menu_handle(g, PG_KEY_OK) == 0);
+    CHECK(pg_menu_page(g) == PG_PAGE_IDENTITY);
     CHECK(pg_menu_handle(g, PG_KEY_OK) == 1);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
     confirm_select(g);
@@ -597,8 +606,12 @@ static void test_view_texts_outside_intro(void) {
     PgGame *g = new_game(2);
     PgView v;
     pg_view(g, &v);
-    CHECK(v.intro_text != NULL && v.intro_text[0] != 0);
+    CHECK(v.phase == PG_PHASE_TITLE);
+    CHECK(v.intro_text != NULL && v.intro_text[0] == 0);
     CHECK(v.speech_text != NULL);
+    pg_intro_start(g);
+    pg_view(g, &v);
+    CHECK(v.intro_text != NULL && v.intro_text[0] != 0);
     press(g, PG_KEY_OK);
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_TITLE);
@@ -650,6 +663,7 @@ static void test_intro(void) {
     CHECK(pg_intro_duration_ms() == 114000);
     CHECK(pg_intro_shot_count() == 20);
     CHECK(pg_debug_check(g) == 0);
+    pg_intro_start(g);
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_INTRO);
     CHECK(strcmp(v.intro_text, pg_intro_company()) == 0);
@@ -680,6 +694,7 @@ static void test_intro(void) {
     /* Plafond de dt : un énorme dt ne casse rien. La cinématique dure 114 s,
      * donc 5 s laissent encore le logo à l'écran. */
     g = new_game(43);
+    pg_intro_start(g);
     pg_game_tick(g, 0, 1000000);
     CHECK(pg_debug_check(g) == 0);
     CHECK(phase_of(g) == PG_PHASE_INTRO);
@@ -690,6 +705,7 @@ static void test_intro(void) {
     pg_game_destroy(g);
     /* dt négatif traité comme zéro. */
     g = new_game(44);
+    pg_intro_start(g);
     pg_game_tick(g, 0, -500);
     pg_view(g, &v);
     CHECK(v.time_sec == 0.0f);
@@ -1073,6 +1089,7 @@ static void test_intro_scenes(void) {
 static void test_intro_camera_lands(void) {
     PgGame *g = new_game(7);
     int i;
+    pg_intro_start(g);
     for (i = 0; i < 12; i++) {
         float z, s;
         pg_game_tick(g, 0, 400);
@@ -1086,6 +1103,7 @@ static void test_intro_camera_lands(void) {
     pg_game_destroy(g);
 
     g = new_game(8);
+    pg_intro_start(g);
     {
         float eyeI[3], tgtI[3], upI[3], fovI;
         float eyeT[3], tgtT[3], upT[3], fovT;
@@ -1727,6 +1745,18 @@ static void test_invariants_and_determinism(void) {
     int differ = 0;
     int saw_play = 0, saw_pause = 0, saw_title = 0;
     int dts[] = {16, 16, 33, 8, 100, 250, 16, 1};
+    int boot;
+    /* Le menu est ouvert tout de suite : on le note, puis on entre en jeu
+     * ensemble (même touches) avant le scénario aléatoire. */
+    pg_view(a, &va);
+    if (va.phase == PG_PHASE_TITLE) saw_title = 1;
+    for (boot = 0; boot < 20; boot++) {
+        int pa = phase_of(a);
+        if (pa == PG_PHASE_PLAY) break;
+        press(a, PG_KEY_OK);
+        press(b, PG_KEY_OK);
+        press(c, PG_KEY_OK);
+    }
     for (i = 0; i < 6000; i++) {
         uint32_t k = script_keys(i);
         int dt = dts[i % (sizeof(dts) / sizeof(dts[0]))];
@@ -1950,6 +1980,7 @@ static void test_audio(void) {
     float buf[256];
     PgGame *g = new_game(3);
     int i;
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0); /* le menu joue ; ce test isole le tampon */
     CHECK(pg_audio_queued(g) == 0);
     pg_audio_render(g, 48000, 32);
     CHECK(pg_audio_queued(g) == 32);
@@ -2037,6 +2068,7 @@ static void test_intro_skip(void) {
     PgGame *g;
     /* Direct : une fois, puis plus rien à sauter. */
     g = new_game(5);
+    pg_intro_start(g);
     CHECK(pg_intro_skip(NULL) == 0);
     CHECK(pg_intro_skip(g) == 1);
     pg_view(g, &v);
@@ -2052,6 +2084,7 @@ static void test_intro_skip(void) {
         size_t i;
         for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
             g = new_game(6 + (uint32_t)i);
+            pg_intro_start(g);
             step(g, 0, 4000);
             CHECK(phase_of(g) == PG_PHASE_INTRO);
             step(g, keys[i], 16);
@@ -2068,12 +2101,14 @@ static void test_intro_skip(void) {
     press(g, PG_KEY_ANY);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     press(g, PG_KEY_OK);
+    press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
     confirm_select(g);
     CHECK(phase_of(g) == PG_PHASE_PLAY);
     pg_game_destroy(g);
     /* Aucune touche : l'intro suit son cours. */
     g = new_game(21);
+    pg_intro_start(g);
     step(g, 0, 1000);
     CHECK(phase_of(g) == PG_PHASE_INTRO);
     pg_game_destroy(g);
@@ -2137,6 +2172,7 @@ static void test_audio_blips(void) {
     float pl, pr;
     int k;
     PgGame *g = new_game(9);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
     /* Silence exact sans évènement. */
     render_peak(g, 2000, &pl, &pr);
     CHECK(pl == 0.0f && pr == 0.0f);
@@ -2255,7 +2291,8 @@ static void test_ai_menu_toggle(void) {
     CHECK(pg_players(g) == 1 && pg_menu_cursor(g) == 0);
     press(g, PG_KEY_P1_RIGHT);
     CHECK(pg_players(g) == 2);
-    press(g, PG_KEY_OK);                 /* ouvre la sélection ; le mode 2 joueurs est gardé */
+    press(g, PG_KEY_OK);                 /* identité, le mode 2 joueurs est gardé */
+    press(g, PG_KEY_OK);                 /* confirmer : ouvre la sélection */
     CHECK(phase_of(g) == PG_PHASE_SELECT && pg_players(g) == 2);
     confirm_select(g);
     CHECK(phase_of(g) == PG_PHASE_PLAY && pg_players(g) == 2);
@@ -3443,9 +3480,12 @@ static void test_v2_music(void) {
     PgGame *g = new_game(50);
     float pl, pr, b;
     int w, k;
-    render_peak(g, 4000, &pl, &pr); /* intro : silence */
+    CHECK(pg_audio_music_on(g)); /* le menu est là dès le lancement */
+    pg_intro_start(g);
+    render_peak(g, 4000, &pl, &pr); /* cinématique : silence du cœur */
     CHECK(pl == 0.0f && pr == 0.0f && !pg_audio_music_on(g));
-    to_title(g);
+    press(g, PG_KEY_OK);
+    CHECK(phase_of(g) == PG_PHASE_TITLE);
     CHECK(pg_audio_music_on(g));
     for (w = 0; w < PG_WORLD_COUNT; w++) {
         float best = 0.0f;
@@ -3512,10 +3552,7 @@ static void test_pad(void) {
     CHECK(pg_pad_mask(g, NAN, INFINITY, 0) == 0);
     CHECK(pg_pad_mask(g, 0, 0, PG_PAD_MENU) == (PG_KEY_PAUSE | PG_KEY_ANY));
     CHECK(pg_pad_mask(g, 0, 0, PG_PAD_B) == (PG_KEY_BACK | PG_KEY_ANY));
-    /* Intro sautée par un bouton, puis navigation et Valider au menu. */
-    step(g, 0, 16);
-    step(g, pg_pad_mask(g, 0, 0, PG_PAD_A), 16);
-    step(g, 0, 16);
+    /* Le menu est déjà là : croix et A naviguent, sans cinématique. */
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     step(g, pg_pad_mask(g, 0, 0, PG_PAD_DOWN), 16);
     step(g, 0, 16);
@@ -3743,6 +3780,7 @@ static void test_characters(void) {
     CHECK(strstr(a->name, "Wyatt") && strstr(b->name, "Marguerite"));
     /* Sélection : Jouer ouvre l'écran, Aléatoire et les 30 sont confirmables. */
     to_title(g);
+    press(g, PG_KEY_OK);
     press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
     for (i = 0; i < 30; i++) {
@@ -4106,6 +4144,7 @@ static void test_arena_pages(void) {
     /* Parcours pré-match : flèches gauche/droite, pas haut/bas. */
     pg_menu_set_cursor(g, 0); /* Jouer */
     press(g, PG_KEY_OK);
+    press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
     press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_ARENA);
@@ -4128,6 +4167,7 @@ static void test_briefing(void) {
     CHECK(strstr(pg_briefing_page(0), "2682") && strstr(pg_briefing_page(3), "Ozzy"));
     to_title(g);
     press(g, PG_KEY_OK);
+    press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
     confirm_select(g);
     CHECK(phase_of(g) == PG_PHASE_PLAY);
@@ -4135,6 +4175,7 @@ static void test_briefing(void) {
     press(g, PG_KEY_PAUSE);
     press(g, PG_KEY_QUITMENU);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
+    press(g, PG_KEY_OK);
     press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
     press(g, PG_KEY_OK); /* confirme le perso */
@@ -4600,6 +4641,7 @@ static void test_audio_ui_menu(void) {
     float pl, pr;
     int i, cur;
     PgGame *g = new_game(11);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
     for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); i++)
         ui_blip_then_silence(g, kinds[i]);
     pg_audio_ui(NULL, PG_AUD_MENU_OK);
@@ -4900,16 +4942,18 @@ static void test_audio_crowd_ovation(void) {
 
 static void test_intro_replay(void) {
     PgGame *g = new_game(9);
-    int i, found = -1;
-    press(g, PG_KEY_ANY);
+    int i, found = -1, board = -1;
     CHECK(phase_of(g) == PG_PHASE_TITLE && pg_intro_done(g) == 1);
-    for (i = 0; i < pg_menu_count(g); i++)
+    for (i = 0; i < pg_menu_count(g); i++) {
         if (pg_menu_kind(g, i) == PG_ITEM_REPLAY) found = i;
-    CHECK(found > 0);
-    CHECK(strcmp(pg_menu_label(g, found), "Revoir l'intro") == 0);
+        if (pg_menu_kind(g, i) == PG_ITEM_PAGE && pg_menu_arg(g, i) == PG_PAGE_BOARD) board = i;
+    }
+    CHECK(found < 0);
+    CHECK(board > 0);
+    CHECK(strcmp(pg_menu_label(g, board), "Classement") == 0);
     CHECK(pg_menu_kind(g, pg_menu_count(g) - 1) == PG_ITEM_QUIT);
-    nav_to(g, found);
-    press(g, PG_KEY_OK);
+    /* Le code d'intro reste appelable, il n'est simplement plus au menu. */
+    pg_intro_start(g);
     CHECK(phase_of(g) == PG_PHASE_INTRO);
     CHECK(pg_intro_done(g) == 0);
     CHECK(pg_intro_line(g) == 0);
@@ -5543,6 +5587,138 @@ static void test_unique_faces(void) {
            st.unique_faces, st.spectators, st.simultaneous, st.min_distance, st.collisions, st.salts, st.milliseconds, ms);
 }
 
+static void test_leaderboard(void) {
+    PgGame *g = new_game(3), *h;
+    PgLbSlot row;
+    PgLbSubmit sub;
+    char buf[8192], hex[80], can[512], bad[8192];
+    int i, n, score;
+    const char *names[12] = {
+        "Ana", "Bob", "Cid", "Dina", "Eli", "Fay",
+        "Gia", "Hugo", "Ines", "Joe", "Kim", "Leo"
+    };
+    CHECK(phase_of(g) == PG_PHASE_TITLE);
+    CHECK(pg_lb_sha256_selftest());
+    CHECK(strcmp(pg_lb_country(g), "QUE") == 0);
+    CHECK(strcmp(pg_lb_country_name(g), "Québec") == 0);
+    CHECK(pg_lb_country_count() == 109);
+    CHECK(pg_lb_country_ok("QUE") && pg_lb_country_ok("CAN") && !pg_lb_country_ok("ZZ"));
+    CHECK(pg_lb_name_ok("Joueur") && !pg_lb_name_ok("A") && !pg_lb_name_ok(""));
+    CHECK(!pg_lb_name_ok("xxputainyy"));
+    /* Formule : 21 points en Expert, 2 manches → 21×5/2 + 100 = 152. */
+    CHECK(pg_lb_score(21, 1, PG_AI_EXPERT, 2) == 152);
+    CHECK(pg_lb_score(21, 1, PG_AI_FACILE, 2) == 121);
+    CHECK(pg_lb_score(21, 1, PG_AI_NORMAL, 0) == 31);
+    CHECK(pg_lb_score(21, 1, PG_AI_DIFFICILE, 1) == 92);
+    CHECK(pg_lb_score(10, 2, PG_AI_EXPERT, 1) == 60); /* deux joueurs : pas de bonus d'IA */
+    /* Tri : score, puis manches, puis nom. */
+    CHECK(pg_lb_offer(g, "Bob", "CAN", 50, 1, 1, 0, 10, 5, 1000) == 1);
+    CHECK(pg_lb_offer(g, "Ana", "FRA", 80, 1, 2, 0, 20, 8, 2000) == 1);
+    CHECK(pg_lb_offer(g, "Cid", "USA", 80, 1, 1, 1, 20, 12, 2000) == 1);
+    CHECK(pg_lb_local_count(g) == 3);
+    CHECK(pg_lb_local_at(g, 0, &row) && strcmp(row.name, "Ana") == 0 && row.score == 80 && row.sets == 2);
+    CHECK(pg_lb_local_at(g, 1, &row) && strcmp(row.name, "Cid") == 0);
+    CHECK(pg_lb_local_at(g, 2, &row) && strcmp(row.name, "Bob") == 0 && row.score == 50);
+    /* Même nom : on met à jour, on ne double pas la ligne. */
+    CHECK(pg_lb_offer(g, "bob", "QUE", 40, 0, 0, 1, 8, 11, 900) == 1);
+    CHECK(pg_lb_local_count(g) == 3);
+    CHECK(pg_lb_local_at(g, 2, &row) && row.score == 50 && row.played == 2 && row.losses == 1);
+    CHECK(strcmp(row.country, "QUE") == 0);
+    /* Plafond 10 : les deux plus faibles sortent. */
+    pg_game_destroy(g);
+    g = new_game(4);
+    for (i = 0; i < 12; i++)
+        CHECK(pg_lb_offer(g, names[i], "CAN", (i + 1) * 10, 1, 1, 0, 7, 3, 5000) == 1);
+    CHECK(pg_lb_local_count(g) == 10);
+    CHECK(pg_lb_local_at(g, 0, &row) && strcmp(row.name, "Leo") == 0 && row.score == 120);
+    CHECK(pg_lb_local_at(g, 9, &row) && strcmp(row.name, "Cid") == 0 && row.score == 30);
+    for (i = 0; i < 10; i++) {
+        CHECK(pg_lb_local_at(g, i, &row));
+        CHECK(strcmp(row.name, "Ana") != 0 && strcmp(row.name, "Bob") != 0);
+    }
+    /* Aller-retour JSON. */
+    n = pg_lb_export(g, buf, (int)sizeof(buf));
+    CHECK(n > 0 && buf[0] == '{');
+    h = new_game(5);
+    CHECK(pg_lb_import(h, buf) == 0);
+    CHECK(pg_lb_local_count(h) == 10);
+    CHECK(strcmp(pg_lb_name(h), "Joueur") == 0 && strcmp(pg_lb_country(h), "QUE") == 0);
+    for (i = 0; i < 10; i++) {
+        PgLbSlot a, b;
+        CHECK(pg_lb_local_at(g, i, &a) && pg_lb_local_at(h, i, &b));
+        CHECK(strcmp(a.name, b.name) == 0 && a.score == b.score && a.sets == b.sets);
+        CHECK(a.wins == b.wins && strcmp(a.country, b.country) == 0);
+    }
+    /* Fichier corrompu : la mémoire ne bouge pas. */
+    CHECK(pg_lb_import(h, NULL) == -1 && pg_lb_local_count(h) == 10);
+    CHECK(pg_lb_import(h, "") == -1 && pg_lb_local_count(h) == 10);
+    CHECK(pg_lb_import(h, "{") == -1 && pg_lb_local_count(h) == 10);
+    CHECK(pg_lb_import(h, "{\"v\":2,\"name\":\"Joueur\",\"country\":\"QUE\",\"local\":[],\"remote\":[]}") == -1);
+    CHECK(pg_lb_local_count(h) == 10 && strcmp(pg_lb_name(h), "Joueur") == 0);
+    CHECK(pg_lb_import(h, "{\"v\":1,\"name\":\"Joueur\",\"country\":\"QUE\",\"local\":[") == -1);
+    CHECK(pg_lb_local_count(h) == 10);
+    CHECK(n + 2 < (int)sizeof(bad));
+    memcpy(bad, buf, (size_t)n);
+    bad[n] = 'X';
+    bad[n + 1] = 0;
+    CHECK(pg_lb_import(h, bad) == -1 && pg_lb_local_count(h) == 10);
+    CHECK(pg_lb_import(h, "{\"v\":1,\"name\":\"Joueur\",\"country\":\"ZZZ\",\"local\":[],\"remote\":[]}") == -1);
+    /* Vide valide. */
+    CHECK(pg_lb_import(h, "{\"v\":1,\"name\":\"Lise\",\"country\":\"CAN\",\"local\":[],\"remote\":[]}") == 0);
+    CHECK(pg_lb_local_count(h) == 0 && strcmp(pg_lb_name(h), "Lise") == 0);
+    CHECK(strcmp(pg_lb_country(h), "CAN") == 0);
+    /* Signature : le même octet que le serveur. */
+    memset(&sub, 0, sizeof(sub));
+    snprintf(sub.name, sizeof(sub.name), "Joueur");
+    snprintf(sub.country, sizeof(sub.country), "QUE");
+    sub.score = 152; sub.won = 1; sub.sets_won = 2; sub.sets_lost = 0;
+    sub.points_for = 21; sub.points_against = 11; sub.duration_ms = 90000; sub.ts = 1700000000000LL;
+    CHECK(pg_lb_canonical(&sub, can, (int)sizeof(can)) > 0);
+    CHECK(pg_lb_hmac_hex("dev-pong3d-build-key", can, hex, (int)sizeof(hex)) == 64);
+    CHECK(strcmp(hex, "b65bb98fc03b7dc6c49059daa2f784c93f4a1923862894eb5311b243b1bda622") == 0);
+    /* Menu : Classement, pas d'intro, identité navigable. */
+    pg_game_destroy(g);
+    g = new_game(9);
+    {
+        int board = -1, replay = -1, k;
+        for (k = 0; k < pg_menu_count(g); k++) {
+            if (pg_menu_kind(g, k) == PG_ITEM_REPLAY) replay = k;
+            if (pg_menu_kind(g, k) == PG_ITEM_PAGE && pg_menu_arg(g, k) == PG_PAGE_BOARD) board = k;
+        }
+        CHECK(replay < 0 && board > 0);
+        nav_to(g, board);
+        press(g, PG_KEY_OK);
+        CHECK(pg_menu_page(g) == PG_PAGE_BOARD);
+        CHECK(pg_lb_view_count(g) == 0);
+        CHECK(strstr(pg_menu_label(g, 1), "Aucun résultat") != NULL);
+        press(g, PG_KEY_BACK);
+        CHECK(pg_menu_page(g) == PG_PAGE_MAIN);
+    }
+    pg_menu_set_cursor(g, 0);
+    press(g, PG_KEY_OK);
+    CHECK(pg_menu_page(g) == PG_PAGE_IDENTITY && pg_menu_cursor(g) == 5);
+    press(g, PG_KEY_P1_UP); /* Pays */
+    press(g, PG_KEY_P1_RIGHT);
+    CHECK(strcmp(pg_lb_country(g), "ALG") == 0);
+    press(g, PG_KEY_P1_LEFT);
+    CHECK(strcmp(pg_lb_country(g), "QUE") == 0);
+    press(g, PG_KEY_P1_DOWN);
+    press(g, PG_KEY_OK);
+    CHECK(phase_of(g) == PG_PHASE_SELECT);
+    /* Une série terminée inscrit le score. */
+    pg_debug_begin_play(g);
+    score = pg_lb_score(7, 1, pg_opt_get(g, PG_OPT_AI), 1);
+    pg_debug_force_over(g);
+    /* L'ordinateur marque : le joueur (défaut à droite) peut quand même avoir des points. */
+    CHECK(pg_lb_pending(g) == 1);
+    CHECK(pg_lb_take_pending(g, &sub) == 1);
+    CHECK(sub.score == pg_lb_score(sub.points_for, 1, pg_opt_get(g, PG_OPT_AI), sub.sets_won));
+    CHECK(pg_lb_take_pending(g, &sub) == 0);
+    (void)score;
+    pg_game_destroy(g);
+    pg_game_destroy(h);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -5636,6 +5812,7 @@ int main(void) {
     test_stand_rake();
     test_crowd_drinks();
     test_unique_faces();
+    test_leaderboard();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;
