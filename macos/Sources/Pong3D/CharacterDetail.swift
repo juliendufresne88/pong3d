@@ -506,16 +506,16 @@ enum CharacterDetail {
         return p
     }
 
-    /// Mèches posées sur le bloc de la tête : raie, chutes latérales, quelques mèches grises, frange.
+    /// Longs cheveux noirs avec mèches blanches.
     static func ozzyHair(time: Float, head: SIMD3<Float>, half: Float) -> [Part] {
         let colors: [SIMD3<Float>] = [
-            SIMD3(0.05, 0.045, 0.04), SIMD3(0.09, 0.07, 0.06), SIMD3(0.24, 0.22, 0.20),
+            SIMD3(0.025, 0.025, 0.03), SIMD3(0.05, 0.05, 0.06), SIMD3(0.03, 0.03, 0.035), SIMD3(0.92, 0.93, 0.96),
         ]
         var out: [Part] = []
         let scalp = colors[0]
         out.append(box(head.x, head.y + half * 0.95, head.z - half * 0.05, half * 1.75, 0.055, half * 1.45, scalp, region: regHair, slice: -1, rough: 0.36, glow: 0.04))
-        let strands = 16
-        let segs = 4
+        let strands = 20
+        let segs = 6
         for i in 0..<strands {
             let u = Float(i) / Float(strands - 1)
             let side = (u - 0.5) * 2
@@ -523,18 +523,18 @@ enum CharacterDetail {
             let bang = i % 5 == 0
             for s in 0..<segs {
                 let t = Float(s) / Float(segs - 1)
-                let sway = sin(time * 2.4 + Float(i) * 0.65) * 0.02 * t
-                let thick = 0.03 * (1 - 0.35 * t)
-                let len = half * 0.48
+                let sway = sin(time * 2.4 + Float(i) * 0.65) * 0.03 * t
+                let thick = 0.032 * (1 - 0.25 * t)
+                let len = half * 0.68
                 if bang {
-                    let y = head.y + half * 0.88 - t * half * 0.55
-                    let z = head.z + half * 0.72 + t * half * 0.15
-                    out.append(box(head.x + side * half * 0.55 + sway, y, z, thick, len, thick * 0.8, col, region: regHair, slice: -1, rough: 0.32, glow: 0.05))
+                    let y = head.y + half * 0.88 - t * half * 0.72
+                    let z = head.z + half * 0.72 + t * half * 0.18
+                    out.append(box(head.x + side * half * 0.55 + sway, y, z, thick, len, thick * 0.8, col, region: regHair, slice: -1, rough: 0.32, glow: 0.06))
                 } else {
-                    let y = head.y + half * 0.82 - t * half * 1.15
-                    let z = head.z - half * 0.15 - t * half * 1.25
-                    let x = head.x + side * half * 0.92 + sway
-                    out.append(box(x, y, z, thick, len, thick, col, region: regHair, slice: -1, rough: 0.33, yaw: side * 0.15, glow: 0.04))
+                    let y = head.y + half * 0.84 - t * half * 2.15
+                    let z = head.z - half * 0.15 - t * half * 1.35
+                    let x = head.x + side * half * 0.96 + sway
+                    out.append(box(x, y, z, thick, len, thick, col, region: regHair, slice: -1, rough: 0.33, yaw: side * 0.15, glow: 0.05))
                 }
             }
         }

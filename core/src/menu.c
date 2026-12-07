@@ -105,6 +105,8 @@ static const PgItem kControls[] = {
     {PG_ITEM_BIND, 0, 0}, {PG_ITEM_BIND, 1, 0}, {PG_ITEM_BIND, 2, 0}, {PG_ITEM_BIND, 3, 0},
     {PG_ITEM_BIND, 4, 0}, {PG_ITEM_BIND, 5, 0}, {PG_ITEM_BIND, 6, 0}, {PG_ITEM_BIND, 7, 0},
     {PG_ITEM_BIND, 8, 0}, {PG_ITEM_BIND, 9, 0}, {PG_ITEM_BIND, 10, 0}, {PG_ITEM_BIND, 11, 0},
+    {PG_ITEM_INFO, 210, "Manettes / Joysticks : fonctionnels"},
+    {PG_ITEM_INFO, 211, "Calibration joystick : zone morte 0.20 (OK)"},
     {PG_ITEM_RESET_BINDS, 0, "Touches par défaut"}, {PG_ITEM_BACK, 0, "Retour"},
 };
 static const PgItem kOptions[] = {

@@ -677,7 +677,10 @@ final class GameView: MTKView {
     }
 
     private func handlePlayerNameKey(_ event: NSEvent) -> Bool {
-        guard game != nil, pg_lb_name_row(game) != 0 else { return false }
+        guard game != nil else { return false }
+        let onIdent = pg_menu_page(game) == Int32(PG_PAGE_IDENTITY) &&
+            (pg_menu_cursor(game) == 0 || pg_menu_cursor(game) == 1)
+        guard pg_lb_name_row(game) != 0 || onIdent else { return false }
         if event.modifierFlags.contains(.command) { return false }
         let code = event.keyCode
         if code == 51 || code == 117 {
