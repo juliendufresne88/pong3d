@@ -155,6 +155,30 @@ final class AudioDirector: @unchecked Sendable {
             var bed: Float = 0
             if introOn {
                 bed = introBed(elapsed: introLastElapsed)
+                if pg_intro_line(game) == 0 {
+                    let u = pg_intro_shot_unit(game)
+                    let tS = Double(introLastElapsed) + Double(i) * inv
+                    /* Bris de verre (u = 0.34..0.56) quand la balle fracasse la vitre et le logo Krackhead */
+                    if u >= 0.34 && u < 0.58 {
+                        let k = (u - 0.34) / 0.24
+                        let env = (1 - k) * (1 - k)
+                        let n1 = sin(Float(tS) * 14200.0) * sin(Float(tS) * 6100.0)
+                        let n2 = sin(Float(tS) * 9800.0 + 1.1) * cos(Float(tS) * 4300.0)
+                        let crack = (n1 * 0.55 + n2 * 0.45) * 0.38 * env
+                        ml += crack
+                        mr += crack * 0.95
+                    }
+                    /* Sifflement de balle (shhh) pané à DROITE quand la balle frôle l'oreille droite (u = 0.38..0.66) */
+                    if u >= 0.38 && u < 0.66 {
+                        let w = (u - 0.38) / 0.28
+                        let bell = sin(w * .pi)
+                        let freq = 2600.0 - 1500.0 * Double(w)
+                        let whistle = sin(Float(tS * freq * 6.283185)) * 0.22 * bell
+                        let air = sin(Float(tS) * 5300.0) * cos(Float(tS) * 2100.0) * 0.28 * bell
+                        ml += (whistle + air) * 0.08
+                        mr += (whistle + air) * 0.85
+                    }
+                }
             } else if tail > 0 {
                 bed = introBed(elapsed: 114) * (tail / 1.5)
                 tail = max(0, tail - Float(inv))
@@ -170,7 +194,7 @@ final class AudioDirector: @unchecked Sendable {
                 ml += s
                 mr += s
             }
-            if let bed = crowdClip {
+            if !introOn, let bed = crowdClip {
                 let s = bed.next()
                 let sl = AudioDirector.softClip(s * gl, knee: AudioDirector.crowdCap * 0.75, ceiling: AudioDirector.crowdCap)
                 let sr = AudioDirector.softClip(s * gr, knee: AudioDirector.crowdCap * 0.75, ceiling: AudioDirector.crowdCap)

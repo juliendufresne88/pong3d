@@ -2248,6 +2248,51 @@ final class MetalRenderer {
             fov += dfov
             planet.syncIntroGlobe(on: pg_intro_globe(Int32(introLine)) != 0, unit: introUnit,
                                   arena: max(0, shownArena))
+            if introLine == 0 {
+                /* Séquence d'ouverture : grosse balle fracassant la vitre + logo Krackhead, passe à droite de l'oreille, puis suivi vers le joueur au centre de l'arène */
+                let u = introUnit
+                if u < 0.60 {
+                    eye[0] = 0; eye[1] = 2.4; eye[2] = 7.2
+                    tgt[0] = 0; tgt[1] = 2.2; tgt[2] = 0.0
+                    fov = 50
+                } else if u < 0.85 {
+                    let k = (u - 0.60) / 0.25
+                    let s = k * k * (3 - 2 * k)
+                    eye[0] = 0 * (1 - s) + 2.4 * s
+                    eye[1] = 2.4 * (1 - s) + 2.2 * s
+                    eye[2] = 7.2 * (1 - s) + 3.2 * s
+                    tgt[0] = 0
+                    tgt[1] = 2.2 * (1 - s) + 1.45 * s
+                    tgt[2] = 0
+                    fov = 50 - 12 * s
+                } else {
+                    let k = (u - 0.85) / 0.15
+                    let s = k * k * (3 - 2 * k)
+                    for i in 0..<3 {
+                        eye[i] = (i == 0 ? 2.4 : (i == 1 ? 2.2 : 3.2)) * (1 - s) + (tgt[i] + (eye[i] - tgt[i]) * 0.40) * s
+                    }
+                    tgt[0] = tgt[0] * s
+                    tgt[1] = 1.45 * (1 - s) + tgt[1] * s
+                    tgt[2] = tgt[2] * s
+                    fov = 38 * (1 - s) + fov * s
+                }
+            } else if pg_intro_ozzy(Int32(introLine)) != 0 {
+                /* Plan très rapproché sur Ozzy et sa pipe fumante */
+                let mode = pg_intro_mode(Int32(introLine))
+                let dramatic = mode == Int32(PG_INTRO_MODE_OZZY)
+                let scale: Float = dramatic ? 1.0 : 1.28
+                let ozX: Float = dramatic ? (bv.court_wid * 0.5 + 2.0) : (bv.court_wid * 0.5 + 1.5)
+                let ozY: Float = dramatic ? 1.2 : 0.0
+                let ozZ: Float = dramatic ? 0.0 : 0.2
+                tgt[0] = ozX; tgt[1] = ozY + 1.38 * scale; tgt[2] = ozZ
+                eye[0] = tgt[0] + (dramatic ? -2.05 : 0.55)
+                eye[1] = tgt[1] + 0.30 * scale
+                eye[2] = tgt[2] + (dramatic ? 1.45 : 2.15)
+                fov = 38
+            } else {
+                /* Caméra d'intro rapprochée de 60 % de la scène et des joueurs */
+                for k in 0..<3 { eye[k] = tgt[k] + (eye[k] - tgt[k]) * 0.40 }
+            }
         } else {
             planet.syncIntroGlobe(on: false, unit: 0, arena: 0)
         }
@@ -2487,7 +2532,11 @@ final class MetalRenderer {
         let ballSpeed01 = ballLook?.speed ?? 0
         let introK: Float = introOn ? 0.55 : 1
         let invR = 1.0 / max(rad, 0.05)
-        if replaying {
+        if introOn {
+            ballRotX += 3.1 * fx.dt
+            ballRotY += 4.3 * fx.dt
+            ballRotZ += 2.6 * fx.dt
+        } else if replaying {
             ballRotY = bv.ball_roll
             ballRotX = bv.ball_roll * 0.7
             ballRotZ = bv.ball_roll * 0.4
@@ -2510,7 +2559,107 @@ final class MetalRenderer {
             priorityTransSpheres.append(inst(trs(cp.x, cp.y, cp.z, d, d, d), SIMD3<Float>(0.02, 0.02, 0.05), 0.62))
         }
         priorityTransSpheres.append(inst(trs(drawBall.x, 0.012, drawBall.z, rad * 2.6, 0.01, rad * 2.6), SIMD3<Float>(0, 0, 0), 0.45 * shadowK))
+        if introOn && introLine == 0 {
+            /* Grosse balle fracassant la vitre noire + logo Krackhead Productions, passant à droite de l'oreille vers l'arène */
+            let u = introUnit
+            if u < 0.35 {
+                /* Mur de verre noir intact devant le fond */
+                priorityTrans.append(inst(trs(0, 2.2, 0.2, 16, 9, 0.08), SIMD3<Float>(0.02, 0.02, 0.04), 0.92))
+                let bz = -14.0 + (u / 0.35) * 14.0
+                let spin = u * 18.0
+                prioritySpheres.append(inst(trsMatrix(0, 2.2, bz, spin, spin * 1.2, spin * 0.7, 2.7, 2.7, 2.7),
+                                            SIMD3<Float>(0.96, 0.96, 0.96), 0.0))
+            } else {
+                let k = (u - 0.35) / 0.65
+                /* Éclats de vitre noire et de lettres Krackhead qui volent */
+                for si in 0..<36 {
+                    let ang = Float(si) * 0.4363 + Float(si % 5) * 0.3
+                    let spd = 3.5 + Float(si % 7) * 1.4
+                    let sx = cos(ang) * spd * k
+                    let sy = 2.2 + sin(ang) * spd * k - 3.8 * k * k
+                    let sz = 0.2 + (2.5 + Float(si % 4) * 1.8) * k
+                    let spin = k * (8.0 + Float(si % 5) * 3.0)
+                    let dark = (si % 3 != 0)
+                    let col = dark ? SIMD3<Float>(0.04, 0.04, 0.06) : accent
+                    let m = trsMatrix(sx, sy, sz, spin, spin * 0.7, spin * 1.3, 0.48, 0.36, 0.06)
+                    if dark { priorityTrans.append(inst(m, col, max(0.05, 0.88 * (1 - k)))) }
+                    else { priorityGlow.append(inst(m, col, max(0.15, 0.65 * (1 - k)))) }
+                }
+                if u < 0.62 {
+                    /* La grosse balle passe à droite de l'oreille */
+                    let p = (u - 0.35) / 0.27
+                    let bx = 0.0 + 0.95 * p
+                    let by = 2.2 + 0.12 * p
+                    let bz = 0.0 + 8.6 * p
+                    let spin = u * 24.0
+                    prioritySpheres.append(inst(trsMatrix(bx, by, bz, spin, spin * 1.3, spin * 0.9, 2.7, 2.7, 2.7),
+                                                SIMD3<Float>(0.96, 0.96, 0.96), 0.0))
+                } else {
+                    /* La balle file au centre de l'arène pour être attrapée par le joueur en gros plan avec clin d'œil */
+                    let p = min(1.0, (u - 0.62) / 0.20)
+                    let bx = 0.95 * (1 - p)
+                    let by = 2.32 * (1 - p) + 1.45 * p
+                    let bz = 8.6 * (1 - p)
+                    let radNow: Float = 1.35 * (1 - p) + 0.22 * p
+                    let spin = u * 20.0
+                    prioritySpheres.append(inst(trsMatrix(bx, by, bz, spin, spin * 1.2, spin * 0.8, radNow * 2, radNow * 2, radNow * 2),
+                                                SIMD3<Float>(0.96, 0.96, 0.96), 0.0))
+                    /* Joueur en gros plan au centre qui attrape la balle et fait un clin d'œil (u = 0.78..0.90) */
+                    let wink = (u >= 0.78 && u <= 0.90)
+                    priorityGlow.append(inst(trs(0, 0.95, 0, 0.56, 1.05, 0.30), accent, 0.25))
+                    prioritySpheres.append(inst(trs(0, 1.72, 0, 0.44, 0.44, 0.44), SIMD3<Float>(0.86, 0.70, 0.56), 0.05))
+                    priorityGlow.append(inst(trs(-0.08, 1.76, 0.20, 0.06, 0.06, 0.04), SIMD3<Float>(0.05, 0.05, 0.08), 0.05))
+                    priorityGlow.append(inst(trs(0.08, 1.76, 0.20, 0.07, wink ? 0.015 : 0.06, 0.04), SIMD3<Float>(0.05, 0.05, 0.08), 0.05))
+                }
+            }
+        }
         appendCeilingStrip(&glow, bv: bv, accent: accent)
+        /* Cadre de balles Pong 3D multicolores tournantes autour de l'écran : intro seulement, jamais pendant le jeu */
+        if introOn {
+            let eyeV = SIMD3<Float>(eye[0], eye[1], eye[2])
+            let tgtV = SIMD3<Float>(tgt[0], tgt[1], tgt[2])
+            let upV  = SIMD3<Float>(upv[0], upv[1], upv[2])
+            let fwd  = simd_normalize(tgtV - eyeV)
+            let right = simd_normalize(simd_cross(fwd, upV))
+            let camUp = simd_cross(right, fwd)
+            let dist: Float = 3.4
+            let halfH = dist * tan(fov * .pi / 360.0)
+            let halfW = halfH * max(aspect, 0.5)
+            let bxEdge = halfW * 0.90
+            let byEdge = halfH * 0.89
+            let bRad = halfH * 0.050
+            let nx = 14, ny = 8
+            let borderColors: [SIMD3<Float>] = [
+                SIMD3(0.15, 1.00, 0.25), SIMD3(1.00, 0.08, 0.12), SIMD3(1.00, 0.42, 0.04),
+                SIMD3(0.88, 0.72, 0.54), SIMD3(0.85, 0.88, 0.92), SIMD3(0.08, 0.48, 1.00),
+                SIMD3(1.00, 0.92, 0.08)
+            ]
+            var idx = 0
+            func emitBorderBall(_ u: Float, _ v: Float) {
+                let pos = eyeV + fwd * dist + right * u + camUp * v
+                let col = borderColors[idx % borderColors.count]
+                let spin = Float(bv.time_sec) * 3.4 + Float(idx) * 0.45
+                let m = trsMatrix(pos.x, pos.y, pos.z, spin, spin * 1.3, spin * 0.8, bRad * 2, bRad * 2, bRad * 2)
+                prioritySpheres.append(inst(m, col, 0.18))
+                idx += 1
+            }
+            for ix in 0...nx {
+                let tx = -bxEdge + (2 * bxEdge) * Float(ix) / Float(nx)
+                emitBorderBall(tx, byEdge)
+            }
+            for iy in 1..<ny {
+                let ty = byEdge - (2 * byEdge) * Float(iy) / Float(ny)
+                emitBorderBall(bxEdge, ty)
+            }
+            for ix in 0...nx {
+                let tx = bxEdge - (2 * bxEdge) * Float(ix) / Float(nx)
+                emitBorderBall(tx, -byEdge)
+            }
+            for iy in 1..<ny {
+                let ty = -byEdge + (2 * byEdge) * Float(iy) / Float(ny)
+                emitBorderBall(-bxEdge, ty)
+            }
+        }
         if introOn && pg_intro_trails(Int32(introLine)) != 0 {
             introTrail.insert(drawBall, at: 0)
             if introTrail.count > 16 { introTrail.removeLast(introTrail.count - 16) }
