@@ -49,7 +49,7 @@ enum FouleDrinks {
         if kind == Int(PG_DRINK_NONE) || lod >= 4 || height < 0.01 { return }
         let full = lod == 0
         let juice = brand == Int(PG_DRINK_JUICE)
-        let liq = liquid(liquid)
+        let liq = Self.liquid(liquid)
         let h = height
         let bottom = -h * 0.5
         func put(_ oy: Float, _ oz: Float, _ sx: Float, _ sy: Float, _ sz: Float,
