@@ -35,6 +35,7 @@ void pg_mat4_perspective(float m[16], float fov_deg, float aspect, float znear, 
 
 void pg_mat4_look_at(float m[16], const float eye[3], const float target[3], const float up[3]) {
     float zx, zy, zz, xx, xy, xz, yx, yy, yz, len;
+    float ux, uy, uz;
     pg_zero(m);
     zx = eye[0] - target[0];
     zy = eye[1] - target[1];
@@ -44,10 +45,30 @@ void pg_mat4_look_at(float m[16], const float eye[3], const float target[3], con
     zx /= len;
     zy /= len;
     zz /= len;
-    xx = up[1] * zz - up[2] * zy;
-    xy = up[2] * zx - up[0] * zz;
-    xz = up[0] * zy - up[1] * zx;
+    ux = up[0];
+    uy = up[1];
+    uz = up[2];
+    xx = uy * zz - uz * zy;
+    xy = uz * zx - ux * zz;
+    xz = ux * zy - uy * zx;
     len = sqrtf(xx * xx + xy * xy + xz * xz);
+    /* up parallèle à la visée : œil pile au-dessus de la cible avec
+     * up = (0, 1, 0). Le produit vectoriel est nul et la base de la
+     * vue s'effondre (tout l'écran se projette au même point). On
+     * choisit alors l'axe monde le moins aligné avec la visée. */
+    if (len < 1e-4f) {
+        if (fabsf(zy) >= fabsf(zx) && fabsf(zy) >= fabsf(zz)) {
+            ux = 0.0f; uy = 0.0f; uz = -1.0f;
+        } else if (fabsf(zx) >= fabsf(zz)) {
+            ux = 0.0f; uy = 1.0f; uz = 0.0f;
+        } else {
+            ux = 1.0f; uy = 0.0f; uz = 0.0f;
+        }
+        xx = uy * zz - uz * zy;
+        xy = uz * zx - ux * zz;
+        xz = ux * zy - uy * zx;
+        len = sqrtf(xx * xx + xy * xy + xz * xz);
+    }
     if (len < 1e-6f) len = 1.0f;
     xx /= len;
     xy /= len;
