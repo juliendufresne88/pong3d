@@ -1426,6 +1426,45 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             int sa = (sb.kind == PG_STAND_BOX_RAIL) ? 1 : 0;
             box_at(r, &L, sb.x, sb.y, sb.z, sb.sx, sb.sy, sb.sz, sc, sg, sa);
         }
+        /* Spectateurs 3D + boissons dans les gradins (même grille que Mac). */
+        int seatN = pg_stand_seat_count();
+        int arenaIdx = pg_arena_current(game);
+        float tNow = (float)view.time_sec;
+        int stride = (pg_opt_get(game, PG_OPT_GFX) == PG_GFX_HARD) ? 3 : 6;
+        for (int si = 0; si < seatN; si += stride) {
+            PgStandSeat seat = {};
+            if (!pg_stand_seat(si, &seat)) continue;
+            float wave = sinf(tNow * 2.2f - seat.foot_z * 0.38f + (float)si * 0.13f);
+            float bob = (wave > 0.f ? wave * wave * 0.08f : 0.f);
+            Rgba shirt = (si % 3 == 0) ? rgb3(pal.paddle_l, 1.f)
+                       : (si % 3 == 1) ? rgb3(pal.paddle_r, 1.f)
+                       : rgb3(pal.accent, 1.f);
+            box_at(r, &L, seat.foot_x, seat.foot_y + 0.56f + bob, seat.foot_z,
+                   0.24f, 0.42f, 0.18f, shirt, 0.f, 0);
+            box_at(r, &L, seat.foot_x, seat.foot_y + 0.88f + bob, seat.foot_z,
+                   0.18f, 0.18f, 0.18f, Rgba{0.78f, 0.62f, 0.50f, 1.f}, 0.f, 0);
+            if (seat.lod <= 1 && (si % 5 == 0)) {
+                PgCrowdDrink dr = {};
+                pg_crowd_drink((unsigned)(arenaIdx * 97 + 13), seat.global_row, 0, seat.slot, 0, &dr);
+                if (dr.kind != PG_DRINK_NONE) {
+                    Rgba dc = (dr.brand == PG_DRINK_GATORADE) ? Rgba{0.98f, 0.48f, 0.06f, 1.f} : Rgba{0.96f, 0.78f, 0.18f, 1.f};
+                    box_at(r, &L, seat.foot_x + 0.16f, seat.foot_y + 0.62f + bob, seat.foot_z + 0.08f,
+                           0.06f, 0.14f, 0.06f, dc, 0.08f, 0);
+                }
+            }
+        }
+    }
+    /* Intro 3D : logo Krackhead Productions & balle scénarisée. */
+    if (view.phase == PG_PHASE_INTRO) {
+        float tNow = (float)view.time_sec;
+        float sp[3] = {};
+        if (pg_intro_script_ball(view.intro_line, 0.5f, sp)) {
+            sphere_at(r, &L, sp[0], sp[1], sp[2], 0.22f, rgb3(pal.accent, 1.f), 0.35f, 0);
+        }
+        float spinY = tNow * 1.1f;
+        float mLogo[16];
+        pg_mat4_trs(mLogo, 0.f, 3.4f + sinf(tNow * 1.6f) * 0.18f, 0.f, 0.25f, spinY, 0.15f, 1.1f, 1.1f, 1.1f);
+        draw_lit(r, &L, r->cube, r->cubeN, mLogo, rgb3(pal.accent, 1.f), 0.35f, 0);
     }
     /* Joueurs 3D visibles et animés (foulée, inclinaison, frappe). */
     if (view.phase == PG_PHASE_PLAY || view.phase == PG_PHASE_PAUSE || view.phase == PG_PHASE_OVER ||

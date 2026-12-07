@@ -20,13 +20,16 @@ out = subprocess.check_output(["x86_64-w64-mingw32-objdump", "-p", str(exe)], te
 system = {
     "kernel32.dll", "user32.dll", "gdi32.dll", "d3d11.dll", "d3dcompiler_47.dll",
     "ole32.dll", "msvcrt.dll", "winmm.dll", "advapi32.dll", "shell32.dll",
-    "dxgi.dll", "oleaut32.dll", "uuid.dll", "ntdll.dll",
+    "dxgi.dll", "oleaut32.dll", "uuid.dll", "ntdll.dll", "ws2_32.dll",
 }
 roots = [
     Path("/usr/lib/gcc/x86_64-w64-mingw32/13-win32"),
     Path("/usr/lib/gcc/x86_64-w64-mingw32/13-posix"),
     Path("/usr/x86_64-w64-mingw32/bin"),
     Path("/usr/x86_64-w64-mingw32/lib"),
+    Path("/opt/homebrew/opt/mingw-w64/toolchain-x86_64/x86_64-w64-mingw32/bin"),
+    Path("/opt/homebrew/opt/mingw-w64/toolchain-x86_64/x86_64-w64-mingw32/lib"),
+    Path("/opt/homebrew/opt/mingw-w64/toolchain-x86_64/lib/gcc/x86_64-w64-mingw32/14.0.0"),
 ]
 stage = Path("windows/dist/Pong3D")
 for line in out.splitlines():
