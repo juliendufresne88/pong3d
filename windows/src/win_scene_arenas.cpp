@@ -1,0 +1,102 @@
+#include "win_render_internal.h"
+#include <cmath>
+
+void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, const PgPalette *pal) {
+    float t = (float)view->time_sec;
+    int kit = pg_arena_current(game);
+    float hw = view->court_wid * 0.5f;
+    float hl = view->court_len * 0.5f;
+
+    /* 1. Structure sous la table et piliers métal PBR (SectionTables) */
+    w_box(api, 0.f, -0.34f, 0.f, view->court_wid + 0.3f, 0.24f, view->court_len + 0.3f,
+          0.10f, 0.11f, 0.14f, 1.f, 0.f, 0, WIN_MAT_METAL);
+    for (int sx = -1; sx <= 1; sx += 2) {
+        for (int sz = -1; sz <= 1; sz += 2) {
+            w_box(api, sx * (hw - 0.55f), -1.35f, sz * (hl - 0.75f),
+                  0.34f, 2.0f, 0.34f, 0.28f, 0.30f, 0.35f, 1.f, 0.04f, 0, WIN_MAT_METAL);
+        }
+    }
+    /* Filet central détaillé avec poteaux */
+    for (int s = -1; s <= 1; s += 2) {
+        w_box(api, s * (hw + 0.16f), 0.38f, 0.f, 0.10f, 0.76f, 0.10f,
+              0.70f, 0.74f, 0.80f, 1.f, 0.10f, 0, WIN_MAT_METAL);
+    }
+    w_box(api, 0.f, 0.62f, 0.f, view->court_wid + 0.18f, 0.04f, 0.04f,
+          0.95f, 0.96f, 0.98f, 1.f, 0.20f, 0, WIN_MAT_FLAT);
+
+    /* 2. Bandes de patinoire + panneaux + vitres PBR (RinkBoards) */
+    for (int s = -1; s <= 1; s += 2) {
+        float bx = s * (hw + 0.22f);
+        w_box(api, bx, 0.42f, 0.f, 0.12f, 0.74f, view->court_len + 0.6f,
+              0.92f, 0.93f, 0.96f, 1.f, 0.04f, 0, WIN_MAT_FLAT);
+        w_box(api, bx, 0.80f, 0.f, 0.16f, 0.08f, view->court_len + 0.6f,
+              pal->accent[0], pal->accent[1], pal->accent[2], 1.f, 0.35f, 0, WIN_MAT_FLAT);
+        w_box(api, bx, 1.48f, 0.f, 0.05f, 1.25f, view->court_len + 0.5f,
+              0.72f, 0.86f, 0.98f, 0.22f, 0.05f, 1, WIN_MAT_GLASS);
+        /* Panneaux publicitaires / néons le long des bandes */
+        for (int p = -2; p <= 2; p++) {
+            float pz = (float)p * (hl * 0.36f);
+            float *pc = ((p & 1) == 0) ? (float *)pal->paddle_l : (float *)pal->paddle_r;
+            w_box(api, bx - s * 0.07f, 0.44f, pz, 0.03f, 0.46f, 1.65f,
+                  pc[0], pc[1], pc[2], 1.f, 0.28f, 0, WIN_MAT_FLAT);
+        }
+    }
+
+    /* 3. Portiques et projecteurs d'arène (SectionArenes) */
+    for (int s = -1; s <= 1; s += 2) {
+        for (int k = -1; k <= 1; k += 2) {
+            float px = s * (hw + 5.8f);
+            float pz = k * (hl + 2.5f);
+            w_box(api, px, 4.2f, pz, 0.42f, 8.6f, 0.42f,
+                  0.22f, 0.24f, 0.30f, 1.f, 0.05f, 0, WIN_MAT_METAL);
+            w_box(api, px - s * 0.35f, 8.2f, pz, 0.75f, 0.45f, 0.75f,
+                  1.f, 0.95f, 0.85f, 1.f, 0.95f, 0, WIN_MAT_FLAT);
+        }
+        w_box(api, s * (hw + 5.8f), 8.5f, 0.f, 0.36f, 0.36f, view->court_len + 5.6f,
+              0.24f, 0.26f, 0.32f, 1.f, 0.05f, 0, WIN_MAT_METAL);
+    }
+
+    /* 4. Décors régionaux (Étoiles / Ville / Phare / Espace) */
+    for (int i = 0; i < 42; i++) {
+        float ang = (float)i * 0.1496f + (float)kit * 0.7f;
+        float dist = 36.f + (float)((i * 17) % 24);
+        float sy = 12.f + (float)((i * 11) % 20);
+        float tw = 0.55f + 0.45f * sinf(t * 2.4f + (float)i);
+        w_sphere(api, cosf(ang) * dist, sy, sinf(ang) * dist, 0.14f + 0.08f * tw,
+                 0.95f, 0.96f, 1.f, 1.f, 0.85f * tw, 0, WIN_MAT_FLAT);
+    }
+
+    if (kit % 4 == 0 || kit % 4 == 1) {
+        /* Ville en arrière-plan (SectionVille) */
+        for (int b = 0; b < 14; b++) {
+            float ang = -2.4f + (float)b * 0.36f;
+            float bx = cosf(ang) * 28.f;
+            float bz = sinf(ang) * 28.f - 4.f;
+            if (bz > -6.f && fabsf(bx) < 12.f) continue;
+            float bh = 7.f + (float)((b * 7 + kit * 3) % 12);
+            w_box(api, bx, bh * 0.5f - 1.f, bz, 2.6f, bh, 2.6f,
+                  0.10f, 0.12f, 0.18f, 1.f, 0.05f, 0, WIN_MAT_FLAT);
+            w_box(api, bx, bh - 0.8f, bz, 2.2f, 0.22f, 2.2f,
+                  pal->accent[0], pal->accent[1], pal->accent[2], 1.f, 0.75f, 0, WIN_MAT_FLAT);
+        }
+    } else if (kit % 4 == 2) {
+        /* Phare côtier avec faisceau rotatif (SectionPhare) */
+        float lx = -16.f, lz = -19.f;
+        for (int seg = 0; seg < 6; seg++) {
+            float r0 = 1.1f - (float)seg * 0.08f;
+            int red = (seg & 1) == 0;
+            w_box(api, lx, 1.0f + (float)seg * 1.6f, lz, r0 * 2.f, 1.6f, r0 * 2.f,
+                  red ? 0.92f : 0.95f, red ? 0.18f : 0.95f, red ? 0.16f : 0.95f, 1.f, 0.08f, 0, WIN_MAT_FLAT);
+        }
+        w_sphere(api, lx, 10.9f, lz, 0.75f, 1.f, 0.94f, 0.65f, 1.f, 0.95f, 0, WIN_MAT_FLAT);
+        w_box_trs(api, lx, 10.9f, lz, 0.f, t * 1.4f, 0.f, 18.f, 0.55f, 0.55f,
+                  1.f, 0.95f, 0.70f, 0.20f, 0.9f, 1, WIN_MAT_FLAT);
+    } else {
+        /* Anneau spatial (SectionCielEspace) */
+        for (int p = 0; p < 12; p++) {
+            float a = t * 0.22f + (float)p * 0.523598f;
+            w_sphere(api, cosf(a) * 24.f, 11.f + sinf(a * 2.f) * 1.8f, -18.f + sinf(a) * 4.f,
+                     0.45f, pal->accent[0], pal->accent[1], pal->accent[2], 1.f, 0.70f, 0, WIN_MAT_FLAT);
+        }
+    }
+}

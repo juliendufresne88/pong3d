@@ -18,6 +18,7 @@
 #include "platform.h"
 #include "pong3d.h"
 #include "version.gen.h"
+#include "win_render_internal.h"
 
 namespace {
 
@@ -70,6 +71,10 @@ const char *kMeshHlsl =
     "  float4 extra;\n"
     "};\n"
     "Texture2D tex0 : register(t0);\n"
+    "Texture2D texN : register(t1);\n"
+    "Texture2D texR : register(t2);\n"
+    "Texture2D texA : register(t3);\n"
+    "Texture2D texM : register(t4);\n"
     "SamplerState smp0 : register(s0);\n"
     "struct Vin { float3 pos : POSITION; float3 nrm : NORMAL; };\n"
     "struct Vout { float4 pos : SV_Position; float3 nrm : TEXCOORD0; float3 wp : TEXCOORD1; };\n"
@@ -83,14 +88,37 @@ const char *kMeshHlsl =
     "  return o;\n"
     "}\n"
     "float4 ps_main(Vout i) : SV_Target {\n"
-    "  float3 n = normalize(i.nrm);\n"
-    "  float3 base = color.rgb;\n"
-    "  if (extra.x > 0.5) {\n"
-    "    float2 uv = i.wp.xz * 0.22;\n"
-    "    base *= tex0.Sample(smp0, uv).rgb * 1.25;\n"
+    "  if (extra.x > 3.5) {\n"
+    "    float3 d = normalize(i.wp - camera.xyz);\n"
+    "    float u = atan2(d.z, d.x) * (0.5 / 3.14159265) + 0.5;\n"
+    "    float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;\n"
+    "    float3 sky = tex0.Sample(smp0, float2(u, v)).rgb;\n"
+    "    return float4(saturate(sky * color.rgb), 1.0);\n"
     "  }\n"
-    "  float ndl = saturate(dot(n, normalize(lightDir.xyz)));\n"
-    "  float3 lit = base * lightColor.rgb * (lightDir.w + ndl);\n"
+    "  float3 n = normalize(i.nrm);\n"
+    "  float3 v = normalize(camera.xyz - i.wp);\n"
+    "  float3 l = normalize(lightDir.xyz);\n"
+    "  float3 base = color.rgb;\n"
+    "  float rough = 0.55;\n"
+    "  float ao = 1.0;\n"
+    "  float metal = 0.0;\n"
+    "  if (extra.x > 0.5) {\n"
+    "    float2 uv = (abs(n.y) > 0.6) ? i.wp.xz * 0.22 : (abs(n.x) > 0.6 ? i.wp.zy * 0.28 : i.wp.xy * 0.28);\n"
+    "    if (extra.y > 0.5) base *= tex0.Sample(smp0, uv).rgb * 1.25;\n"
+    "    if (extra.z > 0.5) {\n"
+    "      float3 tn = texN.Sample(smp0, uv).xyz * 2.0 - 1.0;\n"
+    "      n = normalize(n + tn * 0.28);\n"
+    "    }\n"
+    "    if (extra.w > 0.5) rough = clamp(texR.Sample(smp0, uv).r, 0.08, 0.96);\n"
+    "    if (extra.x > 1.5) metal = texM.Sample(smp0, uv).r;\n"
+    "    else ao = lerp(0.55, 1.0, texA.Sample(smp0, uv).r);\n"
+    "  }\n"
+    "  float ndl = saturate(dot(n, l));\n"
+    "  float3 h = normalize(l + v);\n"
+    "  float shin = lerp(140.0, 10.0, rough);\n"
+    "  float spec = pow(saturate(dot(n, h)), shin) * lerp(0.28, 0.85, metal + (1.0 - rough) * 0.5);\n"
+    "  float fres = pow(1.0 - saturate(dot(n, v)), 3.0) * (0.12 + 0.45 * metal);\n"
+    "  float3 lit = base * lightColor.rgb * (lightDir.w * ao + ndl) + lightColor.rgb * (spec + fres);\n"
     "  lit += base * lightColor.w;\n"
     "  float dist = length(i.wp - camera.xyz);\n"
     "  float fk = saturate(1.0 - exp(-dist * fog.w));\n"
@@ -257,8 +285,22 @@ struct PgWinRenderer {
     float ballRotX = 0, ballRotY = 0, ballRotZ = 0;
     int ballStripeIndex = 1; /* Rouge très pétant par défaut */
     ID3D11ShaderResourceView *courtSRV = nullptr;
+    ID3D11ShaderResourceView *courtNrm = nullptr;
+    ID3D11ShaderResourceView *courtRgh = nullptr;
+    ID3D11ShaderResourceView *courtAo  = nullptr;
+    ID3D11ShaderResourceView *metalSRV = nullptr;
+    ID3D11ShaderResourceView *metalNrm = nullptr;
+    ID3D11ShaderResourceView *metalRgh = nullptr;
+    ID3D11ShaderResourceView *metalMet = nullptr;
+    ID3D11ShaderResourceView *glassSRV = nullptr;
+    ID3D11ShaderResourceView *glassNrm = nullptr;
+    ID3D11ShaderResourceView *glassRgh = nullptr;
+    ID3D11ShaderResourceView *glassMet = nullptr;
+    ID3D11ShaderResourceView *skySRV   = nullptr;
     ID3D11SamplerState *wrapSamp = nullptr;
     int courtKitLoaded = -1;
+    int skyKeyLoaded = -1;
+    const void *curLights = nullptr;
 };
 
 static const Rgba kBallStripeColors[7] = {
@@ -487,7 +529,7 @@ struct LightPack {
 };
 
 void draw_lit(PgWinRenderer *r, const LightPack *L, ID3D11Buffer *vb, int count,
-              const float world[16], Rgba c, float glow, int alpha, float useTex = 0.f) {
+              const float world[16], Rgba c, float glow, int alpha, int matKind = WIN_MAT_FLAT) {
     MeshCB cb;
     UINT stride = (UINT)sizeof(PgVert), offset = 0;
     std::memset(&cb, 0, sizeof(cb));
@@ -499,17 +541,41 @@ void draw_lit(PgWinRenderer *r, const LightPack *L, ID3D11Buffer *vb, int count,
     cb.lightColor[3] = glow;
     std::memcpy(cb.fog, L->fog, sizeof(cb.fog));
     std::memcpy(cb.camera, L->camera, sizeof(cb.camera));
-    cb.extra[0] = useTex;
+    ID3D11ShaderResourceView *srvs[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+    if (matKind == WIN_MAT_COURT && r->courtSRV) {
+        srvs[0] = r->courtSRV; srvs[1] = r->courtNrm; srvs[2] = r->courtRgh; srvs[3] = r->courtAo;
+        cb.extra[0] = 1.f;
+    } else if (matKind == WIN_MAT_METAL && r->metalSRV) {
+        srvs[0] = r->metalSRV; srvs[1] = r->metalNrm; srvs[2] = r->metalRgh; srvs[4] = r->metalMet;
+        cb.extra[0] = 2.f;
+    } else if (matKind == WIN_MAT_GLASS && r->glassSRV) {
+        srvs[0] = r->glassSRV; srvs[1] = r->glassNrm; srvs[2] = r->glassRgh; srvs[4] = r->glassMet;
+        cb.extra[0] = 3.f;
+    } else if (matKind == WIN_MAT_SKY && r->skySRV) {
+        srvs[0] = r->skySRV;
+        cb.extra[0] = 4.f;
+    }
+    cb.extra[1] = srvs[0] ? 1.f : 0.f;
+    cb.extra[2] = srvs[1] ? 1.f : 0.f;
+    cb.extra[3] = srvs[2] ? 1.f : 0.f;
     r->ctx->UpdateSubresource(r->meshCB, 0, nullptr, &cb, 0, 0);
-    if (useTex > 0.5f && r->courtSRV && r->wrapSamp) {
-        r->ctx->PSSetShaderResources(0, 1, &r->courtSRV);
+    if (cb.extra[0] > 0.5f && r->wrapSamp) {
+        r->ctx->PSSetShaderResources(0, 5, srvs);
         r->ctx->PSSetSamplers(0, 1, &r->wrapSamp);
     }
     r->ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
     r->ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    r->ctx->OMSetBlendState(alpha ? r->bsAlpha : r->bsOpaque, nullptr, 0xFFFFFFFFu);
-    r->ctx->OMSetDepthStencilState(alpha ? r->dsRead : r->dsWrite, 0);
+    if (matKind == WIN_MAT_SKY) {
+        r->ctx->RSSetState(r->rsNone);
+        r->ctx->OMSetBlendState(r->bsOpaque, nullptr, 0xFFFFFFFFu);
+        r->ctx->OMSetDepthStencilState(r->dsOff, 0);
+    } else {
+        r->ctx->RSSetState(r->rsCull);
+        r->ctx->OMSetBlendState(alpha ? r->bsAlpha : r->bsOpaque, nullptr, 0xFFFFFFFFu);
+        r->ctx->OMSetDepthStencilState(alpha ? r->dsRead : r->dsWrite, 0);
+    }
     r->ctx->Draw((UINT)count, 0);
+    if (matKind == WIN_MAT_SKY) r->ctx->RSSetState(r->rsCull);
 }
 
 static const wchar_t *court_kit_name(int kit) {
@@ -518,6 +584,40 @@ static const wchar_t *court_kit_name(int kit) {
     case 2: case 4: case 13: case 16: case 20: return L"piste-bleue";
     case 1: case 8: case 9: case 12: return L"caoutchouc-gym";
     default: return L"parquet-gymnase";
+    }
+}
+
+static const wchar_t *metal_kit_name(int kit) {
+    switch (kit) {
+    case 2: case 4: case 8: case 14: case 15: return L"alu-brosse";
+    case 0: case 10: case 11: case 13: case 17: return L"acier-brosse";
+    default: return L"acier-brosse-argent";
+    }
+}
+
+static const wchar_t *glass_kit_name(int kit) {
+    if (kit == 4 || kit == 16) return L"onyx";
+    if (kit == 0 || kit == 10 || kit == 13) return L"verre-nuit";
+    return L"facade-verre";
+}
+
+static const wchar_t *arena_hdri_name(int kit) {
+    switch (kit) {
+    case 0: case 2: case 7: case 19: case 21: return L"hdri-orlando";
+    case 3: case 4: case 9: case 12: case 16: return L"hdri-cirque";
+    case 1: case 10: case 11: case 13: case 17: return L"hdri-lutte";
+    default: return L"hdri-stade";
+    }
+}
+
+static const wchar_t *intro_hdri_name(int shot) {
+    switch (shot) {
+    case 0: case 18: case 19: return L"hdri-lutte";
+    case 1: case 4: case 12: return L"hdri-stade";
+    case 3: case 5: case 11: return L"hdri-orlando";
+    case 6: case 14: case 17: return L"hdri-cirque";
+    case 8: return L"hdri-lutte";
+    default: return (shot % 2 == 0) ? L"hdri-cirque" : L"hdri-stade";
     }
 }
 
@@ -559,6 +659,35 @@ static ID3D11ShaderResourceView *load_wic_srv(ID3D11Device *dev, const wchar_t *
     }
     rel(tex); rel(conv); rel(frm); rel(dec); rel(fac);
     return srv;
+}
+
+static ID3D11ShaderResourceView *load_cc0_part(ID3D11Device *dev, const wchar_t *pack, const wchar_t *file) {
+    wchar_t relp[180];
+    _snwprintf(relp, 180, L"assets\\textures-cc0\\%ls\\%ls.jpg", pack, file);
+    relp[179] = 0;
+    return load_wic_srv(dev, relp);
+}
+
+static void cb_box_trs(void *vr, float x, float y, float z,
+                       float rx, float ry, float rz,
+                       float sx, float sy, float sz,
+                       float cr, float cg, float cb, float ca,
+                       float glow, int alpha, int matKind) {
+    PgWinRenderer *r = (PgWinRenderer *)vr;
+    float m[16];
+    pg_mat4_trs(m, x, y, z, rx, ry, rz, sx, sy, sz);
+    draw_lit(r, (const LightPack *)r->curLights, r->cube, r->cubeN, m, Rgba{cr, cg, cb, ca}, glow, alpha, matKind);
+}
+
+static void cb_sphere_trs(void *vr, float x, float y, float z,
+                          float rx, float ry, float rz,
+                          float sx, float sy, float sz,
+                          float cr, float cg, float cb, float ca,
+                          float glow, int alpha, int matKind) {
+    PgWinRenderer *r = (PgWinRenderer *)vr;
+    float m[16];
+    pg_mat4_trs(m, x, y, z, rx, ry, rz, sx, sy, sz);
+    draw_lit(r, (const LightPack *)r->curLights, r->sphere, r->sphereN, m, Rgba{cr, cg, cb, ca}, glow, alpha, matKind);
 }
 
 void box_at(PgWinRenderer *r, const LightPack *L, float x, float y, float z,
@@ -1281,7 +1410,11 @@ extern "C" void pg_win_renderer_destroy(PgWinRenderer *r) {
     rel(r->rsNone); rel(r->rsCull);
     rel(r->dsOff); rel(r->dsRead); rel(r->dsWrite);
     rel(r->bsAlpha); rel(r->bsOpaque);
-    rel(r->courtSRV); rel(r->wrapSamp);
+    rel(r->skySRV);
+    rel(r->glassMet); rel(r->glassRgh); rel(r->glassNrm); rel(r->glassSRV);
+    rel(r->metalMet); rel(r->metalRgh); rel(r->metalNrm); rel(r->metalSRV);
+    rel(r->courtAo);  rel(r->courtRgh); rel(r->courtNrm); rel(r->courtSRV);
+    rel(r->wrapSamp);
     rel(r->samp); rel(r->fontSRV); rel(r->font);
     rel(r->uiVB); rel(r->uiCB); rel(r->meshCB);
     rel(r->sphere); rel(r->cube);
@@ -1488,15 +1621,44 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     r->ui.clear();
 
     bind_mesh(r);
+    r->curLights = &L;
     {
         int kit = pg_arena_current(game);
         if (kit != r->courtKitLoaded) {
-            rel(r->courtSRV);
+            rel(r->courtAo);  rel(r->courtRgh); rel(r->courtNrm); rel(r->courtSRV);
+            rel(r->metalMet); rel(r->metalRgh); rel(r->metalNrm); rel(r->metalSRV);
+            rel(r->glassMet); rel(r->glassRgh); rel(r->glassNrm); rel(r->glassSRV);
             r->courtKitLoaded = kit;
-            wchar_t relp[160];
-            _snwprintf(relp, 160, L"assets\\textures-cc0\\%ls\\albedo.jpg", court_kit_name(kit));
-            relp[159] = 0;
-            r->courtSRV = load_wic_srv(r->dev, relp);
+            const wchar_t *ck = court_kit_name(kit);
+            r->courtSRV = load_cc0_part(r->dev, ck, L"albedo");
+            r->courtNrm = load_cc0_part(r->dev, ck, L"normal");
+            r->courtRgh = load_cc0_part(r->dev, ck, L"rough");
+            r->courtAo  = load_cc0_part(r->dev, ck, L"ao");
+            const wchar_t *mk = metal_kit_name(kit);
+            r->metalSRV = load_cc0_part(r->dev, mk, L"albedo");
+            r->metalNrm = load_cc0_part(r->dev, mk, L"normal");
+            r->metalRgh = load_cc0_part(r->dev, mk, L"rough");
+            r->metalMet = load_cc0_part(r->dev, mk, L"metal");
+            const wchar_t *gk = glass_kit_name(kit);
+            r->glassSRV = load_cc0_part(r->dev, gk, L"albedo");
+            r->glassNrm = load_cc0_part(r->dev, gk, L"normal");
+            r->glassRgh = load_cc0_part(r->dev, gk, L"rough");
+            r->glassMet = load_cc0_part(r->dev, gk, L"metal");
+        }
+        int skyKey = (view.phase == PG_PHASE_INTRO) ? (1000 + view.intro_line) : kit;
+        if (skyKey != r->skyKeyLoaded) {
+            rel(r->skySRV);
+            r->skyKeyLoaded = skyKey;
+            const wchar_t *hn = (view.phase == PG_PHASE_INTRO) ? intro_hdri_name(view.intro_line) : arena_hdri_name(kit);
+            wchar_t hrel[180];
+            _snwprintf(hrel, 180, L"assets\\hdri-cc0\\%ls\\latlong.jpg", hn);
+            hrel[179] = 0;
+            r->skySRV = load_wic_srv(r->dev, hrel);
+        }
+        if (r->skySRV) {
+            float mSky[16];
+            pg_mat4_trs(mSky, L.camera[0], L.camera[1], L.camera[2], 0, 0, 0, 360.f, 360.f, 360.f);
+            draw_lit(r, &L, r->sphere, r->sphereN, mSky, Rgba{1.f, 1.f, 1.f, 1.f}, 0.f, 0, WIN_MAT_SKY);
         }
     }
     nBoxes = pg_scene_boxes(game, boxes, 32);
@@ -1504,155 +1666,23 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         for (i = 0; i < nBoxes; i++) {
             int translucent = boxes[i].rgba[3] < 0.99f;
             if (translucent != alphaPass) continue;
-            float useTex = (!translucent && boxes[i].pos[1] <= 0.1f && boxes[i].size[0] > 4.f && r->courtSRV) ? 1.f : 0.f;
+            int matKind = WIN_MAT_FLAT;
+            if (!translucent && boxes[i].pos[1] <= 0.1f && boxes[i].size[0] > 4.f && r->courtSRV) matKind = WIN_MAT_COURT;
+            else if (translucent && r->glassSRV) matKind = WIN_MAT_GLASS;
+            else if (!translucent && boxes[i].size[1] > 0.25f && boxes[i].size[0] < 0.4f && r->metalSRV) matKind = WIN_MAT_METAL;
             float mBox[16];
             pg_mat4_trs(mBox, boxes[i].pos[0], boxes[i].pos[1], boxes[i].pos[2], 0, 0, 0,
                         boxes[i].size[0], boxes[i].size[1], boxes[i].size[2]);
             draw_lit(r, &L, r->cube, r->cubeN, mBox,
                      Rgba{boxes[i].rgba[0], boxes[i].rgba[1], boxes[i].rgba[2], boxes[i].rgba[3]},
-                     boxes[i].glow, translucent, useTex);
+                     boxes[i].glow, translucent, matKind);
         }
     }
-    /* Gradins 25° (même géométrie C que le Mac). */
     {
-        int nStand = pg_stand_box_count();
-        for (i = 0; i < nStand; i++) {
-            PgStandBox sb = {};
-            if (!pg_stand_box(i, &sb)) continue;
-            Rgba sc = (sb.kind == PG_STAND_BOX_LIGHT) ? rgb3(pal.accent, 0.9f)
-                    : (sb.kind == PG_STAND_BOX_NOSING) ? Rgba{0.42f, 0.44f, 0.50f, 1.f}
-                    : (sb.kind == PG_STAND_BOX_RAIL) ? Rgba{0.35f, 0.38f, 0.44f, 0.85f}
-                    : Rgba{0.12f, 0.14f, 0.19f, 1.f};
-            float sg = (sb.kind == PG_STAND_BOX_LIGHT) ? 0.55f : 0.f;
-            int sa = (sb.kind == PG_STAND_BOX_RAIL) ? 1 : 0;
-            box_at(r, &L, sb.x, sb.y, sb.z, sb.sx, sb.sy, sb.sz, sc, sg, sa);
-        }
-        /* Spectateurs 3D + boissons dans les gradins (même grille que Mac). */
-        int seatN = pg_stand_seat_count();
-        int arenaIdx = pg_arena_current(game);
-        float tNow = (float)view.time_sec;
-        int stride = (pg_opt_get(game, PG_OPT_GFX) == PG_GFX_HARD) ? 3 : 6;
-        for (int si = 0; si < seatN; si += stride) {
-            PgStandSeat seat = {};
-            if (!pg_stand_seat(si, &seat)) continue;
-            float wave = sinf(tNow * 2.2f - seat.foot_z * 0.38f + (float)si * 0.13f);
-            float bob = (wave > 0.f ? wave * wave * 0.08f : 0.f);
-            Rgba shirt = (si % 3 == 0) ? rgb3(pal.paddle_l, 1.f)
-                       : (si % 3 == 1) ? rgb3(pal.paddle_r, 1.f)
-                       : rgb3(pal.accent, 1.f);
-            box_at(r, &L, seat.foot_x, seat.foot_y + 0.56f + bob, seat.foot_z,
-                   0.24f, 0.42f, 0.18f, shirt, 0.f, 0);
-            box_at(r, &L, seat.foot_x, seat.foot_y + 0.88f + bob, seat.foot_z,
-                   0.18f, 0.18f, 0.18f, Rgba{0.78f, 0.62f, 0.50f, 1.f}, 0.f, 0);
-            if (seat.lod <= 1 && (si % 5 == 0)) {
-                PgCrowdDrink dr = {};
-                pg_crowd_drink((unsigned)(arenaIdx * 97 + 13), seat.global_row, 0, seat.slot, 0, &dr);
-                if (dr.kind != PG_DRINK_NONE) {
-                    Rgba dc = (dr.brand == PG_DRINK_GATORADE) ? Rgba{0.98f, 0.48f, 0.06f, 1.f} : Rgba{0.96f, 0.78f, 0.18f, 1.f};
-                    box_at(r, &L, seat.foot_x + 0.16f, seat.foot_y + 0.62f + bob, seat.foot_z + 0.08f,
-                           0.06f, 0.14f, 0.06f, dc, 0.08f, 0);
-                }
-            }
-        }
-    }
-    /* Intro 3D : logo Krackhead Productions en volume & balle scénarisée. */
-    if (view.phase == PG_PHASE_INTRO) {
-        float tNow = (float)view.time_sec;
-        float sp[3] = {};
-        if (pg_intro_script_ball(view.intro_line, 0.5f, sp)) {
-            sphere_at(r, &L, sp[0], sp[1], sp[2], 0.22f, Rgba{0.96f, 0.96f, 0.96f, 1.f}, 0.f, 0);
-        }
-        float spinY = tNow * 1.1f;
-        float mLogo[16];
-        pg_mat4_trs(mLogo, 0.f, 3.4f + sinf(tNow * 1.6f) * 0.18f, 0.f, 0.22f, spinY, 0.12f, 1.25f, 1.25f, 1.25f);
-        draw_lit(r, &L, r->cube, r->cubeN, mLogo, rgb3(pal.accent, 1.f), 0.35f, 0);
-        /* Couronne de blocs autour du logo Krackhead 3D. */
-        for (int ki = 0; ki < 6; ki++) {
-            float ka = spinY * 1.4f + (float)ki * 1.047197f;
-            float kx = cosf(ka) * 1.55f, kz = sinf(ka) * 1.55f;
-            float ky = 3.4f + sinf(tNow * 2.2f + (float)ki) * 0.25f;
-            float mK[16];
-            pg_mat4_trs(mK, kx, ky, kz, ka, spinY, 0.f, 0.34f, 0.34f, 0.34f);
-            draw_lit(r, &L, r->cube, r->cubeN, mK, rgb3(pal.paddle_l, 1.f), 0.45f, 0);
-        }
-    }
-    /* Joueurs 3D visibles et animés (foulée, inclinaison, frappe). */
-    if (view.phase == PG_PHASE_PLAY || view.phase == PG_PHASE_PAUSE || view.phase == PG_PHASE_OVER ||
-        view.phase == PG_PHASE_BRIEFING || view.phase == PG_PHASE_TRANSIT || view.phase == PG_PHASE_ARENA) {
-        float tNow = (float)view.time_sec;
-        float sideOff = (pg_opt_get(game, PG_OPT_CAMERA) == PG_CAM_DERRIERE) ? 1.25f : 0.f;
-        for (int side = 0; side < 2; side++) {
-            int cid = pg_char_id(game, side);
-            const auto *ch = pg_char_get(cid);
-            if (!ch) continue;
-            float px = (side == 0) ? view.paddle_l[0] : view.paddle_r[0];
-            float pz = (side == 0) ? (view.court_len * 0.5f + 1.6f) : (-view.court_len * 0.5f - 1.6f);
-            if (side == 0 && sideOff > 0) px += (px >= 0 ? -sideOff : sideOff);
-            float h = ch->body.height * 2.2f;
-            float hit = pg_char_hit(game, side);
-            float leg = sinf(tNow * 9.f + (float)cid) * 0.22f;
-            float smash = hit * 0.65f;
-            float arm = sinf(tNow * 5.f + (float)cid) * 0.22f + smash;
-            Rgba cNeon = Rgba{((ch->neon >> 16) & 255) / 255.f, ((ch->neon >> 8) & 255) / 255.f, (ch->neon & 255) / 255.f, 1.f};
-            Rgba cAcc = Rgba{((ch->accent >> 16) & 255) / 255.f, ((ch->accent >> 8) & 255) / 255.f, (ch->accent & 255) / 255.f, 1.f};
-            float y0 = 0.15f + smash * 0.35f;
-            box_at(r, &L, px, y0 + h * 0.55f, pz, 0.44f, 0.52f * h, 0.24f, cNeon, 0.12f, 0);
-            box_at(r, &L, px - 0.16f, y0 + h * 0.22f, pz + leg, 0.12f, 0.40f * h, 0.12f, cNeon, 0.08f, 0);
-            box_at(r, &L, px + 0.16f, y0 + h * 0.22f, pz - leg, 0.12f, 0.40f * h, 0.12f, cNeon, 0.08f, 0);
-            box_at(r, &L, px - 0.36f, y0 + h * 0.56f + smash * 0.35f, pz + arm, 0.10f, 0.42f * h, 0.10f, cAcc, 0.12f, 0);
-            box_at(r, &L, px + 0.36f, y0 + h * 0.56f, pz - arm * 0.6f, 0.10f, 0.42f * h, 0.10f, cAcc, 0.12f, 0);
-            box_at(r, &L, px, y0 + h * 0.95f, pz, 0.30f, 0.30f, 0.30f, cAcc, 0.12f, 0);
-        }
-    }
-    /* Mise au jeu avec Ozzy (pipe + boucane) + ventilateur 3D qui descend et souffle la balle. */
-    if (view.phase == PG_PHASE_PLAY && view.serve_ms > 0) {
-        float tNow = (float)view.time_sec;
-        float uServe = 1.f - (float)view.serve_ms / (float)(PG_SERVE_HOLD_MS > 0 ? PG_SERVE_HOLD_MS : 1);
-        float ox = view.court_wid * 0.5f + 2.0f, oy = 1.2f, oz = 0.f;
-        box_at(r, &L, ox, oy + 0.72f, oz, 0.64f, 0.92f, 0.36f, Rgba{0.08f, 0.08f, 0.10f, 1}, 0, 0);
-        box_at(r, &L, ox, oy + 1.42f, oz, 0.34f, 0.38f, 0.34f, Rgba{0.25f, 0.20f, 0.18f, 1}, 0, 0);
-        box_at(r, &L, ox - 0.25f, oy + 1.31f, oz - 0.05f, 0.18f, 0.03f, 0.03f, Rgba{0.10f, 0.07f, 0.05f, 1}, 0, 0);
-        box_at(r, &L, ox - 0.35f, oy + 1.34f, oz - 0.05f, 0.07f, 0.09f, 0.07f, Rgba{0.28f, 0.13f, 0.06f, 1}, 0, 0);
-        box_at(r, &L, ox - 0.35f, oy + 1.39f, oz - 0.05f, 0.045f, 0.02f, 0.045f, Rgba{0.95f, 0.35f, 0.05f, 1}, 0.8f, 0);
-        for (int k = 0; k < 6; k++) {
-            float ph = fmodf(tNow * 0.85f + (float)k * 0.167f, 1.f);
-            sphere_at(r, &L, ox - 0.35f - ph * 0.22f, oy + 1.42f + ph * 0.85f, oz - 0.05f,
-                      0.07f + ph * 0.15f, Rgba{0.78f, 0.80f, 0.84f, (1.f - ph) * 0.38f}, 0.1f, 1);
-        }
-        float flight = clampf((uServe - 0.12f) / 0.40f, 0.f, 1.f);
-        if (flight < 1.f) {
-            float hx = ox - 0.45f, hy = oy + 1.35f, hz = oz;
-            float bx = hx + (0.f - hx) * flight;
-            float by = hy + (view.ball[1] - hy) * flight + sinf(flight * 3.14159f) * 1.35f;
-            float bz = hz + (0.f - hz) * flight;
-            sphere_at(r, &L, bx, by, bz, 0.16f, Rgba{0.85f, 0.75f, 0.58f, 1.f}, 0.f, 0);
-        }
-        if (uServe >= 0.40f) {
-            float dropU = clampf((uServe - 0.40f) / 0.28f, 0.f, 1.f);
-            float ease = 1.f - (1.f - dropU) * (1.f - dropU);
-            float zDir = (view.serve_toward == PG_SIDE_LEFT) ? -1.f : 1.f;
-            float fanY = 9.0f + (view.ball[1] + 0.38f - 9.0f) * ease;
-            float fanZ = -zDir * 0.85f;
-            float rodH = (9.6f - fanY > 0.2f) ? (9.6f - fanY) : 0.2f;
-            box_at(r, &L, 0.f, fanY + rodH * 0.5f, fanZ, 0.10f, rodH, 0.10f, Rgba{0.24f, 0.26f, 0.30f, 1.f}, 0.f, 0);
-            box_at(r, &L, 0.f, fanY, fanZ - zDir * 0.16f, 0.28f, 0.28f, 0.34f, Rgba{0.18f, 0.20f, 0.24f, 1.f}, 0.f, 0);
-            box_at(r, &L, 0.f, fanY, fanZ + zDir * 0.04f, 0.74f, 0.74f, 0.12f, Rgba{0.36f, 0.39f, 0.44f, 0.88f}, 0.f, 1);
-            float blowU = clampf((uServe - 0.65f) / 0.35f, 0.f, 1.f);
-            float spinA = tNow * (8.f + 28.f * blowU);
-            for (int b = 0; b < 2; b++) {
-                float a = spinA + (float)b * 1.570796f;
-                float m[16];
-                pg_mat4_trs(m, 0.f, fanY, fanZ + zDir * 0.06f, 0.f, 0.f, a, 0.62f, 0.11f, 0.03f);
-                draw_lit(r, &L, r->cube, r->cubeN, m, Rgba{0.85f, 0.52f, 0.14f, 1.f}, 0.f, 0);
-            }
-            if (blowU > 0.05f) {
-                for (int w = 0; w < 6; w++) {
-                    float wp = fmodf(uServe * 5.f + (float)w * 0.167f, 1.f);
-                    box_at(r, &L, sinf((float)w * 2.1f + tNow * 9.f) * 0.18f, fanY - 0.12f, fanZ + zDir * (0.25f + wp * 2.4f),
-                           0.06f, 0.06f, 0.38f, Rgba{0.72f, 0.90f, 1.f, (1.f - wp) * 0.55f * blowU}, 0.4f, 1);
-                }
-            }
-        }
+        WinSceneApi sapi = {r, cb_box_trs, cb_sphere_trs};
+        win_draw_arenas(&sapi, game, &view, &pal);
+        win_draw_chars_and_crowd(&sapi, game, &view, &pal);
+        win_draw_fx_and_cinema(&sapi, game, &view, &pal);
     }
     {
         Rgba cL = rgb3(pal.paddle_l, 1);
