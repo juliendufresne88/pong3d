@@ -102,6 +102,13 @@ private struct FoulePerson {
     var hasOuter, hasFlag, hasSign, hasScarf: Bool
     var lod: Int
     var fan: Int = 0
+    var drinkKind: UInt8 = 0
+    var drinkBrand: UInt8 = 0
+    var drinkLiquid: UInt8 = 0
+    var drinkPlace: UInt8 = 0
+    var drinkSip: UInt8 = 0
+    var drinkX: Float = 0
+    var drinkY: Float = 0
     var drinkZ: Float = 0
     var drinkH: Float = 0
     var faceIndex: Int = 0

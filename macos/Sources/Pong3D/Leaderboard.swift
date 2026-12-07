@@ -3,7 +3,7 @@ import Foundation
 
 /// Classement mondial : le réseau reste hors du fil de rendu. Le fichier local
 /// (Application Support) est le cache hors ligne, versionné par le cœur.
-final class LeaderboardNet {
+final class LeaderboardNet: @unchecked Sendable {
     private let session: URLSession
     private var fetchFlight = false
     private var postFlight = false
@@ -107,6 +107,7 @@ final class LeaderboardNet {
         if fetchFlight { return }
         fetchFlight = true
         refreshStatus(game)
+        nonisolated(unsafe) let gamePtr = game
         session.dataTask(with: url) { [weak self] data, resp, _ in
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             let payload = data
@@ -114,22 +115,22 @@ final class LeaderboardNet {
                 guard let self else { return }
                 self.fetchFlight = false
                 if code == 200, let payload, let rows = Self.parseEntries(payload) {
-                    pg_lb_remote_begin(game)
+                    pg_lb_remote_begin(gamePtr)
                     for row in rows.prefix(10) {
                         row.name.withCString { n in
                             row.country.withCString { c in
-                                _ = pg_lb_remote_add(game, n, c, Int32(row.score), Int32(row.wins),
+                                _ = pg_lb_remote_add(gamePtr, n, c, Int32(row.score), Int32(row.wins),
                                                      Int32(row.losses), Int32(row.played), Int32(row.sets))
                             }
                         }
                     }
-                    pg_lb_remote_end(game)
+                    pg_lb_remote_end(gamePtr)
                     self.online = true
-                    self.save(game)
+                    self.save(gamePtr)
                 } else {
                     self.online = false
                 }
-                self.refreshStatus(game)
+                self.refreshStatus(gamePtr)
             }
         }.resume()
     }
