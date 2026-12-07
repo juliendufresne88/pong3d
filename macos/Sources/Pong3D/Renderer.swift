@@ -990,6 +990,21 @@ final class MetalRenderer {
     private var ballRotX: Float = 0
     private var ballRotY: Float = 0
     private var ballRotZ: Float = 0
+    private var ballStripeIndex: Int = 1 /* Rouge très pétant par défaut */
+
+    private static let ballStripeColors: [SIMD3<Float>] = [
+        SIMD3(0.15, 1.00, 0.25), /* Vert fluorescent */
+        SIMD3(1.00, 0.08, 0.08), /* Rouge très pétant */
+        SIMD3(1.00, 0.42, 0.02), /* Orange très pétant */
+        SIMD3(0.82, 0.68, 0.52), /* Brun très très clair */
+        SIMD3(0.85, 0.87, 0.90), /* Gris très très clair */
+        SIMD3(0.08, 0.55, 1.00), /* Bleu très pétant */
+        SIMD3(1.00, 0.92, 0.06), /* Jaune très pétant */
+    ]
+
+    func cycleBallStripe() {
+        ballStripeIndex = (ballStripeIndex + 1) % Self.ballStripeColors.count
+    }
     private var ceilAt = SIMD2<Float>(0, 0)
     private var sawIntro = false
     private var introTrail: [SIMD3<Float>] = []
@@ -1621,22 +1636,18 @@ final class MetalRenderer {
             }
         }
         let R = rot3D(rotX, rotY, rotZ)
-        let st = CharacterDetail.ballStyle(arena: arena)
+        let stripeCol = Self.ballStripeColors[ballStripeIndex % Self.ballStripeColors.count]
+        let whiteBall = SIMD3<Float>(0.96, 0.96, 0.96)
         if detailed {
             shell.append(castInst(trs3D(ball, SIMD3<Float>(repeating: rad * 2), R),
-                                  SIMD3<Float>(1, 1, 1), 1, region: CharacterDetail.regBall,
+                                  whiteBall, 1, region: CharacterDetail.regBall,
                                   slice: Float(min(max(arena, 0), CharacterDetail.ballSliceCount - 1)),
                                   rough: 0.25, glow: 0.0))
-            lit.append(inst(trs3D(ball, SIMD3<Float>(rad * 0.18, rad * 2.08, rad * 2.08), R), st.band, 1, glow: 0.0))
-            lit.append(inst(trs3D(ball, SIMD3<Float>(rad * 2.08, rad * 0.14, rad * 2.08), R), st.fleck, 1, glow: 0.0))
         } else {
-            let core = SIMD3<Float>(0.30, 0.25, 0.20)
-            let shade = SIMD3<Float>(0.12, 0.10, 0.08)
-            let lite = SIMD3<Float>(0.58, 0.50, 0.40)
-            lit.append(inst(trs3D(ball, SIMD3<Float>(repeating: rad * 2), R), core, 1, glow: 0.0))
-            lit.append(inst(trs3D(ball, SIMD3<Float>(rad * 0.18, rad * 2.06, rad * 2.06), R), shade, 1, glow: 0.0))
-            lit.append(inst(trs3D(ball, SIMD3<Float>(rad * 2.06, rad * 0.14, rad * 2.06), R), lite, 1, glow: 0.0))
+            lit.append(inst(trs3D(ball, SIMD3<Float>(repeating: rad * 2), R), whiteBall, 1, glow: 0.0))
         }
+        lit.append(inst(trs3D(ball, SIMD3<Float>(rad * 0.20, rad * 2.08, rad * 2.08), R), stripeCol, 1, glow: 0.0))
+        lit.append(inst(trs3D(ball, SIMD3<Float>(rad * 2.08, rad * 0.16, rad * 2.08), R), stripeCol, 1, glow: 0.0))
         /* 6 repères contrastés collés à la surface pour voir nettement la rotation sur elle-même. */
         let axes: [SIMD3<Float>] = [
             SIMD3(1, 0, 0), SIMD3(-1, 0, 0),
@@ -1646,8 +1657,7 @@ final class MetalRenderer {
         for (k, ax) in axes.enumerated() {
             let p = ball + (R * ax) * (rad * 0.94)
             let s = rad * (k % 2 == 0 ? 0.34 : 0.26)
-            let col = k % 2 == 0 ? st.band : st.fleck
-            lit.append(inst(trs3D(p, SIMD3<Float>(s, s, s), R), col, 1, glow: 0.0))
+            lit.append(inst(trs3D(p, SIMD3<Float>(s, s, s), R), stripeCol, 1, glow: 0.0))
         }
     }
 

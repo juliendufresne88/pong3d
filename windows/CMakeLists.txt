@@ -72,7 +72,7 @@ endif()
 # ole32 et uuid restent liés dans les deux cas. tournament.c et noc.c
 # sont dans le Makefile du cœur mais pas ici : rien dans PG_CORE ne les
 # appelle. crowd.c est ajouté quand l'audio s'en sert.
-set(PG_WIN_LIBS d3d11 dxgi d3dcompiler ole32 uuid user32 gdi32 winmm)
+set(PG_WIN_LIBS d3d11 dxgi d3dcompiler ws2_32 windowscodecs ole32 uuid user32 gdi32 winmm)
 if (MSVC)
     list(APPEND PG_WIN_LIBS xaudio2)
 else()

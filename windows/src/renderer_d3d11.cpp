@@ -7,6 +7,7 @@
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <dxgi.h>
+#include <wincodec.h>
 
 #include <cmath>
 #include <cstdint>
@@ -68,6 +69,8 @@ const char *kMeshHlsl =
     "  float4 camera;\n"
     "  float4 extra;\n"
     "};\n"
+    "Texture2D tex0 : register(t0);\n"
+    "SamplerState smp0 : register(s0);\n"
     "struct Vin { float3 pos : POSITION; float3 nrm : NORMAL; };\n"
     "struct Vout { float4 pos : SV_Position; float3 nrm : TEXCOORD0; float3 wp : TEXCOORD1; };\n"
     "Vout vs_main(Vin i) {\n"
@@ -81,9 +84,14 @@ const char *kMeshHlsl =
     "}\n"
     "float4 ps_main(Vout i) : SV_Target {\n"
     "  float3 n = normalize(i.nrm);\n"
+    "  float3 base = color.rgb;\n"
+    "  if (extra.x > 0.5) {\n"
+    "    float2 uv = i.wp.xz * 0.22;\n"
+    "    base *= tex0.Sample(smp0, uv).rgb * 1.25;\n"
+    "  }\n"
     "  float ndl = saturate(dot(n, normalize(lightDir.xyz)));\n"
-    "  float3 lit = color.rgb * lightColor.rgb * (lightDir.w + ndl);\n"
-    "  lit += color.rgb * lightColor.w;\n"
+    "  float3 lit = base * lightColor.rgb * (lightDir.w + ndl);\n"
+    "  lit += base * lightColor.w;\n"
     "  float dist = length(i.wp - camera.xyz);\n"
     "  float fk = saturate(1.0 - exp(-dist * fog.w));\n"
     "  lit = lerp(lit, fog.rgb, fk);\n"
@@ -247,6 +255,20 @@ struct PgWinRenderer {
     float trail[28][3] = {};
     int trailN = 0;
     float ballRotX = 0, ballRotY = 0, ballRotZ = 0;
+    int ballStripeIndex = 1; /* Rouge très pétant par défaut */
+    ID3D11ShaderResourceView *courtSRV = nullptr;
+    ID3D11SamplerState *wrapSamp = nullptr;
+    int courtKitLoaded = -1;
+};
+
+static const Rgba kBallStripeColors[7] = {
+    {0.15f, 1.00f, 0.25f, 1.f}, /* Vert fluorescent */
+    {1.00f, 0.08f, 0.08f, 1.f}, /* Rouge très pétant */
+    {1.00f, 0.42f, 0.02f, 1.f}, /* Orange très pétant */
+    {0.82f, 0.68f, 0.52f, 1.f}, /* Brun très très clair */
+    {0.85f, 0.87f, 0.90f, 1.f}, /* Gris très très clair */
+    {0.08f, 0.55f, 1.00f, 1.f}, /* Bleu très pétant */
+    {1.00f, 0.92f, 0.06f, 1.f}, /* Jaune très pétant */
 };
 
 static char g_render_err[480];
@@ -465,7 +487,7 @@ struct LightPack {
 };
 
 void draw_lit(PgWinRenderer *r, const LightPack *L, ID3D11Buffer *vb, int count,
-              const float world[16], Rgba c, float glow, int alpha) {
+              const float world[16], Rgba c, float glow, int alpha, float useTex = 0.f) {
     MeshCB cb;
     UINT stride = (UINT)sizeof(PgVert), offset = 0;
     std::memset(&cb, 0, sizeof(cb));
@@ -477,12 +499,66 @@ void draw_lit(PgWinRenderer *r, const LightPack *L, ID3D11Buffer *vb, int count,
     cb.lightColor[3] = glow;
     std::memcpy(cb.fog, L->fog, sizeof(cb.fog));
     std::memcpy(cb.camera, L->camera, sizeof(cb.camera));
+    cb.extra[0] = useTex;
     r->ctx->UpdateSubresource(r->meshCB, 0, nullptr, &cb, 0, 0);
+    if (useTex > 0.5f && r->courtSRV && r->wrapSamp) {
+        r->ctx->PSSetShaderResources(0, 1, &r->courtSRV);
+        r->ctx->PSSetSamplers(0, 1, &r->wrapSamp);
+    }
     r->ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
     r->ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     r->ctx->OMSetBlendState(alpha ? r->bsAlpha : r->bsOpaque, nullptr, 0xFFFFFFFFu);
     r->ctx->OMSetDepthStencilState(alpha ? r->dsRead : r->dsWrite, 0);
     r->ctx->Draw((UINT)count, 0);
+}
+
+static const wchar_t *court_kit_name(int kit) {
+    switch (kit) {
+    case 0: case 10: case 11: case 17: case 21: case 24: return L"asphalte-piste";
+    case 2: case 4: case 13: case 16: case 20: return L"piste-bleue";
+    case 1: case 8: case 9: case 12: return L"caoutchouc-gym";
+    default: return L"parquet-gymnase";
+    }
+}
+
+static ID3D11ShaderResourceView *load_wic_srv(ID3D11Device *dev, const wchar_t *relPath) {
+    wchar_t exe[MAX_PATH], path[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    wchar_t *sl = wcsrchr(exe, L'\\');
+    if (sl) *sl = 0;
+    _snwprintf(path, MAX_PATH, L"%ls\\%ls", exe, relPath);
+    path[MAX_PATH - 1] = 0;
+    IWICImagingFactory *fac = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                __uuidof(IWICImagingFactory), (void **)&fac)) || !fac) return nullptr;
+    IWICBitmapDecoder *dec = nullptr;
+    IWICBitmapFrameDecode *frm = nullptr;
+    IWICFormatConverter *conv = nullptr;
+    ID3D11Texture2D *tex = nullptr;
+    ID3D11ShaderResourceView *srv = nullptr;
+    if (SUCCEEDED(fac->CreateDecoderFromFilename(path, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &dec)) &&
+        SUCCEEDED(dec->GetFrame(0, &frm)) &&
+        SUCCEEDED(fac->CreateFormatConverter(&conv)) &&
+        SUCCEEDED(conv->Initialize(frm, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) {
+        UINT w = 0, h = 0;
+        conv->GetSize(&w, &h);
+        if (w > 0 && h > 0 && w <= 4096 && h <= 4096) {
+            std::vector<uint8_t> px((size_t)w * (size_t)h * 4);
+            if (SUCCEEDED(conv->CopyPixels(nullptr, w * 4, (UINT)px.size(), px.data()))) {
+                D3D11_TEXTURE2D_DESC td = {};
+                td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1;
+                td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                td.SampleDesc.Count = 1;
+                td.Usage = D3D11_USAGE_IMMUTABLE;
+                td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                D3D11_SUBRESOURCE_DATA sd = {px.data(), w * 4, 0};
+                if (SUCCEEDED(dev->CreateTexture2D(&td, &sd, &tex)) && tex)
+                    dev->CreateShaderResourceView(tex, nullptr, &srv);
+            }
+        }
+    }
+    rel(tex); rel(conv); rel(frm); rel(dec); rel(fac);
+    return srv;
 }
 
 void box_at(PgWinRenderer *r, const LightPack *L, float x, float y, float z,
@@ -1180,6 +1256,12 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
         rs.CullMode = D3D11_CULL_NONE;
         if (SUCCEEDED(hr)) hr = r->dev->CreateRasterizerState(&rs, &r->rsNone);
     }
+    {
+        D3D11_SAMPLER_DESC sd = {};
+        sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        r->dev->CreateSamplerState(&sd, &r->wrapSamp);
+    }
     if (FAILED(hr) || !r->samp || !r->bsOpaque || !r->bsAlpha || !r->dsWrite || !r->rsCull || !r->rsNone) {
         pg_win_renderer_destroy(r);
         return nullptr;
@@ -1199,6 +1281,7 @@ extern "C" void pg_win_renderer_destroy(PgWinRenderer *r) {
     rel(r->rsNone); rel(r->rsCull);
     rel(r->dsOff); rel(r->dsRead); rel(r->dsWrite);
     rel(r->bsAlpha); rel(r->bsOpaque);
+    rel(r->courtSRV); rel(r->wrapSamp);
     rel(r->samp); rel(r->fontSRV); rel(r->font);
     rel(r->uiVB); rel(r->uiCB); rel(r->meshCB);
     rel(r->sphere); rel(r->cube);
@@ -1312,6 +1395,10 @@ extern "C" const wchar_t *pg_win_renderer_adapter(const PgWinRenderer *r) {
     return r ? r->adapter : L"";
 }
 
+extern "C" void pg_win_renderer_cycle_ball_stripe(PgWinRenderer *r) {
+    if (r) r->ballStripeIndex = (r->ballStripeIndex + 1) % 7;
+}
+
 extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_sec,
                                     const wchar_t *shot, int *bright) {
     PgView view;
@@ -1401,15 +1488,29 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     r->ui.clear();
 
     bind_mesh(r);
+    {
+        int kit = pg_arena_current(game);
+        if (kit != r->courtKitLoaded) {
+            rel(r->courtSRV);
+            r->courtKitLoaded = kit;
+            wchar_t relp[160];
+            _snwprintf(relp, 160, L"assets\\textures-cc0\\%ls\\albedo.jpg", court_kit_name(kit));
+            relp[159] = 0;
+            r->courtSRV = load_wic_srv(r->dev, relp);
+        }
+    }
     nBoxes = pg_scene_boxes(game, boxes, 32);
     for (alphaPass = 0; alphaPass < 2; alphaPass++) {
         for (i = 0; i < nBoxes; i++) {
             int translucent = boxes[i].rgba[3] < 0.99f;
             if (translucent != alphaPass) continue;
-            box_at(r, &L, boxes[i].pos[0], boxes[i].pos[1], boxes[i].pos[2],
-                   boxes[i].size[0], boxes[i].size[1], boxes[i].size[2],
-                   Rgba{boxes[i].rgba[0], boxes[i].rgba[1], boxes[i].rgba[2], boxes[i].rgba[3]},
-                   boxes[i].glow, translucent);
+            float useTex = (!translucent && boxes[i].pos[1] <= 0.1f && boxes[i].size[0] > 4.f && r->courtSRV) ? 1.f : 0.f;
+            float mBox[16];
+            pg_mat4_trs(mBox, boxes[i].pos[0], boxes[i].pos[1], boxes[i].pos[2], 0, 0, 0,
+                        boxes[i].size[0], boxes[i].size[1], boxes[i].size[2]);
+            draw_lit(r, &L, r->cube, r->cubeN, mBox,
+                     Rgba{boxes[i].rgba[0], boxes[i].rgba[1], boxes[i].rgba[2], boxes[i].rgba[3]},
+                     boxes[i].glow, translucent, useTex);
         }
     }
     /* Gradins 25° (même géométrie C que le Mac). */
@@ -1454,17 +1555,26 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             }
         }
     }
-    /* Intro 3D : logo Krackhead Productions & balle scénarisée. */
+    /* Intro 3D : logo Krackhead Productions en volume & balle scénarisée. */
     if (view.phase == PG_PHASE_INTRO) {
         float tNow = (float)view.time_sec;
         float sp[3] = {};
         if (pg_intro_script_ball(view.intro_line, 0.5f, sp)) {
-            sphere_at(r, &L, sp[0], sp[1], sp[2], 0.22f, rgb3(pal.accent, 1.f), 0.35f, 0);
+            sphere_at(r, &L, sp[0], sp[1], sp[2], 0.22f, Rgba{0.96f, 0.96f, 0.96f, 1.f}, 0.f, 0);
         }
         float spinY = tNow * 1.1f;
         float mLogo[16];
-        pg_mat4_trs(mLogo, 0.f, 3.4f + sinf(tNow * 1.6f) * 0.18f, 0.f, 0.25f, spinY, 0.15f, 1.1f, 1.1f, 1.1f);
+        pg_mat4_trs(mLogo, 0.f, 3.4f + sinf(tNow * 1.6f) * 0.18f, 0.f, 0.22f, spinY, 0.12f, 1.25f, 1.25f, 1.25f);
         draw_lit(r, &L, r->cube, r->cubeN, mLogo, rgb3(pal.accent, 1.f), 0.35f, 0);
+        /* Couronne de blocs autour du logo Krackhead 3D. */
+        for (int ki = 0; ki < 6; ki++) {
+            float ka = spinY * 1.4f + (float)ki * 1.047197f;
+            float kx = cosf(ka) * 1.55f, kz = sinf(ka) * 1.55f;
+            float ky = 3.4f + sinf(tNow * 2.2f + (float)ki) * 0.25f;
+            float mK[16];
+            pg_mat4_trs(mK, kx, ky, kz, ka, spinY, 0.f, 0.34f, 0.34f, 0.34f);
+            draw_lit(r, &L, r->cube, r->cubeN, mK, rgb3(pal.paddle_l, 1.f), 0.45f, 0);
+        }
     }
     /* Joueurs 3D visibles et animés (foulée, inclinaison, frappe). */
     if (view.phase == PG_PHASE_PLAY || view.phase == PG_PHASE_PAUSE || view.phase == PG_PHASE_OVER ||
@@ -1558,14 +1668,20 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             r->ballRotX += (view.ball_spin[1] * 2.8f + view.ball_vel[2] * invR * 0.55f) * dt_sec;
             r->ballRotY += (view.ball_spin[0] * 3.0f + view.ball_vel[0] * invR * 0.45f) * dt_sec;
             r->ballRotZ += (-view.ball_vel[0] * invR * 0.45f + view.ball_spin[0] * 1.1f) * dt_sec;
-            Rgba ball = Rgba{0.35f, 0.30f, 0.25f, 1.f};
-            Rgba markA = Rgba{0.10f, 0.10f, 0.12f, 1.f};
-            Rgba markB = rgb3(pal.ball, 1);
-            /* Balle non lumineuse (glow = 0) avec rotation 3D réelle et 6 repères de surface. */
+            Rgba ball = Rgba{0.96f, 0.96f, 0.96f, 1.f};
+            Rgba stripe = kBallStripeColors[r->ballStripeIndex % 7];
+            /* Balle blanche non lumineuse (glow = 0) avec rotation 3D réelle, bandes et 6 repères colorés (touche B). */
             float mBall[16];
             pg_mat4_trs(mBall, view.ball[0], view.ball[1], view.ball[2],
                         r->ballRotX, r->ballRotY, r->ballRotZ, rad * 2.f, rad * 2.f, rad * 2.f);
             draw_lit(r, &L, r->sphere, r->sphereN, mBall, ball, 0.f, 0);
+            float mBand1[16], mBand2[16];
+            pg_mat4_trs(mBand1, view.ball[0], view.ball[1], view.ball[2],
+                        r->ballRotX, r->ballRotY, r->ballRotZ, rad * 0.22f, rad * 2.10f, rad * 2.10f);
+            draw_lit(r, &L, r->sphere, r->sphereN, mBand1, stripe, 0.f, 0);
+            pg_mat4_trs(mBand2, view.ball[0], view.ball[1], view.ball[2],
+                        r->ballRotX, r->ballRotY, r->ballRotZ, rad * 2.10f, rad * 0.18f, rad * 2.10f);
+            draw_lit(r, &L, r->sphere, r->sphereN, mBand2, stripe, 0.f, 0);
             static const float kAxes[6][3] = {
                 {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1}
             };
@@ -1577,10 +1693,24 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                 float x1 = ax * cz - ay * sz, y1 = ax * sz + ay * cz, z1 = az;
                 float y2 = y1 * cx - z1 * sx, z2 = y1 * sx + z1 * cx, x2 = x1;
                 float x3 = x2 * cy + z2 * sy, z3 = -x2 * sy + z2 * cy, y3 = y2;
-                float ms = rad * ((k % 2 == 0) ? 0.34f : 0.26f);
-                sphere_at(r, &L, view.ball[0] + x3 * rad * 0.92f,
-                          view.ball[1] + y3 * rad * 0.92f,
-                          view.ball[2] + z3 * rad * 0.92f, ms * 0.5f, (k % 2 == 0) ? markA : markB, 0.f, 0);
+                float ms = rad * ((k % 2 == 0) ? 0.36f : 0.28f);
+                sphere_at(r, &L, view.ball[0] + x3 * rad * 0.94f,
+                          view.ball[1] + y3 * rad * 0.94f,
+                          view.ball[2] + z3 * rad * 0.94f, ms * 0.5f, stripe, 0.f, 0);
+            }
+            /* Traînée lumineuse de la grandeur de celle sur Mac derrière la balle. */
+            float spd = sqrtf(view.ball_vel[0]*view.ball_vel[0] + view.ball_vel[1]*view.ball_vel[1] + view.ball_vel[2]*view.ball_vel[2]);
+            if (spd > 0.5f) {
+                float dx = view.ball_vel[0] / spd, dy = view.ball_vel[1] / spd, dz = view.ball_vel[2] / spd;
+                float speedK = (spd / 24.f < 1.f) ? (spd / 24.f) : 1.f;
+                for (int ti = 1; ti <= 5; ti++) {
+                    float f = (float)ti;
+                    float dist = rad * (1.4f + f * 1.35f * (0.6f + 0.8f * speedK));
+                    float ts = rad * ((1.45f - f * 0.20f > 0.35f) ? (1.45f - f * 0.20f) : 0.35f);
+                    float ta = (0.36f - f * 0.055f) * (0.5f + 0.5f * speedK);
+                    sphere_at(r, &L, view.ball[0] - dx * dist, view.ball[1] - dy * dist, view.ball[2] - dz * dist,
+                              ts * 0.5f, Rgba{stripe.r, stripe.g, stripe.b, (ta > 0.04f ? ta : 0.04f)}, 0.7f, 1);
+                }
             }
             float spinMag = sqrtf(view.ball_spin[0] * view.ball_spin[0] + view.ball_spin[1] * view.ball_spin[1]);
             if (spinMag > 0.30f) {

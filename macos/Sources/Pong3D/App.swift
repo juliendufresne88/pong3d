@@ -644,6 +644,9 @@ final class GameView: MTKView {
         }
         if handleNetCodeKey(event) { return }
         if handlePlayerNameKey(event) { return }
+        if event.keyCode == 11, !event.isARepeat, renderer != nil { /* B : couleur des lignes de rotation de la balle */
+            renderer.cycleBallStripe()
+        }
         guard focus.acceptsKeys else { return }
         held.insert(event.keyCode)
     }

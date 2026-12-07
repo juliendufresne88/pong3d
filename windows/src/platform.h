@@ -31,6 +31,7 @@ void pg_win_renderer_set_tour(PgWinRenderer *r, int open);
 void pg_win_renderer_set_version(PgWinRenderer *r, const char *version);
 /* Éclat visuel (raquette, mur, point). Le son est déjà déclenché par le cœur. */
 void pg_win_renderer_burst(PgWinRenderer *r, float x, float y, float z, float cr, float cg, float cb, float power);
+void pg_win_renderer_cycle_ball_stripe(PgWinRenderer *r);
 
 /* Dessine une image et la présente. shot != NULL : écrit un BMP 24 bits avant Present
  * et remplit *bright (pixels dont un canal dépasse 40) si bright != NULL.

@@ -763,6 +763,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             g_down[VK_RETURN] = false;
             g_down[VK_F11] = false;
         }
+        if (edge == 'B' && pg_bind_capturing(g_game) < 0 && !pg_net_code_row(g_game) && !pg_lb_name_row(g_game)) {
+            pg_win_renderer_cycle_ball_stripe(g_rend);
+        }
 
         if (!demo && !g_quit_open && !g_tour_open && edge == (int)VK_ESCAPE &&
             view.phase == PG_PHASE_TITLE && pg_menu_page(g_game) == PG_PAGE_MAIN &&

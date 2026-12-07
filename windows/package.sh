@@ -62,6 +62,8 @@ printf '%s\n' "$VER" > "$STAGE/VERSION.txt"
 cp windows/README.md "$STAGE/LISEZMOI.md"
 cp windows/install.bat "$STAGE/installer.bat"
 if [ -f LICENCES.md ]; then cp LICENCES.md "$STAGE/LICENCES.md"; fi
+if [ -d assets/textures-cc0 ]; then cp -R assets/textures-cc0 "$STAGE/assets/textures-cc0"; fi
+if [ -d assets/hdri-cc0 ]; then cp -R assets/hdri-cc0 "$STAGE/assets/hdri-cc0"; fi
 cat > "$STAGE/assets/LISEZMOI.txt" << 'EOF'
 Cette version Windows dessine l'arene, les raquettes, la balle, le score
 et les menus a partir du coeur C partage. Le son est synthetise (XAudio2).
