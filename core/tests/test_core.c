@@ -38,7 +38,14 @@ static PgGame *new_game(uint32_t seed) {
     return g;
 }
 
-static void step(PgGame *g, uint32_t keys, int dt) { pg_game_tick(g, keys, dt); }
+static int phase_of(const PgGame *g);
+
+static void step(PgGame *g, uint32_t keys, int dt) {
+    /* Le skip d'intro n'est armé qu'à 4,0 s. Les tests qui appuient tout de suite attendent. */
+    if (keys != 0 && phase_of(g) == PG_PHASE_INTRO && pg_intro_elapsed_ms(g) < 4000)
+        pg_game_tick(g, 0, 4000 - pg_intro_elapsed_ms(g));
+    pg_game_tick(g, keys, dt);
+}
 
 /* Appui franc : relâché puis enfoncé, pour avoir un front montant. */
 static void press(PgGame *g, uint32_t key) {
@@ -99,7 +106,11 @@ static void drain_events(PgGame *g) {
 static void test_strings(void) {
     int i;
     CHECK(strcmp(pg_intro_title(), "Pong 3D") == 0);
-    CHECK(strcmp(pg_intro_company(), "Crackheads Productions") == 0);
+    CHECK(strcmp(pg_intro_company(), "Krackhead Productions") == 0);
+    CHECK(strcmp(pg_ui(PG_UI_COMPANY), "Krackhead Productions") == 0);
+    /* MacBook Pro : Hard as Fuck (2) est le défaut, jamais Moyen. */
+    CHECK(PG_GFX_HARD == 2 && pg_opt_default(PG_OPT_GFX) == 2);
+    CHECK(strcmp(pg_opt_text(PG_OPT_GFX, PG_GFX_HARD), "Hard as Fuck") == 0);
     CHECK(strcmp(pg_ui(PG_UI_TITLE), pg_intro_title()) == 0);
     CHECK(strcmp(pg_ui(PG_UI_COMPANY), pg_intro_company()) == 0);
     for (i = 0; i < PG_UI_COUNT; i++) {
@@ -468,7 +479,8 @@ static void test_menu_handle_direct(void) {
     /* Touches de jeu sans effet pendant l'intro. */
     CHECK(pg_menu_handle(g, PG_KEY_P1_LEFT | PG_KEY_PAUSE | PG_KEY_QUITMENU) == 0);
     CHECK(phase_of(g) == PG_PHASE_INTRO);
-    /* Echap saute l'intro. */
+    /* Echap saute l'intro, seulement à partir de 4,0 s. */
+    step(g, 0, 4000);
     CHECK(pg_menu_handle(g, PG_KEY_BACK) == 1);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     /* Titre : seules Entrée/Espace lancent. */
@@ -594,23 +606,64 @@ static void test_view_texts_outside_intro(void) {
 
 /* ---------- intro ---------- */
 
+/* Avance la cinématique sans dépasser le plafond de 5000 ms par tick. */
+static void intro_advance(PgGame *g, int ms) {
+    while (ms > 0 && phase_of(g) == PG_PHASE_INTRO) {
+        int d = ms > 5000 ? 5000 : ms;
+        pg_game_tick(g, 0, d);
+        ms -= d;
+    }
+}
+
 static void test_intro(void) {
     PgView v;
     PgGame *g = new_game(42);
+    int i;
+    static const struct { int ms; const char *id; const char *title; } shots[] = {
+        {0, "p01", "Krackhead Productions"},
+        {10000, "p02", "Ça part d'un gymnase."},
+        {17000, "p03", "Les tables chauffent."},
+        {24000, "p04", "Le Tournoi mondial."},
+        {30000, "p05", "Québec"},
+        {34000, "p06", "Phares et côtes"},
+        {38000, "p07", "Nuits d'Amérique"},
+        {42000, "p08", "Mexique"},
+        {46000, "p09", "Russie"},
+        {50000, "p10", "Routes du Sud et des cimes"},
+        {54000, "p11", "D'un océan à l'autre"},
+        {58000, "p12", "Wyatt Calloway"},
+        {64000, "p13", "Le Québec entre dans la place."},
+        {70000, "p14", "Trente légendes. Une table."},
+        {76000, "p15", "Ozzy"},
+        {84000, "p16", "Ça s'emballe."},
+        {90000, "p17", "Les cris du cœur."},
+        {96000, "p18", "Plus que le point."},
+        {102000, "p19", "PONG 3D"},
+        {108000, "p20", "PONG 3D — Édition Hard as Fuck"},
+    };
+    CHECK(pg_intro_duration_ms() == 114000);
+    CHECK(pg_intro_shot_count() == 20);
     CHECK(pg_debug_check(g) == 0);
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_INTRO);
     CHECK(strcmp(v.intro_text, pg_intro_company()) == 0);
+    CHECK(pg_intro_subtitle(g)[0] == 0);
     CHECK(pg_intro_done(g) == 0);
     CHECK(pg_intro_line(g) == 0);
-    pg_game_tick(g, 0, 2500);
-    pg_view(g, &v);
-    CHECK(v.phase == PG_PHASE_INTRO);
-    CHECK(strcmp(pg_intro_text(g), pg_intro_title()) == 0);
-    CHECK(pg_intro_line(g) == 1);
-    CHECK(v.intro_zoom >= 0.1f && v.intro_zoom <= 1.0f);
-    CHECK(fabsf(v.intro_spin) <= 1.5f);
-    pg_game_tick(g, 0, 2500);
+    CHECK(strcmp(pg_intro_shot_id(g), "p01") == 0);
+    for (i = 0; i < 20; i++) {
+        if (i > 0) intro_advance(g, shots[i].ms - shots[i - 1].ms);
+        CHECK(phase_of(g) == PG_PHASE_INTRO);
+        CHECK(pg_intro_line(g) == i);
+        CHECK(strcmp(pg_intro_shot_id(g), shots[i].id) == 0);
+        CHECK(strcmp(pg_intro_text(g), shots[i].title) == 0);
+        CHECK(pg_intro_zoom(g) >= 0.1f && pg_intro_zoom(g) <= 1.0f);
+        CHECK(fabsf(pg_intro_spin(g)) <= 1.5f);
+        CHECK(pg_intro_act(g)[0] != 0);
+    }
+    CHECK(strcmp(pg_intro_subtitle(g), "Krackhead Productions") == 0);
+    CHECK(strcmp(pg_intro_text(g), pg_intro_title()) != 0); /* le titre de menu reste « Pong 3D » */
+    intro_advance(g, 6000);
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_TITLE);
     CHECK(pg_intro_done(g) == 1);
@@ -618,11 +671,14 @@ static void test_intro(void) {
     CHECK(pg_intro_spin(g) == 0.0f);
     CHECK(pg_intro_text(g)[0] == 0);
     pg_game_destroy(g);
-    /* Plafond de dt : un énorme dt ne casse rien et termine l'intro. */
+    /* Plafond de dt : un énorme dt ne casse rien. La cinématique dure 114 s,
+     * donc 5 s laissent encore le logo à l'écran. */
     g = new_game(43);
     pg_game_tick(g, 0, 1000000);
     CHECK(pg_debug_check(g) == 0);
-    CHECK(phase_of(g) == PG_PHASE_TITLE);
+    CHECK(phase_of(g) == PG_PHASE_INTRO);
+    CHECK(pg_intro_line(g) == 0);
+    CHECK(strcmp(pg_intro_text(g), pg_intro_company()) == 0);
     pg_view(g, &v);
     CHECK(v.time_sec <= 5.0f);
     pg_game_destroy(g);
@@ -660,12 +716,21 @@ static void test_intro_camera_lands(void) {
         float eyeI[3], tgtI[3], upI[3], fovI;
         float eyeT[3], tgtT[3], upT[3], fovT;
         float dirI[3], colI[3], ambI, dirT[3], colT[3], ambT;
-        pg_game_tick(g, 0, 2500);
-        pg_game_tick(g, 0, 2490);
+        int step_ms;
+        /* Dernières 200 ms de p20 : la pose est déjà celle du menu. */
+        intro_advance(g, 113800);
+        CHECK(phase_of(g) == PG_PHASE_INTRO);
+        CHECK(pg_intro_line(g) == 19);
+        for (step_ms = 0; step_ms < 8 && phase_of(g) == PG_PHASE_INTRO; step_ms++) {
+            float z = pg_intro_zoom(g), s = pg_intro_spin(g);
+            CHECK(z >= 0.1f && z <= 1.0f);
+            CHECK(fabsf(s) <= 1.5f);
+            pg_game_tick(g, 0, 20);
+        }
         CHECK(phase_of(g) == PG_PHASE_INTRO);
         pg_scene_camera(g, eyeI, tgtI, upI, &fovI);
         pg_scene_light(g, dirI, colI, &ambI);
-        pg_game_tick(g, 0, 20);
+        pg_game_tick(g, 0, 40);
         CHECK(phase_of(g) == PG_PHASE_TITLE);
         pg_scene_camera(g, eyeT, tgtT, upT, &fovT);
         pg_scene_light(g, dirT, colT, &ambT);
@@ -1054,6 +1119,128 @@ static void test_physics_bounces(void) {
     CHECK(vel[1] < 0.0f);
     CHECK(pos[1] <= PG_COURT_HT - PG_BALL_RADIUS + 1e-4f);
     drain_events(g);
+    pg_game_destroy(g);
+}
+
+static int wear_sum(const PgGame *g) {
+    const uint8_t *m = pg_glass_wear_map(g);
+    int i, s = 0;
+    if (!m) return -1;
+    for (i = 0; i < PG_GLASS_MAP * PG_GLASS_MAP; i++) s += m[i];
+    return s;
+}
+
+/* Bandes LNH : le rebond latéral tombe sur la vitre, la carte s'use,
+ * le sol et le bandeau ne la marquent pas, l'aide de visée non plus,
+ * et un nouveau match l'efface. */
+static void test_glass_wear(void) {
+    PgGame *g = new_game(11);
+    PgGlassHit h;
+    float u, v, pos[3], vel[3];
+    int sum, px, py, dx, dy, dw, dh;
+    CHECK(g != NULL);
+    CHECK(pg_glass_wear_map(g) != NULL);
+    CHECK(pg_glass_hit_count(g) == 0);
+    CHECK(pg_glass_hit_at(g, 0, &h) == 0);
+    CHECK(pg_glass_hit_at(NULL, 0, &h) == 0);
+    /* UV : gauche en bas de la carte, droite en haut, hors vitre = refus. */
+    CHECK(pg_glass_uv(g, -PG_COURT_WID * 0.5f, PG_RINK_CAP_H, 0.0f, &u, &v) == 1);
+    CHECK(v < 0.5f && u > 0.0f && u < 1.0f);
+    CHECK(pg_glass_uv(g, PG_COURT_WID * 0.5f, 3.0f, 0.0f, &u, &v) == 1);
+    CHECK(v > 0.5f);
+    CHECK(pg_glass_uv(g, -PG_COURT_WID * 0.5f, PG_RINK_CAP_H - 0.05f, 0.0f, &u, &v) == 0);
+    CHECK(pg_glass_uv(g, 0.0f, 3.0f, 0.0f, &u, &v) == 0);
+    CHECK(pg_glass_uv(NULL, PG_COURT_WID * 0.5f, 3.0f, 0.0f, &u, &v) == 1);
+    CHECK(wear_sum(g) == 0);
+
+    pg_debug_begin_play(g);
+    /* Bande droite, à hauteur de vitre. */
+    put_ball(g, PG_COURT_WID * 0.5f - PG_BALL_RADIUS - 0.02f, 3.0f, 0.2f, 8.0f, 1.0f, 2.0f);
+    pg_physics_tick(g, 40);
+    CHECK(pg_glass_hit_count(g) == 1);
+    CHECK(pg_glass_hit_at(g, 0, &h) == 1);
+    NEAR(h.x, PG_COURT_WID * 0.5f, 1e-3f);
+    CHECK(h.y > PG_RINK_CAP_H && h.y < PG_COURT_HT);
+    NEAR(h.ty * h.ty + h.tz * h.tz, 1.0f, 1e-3f);
+    CHECK(h.speed > 1.0f);
+    CHECK(pg_glass_wear_at(g, h.x, h.y, h.z) > 10);
+    CHECK(pg_glass_wear_dirty(g) == 1);
+    pg_glass_uv(g, h.x, h.y, h.z, &u, &v);
+    px = (int)(u * (float)PG_GLASS_MAP);
+    py = (int)(v * (float)PG_GLASS_MAP);
+    pg_glass_wear_dirty_rect(g, &dx, &dy, &dw, &dh);
+    CHECK(dw > 0 && dh > 0);
+    CHECK(px >= dx && px < dx + dw);
+    CHECK(py >= dy && py < dy + dh);
+    CHECK(dx >= 0 && dy >= 0 && dx + dw <= PG_GLASS_MAP && dy + dh <= PG_GLASS_MAP);
+    sum = wear_sum(g);
+    CHECK(sum > 0);
+    /* Même impact : la vitre s'use encore, sans dépasser 255. */
+    put_ball(g, PG_COURT_WID * 0.5f - PG_BALL_RADIUS - 0.02f, 3.0f, 0.2f, 8.0f, 1.0f, 2.0f);
+    pg_physics_tick(g, 40);
+    CHECK(wear_sum(g) > sum);
+    CHECK(pg_glass_wear_at(g, h.x, h.y, h.z) <= 255);
+    pg_ball_get(g, pos, vel, NULL);
+    CHECK(vel[0] < 0.0f);
+
+    /* Bandeau (sous le rebord) : impact noté, vitre intacte. */
+    pg_glass_wear_reset(g);
+    CHECK(wear_sum(g) == 0);
+    put_ball(g, PG_COURT_WID * 0.5f - PG_BALL_RADIUS - 0.02f, 0.55f, 0.0f, 8.0f, 0.0f, 2.0f);
+    pg_physics_tick(g, 40);
+    CHECK(pg_glass_hit_count(g) == 1);
+    CHECK(pg_glass_hit_at(g, 0, &h) == 1);
+    CHECK(h.y < PG_RINK_CAP_H);
+    CHECK(wear_sum(g) == 0);
+    CHECK(pg_glass_wear_at(g, h.x, h.y, h.z) == -1);
+
+    /* Sol : pas un impact de bande. */
+    put_ball(g, 0.0f, PG_BALL_RADIUS + 0.04f, 0.0f, 0.0f, -6.0f, 2.0f);
+    pg_physics_tick(g, 40);
+    CHECK(pg_glass_hit_count(g) == 0);
+    CHECK(wear_sum(g) == 0);
+
+    /* Aide de visée : le mur simulé n'use pas la vitre. */
+    pg_opt_set(g, PG_OPT_AIM, 1);
+    put_ball(g, PG_COURT_WID * 0.5f - PG_BALL_RADIUS - 0.02f, 3.0f, 0.0f, 10.0f, 0.0f, -6.0f);
+    {
+        float path[8][3];
+        (void)pg_aim_path(g, path, 8);
+    }
+    CHECK(pg_glass_hit_count(g) == 0);
+    CHECK(wear_sum(g) == 0);
+
+    /* Deux bandes dans le même tick (vitesse haute). */
+    put_ball(g, 4.0f, 3.2f, 0.0f, -24.0f, 0.4f, 2.0f);
+    pg_physics_tick(g, 1200);
+    CHECK(pg_glass_hit_count(g) >= 2);
+    CHECK(wear_sum(g) > 0);
+    CHECK(pg_glass_hit_at(g, 0, &h) == 1);
+    CHECK(fabsf(fabsf(h.x) - PG_COURT_WID * 0.5f) < 1e-3f);
+
+    /* Saturation : les coups au même endroit plafonnent à 255. */
+    pg_glass_wear_reset(g);
+    {
+        int n;
+        for (n = 0; n < 24; n++) {
+            put_ball(g, -(PG_COURT_WID * 0.5f - PG_BALL_RADIUS - 0.02f), 2.4f, -1.0f, -8.0f, 0.0f, 2.0f);
+            pg_physics_tick(g, 40);
+        }
+    }
+    CHECK(pg_glass_hit_at(g, 0, &h) == 1);
+    CHECK(pg_glass_wear_at(g, h.x, h.y, h.z) == 255);
+
+    /* Nouveau match : carte vierge, rectangle sali = toute la texture. */
+    pg_match_start(g, 1);
+    CHECK(wear_sum(g) == 0);
+    CHECK(pg_glass_hit_count(g) == 0);
+    CHECK(pg_glass_wear_dirty(g) == 1);
+    pg_glass_wear_dirty_rect(g, &dx, &dy, &dw, &dh);
+    CHECK(dx == 0 && dy == 0 && dw == PG_GLASS_MAP && dh == PG_GLASS_MAP);
+    pg_glass_wear_clear_dirty(g);
+    CHECK(pg_glass_wear_dirty(g) == 0);
+    pg_glass_wear_dirty_rect(g, &dx, &dy, &dw, &dh);
+    CHECK(dw == 0 && dh == 0);
     pg_game_destroy(g);
 }
 
@@ -1491,7 +1678,7 @@ static void test_intro_skip(void) {
         size_t i;
         for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
             g = new_game(6 + (uint32_t)i);
-            step(g, 0, 16);
+            step(g, 0, 4000);
             CHECK(phase_of(g) == PG_PHASE_INTRO);
             step(g, keys[i], 16);
             CHECK(phase_of(g) == PG_PHASE_TITLE);
@@ -1861,6 +2048,9 @@ static void test_full_solo_match_ends(void) {
 /* ====================== v2 : règles, physique, IA, touches, mondes, musique ====================== */
 
 static void to_title(PgGame *g) {
+    /* Le skip manuel n'est armé qu'à partir de 4,0 s. */
+    if (phase_of(g) == PG_PHASE_INTRO && pg_intro_elapsed_ms(g) < 4000)
+        step(g, 0, 4000);
     press(g, PG_KEY_ANY);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
 }
@@ -2268,6 +2458,43 @@ static void nav_to(PgGame *g, int row) {
     CHECK(pg_menu_cursor(g) == row);
 }
 
+/* Graphismes : Léger / Moyen / Hard as Fuck, défaut Hard as Fuck, borné, sauvegardé, en tête de la page Options. */
+static void test_gfx_option(void) {
+    PgGame *g = new_game(91), *h = new_game(92);
+    char buf[8192];
+    int i, row = -1;
+    CHECK(PG_OPT_COUNT <= 32);
+    CHECK(pg_opt_default(PG_OPT_GFX) == PG_GFX_HARD && pg_opt_get(g, PG_OPT_GFX) == PG_GFX_HARD);
+    CHECK(pg_opt_get(NULL, PG_OPT_GFX) == PG_GFX_HARD);
+    CHECK(strcmp(pg_opt_name(PG_OPT_GFX), "Graphismes") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_GFX, PG_GFX_LIGHT), "Léger") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_GFX, PG_GFX_MEDIUM), "Moyen") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_GFX, PG_GFX_HARD), "Hard as Fuck") == 0);
+    CHECK(pg_opt_step(g, PG_OPT_GFX, 1) == PG_GFX_HARD);          /* plafond : pas de retour à Léger */
+    CHECK(pg_opt_step(g, PG_OPT_GFX, -1) == PG_GFX_MEDIUM);
+    CHECK(pg_opt_step(g, PG_OPT_GFX, -1) == PG_GFX_LIGHT);
+    CHECK(pg_opt_step(g, PG_OPT_GFX, -1) == PG_GFX_LIGHT);
+    CHECK(pg_opt_set(g, PG_OPT_GFX, 3) == 0 && pg_opt_set(g, PG_OPT_GFX, -1) == 0);
+    CHECK(pg_opt_get(g, PG_OPT_GFX) == PG_GFX_LIGHT);
+    CHECK(pg_opt_set(g, PG_OPT_GFX, PG_GFX_MEDIUM) == 1);
+    CHECK(pg_prefs_save(g, buf, (int)sizeof(buf)) > 0);
+    CHECK(pg_prefs_load(h, buf) > 0 && pg_opt_get(h, PG_OPT_GFX) == PG_GFX_MEDIUM);
+    to_title(h);
+    for (i = 0; i < pg_menu_count(h); i++)
+        if (pg_menu_kind(h, i) == PG_ITEM_PAGE && pg_menu_arg(h, i) == PG_PAGE_OPTIONS) row = i;
+    CHECK(row > 0);
+    nav_to(h, row);
+    press(h, PG_KEY_OK);
+    CHECK(pg_menu_page(h) == PG_PAGE_OPTIONS);
+    CHECK(pg_menu_kind(h, 0) == PG_ITEM_OPTION && pg_menu_arg(h, 0) == PG_OPT_GFX);
+    CHECK(strcmp(pg_menu_value(h, 0), "Moyen") == 0);
+    nav_to(h, 0);
+    press(h, PG_KEY_P1_RIGHT);
+    CHECK(pg_opt_get(h, PG_OPT_GFX) == PG_GFX_HARD);
+    pg_game_destroy(g);
+    pg_game_destroy(h);
+}
+
 static void test_v2_menu_pages(void) {
     PgGame *g = new_game(49);
     int p, i, found;
@@ -2308,6 +2535,31 @@ static void test_v2_menu_pages(void) {
     CHECK(pg_menu_cursor(g) == pg_menu_count(g) - 1);
     press(g, PG_KEY_OK); /* dernière ligne = Retour */
     CHECK(pg_menu_page(g) == PG_PAGE_MAIN);
+    pg_game_destroy(g);
+}
+
+/* A1 : une longue pause ne doit pas relâcher une rafale de doubles-croches.
+ * A13 : pg_audio_bpm suit le monde, 120 si le jeu est NULL. */
+static void test_audio_pause_exit(void) {
+    PgGame *g = new_game(77);
+    float pl, pr, peak;
+    int k, w;
+    CHECK(pg_audio_bpm(NULL) == 120.0f);
+    to_title(g);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 10);
+    pg_opt_set(g, PG_OPT_SFX_VOL, 0);
+    for (w = 0; w < PG_WORLD_COUNT; w++) {
+        pg_opt_set(g, PG_OPT_WORLD, w);
+        NEAR(pg_audio_bpm(g), pg_world_bpm(w), 1e-4f);
+    }
+    pg_opt_set(g, PG_OPT_WORLD, PG_WORLD_NEON);
+    for (k = 0; k < 6; k++) render_peak(g, 4000, &pl, &pr);
+    pg_debug_set_phase(g, PG_PHASE_PAUSE);
+    for (k = 0; k < 40; k++) render_peak(g, 4000, &pl, &pr);
+    pg_debug_set_phase(g, PG_PHASE_TITLE);
+    render_peak(g, 64, &pl, &pr);
+    peak = pl > pr ? pl : pr;
+    CHECK(peak < 0.50f);
     pg_game_destroy(g);
 }
 
@@ -2545,7 +2797,7 @@ static void test_v2_aim(void) {
     }
     CHECK(d < 0.30f);
     /* Options présentes. */
-    CHECK(pg_opt_default(PG_OPT_FULLSCREEN) == 1 && pg_opt_default(PG_OPT_AIM) == 1);
+    CHECK(pg_opt_default(PG_OPT_FULLSCREEN) == 0 && pg_opt_default(PG_OPT_AIM) == 1);
     CHECK(pg_opt_text(PG_OPT_AIM, 1)[0] != 0 && pg_opt_text(PG_OPT_FULLSCREEN, 1)[0] != 0);
     pg_game_destroy(g);
 }
@@ -2665,6 +2917,58 @@ static void test_net_protocol(void) {
     CHECK(pg_net_room_decode(code, ip, 32, &port));
     CHECK(strcmp(ip, "192.168.1.20") == 0 && port == 47474);
     CHECK(pg_net_room_decode("10.0.0.8:47474", ip, 32, &port) && port == 47474 && strcmp(ip, "10.0.0.8") == 0);
+    {
+        PgGame *h = new_game(5), *c = new_game(5);
+        PgNetInput li, hostile;
+        PgNetSnap bad;
+        float x0;
+        /* Entrée locale du client : flèches J1 -> bits J2, pointeur et personnage transmis. */
+        c->ptr_on = 1; c->ptr_x = 0.75f; c->ptr_y = 0.5f;
+        pg_net_local_input(c, PG_KEY_P1_LEFT | PG_KEY_P1_UP | PG_KEY_PAUSE | PG_KEY_OK, &li);
+        CHECK(li.keys == (PG_KEY_P2_LEFT | PG_KEY_P2_UP));
+        CHECK(li.ptr_on == 1 && fabsf(li.paddle_x - 0.75f) < 1e-6f && fabsf(li.paddle_y - 0.5f) < 1e-6f);
+        CHECK(li.char_id >= 0 && li.char_id < PG_CHAR_COUNT);
+        c->ptr_on = 0;
+        pg_net_local_input(c, PG_KEY_P2_RIGHT, &li);
+        CHECK(li.keys == PG_KEY_P2_RIGHT && li.ptr_on == 0 && li.paddle_x == 0.0f);
+        /* Entrée hostile : jamais hors bornes ni touches de l'hôte. */
+        pg_net_set_role(h, PG_NET_HOST);
+        h->char_id[1] = 4;
+        memset(&hostile, 0, sizeof(hostile));
+        hostile.keys = 0xFFFFu; hostile.char_id = -1; hostile.ptr_on = 1;
+        hostile.paddle_x = NAN; hostile.paddle_y = 1.0f;
+        pg_net_set_remote_input(h, &hostile);
+        CHECK(h->char_id[1] == 4 && (h->net_remote_keys & ~PG_NET_REMOTE_KEYS) == 0);
+        CHECK(h->net_remote_ptr == 0);
+        hostile.char_id = 100000;
+        pg_net_set_remote_input(h, &hostile);
+        CHECK(h->char_id[1] == 4);
+        hostile.char_id = 9; hostile.paddle_x = 1.0f; hostile.keys = 0;
+        pg_net_set_remote_input(h, &hostile);
+        CHECK(h->char_id[1] == 9 && h->net_remote_ptr == 1);
+        /* Le client reçoit les phases arène / briefing / transit de l'hôte, et rejette le reste. */
+        memset(&bad, 0, sizeof(bad));
+        pg_net_set_role(c, PG_NET_CLIENT);
+        bad.phase = PG_PHASE_ARENA; pg_net_apply_snap(c, &bad); CHECK(c->phase == PG_PHASE_ARENA);
+        bad.phase = PG_PHASE_BRIEFING; pg_net_apply_snap(c, &bad); CHECK(c->phase == PG_PHASE_BRIEFING);
+        bad.phase = PG_PHASE_TRANSIT; pg_net_apply_snap(c, &bad); CHECK(c->phase == PG_PHASE_TRANSIT);
+        bad.phase = 99; pg_net_apply_snap(c, &bad); CHECK(c->phase == PG_PHASE_TRANSIT);
+        bad.phase = PG_PHASE_PLAY; bad.char_l = 250; bad.char_r = 3; pg_net_apply_snap(c, &bad);
+        CHECK(c->char_id[0] < PG_CHAR_COUNT && c->char_id[1] == 3);
+        /* Hôte : la souris du client (suivi 1:1) déplace la raquette droite. */
+        pg_opt_set(h, PG_OPT_PLAYERS, 2);
+        pg_net_set_peer(h, 1);
+        pg_match_start(h, 1);
+        h->phase = PG_PHASE_PLAY;
+        x0 = h->paddle_r[0];
+        memset(&hostile, 0, sizeof(hostile));
+        hostile.ptr_on = 1; hostile.paddle_x = x0 + 0.6f; hostile.paddle_y = h->paddle_r[1];
+        pg_net_set_remote_input(h, &hostile);
+        pg_game_tick(h, 0, 16);
+        CHECK(fabsf(h->paddle_r[0] - (x0 + 0.6f)) < 0.2f && h->paddle_r[0] > x0);
+        pg_game_destroy(c);
+        pg_game_destroy(h);
+    }
     err[0] = 0;
     CHECK(pg_net_loopback_test(10000, 80, 2, err, 128));
     if (err[0]) fprintf(stderr, "loopback: %s\n", err);
@@ -3041,6 +3345,28 @@ static void test_crowd_support(void) {
     CHECK(left > 2550 && left < 2890);
     /* Géographie des salles. */
     { float la, lo; CHECK(pg_arena_geo(18, &la, &lo)); NEAR(la, 46.81f, 0.01f); NEAR(lo, -71.21f, 0.01f); CHECK(!pg_arena_geo(27, &la, &lo)); }
+    /* Foule locale ×1,35 plus agitée et plus bruyante que l'adversaire. */
+    {
+        float loudHome, loudAway, panHome, panAway, panMid;
+        NEAR(pg_crowd_local_agitation(18, 18, 3, PG_SIDE_LEFT), PG_CROWD_LOCAL_AGITATION, 1e-6f);
+        NEAR(pg_crowd_local_agitation(18, 18, 3, PG_SIDE_RIGHT), 1.0f, 1e-6f);
+        NEAR(pg_crowd_local_agitation(18, 18, 18, PG_SIDE_LEFT), 1.0f, 1e-6f);
+        NEAR(pg_crowd_local_agitation(18, 3, 18, PG_SIDE_RIGHT), PG_CROWD_LOCAL_AGITATION, 1e-6f);
+        NEAR(pg_crowd_local_agitation(-1, -1, -1, 0), 1.0f, 1e-6f);
+        NEAR(pg_crowd_local_agitation(18, 18, 3, 2), 1.0f, 1e-6f);
+        pg_crowd_local_mix(18, 18, 3, 1.0f, &loudHome, &panHome);
+        pg_crowd_local_mix(18, 18, 3, 0.0f, &loudAway, &panAway);
+        NEAR(loudHome / loudAway, PG_CROWD_LOCAL_AGITATION, 1e-5f);
+        NEAR(panHome, 1.0f, 1e-5f);
+        NEAR(panAway, 0.0f, 1e-5f);
+        pg_crowd_local_mix(18, 18, 3, 0.5f, &loudHome, &panMid);
+        CHECK(panMid > 0.5f);
+        NEAR(loudHome, 0.5f * PG_CROWD_LOCAL_AGITATION + 0.5f, 1e-5f);
+        pg_crowd_local_mix(18, 18, 18, 0.4f, &loudHome, &panMid);
+        NEAR(loudHome, 1.0f, 1e-5f);
+        NEAR(panMid, 0.4f, 1e-5f);
+        pg_crowd_local_mix(18, 18, 3, 0.5f, NULL, NULL);
+    }
 }
 
 /* 1er déc. : entrée « Tournoi des nations » du menu, tournoi complet, pays hôte de la foule. */
@@ -3265,7 +3591,7 @@ static void ui_blip_then_silence(PgGame *g, int kind) {
 
 static void test_audio_ui_menu(void) {
     static const int kinds[] = {
-        PG_AUD_MENU_MOVE, PG_AUD_MENU_OK, PG_AUD_MENU_BACK,
+        PG_AUD_MENU_OK, PG_AUD_MENU_BACK,
         PG_AUD_SERVE_3, PG_AUD_SERVE_2, PG_AUD_SERVE_1, PG_AUD_SERVE_GO,
         PG_AUD_BRIEF
     };
@@ -3298,7 +3624,7 @@ static void test_audio_ui_menu(void) {
     step(g, PG_KEY_P1_DOWN, 16);
     CHECK(pg_menu_cursor(g) != cur);
     render_peak(g, 2000, &pl, &pr);
-    CHECK(pl > 0.03f || pr > 0.03f);
+    CHECK(pl == 0.0f && pr == 0.0f); /* bip d'accent (déplacement) coupé */
     for (i = 0; i < 4; i++) render_peak(g, 4000, &pl, &pr);
     render_peak(g, 1000, &pl, &pr);
     CHECK(pl == 0.0f && pr == 0.0f);
@@ -3311,7 +3637,7 @@ static void test_audio_ui_menu(void) {
     cur = pg_menu_cursor(g);
     CHECK(pg_menu_set_cursor(g, cur == 0 ? 2 : 0));
     render_peak(g, 2000, &pl, &pr);
-    CHECK(pl > 0.03f || pr > 0.03f);
+    CHECK(pl == 0.0f && pr == 0.0f);
     for (i = 0; i < 4; i++) render_peak(g, 4000, &pl, &pr);
     CHECK(pg_menu_set_cursor(g, pg_menu_cursor(g)));
     render_peak(g, 1000, &pl, &pr);
@@ -3332,7 +3658,7 @@ static void test_audio_ui_menu(void) {
     press(g, PG_KEY_P1_DOWN);
     CHECK(pg_pause_cursor(g) != PG_PAUSE_RESUME);
     render_peak(g, 2000, &pl, &pr);
-    CHECK(pl > 0.03f || pr > 0.03f);
+    CHECK(pl == 0.0f && pr == 0.0f);
     pg_game_destroy(g);
 
     /* Page de briefing qui avance toute seule. */
@@ -3433,6 +3759,36 @@ static void test_audio_serve_count(void) {
     pg_game_destroy(g);
 }
 
+static void test_point_snap_and_bpm(void) {
+    PgPointSnap s;
+    PgGame *g = new_game(21);
+    pg_debug_begin_play(g);
+    CHECK(pg_audio_bpm(NULL) == 120.0f);
+    CHECK(pg_audio_bpm(g) == pg_world_bpm(pg_opt_get(g, PG_OPT_WORLD)));
+    pg_opt_set(g, PG_OPT_WORLD, PG_WORLD_DISCO);
+    CHECK(pg_audio_bpm(g) == pg_world_bpm(PG_WORLD_DISCO));
+    g->rally = 9;
+    g->ball_vel[0] = 0.0f;
+    g->ball_vel[1] = 0.0f;
+    g->ball_vel[2] = 12.0f;
+    g->score_l = 2;
+    g->score_r = 5;
+    pg_emit_event(g, PG_EVT_SCORE, PG_SIDE_LEFT, 3);
+    pg_point_snap(g, &s);
+    CHECK(s.rally == 9 && g->rally == 0);
+    CHECK(s.ball_speed > 11.9f && s.ball_speed < 12.1f);
+    CHECK(s.game_point == 0 && s.match_point == 0 && s.comeback == 1);
+    g->score_l = 6;
+    g->score_r = 4;
+    g->rally = 4;
+    pg_emit_event(g, PG_EVT_SCORE, PG_SIDE_LEFT, 7);
+    pg_point_snap(g, &s);
+    CHECK(s.rally == 4 && s.game_point == 1 && s.match_point == 1 && s.comeback == 0);
+    pg_point_snap(NULL, &s);
+    CHECK(s.rally == 0 && s.ball_speed == 0.0f);
+    pg_game_destroy(g);
+}
+
 static void test_audio_crowd(void) {
     float pl, pr, bed, loud, p0, p1, last;
     int k;
@@ -3492,6 +3848,153 @@ static void test_audio_crowd(void) {
     pg_game_destroy(g);
 }
 
+/* Fin de manche : la salle se lève (plus fort qu'en jeu, bien plus qu'en pause) ; un point déclenche une clameur. */
+static void test_audio_crowd_ovation(void) {
+    float pl, pr, play = 0.0f, over = 0.0f, pause = 0.0f, burst = 0.0f;
+    int k;
+    PgCrowdOut c;
+    PgGame *g = new_game(15);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    pg_opt_set(g, PG_OPT_SFX_VOL, 10);
+    memset(&c, 0, sizeof(c));
+    c.share_l = 0.5f;
+    c.intensity = 0.5f;
+    pg_audio_set_crowd(g, &c);
+    pg_debug_begin_play(g);
+    for (k = 0; k < 12; k++) render_peak(g, 4000, &pl, &pr);
+    for (k = 0; k < 8; k++) { render_peak(g, 4000, &pl, &pr); if (peak_of(pl, pr) > play) play = peak_of(pl, pr); }
+    pg_debug_set_phase(g, PG_PHASE_OVER);
+    for (k = 0; k < 12; k++) render_peak(g, 4000, &pl, &pr);
+    for (k = 0; k < 8; k++) { render_peak(g, 4000, &pl, &pr); if (peak_of(pl, pr) > over) over = peak_of(pl, pr); }
+    pg_debug_set_phase(g, PG_PHASE_PAUSE);
+    for (k = 0; k < 12; k++) render_peak(g, 4000, &pl, &pr);
+    for (k = 0; k < 8; k++) { render_peak(g, 4000, &pl, &pr); if (peak_of(pl, pr) > pause) pause = peak_of(pl, pr); }
+    CHECK(play > 0.0f && over > play * 1.3f && over > pause * 2.0f && over <= 1.0f);
+
+    pg_debug_set_phase(g, PG_PHASE_PLAY);
+    for (k = 0; k < 12; k++) render_peak(g, 4000, &pl, &pr);
+    CHECK(g->crowd_cheer == 0.0f);
+    pg_audio_trigger(g, PG_EVT_SCORE, PG_SIDE_LEFT, 0);
+    CHECK(g->crowd_cheer >= 0.65f);
+    pg_audio_trigger(g, PG_EVT_GAMEOVER, 0, 0);
+    CHECK(g->crowd_cheer == 1.0f);
+    /* Réponse rapide : la clameur dépasse le lit de jeu dans les 50 ms (2 400 trames à 48 kHz). */
+    render_peak(g, 2400, &pl, &pr);
+    for (k = 0; k < 4; k++) { render_peak(g, 2400, &pl, &pr); if (peak_of(pl, pr) > burst) burst = peak_of(pl, pr); }
+    CHECK(burst > play * 1.3f && burst <= 1.0f);
+    for (k = 0; k < 40; k++) render_peak(g, 4800, &pl, &pr);
+    CHECK(g->crowd_cheer < 0.02f);
+
+    /* Salle muette : ni ovation ni clameur. */
+    c.intensity = 0.0f;
+    pg_audio_set_crowd(g, &c);
+    pg_audio_trigger(g, PG_EVT_GAMEOVER, 0, 0);
+    pg_debug_set_phase(g, PG_PHASE_OVER);
+    for (k = 0; k < 20; k++) render_peak(g, 4000, &pl, &pr);
+    render_peak(g, 1000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_game_destroy(g);
+}
+
+static void test_intro_replay(void) {
+    PgGame *g = new_game(9);
+    int i, found = -1;
+    press(g, PG_KEY_ANY);
+    CHECK(phase_of(g) == PG_PHASE_TITLE && pg_intro_done(g) == 1);
+    for (i = 0; i < pg_menu_count(g); i++)
+        if (pg_menu_kind(g, i) == PG_ITEM_REPLAY) found = i;
+    CHECK(found > 0);
+    CHECK(strcmp(pg_menu_label(g, found), "Revoir l'intro") == 0);
+    CHECK(pg_menu_kind(g, pg_menu_count(g) - 1) == PG_ITEM_QUIT);
+    nav_to(g, found);
+    press(g, PG_KEY_OK);
+    CHECK(phase_of(g) == PG_PHASE_INTRO);
+    CHECK(pg_intro_done(g) == 0);
+    CHECK(pg_intro_line(g) == 0);
+    CHECK(strcmp(pg_intro_text(g), "Krackhead Productions") == 0);
+    CHECK(strcmp(pg_intro_shot_id(g), "p01") == 0);
+    press(g, PG_KEY_BACK);
+    CHECK(phase_of(g) == PG_PHASE_TITLE && pg_intro_done(g) == 1);
+    pg_game_destroy(g);
+}
+
+static void test_replay(void) {
+    PgGame *g = new_game(3);
+    float pos[3], vel[3], z0;
+    int i;
+    CHECK(pg_replay_active(NULL) == 0);
+    CHECK(pg_replay_count(NULL) == 0);
+    CHECK(pg_replay_active(g) == 0);
+    pg_debug_begin_play(g);
+    for (i = 0; i < 24; i++) pg_game_tick(g, 0, 40);
+    CHECK(pg_replay_count(g) >= 15);
+    put_ball(g, 0.0f, 2.0f, PG_COURT_LEN * 0.5f - 0.05f, 0.0f, 0.0f, 14.0f);
+    pg_game_tick(g, 0, 40);
+    CHECK(g->score_r == 1 || g->score_l == 1);
+    CHECK(pg_replay_active(g) == 1);
+    CHECK(g->serve_ms == 0);
+    /* Les deux raquettes restent sur leur ligne de fond, y compris l'adverse. */
+    CHECK(g->paddle_l[2] < -8.0f && g->paddle_r[2] > 8.0f);
+    CHECK(g->paddle_l[1] > 0.4f && g->paddle_r[1] > 0.4f);
+    pg_ball_get(g, pos, vel, NULL);
+    z0 = pos[2];
+    /* La touche du point, dans les 250 ms, ne coupe pas le replay. */
+    pg_game_tick(g, PG_KEY_ANY, 100);
+    CHECK(pg_replay_active(g) == 1);
+    pg_game_tick(g, 0, 200);
+    CHECK(pg_replay_active(g) == 1);
+    pg_ball_get(g, pos, vel, NULL);
+    CHECK(pos[2] != z0);
+    pg_game_tick(g, PG_KEY_OK, 40);
+    CHECK(pg_replay_active(g) == 0);
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS);
+    pg_game_destroy(g);
+
+    g = new_game(4);
+    pg_replay_seed(NULL);
+    pg_replay_seed(g);
+    CHECK(pg_replay_active(g) == 1);
+    CHECK(pg_replay_count(g) == 90);
+    CHECK(pg_replay_orbit(g) == 0.0f);
+    CHECK(g->serve_ms == 0);
+    /* 120 Hz pendant 1 s : une pose interpolée distincte par image, sans
+     * image figée ni saut d'un échantillon entier (33 ms). */
+    {
+        float prev_z, prev_xl, dz, dx;
+        int frames = 0;
+        pg_ball_get(g, pos, vel, NULL);
+        prev_z = pos[2];
+        prev_xl = g->paddle_l[0];
+        for (i = 0; i < 125; i++) {
+            float z_l, z_r;
+            pg_game_tick(g, 0, 8);
+            CHECK(pg_replay_active(g) == 1);
+            pg_ball_get(g, pos, vel, NULL);
+            dz = pos[2] - prev_z;
+            CHECK(dz > 0.0f);
+            CHECK(dz < 0.08f);
+            dx = g->paddle_l[0] - prev_xl;
+            CHECK(dx > -0.05f && dx < 0.05f);
+            z_l = g->paddle_l[2];
+            z_r = g->paddle_r[2];
+            CHECK(z_l < -8.5f && z_r > 8.5f);
+            CHECK(g->paddle_l[1] > 0.5f && g->paddle_r[1] > 0.5f);
+            CHECK(g->paddle_l[0] > -3.0f && g->paddle_l[0] < 3.0f);
+            CHECK(g->paddle_r[0] > -3.0f && g->paddle_r[0] < 3.0f);
+            prev_z = pos[2];
+            prev_xl = g->paddle_l[0];
+            frames++;
+        }
+        CHECK(frames >= 120);
+        CHECK(g->paddle_l[0] != 0.0f);
+    }
+    CHECK(pg_replay_orbit(g) > 0.0f);
+    pg_game_tick(g, PG_KEY_BACK, 16);
+    CHECK(pg_replay_active(g) == 0);
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS);
+    pg_game_destroy(g);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -3506,6 +4009,7 @@ int main(void) {
     test_view_texts_outside_intro();
     test_intro();
     test_intro_camera_lands();
+    test_intro_replay();
     test_scene();
     test_paddles();
     test_ball_state();
@@ -3514,6 +4018,7 @@ int main(void) {
     test_serve_hold();
     test_physics_game_over();
     test_physics_bounces();
+    test_glass_wear();
     test_physics_paddle_hit();
     test_events();
     test_invariants_and_determinism();
@@ -3531,7 +4036,9 @@ int main(void) {
     test_audio_blips();
     test_audio_ui_menu();
     test_audio_serve_count();
+    test_point_snap_and_bpm();
     test_audio_crowd();
+    test_audio_crowd_ovation();
     test_ai_basics();
     test_ai_menu_toggle();
     test_v2_options();
@@ -3544,12 +4051,14 @@ int main(void) {
     test_v2_side_camera();
     test_v2_bindings();
     test_v2_prefs();
+    test_gfx_option();
     test_v2_worlds();
     test_v2_menu_pages();
     test_menus_nav_20261130();
     test_tournament_menu_full_20261201();
     test_tournament_e2e_20261202();
     test_v2_music();
+    test_audio_pause_exit();
     test_v2_sphere();
     test_pad();
     test_pointer();
@@ -3568,6 +4077,7 @@ int main(void) {
     test_ai_arrows_drive_left_in_1p();
     test_winner_screen();
     test_full_solo_match_ends();
+    test_replay();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;

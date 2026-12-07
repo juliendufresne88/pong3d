@@ -521,7 +521,7 @@ final class RacketKit {
         ibuf = ib
 
         let lib: MTLLibrary
-        do { lib = try device.makeLibrary(source: racketShaderSrc, options: nil) } catch {
+        do { lib = try MetalPack.library(device: device, source: racketShaderSrc, needs: ["racketVS", "racketPS"], options: nil) } catch {
             fputs("Shader raquettes : \(error)\n", stderr)
             return nil
         }
@@ -535,8 +535,7 @@ final class RacketKit {
         d.vertexFunction = lib.makeFunction(name: "racketVS")
         d.fragmentFunction = lib.makeFunction(name: "racketPS")
         d.vertexDescriptor = vd
-        d.colorAttachments[0].pixelFormat = .bgra8Unorm
-        d.depthAttachmentPixelFormat = .depth32Float
+        RenderTarget.apply(d)
         do { pipeline = try device.makeRenderPipelineState(descriptor: d) } catch {
             fputs("Pipeline raquettes : \(error)\n", stderr)
             return nil

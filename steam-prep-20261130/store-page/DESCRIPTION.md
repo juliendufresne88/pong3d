@@ -6,7 +6,7 @@ Rien n’a été publié. Aucun compte Steamworks n’a été créé.
 **À ne jamais écrire** sur la page, dans le trailer, les capsules ou les brouillons publics : « LNH », « NHL », « olympique », « Olympique », « Olympic », « CIO », « IOC », « anneaux olympiques ».  
 Le tournoi s’appelle le **Tournoi des nations**, en **séries éliminatoires** (premier à N, meilleur de 2N−1).
 
-Nom d’entreprise affiché dans le jeu : **Crackhead Productions**. Le titre : **Pong 3D**.  
+Nom d’entreprise affiché dans le jeu : **Krackhead Productions**. Le titre : **Pong 3D**.  
 Le nom d’entreprise est à revoir avant publication (voir CHECKLIST-STEAM.md).
 
 ## Description courte (limite Steam : 300 caractères)

@@ -20,7 +20,7 @@
 const char *pg_ui(int id) {
     switch (id) {
     case PG_UI_TITLE: return "Pong 3D";
-    case PG_UI_COMPANY: return "Crackheads Productions";
+    case PG_UI_COMPANY: return "Krackhead Productions";
     case PG_UI_START: return "Appuyez sur Entrée pour jouer";
     case PG_UI_SKIP_HINT: return "Une touche pour passer l'intro";
     case PG_UI_PAUSE: return "Pause";
@@ -83,6 +83,7 @@ static const PgItem kMain[] = {
     {PG_ITEM_PAGE, PG_PAGE_STATS, "Statistiques"},
     {PG_ITEM_PAGE, PG_PAGE_RANKING, "Classement mondial"},
     {PG_ITEM_PAGE, PG_PAGE_ARENA, "Choisir l'arène"},
+    {PG_ITEM_REPLAY, 0, "Revoir l'intro"},
     {PG_ITEM_TOURNAMENT, 0, "Tournoi des nations"},
     {PG_ITEM_QUIT, 0, "Quitter"},
 };
@@ -105,6 +106,7 @@ static const PgItem kControls[] = {
     {PG_ITEM_RESET_BINDS, 0, "Touches par défaut"}, {PG_ITEM_BACK, 0, "Retour"},
 };
 static const PgItem kOptions[] = {
+    {PG_ITEM_OPTION, PG_OPT_GFX, 0},
     {PG_ITEM_OPTION, PG_OPT_MUSIC_VOL, 0}, {PG_ITEM_OPTION, PG_OPT_SFX_VOL, 0}, {PG_ITEM_OPTION, PG_OPT_MUTE, 0},
     {PG_ITEM_OPTION, PG_OPT_PARTICLES, 0}, {PG_ITEM_OPTION, PG_OPT_TRAIL, 0},
     {PG_ITEM_OPTION, PG_OPT_FULLSCREEN, 0}, {PG_ITEM_OPTION, PG_OPT_AIM, 0},
@@ -313,6 +315,7 @@ static void pg_menu_to_title(PgGame *g) {
     g->games_l = g->games_r = 0;
     g->series_done = 0;
     pg_menu_to_main(g);
+    pg_glass_wear_reset(g);
 }
 
 #define PG_EDGE_UP (PG_KEY_P1_UP | PG_KEY_P2_UP)
@@ -428,6 +431,10 @@ static int pg_title_handle(PgGame *g, uint32_t edges) {
         case PG_ITEM_BIND: pg_bind_capture_start(g, it->arg); break;
         case PG_ITEM_RESET_BINDS: pg_bind_defaults(g); break;
         case PG_ITEM_RESET_STATS: pg_stats_reset(g); break;
+        case PG_ITEM_REPLAY:
+            pg_intro_start(g);
+            pg_audio_ui(g, PG_AUD_MENU_OK);
+            return 1;
         case PG_ITEM_TOURNAMENT: g->tournament_request = 1; break; /* écran ouvert par le client */
         case PG_ITEM_QUIT: g->quit_request = 1; break; /* confirmation ouverte par le client */
         case PG_ITEM_BACK:
@@ -454,11 +461,8 @@ int pg_menu_handle(PgGame *g, uint32_t edges) {
     if (!g || edges == 0) return 0;
     switch (g->phase) {
     case PG_PHASE_INTRO:
-        if (edges & (PG_KEY_OK | PG_KEY_BACK)) {
-            g->intro_done = 1;
-            g->phase = PG_PHASE_TITLE;
-            return 1;
-        }
+        if (pg_intro_elapsed_ms(g) < 4000) return 0;
+        if (edges & (PG_KEY_OK | PG_KEY_BACK)) return pg_intro_skip(g);
         return 0;
     case PG_PHASE_TITLE:
         return pg_title_handle(g, edges);

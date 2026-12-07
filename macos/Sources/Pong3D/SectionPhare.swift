@@ -34,9 +34,8 @@ enum PhareParams {
     static let rayonBloom: Float = 2.4
     /// Étirement anamorphique horizontal.
     static let anamorphique: Float = 3.6
-    /// Budget d'instances (cubes + sphères de lueur) par image.
-    static let budgetInstances = 50
-    /// Pas de marche volumétrique (fixe, dans le nuanceur).
+    /// Budget d'instances (cubes + sphères de lueur) par image : `GfxProfile.phareBudget` (30 / 50 / 400).
+    /// Pas de marche volumétrique (valeur du nuanceur ; remplacée par `GfxProfile.phareSteps` à la compilation).
     static let pasMarche = 22
 }
 
@@ -330,13 +329,17 @@ final class SectionPhare: PongSection {
     private var bloomPipeline: MTLRenderPipelineState?
     private var cone: MTLBuffer?
     private var coneCount = 0
-    private var ubuf: MTLBuffer?
+    private var ubufRing: RingBuffer?
+    private var ubuf: MTLBuffer? { ubufRing?.current }
     private var setupOK = false
 
     func setup(_ k: SectionKit) -> Bool {
         let lib: MTLLibrary
         do {
-            lib = try k.device.makeLibrary(source: phareShaderSrc, options: MTLCompileOptions())
+            /* Marche volumétrique du faisceau : 12 / 22 / 48 pas selon le palier Graphismes. */
+            let src = phareShaderSrc.replacingOccurrences(of: "const int STEPS = 22;",
+                                                          with: "const int STEPS = \(GfxProfile.current.phareSteps);")
+            lib = try k.device.makeLibrary(source: src, options: MTLCompileOptions())
         } catch {
             fputs("Section 06-phare : nuanceurs Metal refusés : \(error)\n", stderr)
             return false
@@ -361,6 +364,7 @@ final class SectionPhare: PongSection {
         func additive(_ d: MTLRenderPipelineDescriptor) {
             d.colorAttachments[0].pixelFormat = k.colorFormat
             d.depthAttachmentPixelFormat = k.depthFormat
+            d.rasterSampleCount = k.sampleCount
             d.colorAttachments[0].isBlendingEnabled = true
             d.colorAttachments[0].sourceRGBBlendFactor = .one
             d.colorAttachments[0].destinationRGBBlendFactor = .one
@@ -394,7 +398,7 @@ final class SectionPhare: PongSection {
         let bytes = verts.count * MemoryLayout<PhareVert>.stride
         guard MemoryLayout<PhareVert>.stride == 24,
               let cone = k.device.makeBuffer(length: bytes, options: .storageModeShared),
-              let ubuf = k.device.makeBuffer(length: MemoryLayout<PhareGPU>.stride, options: .storageModeShared)
+              let ubuf = RingBuffer(device: k.device, length: MemoryLayout<PhareGPU>.stride, label: "phare")
         else { return false }
         verts.withUnsafeBytes { raw in
             if let base = raw.baseAddress {
@@ -402,7 +406,7 @@ final class SectionPhare: PongSection {
             }
         }
         self.cone = cone
-        self.ubuf = ubuf
+        self.ubufRing = ubuf
         setupOK = true
         return true
     }
@@ -433,8 +437,9 @@ final class SectionPhare: PongSection {
         c.place(&b.glow, from: fromG)
         /* Filet de sécurité : on ne dépasse pas le budget de la section. */
         let used = (b.opaqueCubes.count - fromC) + (b.glow.count - fromG)
-        if used > PhareParams.budgetInstances {
-            let overflow = used - PhareParams.budgetInstances
+        let budget = GfxProfile.current.phareBudget
+        if used > budget {
+            let overflow = used - budget
             if overflow > 0 && b.glow.count - fromG >= overflow {
                 b.glow.removeLast(overflow)
             }

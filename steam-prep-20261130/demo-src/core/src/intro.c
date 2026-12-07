@@ -8,7 +8,7 @@
  * pg_menu_handle : PG_KEY_OK, que le client relie à Entrée et Espace).
  *
  * Textes figés :
- *   ligne 0 — "Crackhead Productions"
+ *   ligne 0 — "Krackhead Productions"
  *   ligne 1 — "Pong 3D"
  *
  * Durée : 2500 ms par ligne (5000 ms au total), puis PG_PHASE_TITLE.
@@ -23,7 +23,7 @@
 #define PG_INTRO_LINES     2
 #define PG_INTRO_PI        3.14159265358979323846f
 
-const char *pg_intro_company(void) { return "Crackhead Productions"; }
+const char *pg_intro_company(void) { return "Krackhead Productions"; }
 const char *pg_intro_title(void) { return "Pong 3D"; }
 
 static float pg_intro_clampf(float t, float lo, float hi) {

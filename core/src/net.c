@@ -336,9 +336,10 @@ void pg_net_apply_snap(PgGame *g, const PgNetSnap *s) {
     g->paddle_vel_r[0] = s->paddle_vel_r[0]; g->paddle_vel_r[1] = s->paddle_vel_r[1];
     g->score_l = s->score_l; g->score_r = s->score_r;
     g->games_l = s->games_l; g->games_r = s->games_r;
-    if (s->phase >= PG_PHASE_TITLE && s->phase <= PG_PHASE_SELECT) g->phase = s->phase;
+    if (s->phase >= PG_PHASE_TITLE && s->phase <= PG_PHASE_TRANSIT) g->phase = s->phase;
     g->rally = s->rally;
-    g->char_id[0] = s->char_l; g->char_id[1] = s->char_r;
+    if (s->char_l < PG_CHAR_COUNT) g->char_id[0] = s->char_l;
+    if (s->char_r < PG_CHAR_COUNT) g->char_id[1] = s->char_r;
     if (s->paddle_model <= 5) pg_opt_set(g, PG_OPT_PADDLE_MODEL, s->paddle_model);
     g->series_done = s->series_done;
     g->serve_ms = (int)s->serve_units * 8;
@@ -348,12 +349,27 @@ void pg_net_apply_snap(PgGame *g, const PgNetSnap *s) {
 
 void pg_net_set_remote_input(PgGame *g, const PgNetInput *in) {
     if (!g || !in) return;
-    g->net_remote_keys = in->keys;
-    g->net_remote_x = in->paddle_x;
-    g->net_remote_y = in->paddle_y;
-    g->net_remote_ptr = in->ptr_on;
+    /* Le distant ne pilote que sa raquette : jamais pause, retour, valider ni touches du J1. */
+    g->net_remote_keys = in->keys & PG_NET_REMOTE_KEYS;
+    g->net_remote_ptr = in->ptr_on != 0 && isfinite(in->paddle_x) && isfinite(in->paddle_y);
+    g->net_remote_x = g->net_remote_ptr ? in->paddle_x : 0.0f;
+    g->net_remote_y = g->net_remote_ptr ? in->paddle_y : 0.0f;
     g->net_in_seq = in->seq;
-    g->char_id[g->net_role == PG_NET_HOST ? 1 : 0] = in->char_id % PG_CHAR_COUNT;
+    if (in->char_id >= 0 && in->char_id < PG_CHAR_COUNT)
+        g->char_id[g->net_role == PG_NET_HOST ? 1 : 0] = in->char_id;
+}
+
+void pg_net_local_input(const PgGame *g, uint32_t keys, PgNetInput *in) {
+    if (!in) return;
+    memset(in, 0, sizeof(*in));
+    if (!g) return;
+    /* Flèches / liaisons J1 ou J2 : tout part en bits J2 (le client est la raquette distante). */
+    in->keys = (((keys & PG_NET_P1_MOVE) << 4) | (keys & PG_NET_P2_MOVE)) & PG_NET_REMOTE_KEYS;
+    in->ptr_on = g->ptr_on ? 1 : 0;
+    in->paddle_x = g->ptr_on ? g->ptr_x : 0.0f;
+    in->paddle_y = g->ptr_on ? g->ptr_y : 0.0f;
+    in->char_id = g->char_id[PG_SIDE_RIGHT];
+    in->paddle_model = pg_opt_get(g, PG_OPT_PADDLE_MODEL);
 }
 
 void pg_net_set_role(PgGame *g, int role) {
@@ -361,6 +377,7 @@ void pg_net_set_role(PgGame *g, int role) {
     g->net_role = role;
     if (role == PG_NET_OFF) {
         g->net_remote_keys = 0;
+        g->net_remote_ptr = 0;
         g->net_ping_ms = -1;
         g->net_peer_ok = 0;
     }

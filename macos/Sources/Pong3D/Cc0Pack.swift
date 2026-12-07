@@ -5,11 +5,14 @@ import Foundation
 /// Si un JPEG manque, TextureLibrary répond par un repli et l'appelant garde
 /// la couleur plate / le ciel procédural.
 enum Cc0Pack {
-    /// Cartouche d'intro (5 s, deux lignes). Les quatre HDRI défilent, teintés par la palette.
-    static func introName(line: Int, time: Float) -> String {
-        let local = time - Float(max(0, line)) * 2.5
-        if line <= 0 { return local < 1.25 ? "hdri-lutte" : "hdri-cirque" }
-        return local < 1.25 ? "hdri-stade" : "hdri-orlando"
+    /// Ciel de la cinématique (20 plans). Le logo et le titre final restent froids.
+    static func introName(shot: Int) -> String {
+        switch shot {
+        case 0, 18, 19: return "hdri-lutte"
+        case 1, 4, 10, 12: return "hdri-stade"
+        case 5, 8, 15: return "hdri-orlando"
+        default: return shot % 2 == 0 ? "hdri-cirque" : "hdri-stade"
+        }
     }
 
     /// Reflet d'arène (jamais le ciel de jeu). Kits : voir core/src/arenas.c.

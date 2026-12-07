@@ -8,7 +8,7 @@
 2. Payer les frais Steam Direct de 100 $ US, s'il décide d'aller de l'avant (non remboursables, récupérables après 1 000 $ US de revenu brut ajusté).
 3. Fournir les informations fiscales et bancaires (questionnaire type W-8BEN pour un particulier au Québec / au Canada). La vérification peut prendre jusqu'à 30 jours. Ne jamais les faire remplir par un agent.
 4. Signer le Steam Distribution Agreement et l'accord de confidentialité.
-5. Trancher le nom d'entreprise affiché (« Crackhead Productions » est à revoir pour la boutique).
+5. Trancher le nom d'entreprise affiché (« Krackhead Productions » est à revoir pour la boutique).
 6. Faire relire les licences à risque (voir CHECKLIST-STEAM.md) : fleurdelisé, drapeaux, traces d'olympisme, ressemblances, portraits, histoires éventuellement aidées par une IA.
 7. Autoriser le remplacement, dans le jeu de travail, des mots « olympique », « CNO », « kit olympique » et des commentaires « LNH » — ce n'est pas fait ici, l'intégrateur travaillait sur la version de travail.
 8. Décider le prix exact dans la fourchette 9,99 $–14,99 $ CA, et le rabais de lancement 10–15 %.

@@ -68,10 +68,16 @@ private struct FwEvent { var t: Float; var kind: Int; var pos: SIMD3<Float>; var
 
 final class FireworksShow {
     private var pipe: MTLRenderPipelineState?
-    private var buf: MTLBuffer?
-    private var ubuf: MTLBuffer?
+    private var bufRing: RingBuffer?
+    private var buf: MTLBuffer? { bufRing?.current }
+    private var ubufRing: RingBuffer?
+    private var ubuf: MTLBuffer? { ubufRing?.current }
     private var depthRead: MTLDepthStencilState?
-    private let cap = 14000
+    private let cap = GfxProfile.current.fireworksCap
+    /* Hard as Fuck : plancher à 1, la densité ne baisse jamais sur un accroc d'image. */
+    private let minLod = GfxProfile.current.fireworksMinLod
+    /* Gerbes plus fournies quand le tampon est plus grand (14 000 = densité d'origine). */
+    private let density = Float(GfxProfile.current.fireworksCap) / 14000
     private var parts: [FwPart] = []
     private var events: [FwEvent] = []
     private(set) var active = false
@@ -91,20 +97,19 @@ final class FireworksShow {
     func setup(device: MTLDevice) {
         guard pipe == nil else { return }
         do {
-            let lib = try device.makeLibrary(source: fwShader, options: MTLCompileOptions())
+            let lib = try MetalPack.library(device: device, source: fwShader, needs: ["fwVS", "fwPS"], options: MTLCompileOptions())
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = lib.makeFunction(name: "fwVS")
             d.fragmentFunction = lib.makeFunction(name: "fwPS")
-            d.colorAttachments[0].pixelFormat = .bgra8Unorm
-            d.depthAttachmentPixelFormat = .depth32Float
+            RenderTarget.apply(d)
             d.colorAttachments[0].isBlendingEnabled = true
             d.colorAttachments[0].sourceRGBBlendFactor = .one
             d.colorAttachments[0].destinationRGBBlendFactor = .one
             d.colorAttachments[0].sourceAlphaBlendFactor = .zero
             d.colorAttachments[0].destinationAlphaBlendFactor = .one
             pipe = try device.makeRenderPipelineState(descriptor: d)
-            buf = device.makeBuffer(length: cap * MemoryLayout<FwGPU>.stride, options: .storageModeShared)
-            ubuf = device.makeBuffer(length: MemoryLayout<FwU>.stride, options: .storageModeShared)
+            bufRing = RingBuffer(device: device, length: cap * MemoryLayout<FwGPU>.stride, label: "feux")
+            ubufRing = RingBuffer(device: device, length: MemoryLayout<FwU>.stride, label: "feux-u")
             let rd = MTLDepthStencilDescriptor()
             rd.depthCompareFunction = .lessEqual /* 02/12 : les gerbes respectent la profondeur (derrière le décor, jamais par-dessus) */
             rd.isDepthWriteEnabled = false
@@ -189,7 +194,7 @@ final class FireworksShow {
     private func burst(at c: SIMD3<Float>, kind: Int, scale: Float) {
         let ci = Int(r() * 97)
         let a = pal(ci), b = pal(ci + 1)
-        let lodN: Float = lod
+        let lodN: Float = lod * density
         switch kind {
         case 1: /* palmier : quelques grosses branches dorées qui retombent */
             let n = Int(14 * lodN) + 6
@@ -249,7 +254,7 @@ final class FireworksShow {
     func update(dt rawDt: Float) {
         guard active else { return }
         let dt = min(max(rawDt, 0), 0.05)
-        if rawDt > 0.022 { lod = max(0.4, lod - 0.05) } else if lod < 1 { lod = min(1, lod + 0.01) }
+        if rawDt > 0.022 { lod = max(minLod, lod - 0.05) } else if lod < 1 { lod = min(1, lod + 0.01) }
         t += dt
         while let e = events.first, e.t <= t {
             events.removeFirst()

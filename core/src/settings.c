@@ -36,7 +36,7 @@ static const PgOptDef kOpt[PG_OPT_COUNT] = {
     /* MUTE      */ {"Muet", 2, {0, 1}, {"Non", "Oui"}, 0, 0},
     /* PARTICLES */ {"Particules", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
     /* TRAIL     */ {"Traînée de la balle", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
-    /* FULLSCREEN*/ {"Plein écran", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
+    /* FULLSCREEN*/ {"Plein écran", 2, {0, 1}, {"Non", "Oui"}, 0, 0},
     /* AIM       */ {"Aide de visée", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
     /* PADDLE MD */ {"Modèle de raquette", 6, {0, 1, 2, 3, 4, 5},
                      {"Raquette stylo", "Ping-pong classique", "Tennis", "Padel", "Plage (bois)", "Badminton"}, 2, 0},
@@ -47,6 +47,8 @@ static const PgOptDef kOpt[PG_OPT_COUNT] = {
     /* CAMEO SAM */ {"Samouraï cyber", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
     /* CAMEO LUC */ {"Luchador néon", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
     /* OZZY SMOK */ {"Fumée d'Ozzy", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
+    /* GFX       */ {"Graphismes", 3, {PG_GFX_LIGHT, PG_GFX_MEDIUM, PG_GFX_HARD},
+                     {"Léger", "Moyen", "Hard as Fuck"}, PG_GFX_HARD, 1},
 };
 
 static int pg_opt_index(int opt, int value) {

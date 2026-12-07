@@ -3,6 +3,7 @@
  * raquette, balle, intro, physique ou menu ici au-delà du câblage. */
 #include "internal.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,14 +19,55 @@ uint32_t pg_rng(PgGame *g) {
 
 const char *pg_build_id(void) { return "pong-3d-v2"; }
 
+static void pg_capture_point(PgGame *g, int scorer, int score) {
+    int other, before, won, games;
+    float s0, s1, s2;
+    other = (scorer == PG_SIDE_LEFT) ? g->score_r : g->score_l;
+    before = score - 1;
+    if (before < 0) before = 0;
+    s0 = g->ball_vel[0];
+    s1 = g->ball_vel[1];
+    s2 = g->ball_vel[2];
+    g->pt_speed = sqrtf(s0 * s0 + s1 * s1 + s2 * s2);
+    g->pt_rally = g->rally;
+    won = pg_rules_is_win(g, score, other);
+    games = (scorer == PG_SIDE_LEFT) ? g->games_l : g->games_r;
+    g->pt_game = won;
+    g->pt_match = won && (games + 1 >= pg_series_needed(g));
+    g->pt_comeback = before < other;
+}
+
+void pg_point_snap(const PgGame *g, PgPointSnap *out) {
+    if (!out) return;
+    if (!g) {
+        out->rally = 0;
+        out->ball_speed = 0.0f;
+        out->game_point = out->match_point = out->comeback = 0;
+        return;
+    }
+    out->rally = g->pt_rally;
+    out->ball_speed = g->pt_speed;
+    out->game_point = g->pt_game;
+    out->match_point = g->pt_match;
+    out->comeback = g->pt_comeback;
+}
+
 void pg_emit_event(PgGame *g, int type, int a, int b) {
     if (!g) return;
     if (type == PG_EVT_HIT && (a == PG_SIDE_LEFT || a == PG_SIDE_RIGHT)) {
         g->rally++;
         g->char_hit[a == PG_SIDE_RIGHT ? 1 : 0] = 0.45f;
         g->net_event_flags |= 1u << (a == PG_SIDE_RIGHT ? 1 : 0);
+        pg_replay_note_hit(g, a == PG_SIDE_RIGHT ? 2 : 1);
+    } else if (type == PG_EVT_HIT) {
+        pg_replay_note_hit(g, 3);
     }
+    /* A10 : pg_rally_point remet g->rally à 0. Le son doit voir l'échange fini. */
+    pg_audio_capture(g, type, a, b);
     if (type == PG_EVT_SCORE) {
+        /* La longueur d'échange, la vitesse et les situations de point
+         * doivent être lues avant que pg_rally_point ne remette rally à 0. */
+        pg_capture_point(g, a, b);
         pg_rally_point(g);
         g->net_event_flags |= 4;
     }
@@ -52,16 +94,22 @@ PgGame *pg_game_create(uint32_t seed) {
     g->arena_sel = -1;
     pg_rank_init(g);
     pg_scene_init(g);
+    pg_glass_init(g);
     pg_paddles_init(g);
     pg_ball_init(g);
     pg_physics_init(g);
     g->mus_world = -1;
+    g->deck_world[0] = g->deck_world[1] = -1;
     /* Intro au lancement, même mécanisme de phases que Bloc-Fugeur 3D. */
     pg_intro_start(g);
     return g;
 }
 
-void pg_game_destroy(PgGame *g) { free(g); }
+void pg_game_destroy(PgGame *g) {
+    if (!g) return;
+    pg_glass_free(g);
+    free(g);
+}
 
 void pg_match_start(PgGame *g, int new_series) {
     float sc;
@@ -84,6 +132,7 @@ void pg_match_start(PgGame *g, int new_series) {
     g->score_r = 0;
     g->rally = 0;
     g->phase = PG_PHASE_PLAY;
+    pg_glass_wear_reset(g);
 }
 
 #define PG_MOVE_P1 (PG_KEY_P1_LEFT | PG_KEY_P1_RIGHT | PG_KEY_P1_UP | PG_KEY_P1_DOWN)
@@ -149,9 +198,15 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
     if (dt_ms < 0) dt_ms = 0;
     if (dt_ms > 5000) dt_ms = 5000;
     uint32_t edges = keys & ~g->keys_prev;
-    if (g->phase == PG_PHASE_INTRO && edges != 0) {
-        /* N'importe quelle touche saute l'intro (et ne fait rien d'autre). */
-        (void)pg_intro_skip(g);
+    if (g->replay_on) {
+        pg_replay_service(g, edges, dt_ms);
+        g->keys_prev = keys;
+        return;
+    }
+    if (g->phase == PG_PHASE_INTRO) {
+        /* Avant 4,0 s : aucune touche, clic ou manette ne saute l'intro. */
+        if (edges != 0 && pg_intro_elapsed_ms(g) >= 4000)
+            (void)pg_intro_skip(g);
     } else {
         (void)pg_menu_handle(g, edges);
     }
@@ -166,6 +221,7 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
             pg_intro_tick(g, dt_ms);
         } else if (g->phase == PG_PHASE_PLAY) {
             uint32_t pk = pg_play_keys(g, keys, dt_ms);
+            pg_replay_record(g, dt_ms);
             {
                 int follow = g->ptr_on && !pg_human_dir_held(g, keys);
                 int hs = pg_human_side(g);
@@ -176,12 +232,25 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
                     sp[0] = hp[0]; sp[1] = hp[1]; sp[2] = hp[2];
                     sv[0] = hv[0]; sv[1] = hv[1];
                 }
+                int rfollow = g->net_role == PG_NET_HOST && g->net_peer_ok && g->players != 1 &&
+                              g->net_remote_ptr && (g->net_remote_keys & PG_NET_P2_MOVE) == 0;
+                float rp[3], rv[2];
+                if (rfollow) {
+                    rp[0] = g->paddle_r[0]; rp[1] = g->paddle_r[1]; rp[2] = g->paddle_r[2];
+                    rv[0] = g->paddle_vel_r[0]; rv[1] = g->paddle_vel_r[1];
+                }
                 pg_paddles_tick(g, pk, dt_ms);
                 if (follow) {
                     /* Ne pas intégrer le frein clavier sur cette raquette : le suivi 1:1 s'en charge. */
                     hp[0] = sp[0]; hp[1] = sp[1]; hp[2] = sp[2];
                     hv[0] = sv[0]; hv[1] = sv[1];
                     pg_paddles_follow(g, hs, g->ptr_x, g->ptr_y, dt_ms);
+                }
+                if (rfollow) {
+                    /* Client réseau à la souris : suivi 1:1 de sa raquette (côté droit) sur l'hôte. */
+                    g->paddle_r[0] = rp[0]; g->paddle_r[1] = rp[1]; g->paddle_r[2] = rp[2];
+                    g->paddle_vel_r[0] = rv[0]; g->paddle_vel_r[1] = rv[1];
+                    pg_paddles_follow(g, PG_SIDE_RIGHT, g->net_remote_x, g->net_remote_y, dt_ms);
                 }
             }
             if (g->players == 1) pg_ai_limit(g);
@@ -190,6 +259,12 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
                 pg_series_game_over(g, g->score_l > g->score_r ? PG_SIDE_LEFT : PG_SIDE_RIGHT);
         }
     }
+    pg_intro_settle_tick(g, dt_ms);
+    g->keys_prev = keys;
+}
+
+void pg_keys_latch(PgGame *g, uint32_t keys) {
+    if (!g) return;
     g->keys_prev = keys;
 }
 
@@ -330,6 +405,7 @@ void pg_debug_force_score(PgGame *g, int side) {
     g->ball_vel[2] = pg_rules_serve_speed(g) * (side == PG_SIDE_LEFT ? 1.0f : -1.0f);
     g->ball_spin[0] = g->ball_spin[1] = 0.0f;
     g->serve_ms = 0;
+    pg_replay_begin(g);
 }
 
 void pg_debug_force_over(PgGame *g) {

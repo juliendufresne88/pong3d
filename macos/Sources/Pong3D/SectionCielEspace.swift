@@ -280,22 +280,22 @@ fragment float4 cielPS(CielVOut i [[stage_in]], constant CielFrame &u [[buffer(0
 
 final class SectionCielEspace: PongSection {
     var id: String { "A5-ciel-espace" }
-    /// Coupe appendStars. Le fond thématique bgPS des autres mondes reste ;
-    /// en Espace, la passe opaque recouvre entièrement bgPS (planète et étoiles grossières).
+    /// Coupe appendStars. Hors Espace, bgPS est le ciel : la passe additive A5 n'est plus dessinée.
+    /// En Espace, la passe opaque remplace bgPS (le renderer saute bgPS).
     var replaces: Set<String> { ["stars"] }
 
     private var pipeOpaque: MTLRenderPipelineState?
     private var pipeAdd: MTLRenderPipelineState?
-    private var frameBuf: MTLBuffer?
+    private var frameRing: RingBuffer?
+    private var frameBuf: MTLBuffer? { frameRing?.current }
     private var sampler: MTLSamplerState?
     private var terre: MTLTexture?
     private var nuits: MTLTexture?
 
     func setup(_ k: SectionKit) -> Bool {
-        let opts = MTLCompileOptions()
         let lib: MTLLibrary
         do {
-            lib = try k.device.makeLibrary(source: cielSrc, options: opts)
+            lib = try MetalPack.library(device: k.device, source: cielSrc, needs: ["cielVS", "cielPS"], options: MTLCompileOptions())
         } catch {
             fputs("Section A5-ciel-espace : nuanceurs : \(error)\n", stderr)
             return false
@@ -312,6 +312,7 @@ final class SectionCielEspace: PongSection {
             d.fragmentFunction = ps
             d.colorAttachments[0].pixelFormat = k.colorFormat
             d.depthAttachmentPixelFormat = k.depthFormat
+            d.rasterSampleCount = k.sampleCount
             if opaque {
                 d.colorAttachments[0].isBlendingEnabled = false
             } else {
@@ -334,11 +335,11 @@ final class SectionCielEspace: PongSection {
         pipeOpaque = o
         pipeAdd = a
 
-        guard let buf = k.device.makeBuffer(length: MemoryLayout<CielFrame>.stride, options: .storageModeShared) else {
+        guard let buf = RingBuffer(device: k.device, length: MemoryLayout<CielFrame>.stride, label: "ciel") else {
             fputs("Section A5-ciel-espace : tampon d'image refusé\n", stderr)
             return false
         }
-        frameBuf = buf
+        frameRing = buf
 
         let sd = MTLSamplerDescriptor()
         sd.minFilter = .linear
@@ -346,7 +347,7 @@ final class SectionCielEspace: PongSection {
         sd.mipFilter = .linear
         sd.sAddressMode = .repeat
         sd.tAddressMode = .clampToEdge
-        sd.maxAnisotropy = 8
+        sd.maxAnisotropy = GfxProfile.current.anisotropy
         sampler = k.device.makeSamplerState(descriptor: sd)
 
         loadTextures(device: k.device)
@@ -356,10 +357,13 @@ final class SectionCielEspace: PongSection {
         return true
     }
 
+    func coversSkyOpaque(_ c: SectionContext) -> Bool {
+        c.world == 1 && pipeOpaque != nil && frameBuf != nil && sampler != nil
+    }
+
     func drawSky(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
-        guard let frameBuf, let sampler else { return }
-        let espace = c.world == 1
-        guard let pipe = espace ? pipeOpaque : pipeAdd else { return }
+        /* Hors Espace, cielPS additif coûte un plein écran par-dessus bgPS pour un voile d'étoiles. */
+        guard c.world == 1, let frameBuf, let sampler, let pipe = pipeOpaque else { return }
 
         let fdir = simd_normalize(c.target - c.eye)
         var right = simd_cross(fdir, SIMD3<Float>(0, 1, 0))
@@ -402,33 +406,31 @@ final class SectionCielEspace: PongSection {
     /// TextureLibrary ne sert que les matériaux PBR de textures-cc0 ; ces cartes équirectangulaires
     /// sont chargées à part, avec le même MTKTextureLoader et un repli procédural.
     private func loadTextures(device: MTLDevice) {
-        let loader = MTKTextureLoader(device: device)
-        let opts: [MTKTextureLoader.Option: Any] = [
-            .SRGB: false, .generateMipmaps: true, .allocateMipmaps: true
-        ]
+        _ = device
         let fm = FileManager.default
         var roots: [URL] = []
         if let r = Bundle.main.resourceURL {
             roots.append(r.appendingPathComponent("A5-ciel-espace"))
             roots.append(r.appendingPathComponent("planete"))
         }
-        let home = NSHomeDirectory()
-        roots.append(URL(fileURLWithPath: home + "/Pong3D/contrib/alpha-1.0/A5-ciel-espace-x2/textures"))
-        let cwd = fm.currentDirectoryPath
-        roots.append(URL(fileURLWithPath: cwd + "/contrib/alpha-1.0/A5-ciel-espace-x2/textures"))
-        roots.append(URL(fileURLWithPath: home + "/Pong3D/assets/planete"))
+        for d in AppPaths.assetDirs("planete") { roots.append(URL(fileURLWithPath: d)) }
+        #if DEBUG
+        roots.append(URL(fileURLWithPath: NSHomeDirectory() + "/Pong3D/contrib/alpha-1.0/A5-ciel-espace-x2/textures"))
+        roots.append(URL(fileURLWithPath: fm.currentDirectoryPath + "/contrib/alpha-1.0/A5-ciel-espace-x2/textures"))
+        #endif
 
         func first(_ names: [String]) -> MTLTexture? {
             for root in roots {
                 for n in names {
                     let u = root.appendingPathComponent(n)
                     guard fm.fileExists(atPath: u.path) else { continue }
-                    if let t = try? loader.newTexture(URL: u, options: opts) { return t }
+                    if let t = TextureLibrary.file(u.path) { return t }
                 }
             }
             return nil
         }
-        terre = first(["terre-2048.jpg", "terre-3840.jpg"])
+        /* Moyen / Hard as Fuck : Terre 3840 px d'abord ; Léger garde la 2048. */
+        terre = first(GfxProfile.current.planetHiRes ? ["terre-3840.jpg", "terre-2048.jpg"] : ["terre-2048.jpg", "terre-3840.jpg"])
         nuits = first(["lumieres-nuit-2048.jpg"])
     }
 }

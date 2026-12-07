@@ -21,12 +21,12 @@ extension MetalRenderer {
     }
 
     func flagColor(_ code: String) -> SIMD3<Float> {
-        switch code {
+        switch code.uppercased() {
         case "US": return SIMD3<Float>(0.10, 0.22, 0.55)
         case "MX": return SIMD3<Float>(0.10, 0.45, 0.22)
         case "RU": return SIMD3<Float>(0.15, 0.25, 0.70)
         case "CA": return SIMD3<Float>(0.75, 0.12, 0.16)
-        case "QC": return SIMD3<Float>(0.10, 0.28, 0.62)
+        case "QC", "QUE": return SIMD3<Float>(0.10, 0.28, 0.62)
         default: return SIMD3<Float>(0.5, 0.5, 0.55)
         }
     }
@@ -248,7 +248,8 @@ extension MetalRenderer {
     }
 
     func appendCameos(_ cubes: inout [GPUInstance], _ glow: inout [GPUInstance], _ sph: inout [GPUInstance],
-                      game: UnsafeMutablePointer<PgGame>, bv: PgView, time t: Float) {
+                      game: UnsafeMutablePointer<PgGame>, bv: PgView, time t: Float,
+                      detailed: Bool = false, cast: inout [GPUInstance]) {
         let y: Float = 1.2
         let z: Float = 0
         /* Hogan holographique, à gauche près du filet. */
@@ -261,24 +262,32 @@ extension MetalRenderer {
         }
         if pg_opt_get(game, Int32(PG_OPT_CAMEO_OZZY)) != 0 {
             let x: Float = bv.court_wid * 0.5 + 2.0
-            cubes.append(inst(trs(x, y + 0.7, z, 0.6, 0.85, 0.3), SIMD3<Float>(0.08, 0.08, 0.1), 1))
-            cubes.append(inst(trs(x, y + 1.4, z, 0.32, 0.35, 0.32), SIMD3<Float>(0.25, 0.2, 0.18), 1))
+            let tossing = bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0
+            let u = tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0
+            if detailed {
+                /* Veste cuir PBR + cheveux 3D sur le bloc. Nez local +Z vers la table (−X). */
+                let body = CharacterDetail.place(CharacterDetail.ozzy(time: t, tossing: tossing, tossU: u),
+                                                 at: SIMD3<Float>(x, y, z), yaw: -.pi / 2)
+                emitCast(body, into: &cast)
+            } else {
+                cubes.append(inst(trs(x, y + 0.7, z, 0.6, 0.85, 0.3), SIMD3<Float>(0.08, 0.08, 0.1), 1))
+                cubes.append(inst(trs(x, y + 1.4, z, 0.32, 0.35, 0.32), SIMD3<Float>(0.25, 0.2, 0.18), 1))
+                let raise = tossing ? min(1, u / 0.38) : 0
+                let shoulder = SIMD3<Float>(x - 0.32, y + 1.05, z)
+                let dir = simd_normalize(SIMD3<Float>(-0.2 - 0.45 * raise, -0.62 + 1.45 * raise, 0.06))
+                for s in 0..<4 {
+                    let p = shoulder + dir * (0.1 + Float(s) * 0.15)
+                    cubes.append(inst(trs(p.x, p.y, p.z, 0.08, 0.15, 0.08), SIMD3<Float>(0.22, 0.17, 0.15), 1))
+                }
+            }
             glow.append(inst(trs(x, y + 1.4, z + 0.18, 0.28, 0.08, 0.08), SIMD3<Float>(0.3, 0.15, 0.05), 0.6, glow: 0.4)) /* lunettes */
-            /* Croix + serpent */
             glow.append(inst(trs(x, y + 0.95, z + 0.2, 0.08, 0.28, 0.04), SIMD3<Float>(0.8, 0.8, 0.85), 0.9, glow: 0.6))
             let sway = sin(t * 1.2) * 0.15
             glow.append(inst(trs(x + sway, y + 1.15, z + 0.22, 0.35, 0.08, 0.08), SIMD3<Float>(0.2, 0.45, 0.2), 0.8, glow: 0.3))
-            /* Bras et balle de lancer : visuel seulement, calé sur Service 3-2-1. */
-            let tossing = bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0
-            let u = tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0
-            let raise = tossing ? min(1, u / 0.38) : 0
-            let shoulder = SIMD3<Float>(x - 0.32, y + 1.05, z)
-            let dir = simd_normalize(SIMD3<Float>(-0.2 - 0.45 * raise, -0.62 + 1.45 * raise, 0.06))
-            for s in 0..<4 {
-                let p = shoulder + dir * (0.1 + Float(s) * 0.15)
-                cubes.append(inst(trs(p.x, p.y, p.z, 0.08, 0.15, 0.08), SIMD3<Float>(0.22, 0.17, 0.15), 1))
-            }
             if tossing {
+                let raise = min(1, u / 0.38)
+                let shoulder = SIMD3<Float>(x - 0.32, y + 1.05, z)
+                let dir = simd_normalize(SIMD3<Float>(-0.2 - 0.45 * raise, -0.62 + 1.45 * raise, 0.06))
                 let flight = min(1, max(0, (u - 0.2) / 0.72))
                 let hand = shoulder + dir * 0.72
                 let arc = SIMD3<Float>(-flight * 0.95, sin(flight * .pi) * 1.6, flight * 0.15)
@@ -319,7 +328,8 @@ extension MetalRenderer {
     }
 
     func appendCharFigure(_ glow: inout [GPUInstance], _ cubes: inout [GPUInstance],
-                          id: Int, at o: SIMD3<Float>, scale: Float, yaw: Float, time t: Float, hit: Float) {
+                          id: Int, at o: SIMD3<Float>, scale: Float, yaw: Float, time t: Float, hit: Float,
+                          detailed: Bool = false, cast: inout [GPUInstance]) {
         guard let c = pg_char_get(Int32(id)) else { return }
         let neon = rgbHex(UInt32(c.pointee.neon))
         let acc = rgbHex(UInt32(c.pointee.accent))
@@ -329,6 +339,12 @@ extension MetalRenderer {
             : (gait.contains("march") ? abs(sin(t * 3)) * 0.05 : sin(t * 4) * 0.03)
         let smash = hit > 0 ? hit * 0.4 : 0
         let y = o.y + walk + smash
+        if detailed {
+            /* Tranche = identifiant. Nez vers le centre en jeu, rotation libre à la sélection (z ≈ 0). */
+            let spin: Float = o.z > 0.5 ? .pi : (o.z < -0.5 ? 0 : yaw)
+            emitCast(CharacterDetail.place(CharacterDetail.figure(id: id, time: t, scale: scale, bob: walk + smash),
+                                           at: o, yaw: spin), into: &cast)
+        } else {
         /* Corps fil de fer : boîtes minces bicolores (look des aperçus). */
         glow.append(inst(trs(o.x, y + h * 0.55, o.z, 0.45 * scale, 0.55 * h, 0.22 * scale), neon, 0.9, glow: 0.7))
         glow.append(inst(trs(o.x, y + h * 0.95, o.z, 0.28 * scale, 0.28 * scale, 0.28 * scale), acc, 0.9, glow: 0.8))
@@ -360,7 +376,20 @@ extension MetalRenderer {
         }
         glow.append(inst(trs(o.x, y + h * 0.5, o.z + face * 0.12 * scale, 0.47 * scale, 0.07 * h, 0.04 * scale), trimA, 0.95, glow: 0.6))
         glow.append(inst(trs(o.x, y + h * 0.43, o.z + face * 0.12 * scale, 0.47 * scale, 0.03 * h, 0.04 * scale), trimB, 0.95, glow: 0.6))
-        /* Accessoires simples selon les particularités */
+        if c.pointee.body.bulk > 1.2 {
+            let j = sin(t * 10) * 0.04 * scale
+            glow.append(inst(trs(o.x, y + h * 0.48 + j, o.z + 0.12 * scale, 0.35 * scale, 0.2 * scale, 0.12 * scale), neon, 0.7, glow: 0.4))
+        }
+        let hair = String(cString: c.pointee.hair)
+        if hair == "long" || hair == "ponytail" || hair == "bun" {
+            for k in 0..<3 {
+                let w = sin(t * 8 + Float(k)) * 0.1 * scale
+                glow.append(inst(trs(o.x + w, y + h * 0.85 - Float(k) * 0.12 * scale, o.z - 0.18 * scale,
+                                     0.07 * scale, 0.14 * scale, 0.07 * scale), acc, 0.85, glow: 0.6))
+            }
+        }
+        }
+        /* Accessoires : chapeau et écharpe restent lisibles par-dessus la planche texturée. */
         let hat = String(cString: c.pointee.hat)
         if hat != "none" {
             glow.append(inst(trs(o.x, y + h * 1.12, o.z, 0.36 * scale, 0.08 * scale, 0.36 * scale), acc, 0.95, glow: 0.9))
@@ -373,32 +402,18 @@ extension MetalRenderer {
                                      0.12 * scale, 0.1 * scale, 0.05 * scale), acc, 0.8, glow: 0.5))
             }
         }
-        if c.pointee.body.bulk > 1.2 {
-            let j = sin(t * 10) * 0.04 * scale
-            glow.append(inst(trs(o.x, y + h * 0.48 + j, o.z + 0.12 * scale, 0.35 * scale, 0.2 * scale, 0.12 * scale), neon, 0.7, glow: 0.4))
-        }
-        /* Cheveux longs / queue : brins */
-        let hair = String(cString: c.pointee.hair)
-        if hair == "long" || hair == "ponytail" || hair == "bun" {
-            for k in 0..<3 {
-                let w = sin(t * 8 + Float(k)) * 0.1 * scale
-                glow.append(inst(trs(o.x + w, y + h * 0.85 - Float(k) * 0.12 * scale, o.z - 0.18 * scale,
-                                     0.07 * scale, 0.14 * scale, 0.07 * scale), acc, 0.85, glow: 0.6))
-            }
-        }
         _ = cubes
-        _ = yaw
     }
 
     func appendCharacters(_ glow: inout [GPUInstance], _ cubes: inout [GPUInstance],
                           game: UnsafeMutablePointer<PgGame>, bv: PgView, time t: Float,
-                          eyeZ: Float = 0) {
+                          eyeZ: Float = 0, detailed: Bool = false, cast: inout [GPUInstance]) {
         if bv.phase == PG_PHASE_SELECT {
             let cur = Int(pg_char_cursor(game))
             let id = min(max(cur, 0), 29)
             appendCharFigure(&glow, &cubes, id: id, at: SIMD3<Float>(6.5, 0.2, 0), scale: 1.4,
                              yaw: t * 0.8 + (pg_char_get(Int32(id))?.pointee.view_yaw ?? 0),
-                             time: t, hit: 0)
+                             time: t, hit: 0, detailed: detailed, cast: &cast)
             return
         }
         if bv.phase == PG_PHASE_PLAY || bv.phase == PG_PHASE_PAUSE || bv.phase == PG_PHASE_OVER
@@ -409,16 +424,34 @@ extension MetalRenderer {
             let zR = -bv.court_len * 0.5 - 1.6
             var atL = SIMD3(bv.paddle_l.0, 0.15, zL)
             var atR = SIMD3(bv.paddle_r.0, 0.15, zR)
+            /* Replay : chaque avatar reste derrière SA raquette (le z du snapshot),
+               pour que l'adversaire ne disparaisse pas au bout opposé. */
+            if pg_replay_active(game) != 0 {
+                let behind: Float = 1.6
+                let sL: Float = bv.paddle_l.2 >= 0 ? 1 : -1
+                let sR: Float = bv.paddle_r.2 >= 0 ? 1 : -1
+                atL = SIMD3(bv.paddle_l.0, 0.15, bv.paddle_l.2 + sL * behind)
+                atR = SIMD3(bv.paddle_r.0, 0.15, bv.paddle_r.2 + sR * behind)
+            }
             /* En vue derrière la raquette, l'avatar du joueur (côté caméra) sort du couloir,
                vers les gradins, pour ne plus masquer la table. L'adversaire reste en place. */
-            if pg_opt_get(game, Int32(PG_OPT_CAMERA)) == Int32(PG_CAM_DERRIERE) {
+            if pg_replay_active(game) == 0 && pg_opt_get(game, Int32(PG_OPT_CAMERA)) == Int32(PG_CAM_DERRIERE) {
                 atL = CameraCorridor.offsetCharacter(atL, eyeZ: eyeZ)
                 atR = CameraCorridor.offsetCharacter(atR, eyeZ: eyeZ)
             }
             appendCharFigure(&glow, &cubes, id: idL, at: atL, scale: 1.0,
-                             yaw: 0, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_LEFT)))
+                             yaw: 0, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_LEFT)),
+                             detailed: detailed, cast: &cast)
             appendCharFigure(&glow, &cubes, id: idR, at: atR, scale: 1.0,
-                             yaw: 3.14, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_RIGHT)))
+                             yaw: 3.14, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_RIGHT)),
+                             detailed: detailed, cast: &cast)
+        }
+    }
+
+    func emitCast(_ parts: [CharacterDetail.Part], into dst: inout [GPUInstance]) {
+        for p in parts {
+            dst.append(castInst(trs(p.x, p.y, p.z, p.sx, p.sy, p.sz, ry: p.yaw),
+                                p.rgb, p.alpha, region: p.region, slice: p.slice, rough: p.rough, glow: p.glow))
         }
     }
 
@@ -525,14 +558,16 @@ extension MetalRenderer {
                 let move = String(cString: c.pointee.move)
                 let caption = "\(name), \(region), \(country)"
                 let pc = rgbHex(UInt32(c.pointee.paddle_hex))
+                let cardW = cw - 8 * u
                 panel(&ui, x + 8 * u, y + 8 * u, 18 * u, 14 * u, SIMD4<Float>(flagColor(flag), 1))
                 panel(&ui, x + 30 * u, y + 8 * u, 18 * u, 14 * u, SIMD4<Float>(pc, 1))
-                text(&ui, x + 54 * u, y + 6 * u, 13 * u, caption, sel ? white : dim)
-                text(&ui, x + 10 * u, y + 28 * u, 12 * u, move.uppercased(), B4)
+                /* Trois lignes qui sortaient de la carte : nom, coup, classement. */
+                textFit(&ui, x + 54 * u, y + 6 * u, 13 * u, caption, sel ? white : dim, .body, maxWidth: cardW - 60 * u)
+                textFit(&ui, x + 10 * u, y + 28 * u, 12 * u, move.uppercased(), B4, .body, maxWidth: cardW - 18 * u)
                 let rk = Int(pg_rank_of_char(game, Int32(i)))
                 let el = Int(pg_rank_char_elo(game, Int32(i)))
-                text(&ui, x + 10 * u, y + 48 * u, 12 * u, "#\(rk)  Elo \(el)  ·  \(pg_rank_char_points(game, Int32(i))) pts", dim)
-                text(&ui, x + 10 * u, y + 68 * u, 11 * u, "\(flag)", dim)
+                textFit(&ui, x + 10 * u, y + 48 * u, 12 * u, "#\(rk)  Elo \(el)  ·  \(pg_rank_char_points(game, Int32(i))) pts", dim, .body, maxWidth: cardW - 18 * u)
+                text(&ui, x + 10 * u, y + 68 * u, 11 * u, canonicalFlagLabel(flag), dim)
             }
             menuRows.append((i, SIMD4<Float>(x, y, cw - 8 * u, ch - 8 * u)))
         }
@@ -597,9 +632,12 @@ extension MetalRenderer {
             return (title, sub, "\(cursor)/27")
         }
         let (title, sub, page) = pageLabel(cur)
-        text(&ui, bx + 28 * u + slidePx, by + 16 * u, 28 * u, title, SIMD4<Float>(white.x, white.y, white.z, fade), .title)
-        text(&ui, bx + 28 * u + slidePx, by + 50 * u, 16 * u, sub, SIMD4<Float>(dim.x, dim.y, dim.z, fade))
-        text(&ui, bx + 28 * u, by + 78 * u, 18 * u, opponentCaption(game), B4)
+        let pageW = measure(page, 28 * u, .title)
+        let slide = max(0, slidePx)
+        let titleMax = max(80 * u, bw - 64 * u - pageW - slide)
+        textFit(&ui, bx + 28 * u + slidePx, by + 16 * u, 28 * u, title, SIMD4<Float>(white.x, white.y, white.z, fade), .title, maxWidth: titleMax)
+        textFit(&ui, bx + 28 * u + slidePx, by + 50 * u, 16 * u, sub, SIMD4<Float>(dim.x, dim.y, dim.z, fade), .body, maxWidth: max(80 * u, bw - 56 * u - slide))
+        textFit(&ui, bx + 28 * u, by + 78 * u, 18 * u, opponentCaption(game), B4, .body, maxWidth: bw - 56 * u)
         textR(&ui, bx + bw - 28 * u, by + 16 * u, 28 * u, page, B4, .title)
 
         /* Boutons page préc. / suiv. (cliquables). */
@@ -649,21 +687,26 @@ extension MetalRenderer {
         let ax = cx + cos(ang) * (mw * 0.28)
         let ay = cy + sin(ang) * (mh * 0.22)
         panel(&ui, ax - 6 * u, ay - 6 * u, 12 * u, 12 * u, B4)
-        text(&ui, ax + 10 * u, ay - 6 * u, 13 * u, String(cString: pg_arena_name(Int32(ai))), white)
+        let nameMax = max(24 * u, (mx + mw) - (ax + 12 * u) - 8 * u)
+        textFit(&ui, ax + 10 * u, ay - 6 * u, 13 * u, String(cString: pg_arena_name(Int32(ai))), white, .body, maxWidth: nameMax)
 
         let tx = mx + mw + 30 * u, tw = W - tx - 40 * u
         frame(&ui, tx, my, tw, mh, panelFill, A4, 2 * u)
-        glowTitle(&ui, tx + tw * 0.5, my + 16 * u, 32 * u, title, accent, accent2, beat)
+        var titleSize = 32 * u
+        let titleMax = max(80 * u, tw - 28 * u)
+        while titleSize > 16 * u && measure(title, titleSize, .title) > titleMax { titleSize *= 0.9 }
+        glowTitle(&ui, tx + tw * 0.5, my + 16 * u, titleSize, title, accent, accent2, beat)
         let body: String = {
             if page < 4 { return String(cString: pg_briefing_page(Int32(page))) }
             return String(cString: pg_briefing_match_text(game))
         }()
-        /* Corps en Exo 2, découpé en lignes. */
-        let lines = wrapText(body, maxChars: 48)
+        /* Corps en Exo 2, découpé à la largeur réelle du panneau. */
+        let bodyW = max(80 * u, tw - 44 * u)
+        let lines = wrapMeasured(body, maxWidth: bodyW, size: 16 * u, font: .body)
         var ly = my + 70 * u
         for (i, line) in lines.enumerated() {
             if ly > my + mh - 70 * u { break }
-            let isTitleLine = i == 0
+            let isTitleLine = i == 0 && measure(line, 18 * u, .title) <= bodyW
             text(&ui, tx + 22 * u, ly, isTitleLine ? 18 * u : 16 * u, line, isTitleLine ? B4 : dim,
                  isTitleLine ? .title : .body)
             ly += isTitleLine ? 28 * u : 22 * u
@@ -678,12 +721,63 @@ extension MetalRenderer {
         let ms = Int(pg_transit_ms(game))
         let k = min(1, Float(ms) / Float(PG_TRANSIT_DURATION_MS))
         panel(&ui, 0, 0, W, H, SIMD4<Float>(0, 0, 0, 0.25 * (1 - k)))
-        let lore = String(cString: pg_arena_lore(Int32(pg_arena_current(game))))
-        textC(&ui, W * 0.5, 40 * u, 22 * u, String(cString: pg_arena_name(Int32(pg_arena_current(game)))),
-              SIMD4<Float>(accent, 1), .title)
-        textC(&ui, W * 0.5, 74 * u, 16 * u, lore, SIMD4<Float>(0.85, 0.88, 0.95, 1))
-        textC(&ui, W * 0.5, H - 36 * u, 14 * u, "Plongée vers la table  ·  Entrée, X ou clic pour sauter",
-              SIMD4<Float>(0.7, 0.74, 0.82, 1))
+        let ai = Int(pg_arena_current(game))
+        let lore = String(cString: pg_arena_lore(Int32(ai)))
+        let maxW = W * 0.86
+        textCFit(&ui, W * 0.5, 40 * u, 22 * u, String(cString: pg_arena_name(Int32(ai))),
+                 SIMD4<Float>(accent, 1), .title, maxWidth: maxW)
+        textCFit(&ui, W * 0.5, 74 * u, 16 * u, lore, SIMD4<Float>(0.85, 0.88, 0.95, 1), .body, maxWidth: maxW)
+        var extraY = 104 * u
+        let story = arenaStoryLine(ai)
+        if !story.isEmpty {
+            textCFit(&ui, W * 0.5, extraY, 15 * u, story, SIMD4<Float>(0.95, 0.90, 0.72, 1), .body, maxWidth: maxW)
+            extraY += 26 * u
+        }
+        if let fx = CultureBook.arena(ai)?.ballFxName, !fx.isEmpty {
+            textCFit(&ui, W * 0.5, extraY, 14 * u, "Balle · \(fx)", SIMD4<Float>(accent, 0.95), .body, maxWidth: maxW)
+        }
+        textCFit(&ui, W * 0.5, H - 36 * u, 14 * u, "Plongée vers la table  ·  Entrée, X ou clic pour sauter",
+                 SIMD4<Float>(0.7, 0.74, 0.82, 1), .body, maxWidth: maxW)
+    }
+
+    /// QC et QUE s'affichent pareil : le code canonique de la délégation.
+    func canonicalFlagLabel(_ code: String) -> String {
+        let u = code.uppercased()
+        if u == "QC" || u == "QUE" { return "QUE" }
+        return code
+    }
+
+    /// Découpe selon la largeur mesurée, et coupe les mots plus larges que la colonne.
+    func wrapMeasured(_ s: String, maxWidth: Float, size: Float, font: FontKind) -> [String] {
+        guard maxWidth > 8 else { return s.isEmpty ? [] : [s] }
+        var lines: [String] = []
+        for para in s.components(separatedBy: "\n") {
+            if para.isEmpty { lines.append(""); continue }
+            var line = ""
+            for word in para.split(separator: " ", omittingEmptySubsequences: true) {
+                var rest = String(word)
+                while !rest.isEmpty {
+                    let candidate = line.isEmpty ? rest : line + " " + rest
+                    if measure(candidate, size, font) <= maxWidth {
+                        line = candidate
+                        rest = ""
+                        break
+                    }
+                    if !line.isEmpty {
+                        lines.append(line)
+                        line = ""
+                        continue
+                    }
+                    var n = rest.count
+                    while n > 1 && measure(String(rest.prefix(n)), size, font) > maxWidth { n -= 1 }
+                    if n < 1 { n = 1 }
+                    lines.append(String(rest.prefix(n)))
+                    rest = String(rest.dropFirst(n))
+                }
+            }
+            if !line.isEmpty { lines.append(line) }
+        }
+        return lines
     }
 
     func wrapText(_ s: String, maxChars: Int) -> [String] {

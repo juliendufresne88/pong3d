@@ -352,8 +352,7 @@ enum TablesBuild {
 final class SectionTables: PongSection {
     let id = "08-tables"
     var replaces: Set<String> { [] }
-    /// Budget alpha 1.0 : 128 bandes de drapeau (était 64).
-    static let budget = 128
+    /// Bandes de drapeau par image : `GfxProfile.tablesBudget` (64 / 128 / 1024).
     private var cache: [Int: [GPUInstance]] = [:]
     private var cacheSize = SIMD2<Float>(0, 0)
 
@@ -377,7 +376,7 @@ final class SectionTables: PongSection {
         if size != cacheSize { cache.removeAll(); cacheSize = size }
         let inst: [GPUInstance]
         if let hit = cache[c.arena] { inst = hit } else {
-            inst = Array(TablesBuild.instances(f, W: size.x, L: size.y).prefix(SectionTables.budget))
+            inst = Array(TablesBuild.instances(f, W: size.x, L: size.y).prefix(GfxProfile.current.tablesBudget))
             cache[c.arena] = inst
         }
         b.opaqueCubes.append(contentsOf: inst)
@@ -392,10 +391,17 @@ final class SectionTables: PongSection {
         /* 1, 10-13 lignes : couleur de contraste. */
         for i in [1, 10, 11, 12, 13] { boxes[i].color = SIMD4<Float>(rgb(f.line), boxes[i].color.w) }
         /* 2-3 bandes translucides : teinte du drapeau, alpha conservé. */
-        for i in [2, 3] { boxes[i].color = SIMD4<Float>(rgb(f.railTop), boxes[i].color.w) }
+        for i in [2, 3] {
+            boxes[i].color = SIMD4<Float>(rgb(f.railTop), boxes[i].color.w)
+            /* Plexiglas : verre PBR (rôle 3) si le pack CC0 est chargé, sinon la bande reste plate. */
+            boxes[i].extra.y = 3
+            boxes[i].extra.w = 0.4
+        }
         /* 6-7 rails hauts, 8-9 rails bas (lumineux). Buts 4-5 et cadres 14-15 gardent la couleur des joueurs. */
         for i in [6, 7] { boxes[i].color = SIMD4<Float>(rgb(f.railTop), boxes[i].color.w) }
         for i in [8, 9] { boxes[i].color = SIMD4<Float>(rgb(f.railLow), boxes[i].color.w) }
+        /* Rails : matériau métal PBR (rôle 2). Le plateau et les lignes restent plats : lisibilité du drapeau. */
+        for i in 6...9 { boxes[i].extra.y = 2; boxes[i].extra.w = 0.18 }
         /* Intégrateur : fondu (~0,3 s) entre deux drapeaux pendant le défilement du menu. */
         if tablesFade.count == boxes.count {
             let k = min(1, max(c.dt, 0) / 0.3)

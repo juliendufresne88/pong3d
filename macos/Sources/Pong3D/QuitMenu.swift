@@ -58,7 +58,7 @@ extension MetalRenderer {
                               world: Int(bv.world), time: bv.time_sec, dt: dt, beat: beat,
                               eye: SIMD3<Float>(eye[0], eye[1], eye[2]), target: SIMD3<Float>(tgt[0], tgt[1], tgt[2]),
                               viewProj: vp, screen: SIMD2<Float>(W, H), accent: accent, accent2: accent2,
-                              uniforms: uniforms)
+                              uniforms: uniforms, frameSlot: FrameRing.slot)
     }
 
     // MARK: section 7 — cadre en relief
@@ -235,7 +235,8 @@ extension MetalRenderer {
         /* Petit drapeau sur la poitrine (bandes aux couleurs du pays) + cadre blanc. */
         box(torso * T(SIMD3<Float>(-0.11, 0.38, 0.1265)) * S(SIMD3<Float>(0.12, 0.085, 0.01)), white, 0.3)
         let nb = max(kc.count, 1)
-        if String(cString: pg_noc_code(Int32(quit.noc))) == "QUE" {
+        let nocCode = String(cString: pg_noc_code(Int32(quit.noc)))
+        if nocCode == "QUE" || nocCode == "QC" {
             /* Fleurdelisé : fond bleu, croix blanche, 4 fleurs de lys stylisées (losange + pétales). */
             let qb = SIMD3<Float>(0, 0x3D / 255.0, 0xA5 / 255.0)
             let fx: Float = -0.11, fy: Float = 0.38, z0: Float = 0.1275

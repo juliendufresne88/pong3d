@@ -172,6 +172,8 @@ void pg_game_destroy(PgGame *g);
 
 /* keys = masque maintenu (pas un évènement). dt_ms plafonné à 5000. */
 void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms);
+/* Mémorise le masque sans le traiter comme une touche nouvelle (pas de skip). */
+void pg_keys_latch(PgGame *g, uint32_t keys);
 void pg_view(const PgGame *g, PgView *out);
 
 int pg_poll_event(PgGame *g);
@@ -197,6 +199,49 @@ typedef struct PgSceneBox {
 } PgSceneBox;
 int pg_scene_boxes(const PgGame *g, PgSceneBox *out, int cap);
 
+/* Bandes style aréna (LNH) et carte d'usure de vitre.
+ * Hauteurs en mètres, face intérieure alignée sur x = ±largeur/2 (le plan
+ * de rebond). La vitre part du rebord et monte jusqu'à la hauteur du terrain.
+ * La carte est un R8 1024×1024 partagé : moitié basse = bande x < 0,
+ * moitié haute = bande x > 0. Lecture UV directe, sans deuxième passe GPU.
+ * Les impacts ne sont tamponnés que sur la vitre, là où la balle la touche.
+ * pg_match_start et le retour au menu remettent la carte à zéro. */
+#define PG_RINK_KICK_H    0.18f
+#define PG_RINK_BOARD_H   1.02f
+#define PG_RINK_CAP_H     1.14f
+#define PG_RINK_BOARD_T   0.120f
+#define PG_RINK_KICK_T    0.155f
+#define PG_RINK_CAP_T     0.175f
+#define PG_RINK_GLASS_T   0.016f
+#define PG_RINK_POST_GAP  2.00f
+#define PG_RINK_POST_W    0.055f
+#define PG_RINK_POST_T    0.040f
+#define PG_GLASS_MAP      1024
+#define PG_GLASS_CAP      12
+
+typedef struct PgGlassHit {
+    float x, y, z; /* contact sur le plan de la bande (pas le centre de la balle) */
+    float ty, tz;  /* tangente unitaire dans le plan de la vitre, avant rebond */
+    float speed;   /* m/s dans ce plan */
+} PgGlassHit;
+
+/* Impacts de bande latérale du dernier pg_physics_tick (pas l'aide de visée). */
+int pg_glass_hit_count(const PgGame *g);
+int pg_glass_hit_at(const PgGame *g, int index, PgGlassHit *out);
+
+/* UV 0..1 d'un point sur une vitre latérale. 0 si le point n'est pas sur la vitre
+ * (bandeau, sol, fond de but). g == NULL : terrain par défaut. */
+int pg_glass_uv(const PgGame *g, float x, float y, float z, float *u, float *v);
+
+/* Carte R8, PG_GLASS_MAP² octets, ligne majeure. NULL si l'allocation a échoué. */
+const uint8_t *pg_glass_wear_map(const PgGame *g);
+int pg_glass_wear_dirty(const PgGame *g);
+void pg_glass_wear_dirty_rect(const PgGame *g, int *x, int *y, int *w, int *h);
+void pg_glass_wear_clear_dirty(PgGame *g);
+void pg_glass_wear_reset(PgGame *g);
+/* 0..255 au texel du point, ou -1 hors vitre. */
+int pg_glass_wear_at(const PgGame *g, float x, float y, float z);
+
 /* --- Raquettes (Mousse de nombril) --- */
 void pg_paddles_init(PgGame *g);
 void pg_paddles_reset(PgGame *g);
@@ -210,6 +255,13 @@ void pg_ball_reset(PgGame *g, int toward_side);
 void pg_ball_get(const PgGame *g, float pos[3], float vel[3], float *radius);
 void pg_ball_set(PgGame *g, const float pos[3], const float vel[3]);
 
+/* Replay 3 s : anneau fixe, déclenché sur un point, saut après 250 ms. */
+int pg_replay_active(const PgGame *g);
+int pg_replay_count(const PgGame *g);
+float pg_replay_orbit(const PgGame *g);
+int pg_replay_spark(const PgGame *g);
+void pg_replay_seed(PgGame *g);
+
 /* --- Intro (Madame Proprette Kosinski) --- */
 void pg_intro_start(PgGame *g);
 void pg_intro_tick(PgGame *g, int dt_ms);
@@ -222,6 +274,14 @@ float pg_intro_spin(const PgGame *g);
 const char *pg_intro_text(const PgGame *g);
 const char *pg_intro_title(void);
 const char *pg_intro_company(void);
+/* Cinématique 114 s, 20 plans (p01–p20). Voir assets/text/intro_timeline.json. */
+int pg_intro_duration_ms(void);
+int pg_intro_shot_count(void);
+int pg_intro_elapsed_ms(const PgGame *g);
+float pg_intro_shot_unit(const PgGame *g); /* 0..1 dans le plan courant */
+const char *pg_intro_subtitle(const PgGame *g);
+const char *pg_intro_act(const PgGame *g);
+const char *pg_intro_shot_id(const PgGame *g);
 
 /* --- Adversaire ordinateur (démo solo) ---
  * Mode 1 joueur (défaut) : la raquette droite est pilotée par l'ordinateur ;
@@ -284,8 +344,10 @@ enum {
     PG_OPT_CAMEO_SAMURAI,
     PG_OPT_CAMEO_LUCHADOR,
     PG_OPT_OZZY_SMOKE,  /* 0 / 1 : fumée cartoonesque de l'arbitre */
+    PG_OPT_GFX,         /* PG_GFX_* : Léger / Moyen / Hard as Fuck (local, jamais imposé par l'hôte Netplay) */
     PG_OPT_COUNT
 };
+enum { PG_GFX_LIGHT = 0, PG_GFX_MEDIUM = 1, PG_GFX_HARD = 2 };
 int pg_opt_get(const PgGame *g, int opt);
 int pg_opt_set(PgGame *g, int opt, int value);   /* 1 si la valeur est permise (et appliquée) */
 int pg_opt_step(PgGame *g, int opt, int dir);    /* valeur suivante / précédente ; renvoie la nouvelle */
@@ -354,7 +416,8 @@ void pg_prefs_clear_dirty(PgGame *g);
 /* Menus à pages (écran titre) */
 enum { PG_PAGE_MAIN = 0, PG_PAGE_MODE, PG_PAGE_RULES, PG_PAGE_WORLD, PG_PAGE_CONTROLS, PG_PAGE_OPTIONS, PG_PAGE_STATS, PG_PAGE_NET, PG_PAGE_PADDLE, PG_PAGE_CAMEOS, PG_PAGE_RANKING, PG_PAGE_ARENA, PG_PAGE_COUNT };
 enum { PG_ITEM_PLAY = 0, PG_ITEM_PAGE, PG_ITEM_OPTION, PG_ITEM_BIND, PG_ITEM_RESET_BINDS, PG_ITEM_RESET_STATS, PG_ITEM_STAT, PG_ITEM_WORLD, PG_ITEM_BACK, PG_ITEM_NET, PG_ITEM_PADDLE, PG_ITEM_INFO, PG_ITEM_QUIT /* « Quitter » : lève pg_pause_take_quit_request */,
-       PG_ITEM_TOURNAMENT /* « Tournoi des nations » : lève pg_menu_take_tournament_request */ };
+       PG_ITEM_TOURNAMENT /* « Tournoi des nations » : lève pg_menu_take_tournament_request */,
+       PG_ITEM_REPLAY /* « Revoir l'intro » : relance la cinématique */ };
 int pg_menu_page(const PgGame *g);
 const char *pg_menu_page_title(int page);
 int pg_menu_count(const PgGame *g);
@@ -370,7 +433,22 @@ void pg_ai_params(int level, int *react_ms, float *vmax, float *err, int *predic
 
 /* Musique procédurale (originale, synthétisée) et pulsation pour l'image. */
 float pg_audio_beat(PgGame *g);          /* 0..1, 1 au moment du temps fort */
+float pg_audio_bpm(const PgGame *g);     /* tempo du monde courant, 120 si g est nul */
+
+/* Photo du point, prise avant la remise à zéro de l'échange. */
+typedef struct PgPointSnap {
+    int rally;
+    float ball_speed;
+    int game_point;
+    int match_point;
+    int comeback;
+} PgPointSnap;
+void pg_point_snap(const PgGame *g, PgPointSnap *out);
 int pg_audio_music_on(const PgGame *g);
+/* Tempo du monde courant (A13). Déclaration plus haut. */
+/* 1 : le client (AudioDirector macOS) joue la musique. Le cœur garde le tempo pour pg_audio_beat
+ * et n'écrit plus le bus musique (pas de double avec les platines). 0 : musique du cœur. */
+void pg_audio_set_external_music(PgGame *g, int on);
 
 /* ====================== Manette et souris (v2) ====================== */
 /* Manette (DualSense ou autre « extended gamepad ») : état brut -> masque d'actions.
@@ -452,7 +530,8 @@ int pg_debug_check(const PgGame *g);
 void pg_debug_force_score(PgGame *g, int side);
 void pg_debug_force_over(PgGame *g);
 
-/* Personnages jouables (30, fil de fer) — source : design/characters/characters.json */
+/* Personnages jouables (30) — source : design/characters/characters.json.
+ * Le client Mac « Hard as Fuck » les habille avec une texture2DArray (une tranche chacun). */
 enum { PG_CHAR_COUNT = 30, PG_CHAR_RANDOM = 30 };
 typedef struct PgCharBody {
     float height, leg_ratio, torso, shoulder, head, bulk;
@@ -487,6 +566,10 @@ const char *pg_paddle_model_stats(int model); /* tampon court, stats affichées 
 
 /* Réseau (protocole hôte-autorité, pas de serveur public) */
 enum { PG_NET_OFF = 0, PG_NET_HOST = 1, PG_NET_CLIENT = 2, PG_NET_VERSION = 1, PG_NET_PORT_DEFAULT = 47474 };
+enum {
+    PG_NET_P1_MOVE = 0x0Fu, PG_NET_P2_MOVE = 0xF0u,
+    PG_NET_REMOTE_KEYS = 0xF0u
+};
 typedef struct PgNetInput {
     uint32_t seq, keys;
     float paddle_x, paddle_y;
@@ -524,6 +607,8 @@ int pg_net_room_decode(const char *code, char *ip, int ip_cap, int *port);
 void pg_net_capture_snap(const PgGame *g, PgNetSnap *s);
 void pg_net_apply_snap(PgGame *g, const PgNetSnap *s);
 void pg_net_set_remote_input(PgGame *g, const PgNetInput *in);
+/* Entrée du client réseau : touches (bits J2), pointeur, personnage et modèle de raquette. seq : à renseigner par l'appelant. */
+void pg_net_local_input(const PgGame *g, uint32_t keys, PgNetInput *in);
 void pg_net_set_role(PgGame *g, int role);
 int pg_net_role(const PgGame *g);
 int pg_net_ping_ms(const PgGame *g);
@@ -667,6 +752,13 @@ void pg_crowd_compute(const PgCrowdIn *in, PgCrowdOut *out);
  * Sans appel, le cœur calcule lui-même (arènes des personnages, série, score). */
 void pg_audio_set_crowd(PgGame *g, const PgCrowdOut *out);
 int pg_crowd_fan_side(unsigned seed, int index, float base_l);
+/* La foule locale (affinité stricte avec la salle) est 1,35× plus agitée
+ * et plus bruyante que l'adversaire. Site neutre : 1 des deux côtés. */
+#define PG_CROWD_LOCAL_AGITATION 1.35f
+float pg_crowd_local_agitation(int host, int arena_l, int arena_r, int side);
+void pg_crowd_local_mix(int host, int arena_l, int arena_r, float share_l, float *loud, float *pan_share);
+/* Le client (tournoi compris) dit quel camp est à la maison pour le lit audio. */
+void pg_audio_set_crowd_sides(PgGame *g, int host, int arena_l, int arena_r);
 int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
 
 #ifdef __cplusplus

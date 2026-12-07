@@ -37,7 +37,8 @@ final class PlanetTravel {
     private var depthOff: MTLDepthStencilState?
     private var earth: MTLTexture?
     private var sampler: MTLSamplerState?
-    private var ubuf: MTLBuffer?
+    private var ubufRing: RingBuffer?
+    private var ubuf: MTLBuffer? { ubufRing?.current }
 
     // MARK: géographie
 
@@ -160,12 +161,11 @@ final class PlanetTravel {
     func setup(device: MTLDevice) {
         guard pipe == nil else { return }
         do {
-            let lib = try device.makeLibrary(source: planetShader, options: MTLCompileOptions())
+            let lib = try MetalPack.library(device: device, source: planetShader, needs: ["plVS", "plPS"], options: MTLCompileOptions())
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = lib.makeFunction(name: "plVS")
             d.fragmentFunction = lib.makeFunction(name: "plPS")
-            d.colorAttachments[0].pixelFormat = .bgra8Unorm
-            d.depthAttachmentPixelFormat = .depth32Float
+            RenderTarget.apply(d)
             d.colorAttachments[0].isBlendingEnabled = true
             d.colorAttachments[0].sourceRGBBlendFactor = .one
             d.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
@@ -179,16 +179,14 @@ final class PlanetTravel {
             let sd = MTLSamplerDescriptor()
             sd.minFilter = .linear; sd.magFilter = .linear; sd.mipFilter = .linear
             sd.sAddressMode = .repeat; sd.tAddressMode = .clampToEdge
-            sd.maxAnisotropy = 8
+            sd.maxAnisotropy = GfxProfile.current.anisotropy
             sampler = device.makeSamplerState(descriptor: sd)
-            ubuf = device.makeBuffer(length: MemoryLayout<PlanetU>.stride, options: .storageModeShared)
-            let loader = MTKTextureLoader(device: device)
-            let opts: [MTKTextureLoader.Option: Any] = [.SRGB: false, .generateMipmaps: true, .allocateMipmaps: true]
-            var urls: [URL] = []
-            if let r = Bundle.main.resourceURL { urls.append(r.appendingPathComponent("planete/terre-3840.jpg")) }
-            urls.append(URL(fileURLWithPath: NSHomeDirectory() + "/Pong3D/assets/planete/terre-3840.jpg"))
-            for u in urls where FileManager.default.fileExists(atPath: u.path) {
-                if let t = try? loader.newTexture(URL: u, options: opts) { earth = t; break }
+            ubufRing = RingBuffer(device: device, length: MemoryLayout<PlanetU>.stride, label: "planete")
+            let names = GfxProfile.current.planetHiRes ? ["terre-3840.jpg", "terre-2048.jpg"] : ["terre-2048.jpg", "terre-3840.jpg"]
+            search: for n in names {
+                for d in AppPaths.assetDirs("planete") {
+                    if let t = TextureLibrary.file(d + "/" + n) { earth = t; break search }
+                }
             }
             if earth == nil { fputs("Planète : texture terre absente, continents procéduraux\n", stderr) }
             PlanetTravel.shared = self

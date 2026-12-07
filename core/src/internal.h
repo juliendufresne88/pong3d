@@ -35,6 +35,16 @@ typedef struct PgEvent {
     int a, b;
 } PgEvent;
 
+typedef struct PgReplayFrame {
+    float ball[3];
+    float vel[3];
+    float spin[2];
+    float pad_l[3];
+    float pad_r[3];
+    int16_t score_l, score_r;
+    int8_t spark;
+} PgReplayFrame;
+
 struct PgGame {
     uint32_t rng;
     int phase;
@@ -61,6 +71,11 @@ struct PgGame {
     int intro_line;
     int intro_ms;
     int intro_done;
+    /* Après un saut : la caméra rejoint le menu sans à-coup. */
+    int intro_settle_ms;
+    int intro_settle_total;
+    float intro_settle_zoom;
+    float intro_settle_spin;
 
     uint32_t keys_prev;
 
@@ -88,12 +103,30 @@ struct PgGame {
     int quit_request;    /* 1 : le client doit ouvrir « Êtes-vous sûr de vouloir quitter ? » */
     char menu_txt[PG_MENU_MAX][64];
 
-    /* musique */
+    /* musique — deux platines (crossfade equal-power). mvoice est coupé en deux. */
     PgVoice mvoice[PG_MVOICES];
     double mus_clock, mus_next;
     int mus_step;
     int mus_world;
     int mus_sr;
+    int mus_paused;       /* A1 : 1 pendant la pause, pour recaler sans rafale */
+    float mus_smooth;     /* lissage du bus musique seulement */
+    int music_ext;        /* 1 : le client macOS joue la musique (pas de double) */
+    int mus_from_intro;   /* 1 : fondu doux du menu après PG_PHASE_INTRO */
+    int deck_tgt;         /* 0 ou 1, platine qui monte */
+    float deck_xf;        /* 0 = platine 0, 1 = platine 1 */
+    int deck_world[2];
+    int deck_step[2];
+    double deck_next[2];
+    /* A10 : contexte du point, capturé avant pg_rally_point. */
+    int aud_have;
+    int aud_rally;
+    float aud_speed;
+    int aud_game_point;
+    int aud_match_point;
+    int aud_comeback;
+    PgVoice vvoice[4];    /* cris des personnages + répliques d'Ozzy */
+    PgVoice creact[2];    /* réaction de foule (hors lit continu) */
 
     PgEvent ev[PG_EV_CAP];
     int ev_h;
@@ -134,22 +167,68 @@ struct PgGame {
     float crowd_lp;     /* passe-bas */
     float crowd_hp;     /* phase de la modulation lente, 0..1 */
     float crowd_gain;   /* amplitude lissée */
+    float crowd_cheer;  /* clameur : 0,65 au point, 1 à la balle de match, décroît en ~0,9 s */
     int crowd_have;     /* 1 : crowd_ext est fourni par le client */
     PgCrowdOut crowd_ext;
+    int crowd_sides;    /* 1 : crowd_host / crowd_al / crowd_ar fournis par le client */
+    int crowd_host, crowd_al, crowd_ar;
+
+    /* Vitre des bandes : impacts du tick en cours, carte d'usure hors du struct
+     * (1 Mio, allouée à part pour rester alignée). */
+    PgGlassHit glass_hit[PG_GLASS_CAP];
+    int glass_n;
+    uint8_t *glass_wear;
+    int glass_dirty;
+    int glass_dx, glass_dy, glass_dw, glass_dh;
+
+
+    /* Dernier point, figé avant pg_rally_point. */
+    int pt_rally;
+    float pt_speed;
+    int pt_game, pt_match, pt_comeback;
+
+    /* Replay : 90 images × 33 ms = 3 s. Aucune allocation dans la boucle. */
+    PgReplayFrame replay_ring[90];
+    int replay_count, replay_head, replay_acc_ms;
+    int replay_on, replay_play_i, replay_play_acc, replay_elapsed;
+    float replay_play_ms, replay_alpha;
+    int replay_spark_pending;
+    float replay_hold_ball[3], replay_hold_vel[3];
+    float replay_hold_pl[3], replay_hold_pr[3];
+    int replay_hold_serve_ms, replay_hold_serve_toward, replay_hold_phase;
 };
+
+#define PG_REPLAY_CAP 90
+#define PG_REPLAY_STEP_MS 33
+#define PG_REPLAY_MIN 15
+#define PG_REPLAY_SKIP_MS 250
+
+void pg_glass_init(PgGame *g);
+void pg_glass_free(PgGame *g);
+/* side = -1 (x < 0) ou +1. vy, vz = vitesse dans le plan avant le rebond.
+ * Enregistre l'impact et, si le contact est sur la vitre, tamponne la carte. */
+void pg_glass_note(PgGame *g, int side, float y, float z, float vy, float vz);
 
 
 uint32_t pg_rng(PgGame *g);
 void pg_emit_event(PgGame *g, int type, int a, int b);
 /* Déclenche le son associé à un évènement (appelé par pg_emit_event). */
 void pg_audio_trigger(PgGame *g, int type, int a, int b);
+/* A10 : rally, vitesse, balle de jeu / de match, remontée — avant pg_rally_point. */
+void pg_audio_capture(PgGame *g, int type, int a, int b);
 /* Franchissements du délai de service : 1500 ms, 1000 ms, et 0 (GO). */
 void pg_audio_serve_tick(PgGame *g, int prev_ms, int new_ms);
 void pg_settings_init(PgGame *g);
 void pg_series_game_over(PgGame *g, int winner);
 void pg_rally_point(PgGame *g);
+void pg_replay_record(PgGame *g, int dt_ms);
+void pg_replay_note_hit(PgGame *g, int kind);
+void pg_replay_begin(PgGame *g);
+void pg_replay_service(PgGame *g, uint32_t edges, int dt_ms);
 void pg_menu_to_main(PgGame *g);
 /* 0 au premier instant de l'intro, 1 à la fin (et hors intro). */
 float pg_intro_progress(const PgGame *g);
+#define PG_INTRO_SETTLE_MS 420
+void pg_intro_settle_tick(PgGame *g, int dt_ms);
 
 #endif

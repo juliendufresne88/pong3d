@@ -190,13 +190,13 @@ final class SectionEtoiles: PongSection {
     var replaces: Set<String> { ["stars"] }
 
     private var pipeline: MTLRenderPipelineState?
-    private var frameBuf: MTLBuffer?
+    private var frameRing: RingBuffer?
+    private var frameBuf: MTLBuffer? { frameRing?.current }
 
     func setup(_ k: SectionKit) -> Bool {
-        let opts = MTLCompileOptions()
         let lib: MTLLibrary
         do {
-            lib = try k.device.makeLibrary(source: etoilesSrc, options: opts)
+            lib = try MetalPack.library(device: k.device, source: etoilesSrc, needs: ["etoilesVS", "etoilesPS"], options: MTLCompileOptions())
         } catch {
             fputs("Section 04-etoiles : nuanceurs : \(error)\n", stderr)
             return false
@@ -211,6 +211,7 @@ final class SectionEtoiles: PongSection {
         d.fragmentFunction = ps
         d.colorAttachments[0].pixelFormat = k.colorFormat
         d.depthAttachmentPixelFormat = k.depthFormat
+        d.rasterSampleCount = k.sampleCount
         d.colorAttachments[0].isBlendingEnabled = true
         d.colorAttachments[0].sourceRGBBlendFactor = .one
         d.colorAttachments[0].destinationRGBBlendFactor = .one
@@ -224,11 +225,11 @@ final class SectionEtoiles: PongSection {
             fputs("Section 04-etoiles : pipeline : \(error)\n", stderr)
             return false
         }
-        guard let buf = k.device.makeBuffer(length: MemoryLayout<EtoilesFrame>.stride, options: .storageModeShared) else {
+        guard let buf = RingBuffer(device: k.device, length: MemoryLayout<EtoilesFrame>.stride, label: "etoiles") else {
             fputs("Section 04-etoiles : tampon d'image refusé\n", stderr)
             return false
         }
-        frameBuf = buf
+        frameRing = buf
         return true
     }
 
