@@ -14,6 +14,7 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <time.h>
 
 static int g_fail = 0;
 static int g_checks = 0;
@@ -5499,6 +5500,49 @@ static void test_crowd_drinks(void) {
     }
 }
 
+/* Visages : 0 doublon sur toutes les salles, distance perceptuelle minimale. */
+static void test_unique_faces(void) {
+    PgFaceStats st;
+    PgFace a, b, c;
+    struct timespec t0, t1;
+    double ms;
+    int seats, i;
+    float us, mx, ru;
+    CHECK(pg_face_slots_per_file() == 86);
+    CHECK(pg_face_seats_per_arena() == 2064);
+    CHECK(pg_face_max_simultaneous() == 2064);
+    CHECK(pg_face_spectator_count() == 2064 * 27);
+    CHECK(pg_face_audit(&st) == 1);
+    CHECK(st.unique_faces == st.spectators);
+    CHECK(st.collisions == 0);
+    CHECK(st.salts == 0);
+    CHECK(st.min_distance >= 4 && st.min_distance < 90);
+    CHECK(st.simultaneous == 2064);
+    CHECK(st.milliseconds < 8000.0);
+    CHECK(pg_face_rejection_probe() == 1);
+    pg_face_make(18, 100, &a);
+    pg_face_make(18, 100, &b);
+    CHECK(memcmp(&a, &b, sizeof a) == 0);
+    CHECK(a.salt == 0);
+    pg_face_make(18, 101, &c);
+    CHECK(a.key != c.key);
+    CHECK(pg_face_distance(&a, &c) >= 4);
+    pg_face_make(3, 100, &b);
+    CHECK(a.key != b.key);
+    seats = pg_face_seats_per_arena();
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    for (i = 0; i < seats; i++) pg_face_make(0, i, &a);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+    CHECK(ms < 200.0);
+    us = pg_face_mean_skin_luma(0);
+    mx = pg_face_mean_skin_luma(8);
+    ru = pg_face_mean_skin_luma(14);
+    CHECK(ru > us && us > mx);
+    printf("visages uniques : %d / %d spectateurs (max simultané %d, distance min %d, collisions %d, sels %d, audit %.2f ms, salle %.2f ms)\n",
+           st.unique_faces, st.spectators, st.simultaneous, st.min_distance, st.collisions, st.salts, st.milliseconds, ms);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -5591,6 +5635,7 @@ int main(void) {
     test_replay_120hz();
     test_stand_rake();
     test_crowd_drinks();
+    test_unique_faces();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;
