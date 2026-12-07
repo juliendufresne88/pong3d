@@ -184,7 +184,11 @@ sign_and_verify() {
         exit 1
     fi
     xattr -cr "$app"
-    codesign --force --deep --sign - --identifier ca.crackheads.pong3d "$app"
+    # Signature ad hoc : chaque build change le cdhash, donc le pare-feu et
+    # l'autorisation « Réseau local » sont redemandés. Pas de certificat
+    # Developer ID dans ce dépôt. L'app n'est pas sandboxée.
+    codesign --force --deep --sign - --identifier ca.crackheads.pong3d \
+        --entitlements "$ROOT/macos/Pong3D.entitlements" "$app"
     codesign --verify --deep --strict "$app"
     echo "codesign --verify --deep --strict : OK"
 }

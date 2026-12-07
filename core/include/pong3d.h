@@ -684,6 +684,19 @@ void pg_net_set_ping(PgGame *g, int ms);
 void pg_net_set_peer(PgGame *g, int ok);
 int pg_net_peer_ok(const PgGame *g);
 int pg_net_loopback_test(int duration_ms, int latency_ms, int loss_pct, char *err, int err_cap);
+/* 0 = en-tête acceptable, 1 = trop court, 2 = magie, 3 = version, 4 = longueur. */
+int pg_net_header_problem(const uint8_t *p, int n);
+/* Texte saisi (code ou IP). ch > 0 ajoute, 8 ou 127 efface, 0 vide le champ. */
+int pg_net_join_edit(PgGame *g, int ch);
+/* 1 si le curseur est sur « Rejoindre par code ou IP ». */
+int pg_net_code_row(const PgGame *g);
+/* Décode un code, « a.b.c.d » ou « a.b.c.d:port ». Message français si err != NULL. */
+int pg_net_join_target(const char *text, char *ip, int ip_cap, int *port, char *err, int err_cap);
+void pg_net_set_status(PgGame *g, const char *text);
+const char *pg_net_status(const PgGame *g);
+void pg_net_set_public(PgGame *g, const char *ip);
+const char *pg_net_public(const PgGame *g);
+void pg_net_apply_welcome(PgGame *g, const PgNetWelcome *w);
 
 /* Classement mondial (Elo) */
 void pg_rank_init(PgGame *g);
