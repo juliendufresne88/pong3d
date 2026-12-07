@@ -12,10 +12,12 @@
  *      changement de monde, rampe de gain par échantillon. Le bus est
  *      atténué puis limité en douceur vers 0,40 : pas d'écrêtage plat.
  *      La sourdine retombe à zéro exact, sans traîne.
- *   3. Foule — lit continu (bruit brun/rose + formants doux, état continu)
- *      et salle (brun plus sombre). Réaction courte (CrowdReact) à part.
- *      Spatialisé par pays : le camp local est à ×1,35. Le lit est limité
- *      en douceur à 0,16 (-16 dBFS), sans palier dur.
+ *   3. Foule — plusieurs couches décorrélées, sans fichier :
+ *      lit lointain (deux bruits indépendants, gauche et droite),
+ *      syllabes à formants de voyelles, cris / claps / sifflets rares.
+ *      Le pays change le rythme et les voyelles, pas une boucle.
+ *      Le gain du lit plafonne à 0,16 ; le limiteur d'échantillons
+ *      ne s'enclenche qu'au-dessus de 0,30, donc presque jamais.
  *   4. Voix — cris des 30 personnages (côté du frappeur) et répliques
  *      synthétiques de l'arbitre Ozzy (personnage du jeu, pas une voix réelle).
  *
@@ -46,7 +48,10 @@
 enum { PG_WAVE_SINE = 0, PG_WAVE_SQUARE, PG_WAVE_TRI, PG_WAVE_SAW, PG_WAVE_NOISE, PG_WAVE_HNOISE, PG_WAVE_PULSE };
 enum { PG_ENV_PERC = 0, PG_ENV_PAD = 1, PG_ENV_PLUCK = 2 };
 #define PG_DECK_N (PG_MVOICES / 2)
-#define PG_CROWD_CAP 0.16f /* -16 dBFS : test_audio_crowd exige un pic <= 0,20 */
+#define PG_CROWD_CAP 0.16f  /* plafond du gain lissé, pas le plafond d'échantillon */
+#define PG_CROWD_KNEE 0.62f /* le lit vivant reste en dessous : limiteur au repos */
+#define PG_CROWD_CEIL 0.74f
+#define PG_CROWD_MAKEUP 14.5f /* lit plein (gain 0,08) vers −20 LUFS, sous le genou */
 #define PG_MUSIC_TRIM 0.50f
 #define PG_MUSIC_KNEE 0.30f
 #define PG_MUSIC_CEIL 0.40f
@@ -232,21 +237,25 @@ static void pg_ozzy(PgGame *g, float gain) {
     pg_voice_set(pg_pick(g->vvoice, 4), PG_WAVE_NOISE, PG_ENV_PERC, 1.0f, 1.0f, 0.10f, g2 * 0.30f, 0.0f, 0.003f);
 }
 
-/* CrowdReact : courte, seulement en jeu, coupée si l'intensité poussée est nulle. */
+static void pg_crowd_mouth(PgGame *g, int kind, float pan, float gain, float sr);
+
+/* Réaction de foule : une bouche (cri + clap), pas un bruit blanc brillant.
+ * Deux créneaux suffisaient à se voler la voix et à recommencer le même souffle. */
 static void pg_crowd_react(PgGame *g, int side) {
     float inten, gain, pan;
-    int ll, lr, disc, wave;
+    int ll, lr;
+    float sr;
     if (!g || g->phase != PG_PHASE_PLAY) return;
     inten = g->crowd_have ? g->crowd_ext.intensity : 0.0f;
     if (inten < 0.02f) return;
     pg_crowd_locals(g, &ll, &lr);
-    pan = (side == PG_SIDE_LEFT) ? -0.40f : 0.40f;
-    gain = 0.10f * inten;
-    if ((side == PG_SIDE_LEFT && ll) || (side == PG_SIDE_RIGHT && lr)) gain *= 1.35f;
-    if (gain > PG_CROWD_CAP) gain = PG_CROWD_CAP;
-    disc = pg_crowd_discipline_for_model(pg_opt_get(g, PG_OPT_PADDLE_MODEL));
-    wave = (disc == PG_DISC_PINGPONG || disc == PG_DISC_BADMINTON) ? PG_WAVE_HNOISE : PG_WAVE_NOISE;
-    pg_voice_set(pg_pick(g->creact, 2), wave, PG_ENV_PERC, 1.0f, 1.0f, 0.26f, gain, pan, 0.002f);
+    pan = (side == PG_SIDE_LEFT) ? -0.55f : 0.55f;
+    gain = 0.42f * inten;
+    if ((side == PG_SIDE_LEFT && ll) || (side == PG_SIDE_RIGHT && lr)) gain *= 1.20f;
+    if (gain > 1.4f) gain = 1.4f;
+    sr = (g->mus_sr >= 8000) ? (float)g->mus_sr : 48000.0f;
+    pg_crowd_mouth(g, 1, pan, gain, sr);
+    pg_crowd_mouth(g, 2, pan * 0.65f, gain * 0.55f, sr);
 }
 
 void pg_audio_trigger(PgGame *g, int type, int a, int b) {
@@ -271,7 +280,13 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
         break;
     case PG_EVT_SCORE:
         pg_voice_start(g, PG_WAVE_TRI, 440.0f, 880.0f, 0.32f, 0.30f, a == PG_SIDE_LEFT ? -0.4f : 0.4f);
-        if (g->crowd_cheer < 0.65f) g->crowd_cheer = 0.65f;
+        if (g->aud_have && g->aud_match_point) {
+            if (g->crowd_cheer < 0.95f) g->crowd_cheer = 0.95f;
+        } else if (g->aud_have && g->aud_game_point) {
+            if (g->crowd_cheer < 0.82f) g->crowd_cheer = 0.82f;
+        } else if (g->crowd_cheer < 0.65f) {
+            g->crowd_cheer = 0.65f;
+        }
         pg_ozzy(g, 0.10f);
         pg_crowd_react(g, a);
         break;
@@ -688,6 +703,174 @@ static float pg_dc_block(float x, float *x1, float *y1, float r) {
     return y;
 }
 
+static float pg_urand(uint32_t *s) {
+    uint32_t x = *s;
+    if (x == 0u) x = 0xC0FFEEu;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    if (x == 0u) x = 0xC0FFEEu;
+    *s = x;
+    return (float)(x >> 8) * (1.0f / 16777216.0f);
+}
+
+static void pg_flush(float *z) {
+    if (*z > -1.0e-20f && *z < 1.0e-20f) *z = 0.0f;
+}
+
+/* Passe-bande RBJ. b1 = 0, b2 = -b0. Coefficients figés au départ du grain. */
+static void pg_bp_coeff(float fc, float q, float sr, float *a1, float *a2, float *b0) {
+    float w, s, c, alpha, a0;
+    if (!(sr >= 8000.0f)) sr = 48000.0f;
+    if (fc < 80.0f) fc = 80.0f;
+    if (fc > sr * 0.45f) fc = sr * 0.45f;
+    if (q < 0.4f) q = 0.4f;
+    w = 6.28318530718f * fc / sr;
+    s = sinf(w);
+    c = cosf(w);
+    alpha = s / (2.0f * q);
+    a0 = 1.0f + alpha;
+    *b0 = alpha / a0;
+    *a1 = (-2.0f * c) / a0;
+    *a2 = (1.0f - alpha) / a0;
+}
+
+static float pg_bp_tick(float x, float b0, float a1, float a2, float *z1, float *z2) {
+    float y = b0 * x + *z1;
+    *z1 = -a1 * y + *z2;
+    *z2 = -b0 * x - a2 * y;
+    pg_flush(z1);
+    pg_flush(z2);
+    return y;
+}
+
+static int pg_crowd_flavor_of(const PgGame *g) {
+    int host;
+    const char *cc;
+    if (!g) return 0;
+    host = g->crowd_sides ? g->crowd_host : pg_arena_current(g);
+    cc = pg_arena_country_code(host);
+    if (!cc || !cc[0]) return 0;
+    if (cc[0] == 'M') return 1;
+    if (cc[0] == 'R') return 2;
+    if (cc[0] == 'C') return 3;
+    return 0;
+}
+
+static void pg_crowd_vowel(int flavor, float u, float v, float *f1, float *f2) {
+    static const float f1t[5] = {700.0f, 500.0f, 380.0f, 540.0f, 400.0f};
+    static const float f2t[5] = {1150.0f, 1760.0f, 2100.0f, 900.0f, 980.0f};
+    static const int map[4][4] = {
+        {0, 1, 0, 1},
+        {0, 0, 3, 0},
+        {3, 4, 3, 4},
+        {1, 0, 4, 2}
+    };
+    int k = map[flavor & 3][(int)(u * 3.999f) & 3];
+    float scatter = 0.94f + 0.12f * v;
+    *f1 = f1t[k] * scatter;
+    *f2 = f2t[k] * scatter;
+    if (*f2 > 2200.0f) *f2 = 2200.0f;
+}
+
+static void pg_mouth_coeff(PgCrowdMouth *m, float sr) {
+    float q1 = (m->kind == 2) ? 0.85f : 6.2f;
+    float q2 = (m->kind == 1) ? 4.4f : 5.4f;
+    pg_bp_coeff(m->f1, q1, sr, &m->a1, &m->a2, &m->b0);
+    pg_bp_coeff(m->f2, q2, sr, &m->c1, &m->c2, &m->d0);
+}
+
+/* Démarre une bouche, ou refuse si toutes parlent encore fort (pas de coupure sèche). */
+static void pg_crowd_mouth(PgGame *g, int kind, float pan, float gain, float sr) {
+    PgCrowdMouth *m;
+    int i, quiet = -1;
+    float worst = 2.0f;
+    float u, v;
+    if (!g) return;
+    if (pan < -1.0f) pan = -1.0f;
+    if (pan > 1.0f) pan = 1.0f;
+    for (i = 0; i < 8; i++) {
+        if (!g->mouth[i].on) { quiet = i; break; }
+        if (g->mouth[i].age / g->mouth[i].dur > worst) {
+            worst = g->mouth[i].age / g->mouth[i].dur;
+            quiet = i;
+        }
+    }
+    if (quiet < 0) return;
+    m = &g->mouth[quiet];
+    if (m->on && (m->age / m->dur) < 0.45f) return;
+    u = pg_urand(&g->crowd_rng);
+    v = pg_urand(&g->crowd_rng);
+    memset(m, 0, sizeof(*m));
+    m->on = 1;
+    m->kind = kind;
+    m->pan = pan;
+    m->gain = gain;
+    m->ns = 0x1000u + (uint32_t)(u * 100000.0f) + (uint32_t)kind * 17u;
+    if (kind == 2) {
+        m->f1 = 1400.0f + 500.0f * u;
+        m->f2 = 2200.0f;
+        m->dur = 0.045f + 0.02f * v;
+        m->attack = 0.004f;
+        m->gain *= 0.40f;
+    } else if (kind == 3) {
+        m->freq = 1650.0f + 420.0f * u;
+        m->dur = 0.16f + 0.10f * v;
+        m->attack = 0.020f;
+        m->gain *= 0.18f;
+    } else if (kind == 1) {
+        pg_crowd_vowel(g->crowd_flavor, u, v, &m->f1, &m->f2);
+        m->f1 *= 0.92f + 0.16f * v;
+        m->dur = 0.18f + 0.12f * u;
+        m->attack = 0.016f;
+        m->gain *= 0.48f;
+    } else {
+        pg_crowd_vowel(g->crowd_flavor, u, v, &m->f1, &m->f2);
+        m->dur = 0.11f + 0.08f * u;
+        m->attack = 0.016f;
+        m->gain *= 0.34f;
+    }
+    pg_mouth_coeff(m, sr);
+}
+
+static float pg_mouth_sample(PgCrowdMouth *m, float inv_sr) {
+    float t, e, n, s, ang;
+    if (!m->on) return 0.0f;
+    m->age += inv_sr;
+    t = m->age / m->dur;
+    if (t >= 1.0f) { m->on = 0; return 0.0f; }
+    if (m->age < m->attack) e = m->age / m->attack;
+    else {
+        float u = (m->age - m->attack) / (m->dur - m->attack);
+        e = (1.0f - u);
+        e *= e;
+    }
+    if (m->kind == 3) {
+        m->phase += (double)m->freq * (double)inv_sr;
+        if (m->phase >= 1.0f) m->phase -= 1.0f;
+        ang = 6.28318530718f * m->phase;
+        s = sinf(ang) * (0.85f + 0.15f * sinf(ang * 0.07f + m->f1));
+        return s * e * m->gain;
+    }
+    n = pg_white(&m->ns, 0xA11CEu);
+    if (m->kind == 2) {
+        s = pg_bp_tick(n, m->b0, m->a1, m->a2, &m->z1, &m->z2);
+        return s * e * m->gain * 1.1f;
+    }
+    m->lp += 0.18f * (n - m->lp);
+    pg_flush(&m->lp);
+    s = pg_bp_tick(m->lp, m->b0, m->a1, m->a2, &m->z1, &m->z2) * 1.7f;
+    s += pg_bp_tick(n, m->d0, m->c1, m->c2, &m->z3, &m->z4) * 0.85f;
+    return s * e * m->gain;
+}
+
+static void pg_crowd_refresh_coeff(PgGame *g, float sr) {
+    int i;
+    if (g->crowd_coeff_sr == sr) return;
+    g->crowd_coeff_sr = sr;
+    for (i = 0; i < 8; i++) if (g->mouth[i].on) pg_mouth_coeff(&g->mouth[i], sr);
+}
+
 void pg_audio_render(PgGame *g, int sample_rate, int frames) {
     unsigned wr, rd, used, room, i, idx;
     int v, on, paused, local_l, local_r;
@@ -731,21 +914,29 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
         g->mus_world = pg_world_cur(g);
     }
     pg_crowd_level(g, sfx_gain, &crowd_target, &crowd_pan);
-    /* Montée en 30 ms (la clameur suit le point), retombée en 100 ms.
-     * Les coefficients sont figés pour ce tampon ; les pôles, non. */
+    /* Montée en 30 ms (la clameur suit le point), retombée en 100 ms. */
     crowd_rise = 1.0f - expf(-inv_sr / 0.03f);
     crowd_fall = 1.0f - expf(-inv_sr / 0.10f);
     cheer = g->crowd_cheer;
     pg_crowd_locals(g, &local_l, &local_r);
-    a_pink = pg_pole_a(680.0f, inv_sr);
-    a_brown = pg_pole_a(78.0f, inv_sr);
-    a_f1s = pg_pole_a(240.0f, inv_sr);
-    a_f1f = pg_pole_a(560.0f, inv_sr);
-    a_f2s = pg_pole_a(640.0f, inv_sr);
-    a_f2f = pg_pole_a(1250.0f, inv_sr);
-    a_room = pg_pole_a(42.0f, inv_sr);
-    a_rs = pg_pole_a(130.0f, inv_sr);
-    a_rf = pg_pole_a(280.0f, inv_sr);
+    g->crowd_flavor = pg_crowd_flavor_of(g);
+    pg_crowd_refresh_coeff(g, (float)sample_rate);
+    if (g->crowd_mod_l == 0.0f && g->crowd_mod_lt == 0.0f) {
+        g->crowd_mod_l = g->crowd_mod_r = 0.90f;
+        g->crowd_mod_lt = g->crowd_mod_rt = 0.90f;
+        g->crowd_mod_tl = 0.70f;
+        g->crowd_mod_tr = 1.10f;
+    }
+    /* Lit : couleur, distance. Passe-haut 60 Hz et creux 3–5 kHz sur le bus. */
+    a_pink = pg_pole_a(760.0f, inv_sr);
+    a_brown = pg_pole_a(380.0f, inv_sr);
+    a_f1s = pg_pole_a(90.0f, inv_sr);
+    a_f2s = pg_pole_a(55.0f, inv_sr);
+    a_f2f = pg_pole_a(2400.0f, inv_sr);
+    a_room = 1.0f - expf(-inv_sr / 0.45f); /* souffle lent, indépendant par côté */
+    a_rs = 1.0f - expf(-inv_sr / 0.06f);   /* panoramique */
+    a_rf = 1.0f - expf(-inv_sr / 0.20f);   /* pulsation de pays, très légère */
+    a_f1f = 1.0f - expf(-inv_sr / 0.25f);  /* fondu de replay */
     dc_r = expf(-6.28318530718f * 4.0f * inv_sr);
 
     for (i = 0; i < (unsigned)frames; i++) {
@@ -789,35 +980,122 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
         for (v = 0; v < PG_VOICES; v++) pg_voice_mix(&g->voice[v], inv_sr, sfx_gain, &l, &r);
         for (v = 0; v < 4; v++) pg_voice_mix(&g->vvoice[v], inv_sr, sfx_gain, &l, &r);
         for (v = 0; v < 2; v++) pg_voice_mix(&g->creact[v], inv_sr, sfx_gain, &l, &r);
-        /* Lits foule + salle. Gain et cible à 0 : silence exact (MUTE compris).
+        /* Foule. Gain et cible à 0 : silence exact (MUTE compris).
          * Les pôles ne sont pas remis à zéro : un reset entre deux tampons crépite. */
         if (!(g->crowd_gain == 0.0f && crowd_target == 0.0f)) {
-            float n, rn, pink, body, f1, f2, hall, s, gl, gr, sl, sr;
-            n = pg_white(&g->crowd_ns, 0xC0A0D001u);
-            pink = pg_onepole(&g->crowd_pink, n, a_pink);
-            body = pg_onepole(&g->crowd_brown, pink, a_brown);
-            f1 = pg_onepole(&g->crowd_f1f, pink, a_f1f) - pg_onepole(&g->crowd_f1s, pink, a_f1s);
-            f2 = pg_onepole(&g->crowd_f2f, pink, a_f2f) - pg_onepole(&g->crowd_f2s, pink, a_f2s);
-            rn = pg_white(&g->room_ns, 0x51A11A0Du);
-            pg_onepole(&g->room_brown, rn, a_room);
-            hall = pg_onepole(&g->room_f, g->room_brown, a_rf) - pg_onepole(&g->room_s, g->room_brown, a_rs);
-            g->crowd_hp += inv_sr * 1.7f;
-            if (g->crowd_hp >= 1.0f) g->crowd_hp -= 1.0f;
+            float nL, nR, bedL, bedR, preL, preR, gl, gr, ang, s;
+            float drive, gap, pan_tgt, kmod;
+            int mi;
+            drive = (sfx_gain > 0.0f) ? crowd_target / (sfx_gain * 0.08f) : 0.0f;
+            if (drive < 0.0f) drive = 0.0f;
+            if (drive > 1.8f) drive = 1.8f;
+            drive += cheer * 0.25f;
+            g->crowd_replay += ((pg_replay_active(g) ? 1.0f : 0.0f) - g->crowd_replay) * a_f1f;
+            if (g->crowd_replay > 0.55f) drive *= 0.72f;
+            /* Syllabes : rythme selon le pays, intervalle jamais fixe. */
+            g->crowd_gap -= inv_sr;
+            if (g->crowd_gap <= 0.0f) {
+                float u = pg_urand(&g->crowd_rng);
+                float base = (g->crowd_flavor == 2) ? 0.042f : (g->crowd_flavor == 1) ? 0.026f : 0.030f;
+                float d = drive > 0.20f ? drive : 0.20f;
+                gap = base * (0.62f + 0.75f * u) / d;
+                pg_crowd_mouth(g, 0, (pg_urand(&g->crowd_rng) * 2.0f - 1.0f) * 0.85f, 1.0f, (float)sample_rate);
+                g->crowd_gap = gap;
+            }
+            g->crowd_near_gap -= inv_sr;
+            if (g->crowd_near_gap <= 0.0f) {
+                float u = pg_urand(&g->crowd_rng);
+                int kind = 2;
+                float wait = 1.15f + 1.40f * pg_urand(&g->crowd_rng);
+                if (g->crowd_flavor == 0) kind = (u < 0.55f) ? 2 : (u < 0.85f) ? 1 : 3;
+                else if (g->crowd_flavor == 1) kind = (u < 0.25f) ? 2 : (u < 0.80f) ? 1 : 3;
+                else if (g->crowd_flavor == 2) kind = (u < 0.20f) ? 2 : 1;
+                else kind = (u < 0.30f) ? 2 : (u < 0.62f) ? 1 : 3;
+                if (g->crowd_replay > 0.55f) kind = 0;
+                if (drive > 0.25f)
+                    pg_crowd_mouth(g, kind, (pg_urand(&g->crowd_rng) * 2.0f - 1.0f), 0.45f, (float)sample_rate);
+                g->crowd_near_gap = wait * ((g->crowd_replay > 0.55f) ? 2.4f : 1.0f);
+            }
+            /* Pulsation douce, période rejouée au hasard : pas une boucle. */
+            g->crowd_pulse_p -= inv_sr;
+            if (g->crowd_pulse_p <= 0.0f) {
+                float per = 0.50f;
+                if (g->crowd_flavor == 1) per = 0.38f;
+                else if (g->crowd_flavor == 2) per = 0.64f;
+                else if (g->crowd_flavor == 3) per = 0.52f;
+                g->crowd_pulse_t = (pg_urand(&g->crowd_rng) < 0.62f) ? 1.0f : 0.0f;
+                g->crowd_pulse_p = per * (0.84f + 0.36f * pg_urand(&g->crowd_rng));
+            }
+            g->crowd_pulse += (g->crowd_pulse_t - g->crowd_pulse) * a_rf;
+            if (g->crowd_mod_tl <= 0.0f) {
+                g->crowd_mod_lt = 0.78f + 0.22f * pg_urand(&g->crowd_rng);
+                g->crowd_mod_tl = 0.55f + 1.30f * pg_urand(&g->crowd_rng);
+            }
+            if (g->crowd_mod_tr <= 0.0f) {
+                g->crowd_mod_rt = 0.78f + 0.22f * pg_urand(&g->crowd_rng);
+                g->crowd_mod_tr = 0.55f + 1.30f * pg_urand(&g->crowd_rng);
+            }
+            g->crowd_mod_tl -= inv_sr;
+            g->crowd_mod_tr -= inv_sr;
+            g->crowd_mod_l += (g->crowd_mod_lt - g->crowd_mod_l) * a_room;
+            g->crowd_mod_r += (g->crowd_mod_rt - g->crowd_mod_r) * a_room;
+            pan_tgt = crowd_pan;
+            if (local_l && !local_r) pan_tgt -= 0.10f;
+            if (local_r && !local_l) pan_tgt += 0.10f;
+            if (pan_tgt < -0.35f) pan_tgt = -0.35f;
+            if (pan_tgt > 0.35f) pan_tgt = 0.35f;
+            g->crowd_pan_sm += (pan_tgt - g->crowd_pan_sm) * a_rs;
             g->crowd_gain += (crowd_target - g->crowd_gain) * (crowd_target > g->crowd_gain ? crowd_rise : crowd_fall);
             if (g->crowd_gain < 1.0e-6f && crowd_target < 1.0e-6f) g->crowd_gain = 0.0f;
-            /* Murmure chaud. La clameur ouvre le formant aigu, sans bruit blanc brut. */
-            s = body * 6.5f + f1 * 3.2f + f2 * (0.6f + 2.4f * cheer);
-            s += (g->room_brown * 5.0f + hall * 2.2f) * 0.55f;
-            s *= 0.82f + 0.18f * sinf(6.28318530718f * g->crowd_hp);
-            s *= g->crowd_gain;
-            gl = crowd_pan > 0.0f ? 1.0f - crowd_pan : 1.0f;
-            gr = crowd_pan < 0.0f ? 1.0f + crowd_pan : 1.0f;
-            if (local_l) gl *= 1.35f;
-            if (local_r) gr *= 1.35f;
-            sl = pg_soft_clip(s * gl, PG_CROWD_CAP * 0.75f, PG_CROWD_CAP);
-            sr = pg_soft_clip(s * gr, PG_CROWD_CAP * 0.75f, PG_CROWD_CAP);
-            l += sl;
-            r += sr;
+            nL = pg_white(&g->crowd_ns, 0xC0A0D001u);
+            nR = pg_white(&g->room_ns, 0x51A11A0Du);
+            bedL = pg_onepole(&g->crowd_pink, nL, a_pink);
+            bedL = pg_onepole(&g->crowd_f1s, bedL, a_brown);
+            bedR = pg_onepole(&g->crowd_brown, nR, a_pink);
+            bedR = pg_onepole(&g->crowd_f1f, bedR, a_brown);
+            preL = bedL * g->crowd_mod_l * 2.4f;
+            preR = bedR * g->crowd_mod_r * 2.4f;
+            for (mi = 0; mi < 8; mi++) {
+                float ms = pg_mouth_sample(&g->mouth[mi], inv_sr);
+                float p = g->mouth[mi].pan;
+                if (ms == 0.0f) continue;
+                ang = (p + 1.0f) * 0.5f * 1.57079632679f;
+                preL += ms * cosf(ang);
+                preR += ms * sinf(ang);
+            }
+            kmod = 1.0f + 0.045f * g->crowd_pulse;
+            preL *= kmod;
+            preR *= kmod;
+            /* Passe-haut 60 Hz, puis on retire une partie du haut (3–5 kHz). */
+            preL = preL - pg_onepole(&g->crowd_f2s, preL, a_f1s);
+            preR = preR - pg_onepole(&g->crowd_f2f, preR, a_f1s);
+            preL = preL - pg_onepole(&g->crowd_hp, preL, a_f2s);
+            preR = preR - pg_onepole(&g->room_f, preR, a_f2s);
+            {
+                float hiL = preL - pg_onepole(&g->room_brown, preL, a_f2f);
+                float hiR = preR - pg_onepole(&g->room_s, preR, a_f2f);
+                preL -= hiL * 0.68f;
+                preR -= hiR * 0.68f;
+            }
+            /* Un peu de signal commun : une salle, pas deux bruits séparés. */
+            {
+                float xL = preL * 0.84f + preR * 0.16f;
+                float xR = preR * 0.84f + preL * 0.16f;
+                preL = xL;
+                preR = xR;
+            }
+            gl = g->crowd_pan_sm > 0.0f ? 1.0f - g->crowd_pan_sm : 1.0f;
+            gr = g->crowd_pan_sm < 0.0f ? 1.0f + g->crowd_pan_sm : 1.0f;
+            s = g->crowd_gain * PG_CROWD_MAKEUP;
+            preL = pg_soft_clip(preL * s * gl, PG_CROWD_KNEE, PG_CROWD_CEIL);
+            preR = pg_soft_clip(preR * s * gr, PG_CROWD_KNEE, PG_CROWD_CEIL);
+            if (!isfinite(preL)) preL = 0.0f;
+            if (!isfinite(preR)) preR = 0.0f;
+            l += preL;
+            r += preR;
+        } else {
+            g->crowd_f2s = g->crowd_f2f = g->crowd_hp = g->room_f = 0.0f;
+            g->room_brown = g->room_s = 0.0f;
         }
         if (l == 0.0f && r == 0.0f) {
             /* Silence exact : le bloqueur ne doit pas laisser une traîne. */

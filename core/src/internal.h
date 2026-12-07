@@ -16,6 +16,20 @@
 #define PG_MVOICES 28
 #define PG_MENU_MAX 32
 
+/* Une bouche de foule. Tout est dans PgGame : le fil audio n'alloue rien. */
+typedef struct PgCrowdMouth {
+    int on;
+    int kind;
+    float age, dur, attack, gain, pan;
+    float f1, f2;
+    float a1, a2, b0;
+    float c1, c2, d0;
+    float z1, z2, z3, z4;
+    float phase, freq;
+    uint32_t ns;
+    float lp;
+} PgCrowdMouth;
+
 /* Une voix de synthèse (blips procéduraux, aucun fichier). */
 typedef struct PgVoice {
     int on;
@@ -181,7 +195,7 @@ struct PgGame {
     float crowd_f2s, crowd_f2f; /* formant aigu, s'ouvre avec la clameur */
     float room_brown;   /* salle : brun plus sombre */
     float room_s, room_f; /* bande de hall, deux pôles */
-    float crowd_hp;     /* phase de la modulation lente, 0..1 */
+    float crowd_hp;     /* réservé : ancienne phase sinusoïdale, plus lue */
     float crowd_gain;   /* amplitude lissée, commune aux deux lits */
     float crowd_cheer;  /* clameur : 0,65 au point, 1 à la balle de match, décroît en ~0,9 s */
     float dc_x[2];      /* bloqueur de continu, par canal */
@@ -190,6 +204,21 @@ struct PgGame {
     PgCrowdOut crowd_ext;
     int crowd_sides;    /* 1 : crowd_host / crowd_al / crowd_ar fournis par le client */
     int crowd_host, crowd_al, crowd_ar;
+
+    /* Bouches de la foule : grains fixes, aucun malloc sur le fil audio.
+     * 0 syllabe, 1 cri, 2 claquement, 3 sifflet. */
+    PgCrowdMouth mouth[8];
+    uint32_t crowd_rng;
+    float crowd_gap;       /* secondes avant la prochaine syllabe */
+    float crowd_near_gap;  /* secondes avant le prochain cri / clap / sifflet */
+    float crowd_mod_l, crowd_mod_r;
+    float crowd_mod_lt, crowd_mod_rt;
+    float crowd_mod_tl, crowd_mod_tr;
+    float crowd_pan_sm;
+    float crowd_pulse, crowd_pulse_t, crowd_pulse_p;
+    float crowd_replay;
+    float crowd_coeff_sr;
+    int crowd_flavor;
 
     /* Vitre des bandes : impacts du tick en cours, carte d'usure hors du struct
      * (1 Mio, allouée à part pour rester alignée). */
