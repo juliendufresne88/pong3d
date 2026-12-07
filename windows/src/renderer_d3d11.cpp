@@ -246,6 +246,7 @@ struct PgWinRenderer {
     uint32_t rng = 0x51A3C9u;
     float trail[28][3] = {};
     int trailN = 0;
+    float ballRotX = 0, ballRotY = 0, ballRotZ = 0;
 };
 
 static char g_render_err[480];
@@ -1411,6 +1412,99 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                    boxes[i].glow, translucent);
         }
     }
+    /* Gradins 25° (même géométrie C que le Mac). */
+    {
+        int nStand = pg_stand_box_count();
+        for (i = 0; i < nStand; i++) {
+            PgStandBox sb = {};
+            if (!pg_stand_box(i, &sb)) continue;
+            Rgba sc = (sb.kind == PG_STAND_BOX_LIGHT) ? rgb3(pal.accent, 0.9f)
+                    : (sb.kind == PG_STAND_BOX_NOSING) ? Rgba{0.42f, 0.44f, 0.50f, 1.f}
+                    : (sb.kind == PG_STAND_BOX_RAIL) ? Rgba{0.35f, 0.38f, 0.44f, 0.85f}
+                    : Rgba{0.12f, 0.14f, 0.19f, 1.f};
+            float sg = (sb.kind == PG_STAND_BOX_LIGHT) ? 0.55f : 0.f;
+            int sa = (sb.kind == PG_STAND_BOX_RAIL) ? 1 : 0;
+            box_at(r, &L, sb.x, sb.y, sb.z, sb.sx, sb.sy, sb.sz, sc, sg, sa);
+        }
+    }
+    /* Joueurs 3D visibles et animés (foulée, inclinaison, frappe). */
+    if (view.phase == PG_PHASE_PLAY || view.phase == PG_PHASE_PAUSE || view.phase == PG_PHASE_OVER ||
+        view.phase == PG_PHASE_BRIEFING || view.phase == PG_PHASE_TRANSIT || view.phase == PG_PHASE_ARENA) {
+        float tNow = (float)view.time_sec;
+        float sideOff = (pg_opt_get(game, PG_OPT_CAMERA) == PG_CAM_DERRIERE) ? 1.25f : 0.f;
+        for (int side = 0; side < 2; side++) {
+            int cid = pg_char_id(game, side);
+            const auto *ch = pg_char_get(cid);
+            if (!ch) continue;
+            float px = (side == 0) ? view.paddle_l[0] : view.paddle_r[0];
+            float pz = (side == 0) ? (view.court_len * 0.5f + 1.6f) : (-view.court_len * 0.5f - 1.6f);
+            if (side == 0 && sideOff > 0) px += (px >= 0 ? -sideOff : sideOff);
+            float h = ch->body.height * 2.2f;
+            float hit = pg_char_hit(game, side);
+            float leg = sinf(tNow * 9.f + (float)cid) * 0.22f;
+            float smash = hit * 0.65f;
+            float arm = sinf(tNow * 5.f + (float)cid) * 0.22f + smash;
+            Rgba cNeon = Rgba{((ch->neon >> 16) & 255) / 255.f, ((ch->neon >> 8) & 255) / 255.f, (ch->neon & 255) / 255.f, 1.f};
+            Rgba cAcc = Rgba{((ch->accent >> 16) & 255) / 255.f, ((ch->accent >> 8) & 255) / 255.f, (ch->accent & 255) / 255.f, 1.f};
+            float y0 = 0.15f + smash * 0.35f;
+            box_at(r, &L, px, y0 + h * 0.55f, pz, 0.44f, 0.52f * h, 0.24f, cNeon, 0.12f, 0);
+            box_at(r, &L, px - 0.16f, y0 + h * 0.22f, pz + leg, 0.12f, 0.40f * h, 0.12f, cNeon, 0.08f, 0);
+            box_at(r, &L, px + 0.16f, y0 + h * 0.22f, pz - leg, 0.12f, 0.40f * h, 0.12f, cNeon, 0.08f, 0);
+            box_at(r, &L, px - 0.36f, y0 + h * 0.56f + smash * 0.35f, pz + arm, 0.10f, 0.42f * h, 0.10f, cAcc, 0.12f, 0);
+            box_at(r, &L, px + 0.36f, y0 + h * 0.56f, pz - arm * 0.6f, 0.10f, 0.42f * h, 0.10f, cAcc, 0.12f, 0);
+            box_at(r, &L, px, y0 + h * 0.95f, pz, 0.30f, 0.30f, 0.30f, cAcc, 0.12f, 0);
+        }
+    }
+    /* Mise au jeu avec Ozzy (pipe + boucane) + ventilateur 3D qui descend et souffle la balle. */
+    if (view.phase == PG_PHASE_PLAY && view.serve_ms > 0) {
+        float tNow = (float)view.time_sec;
+        float uServe = 1.f - (float)view.serve_ms / (float)(PG_SERVE_HOLD_MS > 0 ? PG_SERVE_HOLD_MS : 1);
+        float ox = view.court_wid * 0.5f + 2.0f, oy = 1.2f, oz = 0.f;
+        box_at(r, &L, ox, oy + 0.72f, oz, 0.64f, 0.92f, 0.36f, Rgba{0.08f, 0.08f, 0.10f, 1}, 0, 0);
+        box_at(r, &L, ox, oy + 1.42f, oz, 0.34f, 0.38f, 0.34f, Rgba{0.25f, 0.20f, 0.18f, 1}, 0, 0);
+        box_at(r, &L, ox - 0.25f, oy + 1.31f, oz - 0.05f, 0.18f, 0.03f, 0.03f, Rgba{0.10f, 0.07f, 0.05f, 1}, 0, 0);
+        box_at(r, &L, ox - 0.35f, oy + 1.34f, oz - 0.05f, 0.07f, 0.09f, 0.07f, Rgba{0.28f, 0.13f, 0.06f, 1}, 0, 0);
+        box_at(r, &L, ox - 0.35f, oy + 1.39f, oz - 0.05f, 0.045f, 0.02f, 0.045f, Rgba{0.95f, 0.35f, 0.05f, 1}, 0.8f, 0);
+        for (int k = 0; k < 6; k++) {
+            float ph = fmodf(tNow * 0.85f + (float)k * 0.167f, 1.f);
+            sphere_at(r, &L, ox - 0.35f - ph * 0.22f, oy + 1.42f + ph * 0.85f, oz - 0.05f,
+                      0.07f + ph * 0.15f, Rgba{0.78f, 0.80f, 0.84f, (1.f - ph) * 0.38f}, 0.1f, 1);
+        }
+        float flight = clampf((uServe - 0.12f) / 0.40f, 0.f, 1.f);
+        if (flight < 1.f) {
+            float hx = ox - 0.45f, hy = oy + 1.35f, hz = oz;
+            float bx = hx + (0.f - hx) * flight;
+            float by = hy + (view.ball[1] - hy) * flight + sinf(flight * 3.14159f) * 1.35f;
+            float bz = hz + (0.f - hz) * flight;
+            sphere_at(r, &L, bx, by, bz, 0.16f, Rgba{0.85f, 0.75f, 0.58f, 1.f}, 0.f, 0);
+        }
+        if (uServe >= 0.40f) {
+            float dropU = clampf((uServe - 0.40f) / 0.28f, 0.f, 1.f);
+            float ease = 1.f - (1.f - dropU) * (1.f - dropU);
+            float zDir = (view.serve_toward == PG_SIDE_LEFT) ? -1.f : 1.f;
+            float fanY = 9.0f + (view.ball[1] + 0.38f - 9.0f) * ease;
+            float fanZ = -zDir * 0.85f;
+            float rodH = (9.6f - fanY > 0.2f) ? (9.6f - fanY) : 0.2f;
+            box_at(r, &L, 0.f, fanY + rodH * 0.5f, fanZ, 0.10f, rodH, 0.10f, Rgba{0.24f, 0.26f, 0.30f, 1.f}, 0.f, 0);
+            box_at(r, &L, 0.f, fanY, fanZ - zDir * 0.16f, 0.28f, 0.28f, 0.34f, Rgba{0.18f, 0.20f, 0.24f, 1.f}, 0.f, 0);
+            box_at(r, &L, 0.f, fanY, fanZ + zDir * 0.04f, 0.74f, 0.74f, 0.12f, Rgba{0.36f, 0.39f, 0.44f, 0.88f}, 0.f, 1);
+            float blowU = clampf((uServe - 0.65f) / 0.35f, 0.f, 1.f);
+            float spinA = tNow * (8.f + 28.f * blowU);
+            for (int b = 0; b < 2; b++) {
+                float a = spinA + (float)b * 1.570796f;
+                float m[16];
+                pg_mat4_trs(m, 0.f, fanY, fanZ + zDir * 0.06f, 0.f, 0.f, a, 0.62f, 0.11f, 0.03f);
+                draw_lit(r, &L, r->cube, r->cubeN, m, Rgba{0.85f, 0.52f, 0.14f, 1.f}, 0.f, 0);
+            }
+            if (blowU > 0.05f) {
+                for (int w = 0; w < 6; w++) {
+                    float wp = fmodf(uServe * 5.f + (float)w * 0.167f, 1.f);
+                    box_at(r, &L, sinf((float)w * 2.1f + tNow * 9.f) * 0.18f, fanY - 0.12f, fanZ + zDir * (0.25f + wp * 2.4f),
+                           0.06f, 0.06f, 0.38f, Rgba{0.72f, 0.90f, 1.f, (1.f - wp) * 0.55f * blowU}, 0.4f, 1);
+                }
+            }
+        }
+    }
     {
         Rgba cL = rgb3(pal.paddle_l, 1);
         Rgba cR = rgb3(pal.paddle_r, 1);
@@ -1421,13 +1515,47 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         {
             float rad = view.ball_radius * (1.f + 0.28f * r->ballFlash);
             if (rad < 0.05f) rad = PG_BALL_RADIUS;
-            Rgba ball = rgb3(pal.ball, 1);
-            if (r->ballFlash > 0) {
-                ball.r = clampf(ball.r + r->ballFlash * 0.4f, 0, 1);
-                ball.g = clampf(ball.g + r->ballFlash * 0.4f, 0, 1);
-                ball.b = clampf(ball.b + r->ballFlash * 0.4f, 0, 1);
+            float invR = 1.f / rad;
+            r->ballRotX += (view.ball_spin[1] * 2.8f + view.ball_vel[2] * invR * 0.55f) * dt_sec;
+            r->ballRotY += (view.ball_spin[0] * 3.0f + view.ball_vel[0] * invR * 0.45f) * dt_sec;
+            r->ballRotZ += (-view.ball_vel[0] * invR * 0.45f + view.ball_spin[0] * 1.1f) * dt_sec;
+            Rgba ball = Rgba{0.35f, 0.30f, 0.25f, 1.f};
+            Rgba markA = Rgba{0.10f, 0.10f, 0.12f, 1.f};
+            Rgba markB = rgb3(pal.ball, 1);
+            /* Balle non lumineuse (glow = 0) avec rotation 3D réelle et 6 repères de surface. */
+            float mBall[16];
+            pg_mat4_trs(mBall, view.ball[0], view.ball[1], view.ball[2],
+                        r->ballRotX, r->ballRotY, r->ballRotZ, rad * 2.f, rad * 2.f, rad * 2.f);
+            draw_lit(r, &L, r->sphere, r->sphereN, mBall, ball, 0.f, 0);
+            static const float kAxes[6][3] = {
+                {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1}
+            };
+            float cx = cosf(r->ballRotX), sx = sinf(r->ballRotX);
+            float cy = cosf(r->ballRotY), sy = sinf(r->ballRotY);
+            float cz = cosf(r->ballRotZ), sz = sinf(r->ballRotZ);
+            for (int k = 0; k < 6; k++) {
+                float ax = kAxes[k][0], ay = kAxes[k][1], az = kAxes[k][2];
+                float x1 = ax * cz - ay * sz, y1 = ax * sz + ay * cz, z1 = az;
+                float y2 = y1 * cx - z1 * sx, z2 = y1 * sx + z1 * cx, x2 = x1;
+                float x3 = x2 * cy + z2 * sy, z3 = -x2 * sy + z2 * cy, y3 = y2;
+                float ms = rad * ((k % 2 == 0) ? 0.34f : 0.26f);
+                sphere_at(r, &L, view.ball[0] + x3 * rad * 0.92f,
+                          view.ball[1] + y3 * rad * 0.92f,
+                          view.ball[2] + z3 * rad * 0.92f, ms * 0.5f, (k % 2 == 0) ? markA : markB, 0.f, 0);
             }
-            sphere_at(r, &L, view.ball[0], view.ball[1], view.ball[2], rad, ball, 0.45f, 0);
+            float spinMag = sqrtf(view.ball_spin[0] * view.ball_spin[0] + view.ball_spin[1] * view.ball_spin[1]);
+            if (spinMag > 0.30f) {
+                float spinK = (spinMag / 6.f < 1.f) ? (spinMag / 6.f) : 1.f;
+                Rgba swirl = (view.ball_spin[1] > 0.2f) ? Rgba{1.f, 0.45f, 0.15f, 0.45f * spinK}
+                           : Rgba{0.20f, 0.85f, 1.f, 0.45f * spinK};
+                for (int si = 0; si < 4; si++) {
+                    float a = r->ballRotY * 1.6f + r->ballRotX * 1.4f + (float)si * 1.570796f;
+                    sphere_at(r, &L, view.ball[0] + cosf(a) * rad * 1.55f,
+                              view.ball[1] + sinf(a) * rad * 1.15f,
+                              view.ball[2] + sinf(a + r->ballRotZ) * rad * 0.85f,
+                              rad * (0.14f + 0.08f * spinK), swirl, 0.6f, 1);
+                }
+            }
             sphere_at(r, &L, view.ball[0], 0.05f, view.ball[2], rad * 1.15f,
                       Rgba{0, 0, 0, 0.35f}, 0, 1);
         }
