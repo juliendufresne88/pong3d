@@ -162,12 +162,21 @@ struct PgGame {
     int serve_ms;     /* > 0 : balle immobile au centre */
     int serve_toward; /* camp vers lequel partira le service */
 
-    /* Lit de foule : bruit filtré, hors banque de voix (un HIT ne le coupe pas). */
+    /* Lits foule + salle : bruit rose/brun et formants. L'état des pôles
+     * reste vivant d'un tampon à l'autre (le remettre à zéro crépite). */
     uint32_t crowd_ns;
-    float crowd_lp;     /* passe-bas */
+    uint32_t room_ns;
+    float crowd_pink;   /* pôle rose */
+    float crowd_brown;  /* pôle brun, corps du murmure */
+    float crowd_f1s, crowd_f1f; /* formant grave, deux pôles */
+    float crowd_f2s, crowd_f2f; /* formant aigu, s'ouvre avec la clameur */
+    float room_brown;   /* salle : brun plus sombre */
+    float room_s, room_f; /* bande de hall, deux pôles */
     float crowd_hp;     /* phase de la modulation lente, 0..1 */
-    float crowd_gain;   /* amplitude lissée */
+    float crowd_gain;   /* amplitude lissée, commune aux deux lits */
     float crowd_cheer;  /* clameur : 0,65 au point, 1 à la balle de match, décroît en ~0,9 s */
+    float dc_x[2];      /* bloqueur de continu, par canal */
+    float dc_y[2];
     int crowd_have;     /* 1 : crowd_ext est fourni par le client */
     PgCrowdOut crowd_ext;
     int crowd_sides;    /* 1 : crowd_host / crowd_al / crowd_ar fournis par le client */
