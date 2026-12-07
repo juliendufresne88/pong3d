@@ -21,7 +21,7 @@ import Synchronization
 /// ajoutée au bus musique pendant que le cœur est muet. Le menu reprend ensuite.
 final class AudioDirector: @unchecked Sendable {
     static let musicCap: Float = 0.25
-    static let crowdCap: Float = 0.16
+    static let crowdCap: Float = 0.05
     static let localBoost: Float = 1.35
     /// Même cadence que la file AudioQueue et `pg_audio_render`. Un écart
     /// 44,1 / 48 kHz dans le callback crépite ; le matériel, lui, est converti par CoreAudio.

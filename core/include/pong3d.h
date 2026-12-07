@@ -160,6 +160,7 @@ typedef struct PgView {
     const char *name_l;     /* "Vous", "Ordinateur", "Joueur 1"... */
     const char *name_r;
     int serve_ms;           /* > 0 : balle au centre, service dans serve_ms ms */
+    int serve_toward;       /* PG_SIDE_LEFT (-Z) ou PG_SIDE_RIGHT (+Z) */
     float ball_roll;        /* angle de coque (rad) pendant le ralenti */
 } PgView;
 
@@ -538,6 +539,8 @@ int pg_lb_take_pending(PgGame *g, PgLbSubmit *out);
 int pg_lb_dirty(const PgGame *g);
 void pg_lb_clear_dirty(PgGame *g);
 int pg_lb_ident_step(PgGame *g, int what, int dir);
+int pg_lb_name_row(const PgGame *g);
+int pg_lb_name_edit(PgGame *g, int ch);
 int pg_lb_ident_activate(PgGame *g, int what);
 int pg_lb_canonical(const PgLbSubmit *s, char *buf, int cap);
 int pg_lb_hmac_hex(const char *key, const char *msg, char *hex, int cap);

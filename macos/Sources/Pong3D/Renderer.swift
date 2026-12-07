@@ -1559,44 +1559,49 @@ final class MetalRenderer {
         put(trs(0.05, 0.02, -0.078, 0.10, 0.12, 0.012), color, glow: 0.9)
     }
 
-    /// Balle mate, ou coque texturée selon la salle (Hard as Fuck).
+    /// Balle mate / texturée (non lumineuse), avec seulement une traînée lumineuse derrière elle.
     private func appendVisibleBall(_ lit: inout [GPUInstance], _ glow: inout [GPUInstance],
                                    _ shell: inout [GPUInstance],
                                    ball: SIMD3<Float>, rad: Float, flash: Float,
-                                   arena: Int, detailed: Bool, spin: Float, hdr: SIMD3<Float>? = nil) {
-        if let hdr {
-            let k: Float = 1 + flash
-            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.62, rad * 0.62, rad * 0.62), hdr * (6.0 * k), 1, glow: 1))
-            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.5, rad * 2.5, rad * 2.5), hdr * (5.2 * k), 0.92))
-            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 6.4, rad * 6.4, rad * 6.4), hdr * (2.5 * k), 0.40))
-            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 12.5, rad * 12.5, rad * 12.5), hdr * (1.3 * k), 0.18))
+                                   arena: Int, detailed: Bool, spin: Float,
+                                   hdr: SIMD3<Float>? = nil, vel: SIMD3<Float> = .zero) {
+        let speed = simd_length(vel)
+        if speed > 0.5 {
+            let dir = vel / speed
+            let trailColor = hdr ?? SIMD3<Float>(0.35, 0.75, 1.0)
+            let speedK = min(speed / 24, 1)
+            for ti in 1...5 {
+                let f = Float(ti)
+                let tp = ball - dir * (rad * (1.4 + f * 1.35 * (0.6 + 0.8 * speedK)))
+                let ts = rad * max(0.35, 1.45 - f * 0.20)
+                let ta = (0.36 - f * 0.055) * (0.5 + 0.5 * speedK)
+                glow.append(inst(trs(tp.x, tp.y, tp.z, ts, ts, ts), trailColor * (0.9 + 0.5 * flash), max(0.04, ta)))
+            }
         }
         if detailed {
             let st = CharacterDetail.ballStyle(arena: arena)
             shell.append(castInst(trs(ball.x, ball.y, ball.z, rad * 2, rad * 2, rad * 2, ry: spin),
                                   SIMD3<Float>(1, 1, 1), 1, region: CharacterDetail.regBall,
                                   slice: Float(min(max(arena, 0), CharacterDetail.ballSliceCount - 1)),
-                                  rough: 0, glow: 0.12 + flash * 0.25))
-            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.16, rad * 2.06, rad * 2.06, ry: spin), st.band, 1, glow: 0.05))
-            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.06, rad * 0.12, rad * 2.06, ry: spin * 0.4), st.fleck, 1, glow: 0.06))
-            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 3.1, rad * 3.1, rad * 3.1), st.trail, 0.18 + 0.16 * flash))
+                                  rough: 0.25, glow: 0.0))
+            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.16, rad * 2.06, rad * 2.06, ry: spin), st.band, 1, glow: 0.0))
+            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.06, rad * 0.12, rad * 2.06, ry: spin * 0.4), st.fleck, 1, glow: 0.0))
             return
         }
         let core = SIMD3<Float>(0.30, 0.25, 0.20)
         let shade = SIMD3<Float>(0.12, 0.10, 0.08)
         let lite = SIMD3<Float>(0.58, 0.50, 0.40)
-        lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2, rad * 2, rad * 2), core, 1, glow: 0.18 + flash * 0.3))
-        lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.18, rad * 2.04, rad * 2.04, ry: spin), shade, 1, glow: 0.04))
-        lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.04, rad * 0.14, rad * 2.04, ry: spin * 0.4), lite, 1, glow: 0.06))
+        lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2, rad * 2, rad * 2), core, 1, glow: 0.0))
+        lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.18, rad * 2.04, rad * 2.04, ry: spin), shade, 1, glow: 0.0))
+        lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.04, rad * 0.14, rad * 2.04, ry: spin * 0.4), lite, 1, glow: 0.0))
         for k in 0..<6 {
             let a = spin + Float(k) * 1.047
             let b = sin(Float(k) * 1.7) * 0.9
             let n = SIMD3<Float>(cos(a) * cos(b), sin(b), sin(a) * cos(b))
             let p = ball + simd_normalize(n) * rad * 0.9
             let s = rad * (k % 2 == 0 ? 0.32 : 0.2)
-            lit.append(inst(trs(p.x, p.y, p.z, s, s * 0.7, s), k % 2 == 0 ? shade : lite, 1, glow: 0.05))
+            lit.append(inst(trs(p.x, p.y, p.z, s, s * 0.7, s), k % 2 == 0 ? shade : lite, 1, glow: 0.0))
         }
-        glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 3.1, rad * 3.1, rad * 3.1), core, 0.22 + 0.18 * flash))
     }
 
     /// Liseré lumineux sur le bord haut du volume de jeu. Il s'allume au rebond au plafond.
@@ -2419,21 +2424,14 @@ final class MetalRenderer {
         let rad = bv.ball_radius * (1 + 0.35 * fx.ball)
         let ballArena = introOn ? shownArena : arenaNow
         let shellSpin = replaying ? bv.ball_roll : (drawBall.x * 1.8 + drawBall.z * 1.2)
-        let ballLook = hardFrame ? HardSpectacle.ballLook(vel: SIMD3<Float>(bv.ball_vel.0, bv.ball_vel.1, bv.ball_vel.2),
+        let ballVel = SIMD3<Float>(bv.ball_vel.0, bv.ball_vel.1, bv.ball_vel.2)
+        let ballLook = hardFrame ? HardSpectacle.ballLook(vel: ballVel,
                                                       spinX: bv.ball_spin.0, spinY: bv.ball_spin.1) : nil
         let ballSpeed01 = ballLook?.speed ?? 0
         let introK: Float = introOn ? 0.55 : 1
-        if let ballLook {
-            var bp = SIMD4<Float>(drawBall.x, drawBall.y, drawBall.z, (7.5 + 14 * ballLook.speed + 6 * fx.ball) * introK)
-            var bc = SIMD4<Float>(ballLook.color * (2.5 + 2.0 * ballLook.speed) * introK, 1)
-            let raw = uniforms.contents()
-            let oPos = MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballPos)!
-            let oRgb = MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballRgb)!
-            withUnsafeBytes(of: bp) { raw.advanced(by: oPos).copyMemory(from: $0.baseAddress!, byteCount: 16) }
-            withUnsafeBytes(of: bc) { raw.advanced(by: oRgb).copyMemory(from: $0.baseAddress!, byteCount: 16) }
-        }
         appendVisibleBall(&prioritySpheres, &priorityGlow, &ballShell, ball: drawBall, rad: rad, flash: fx.ball,
-                          arena: ballArena, detailed: detailedCast, spin: shellSpin, hdr: ballLook.map { $0.color * introK })
+                          arena: ballArena, detailed: detailedCast, spin: shellSpin,
+                          hdr: ballLook.map { $0.color * introK }, vel: ballVel)
         let shadowK = max(0.15, 1 - drawBall.y / 6)
         /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
         if playing {

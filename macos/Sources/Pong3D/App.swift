@@ -643,6 +643,7 @@ final class GameView: MTKView {
             if event.keyCode == 53, !event.isARepeat, quitAllowed() { openQuit(); return }
         }
         if handleNetCodeKey(event) { return }
+        if handlePlayerNameKey(event) { return }
         guard focus.acceptsKeys else { return }
         held.insert(event.keyCode)
     }
@@ -668,6 +669,23 @@ final class GameView: MTKView {
         guard let s = event.charactersIgnoringModifiers, s.unicodeScalars.count == 1,
               let u = s.unicodeScalars.first, u.value >= 32, u.value < 127 else { return true }
         _ = pg_net_join_edit(game, Int32(u.value))
+        return true
+    }
+
+    private func handlePlayerNameKey(_ event: NSEvent) -> Bool {
+        guard game != nil, pg_lb_name_row(game) != 0 else { return false }
+        if event.modifierFlags.contains(.command) { return false }
+        let code = event.keyCode
+        if code == 51 || code == 117 {
+            _ = pg_lb_name_edit(game, 8)
+            return true
+        }
+        if code == 36 || code == 76 || code == 53 || code == 123 || code == 124 || code == 125 || code == 126 {
+            return false
+        }
+        guard let s = event.characters, s.unicodeScalars.count == 1,
+              let u = s.unicodeScalars.first, u.value >= 32, u.value < 127 else { return false }
+        _ = pg_lb_name_edit(game, Int32(u.value))
         return true
     }
 
@@ -698,7 +716,6 @@ final class GameView: MTKView {
     }
     /// Écrans du tournoi : clavier.
     func handleTourKey(_ event: NSEvent) {
-        if event.isARepeat { return }
         let tc = tourCtl
         switch tc.screen {
         case .setup:
@@ -707,12 +724,13 @@ final class GameView: MTKView {
             case 124, 2: tc.pick = (tc.pick + 1) % tc.size
             case 126, 13: tc.winsNeeded = min(4, tc.winsNeeded + 1)
             case 125, 1: tc.winsNeeded = max(1, tc.winsNeeded - 1)
-            case 48: tc.size = tc.size == 8 ? 16 : 8; tc.pick = min(tc.pick, tc.size - 1)
-            case 36, 76, 49: tc.begin()
-            case 53: tc.screen = .closed
+            case 48: if !event.isARepeat { tc.size = tc.size == 8 ? 16 : 8; tc.pick = min(tc.pick, tc.size - 1) }
+            case 36, 76, 49: if !event.isARepeat { tc.begin() }
+            case 53: if !event.isARepeat { tc.screen = .closed }
             default: break
             }
         case .bracket:
+            if event.isARepeat { return }
             switch event.keyCode {
             case 36, 76, 49:
                 if !tc.playNext(game) { if tc.tour.champion < 0 { tc.simulateRest() } else { tc.screen = .closed } }

@@ -486,6 +486,10 @@ enum CharacterDetail {
         let head = SIMD3<Float>(0, 1.42, 0)
         p.append(box(head.x, head.y, head.z, 0.34, 0.38, 0.34, skin, region: regFace, slice: -1, rough: 0.50))
         p.append(contentsOf: ozzyHair(time: time, head: head, half: 0.19))
+        /* Pipe dans la bouche (+Z local = vers la table) : tuyau + fourneau. */
+        p.append(box(0.05, head.y - 0.11, head.z + 0.25, 0.032, 0.028, 0.18, SIMD3(0.08, 0.06, 0.05), region: regSkin, slice: -1, rough: 0.35))
+        p.append(box(0.05, head.y - 0.08, head.z + 0.35, 0.070, 0.095, 0.070, SIMD3(0.26, 0.12, 0.06), region: regSkin, slice: -1, rough: 0.42))
+        p.append(box(0.05, head.y - 0.03, head.z + 0.35, 0.045, 0.022, 0.045, SIMD3(0.95, 0.35, 0.05), region: regSkin, slice: -1, rough: 0.30, glow: 0.9))
         let raise: Float = tossing ? min(1, tossU / 0.38) : 0
         let shoulder = SIMD3<Float>(-0.06, 1.05, 0.28)
         let dir = SIMD3<Float>(-0.15, -0.55 + 1.45 * raise, 0.35 + 0.2 * raise)

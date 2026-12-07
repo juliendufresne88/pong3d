@@ -623,7 +623,7 @@ static void pg_crowd_level(PgGame *g, float sfx_gain, float *target, float *pan)
     float t = 0.0f, share = 0.5f, fervor, loud = 1.0f, panShare = 0.5f;
     int host, al, ar;
     PgCrowdIn in;
-    const float kCrowdCeil = 0.08f;
+    const float kCrowdCeil = 0.03f;
     pg_crowd_fill_in(g, &in);
     if (g->crowd_have) {
         t = g->crowd_ext.intensity;

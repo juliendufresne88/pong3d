@@ -443,6 +443,28 @@ static void pg_lb_erase(PgGame *g) {
     g->lb_err[0] = 0;
 }
 
+int pg_lb_name_row(const PgGame *g) {
+    return g && g->phase == PG_PHASE_TITLE && g->menu_page == PG_PAGE_IDENTITY && g->menu_cursor == 0;
+}
+
+int pg_lb_name_edit(PgGame *g, int ch) {
+    int n;
+    if (!g) return 0;
+    if (ch == 8) {
+        pg_lb_erase(g);
+        return 1;
+    }
+    if (ch < 32 || ch >= 127) return 0;
+    if (pg_lb_cps(g->lb_name) >= 16) return 1;
+    n = (int)strlen(g->lb_name);
+    if (n + 1 >= (int)sizeof(g->lb_name)) return 1;
+    g->lb_name[n] = (char)ch;
+    g->lb_name[n + 1] = 0;
+    g->lb_dirty = 1;
+    g->lb_err[0] = 0;
+    return 1;
+}
+
 int pg_lb_ident_activate(PgGame *g, int what) {
     if (!g) return 0;
     if (what == 2) { pg_lb_append_glyph(g); return 0; }

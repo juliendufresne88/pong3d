@@ -14,13 +14,13 @@ final class HardSpectacle {
     static let glintCap = 160
     static let titleCap = 128
     static let mips = 5
-    /// Seuil du bright-pass : le contenu ≤ 1 (intro, HUD) ne fleurit presque pas.
-    static let threshold: Float = 1.0
-    static let knee: Float = 0.40
+    /// Seuil du bright-pass : le contenu ≤ 1,45 (intro, HUD) ne fleurit presque pas.
+    static let threshold: Float = 1.45
+    static let knee: Float = 0.35
     /// Intensité du bloom ajouté avant le tone mapping.
-    static let bloomGain: Float = 1.35
-    static let contrast: Float = 1.10
-    static let vibrance: Float = 0.42
+    static let bloomGain: Float = 0.28
+    static let contrast: Float = 1.02
+    static let vibrance: Float = 0.28
     /// Courbe ACES-EDR (luminance) : f(1) = 1, asymptote 3,2. La chroma est le rapport RVB,
     /// donc un rouge pur le reste au lieu de virer au blanc.
     static let curveA: Float = 2.80
@@ -534,7 +534,7 @@ final class HardSpectacle {
         float2 p = float2(float((id << 1) & 2), float(id & 2));
         FSIn o;
         o.pos = float4(p * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-        o.uv = float2(p.x, 1.0 - p.y);
+        o.uv = p;
         return o;
     }
     float3 tap13(texture2d<float> tex, float2 uv, float2 t) {
@@ -596,7 +596,7 @@ final class HardSpectacle {
     }
     fragment float4 gradePS(FSIn i [[stage_in]], texture2d<float> scene [[texture(0)]],
                             texture2d<float> bloom [[texture(1)]], constant BloomPush &p [[buffer(0)]]) {
-        float3 x = scene.sample(lin, i.uv).rgb + bloom.sample(lin, i.uv).rgb * p.intensity;
+        float3 x = scene.sample(lin, i.uv).rgb * 0.72 + bloom.sample(lin, i.uv).rgb * p.intensity;
         x = max((x - 0.18) * p.contrast + 0.18, 0.0);
         float y = max(dot(x, float3(0.2126, 0.7152, 0.0722)), 1e-5);
         float sat = length(x - y);

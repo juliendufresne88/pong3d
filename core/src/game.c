@@ -203,6 +203,24 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
     if (dt_ms < 0) dt_ms = 0;
     if (dt_ms > 5000) dt_ms = 5000;
     uint32_t edges = keys & ~g->keys_prev;
+    if (g->phase != PG_PHASE_PLAY && g->phase != PG_PHASE_INTRO && !g->replay_on) {
+        const uint32_t nav_mask = PG_KEY_P1_UP | PG_KEY_P1_DOWN | PG_KEY_P1_LEFT | PG_KEY_P1_RIGHT |
+                                  PG_KEY_P2_UP | PG_KEY_P2_DOWN | PG_KEY_P2_LEFT | PG_KEY_P2_RIGHT;
+        uint32_t nav = keys & nav_mask;
+        if (nav == 0 || nav != g->menu_rep_mask) {
+            g->menu_rep_mask = nav;
+            g->menu_rep_ms = 0;
+        } else if ((edges & nav) == 0) {
+            g->menu_rep_ms += dt_ms;
+            if (g->menu_rep_ms >= 260) {
+                edges |= nav;
+                g->menu_rep_ms -= 65;
+            }
+        }
+    } else {
+        g->menu_rep_mask = 0;
+        g->menu_rep_ms = 0;
+    }
     if (g->replay_on) {
         pg_replay_service(g, edges, dt_ms);
         g->keys_prev = keys;
@@ -348,6 +366,7 @@ void pg_view(const PgGame *g, PgView *out) {
     out->name_l = pg_side_name(g, PG_SIDE_LEFT);
     out->name_r = pg_side_name(g, PG_SIDE_RIGHT);
     out->serve_ms = g->serve_ms;
+    out->serve_toward = g->serve_toward;
     if (g->phase == PG_PHASE_OVER) {
         out->winner = (g->score_l > g->score_r) ? PG_SIDE_LEFT : PG_SIDE_RIGHT;
         out->result_text = pg_result_text(g, out->winner);

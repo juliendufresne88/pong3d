@@ -100,6 +100,8 @@ struct PgGame {
     float intro_settle_spin;
 
     uint32_t keys_prev;
+    uint32_t menu_rep_mask;
+    int menu_rep_ms;
 
     /* Adversaire ordinateur */
     int players;      /* 1 ou 2 */
