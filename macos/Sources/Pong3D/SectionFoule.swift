@@ -51,9 +51,14 @@ final class SectionFoule: PongSection {
         used = 0
         let gfx = Int(pg_opt_get(c.game, Int32(PG_OPT_GFX)))
         let crowdCap = gfx <= Int(PG_GFX_LIGHT) ? 700 : (gfx == Int(PG_GFX_MEDIUM) ? 1400 : budget)
-        for p in people {
+        /* Un pas régulier : les rangs du fond restent visibles quand le palier
+           ne peut pas dessiner tout le monde. Hard as Fuck (budget large) garde tout le monde. */
+        let stride = max(1, people.count / max(1, crowdCap / 14))
+        var pi = 0
+        while pi < people.count {
             if used >= crowdCap { break }
-            fouleEmit(p, &b, c)
+            fouleEmit(people[pi], &b, c)
+            pi += stride
         }
         if cheer > 0.15 && used + 24 < crowdCap {
             fouleSparks(&b, c)
@@ -174,10 +179,13 @@ extension SectionFoule {
         builtSeed = c.seed
         fansFor = -2
         people.removeAll(keepingCapacity: true)
-        let seats = FouleStand.seats()
-        people.reserveCapacity(seats.count)
-        for seat in seats {
-            let h0 = fouleHash(c.seed, UInt32(seat.row * 4096 &+ seat.slot * 17 &+ seat.file * 257))
+        let seatCount = Int(pg_stand_seat_count())
+        people.reserveCapacity(seatCount)
+        var si = 0
+        while si < seatCount {
+            var seat = PgStandSeat()
+            if pg_stand_seat(Int32(si), &seat) == 0 { si += 1; continue }
+            let h0 = fouleHash(c.seed, UInt32(seat.global_row * 4096 &+ seat.slot * 17 &+ seat.section * 257))
             let h1 = fouleHash(h0, 0xC0FF)
             let h2 = fouleHash(h0, 0xEE11)
             let u0 = fouleU(h0)
@@ -200,10 +208,10 @@ extension SectionFoule {
                                          uHairTex: fouleU(h2 &+ 11), uOutfit: u1)
             let wearHat = look.hat != 0 && fouleU(h0 &+ 6) < 0.7 && kind != FouleKind.sleeper
             let person = FoulePerson(
-                x: seat.x + (u2 - 0.5) * 0.05,
-                yBench: seat.yBench,
-                z: seat.z + (fouleU(h2 &+ 3) - 0.5) * 0.05,
-                row: seat.row,
+                x: seat.foot_x + (u2 - 0.5) * 0.03,
+                yBench: seat.foot_y,
+                z: seat.foot_z + (fouleU(h2 &+ 3) - 0.5) * 0.04,
+                row: Int(seat.global_row),
                 kind: kind,
                 scale: scale,
                 skin: look.skin,
@@ -221,9 +229,10 @@ extension SectionFoule {
                 hasFlag: u2 > 0.78 && seat.lod <= 2 && kind != FouleKind.sleeper && kind != FouleKind.child,
                 hasSign: u2 > 0.94 && seat.lod == 0,
                 hasScarf: fouleU(h0 &+ 4) < look.scarfChance && kind != FouleKind.sleeper && kind != FouleKind.child,
-                lod: seat.lod
+                lod: Int(seat.lod)
             )
             people.append(person)
+            si += 1
         }
     }
 
@@ -280,9 +289,12 @@ extension SectionFoule {
         nod *= ag
         armsUp = min(1.2, armsUp * ag)
         oneArm = min(1.2, oneArm * ag)
+        /* Le balancement ne descend jamais sous le giron : pas de gravité ici,
+           les pieds restent posés (le saut ne fait que monter). */
+        if bob < 0 { bob = 0 }
 
         let sitting = p.kind == FouleKind.sit
-        let benchTop = p.yBench + 0.12
+        let benchTop = p.yBench
         let legH: Float = sitting ? 0.22 * s : 0.32 * s
         let torsoH: Float = sitting ? 0.30 * s : (p.kind == FouleKind.stocky ? 0.38 * s : 0.36 * s)
         let torsoW: Float = (p.kind == FouleKind.stocky ? 0.28 : 0.20) * s
@@ -437,9 +449,10 @@ extension SectionFoule {
         var i = 0
         while i < n && used < budget {
             let h = fouleHash(c.seed, UInt32(i) &+ 0x5A17)
-            let z = (fouleU(h) - 0.5) * FouleStand.D * 0.55
-            let x = FouleStand.benchX(i % 3) + 0.4
-            let y = 3.2 + fouleU(h &+ 4) * 2.2 + (1 - cheer) * 0.4
+            let z = (fouleU(h) - 0.5) * 22
+            let row = Float(i % 8)
+            let x = pg_stand_front_nosing() - row * PG_STAND_ROW_DEPTH - 0.45
+            let y = PG_STAND_FLOOR_TOP + row * pg_stand_riser() + 1.7 + fouleU(h &+ 4) * 0.4
             let col = (i % 2 == 0) ? c.accent : (cheerSide == 0 ? c.accent : c.accent2)
             let s: Float = 0.08 + 0.06 * fouleU(h &+ 8)
             used += 1

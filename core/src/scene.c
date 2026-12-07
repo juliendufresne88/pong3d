@@ -44,7 +44,9 @@
 /* Pour un terrain 20 x 12 x 6 : dist = 16, hauteur = 8. */
 #define PG_CAM_DIST_OVER_LEN   0.80f
 #define PG_CAM_HT_OVER_COURT   (8.0f / 6.0f)
-#define PG_CAM_THREE_QUARTER   0.35f
+#define PG_CAM_THREE_QUARTER   0.72f
+#define PG_CAM_EZ_SCALE        1.40f
+#define PG_CAM_HT_LIFT         1.90f
 #define PG_CAM_FOV             50.0f
 #define PG_CAM_TARGET_Y        1.2f
 #define PG_CAM_ZOOM_MIN        0.15f
@@ -194,7 +196,7 @@ void pg_scene_camera(const PgGame *g, float eye[3], float target[3], float up[3]
     if (zoom < PG_CAM_ZOOM_MIN) zoom = PG_CAM_ZOOM_MIN;
 
     dist = (len * PG_CAM_DIST_OVER_LEN) / zoom;
-    height = (ht * PG_CAM_HT_OVER_COURT) / zoom;
+    height = (ht * PG_CAM_HT_OVER_COURT) / zoom * PG_CAM_HT_LIFT;
 
     if (fov_deg) *fov_deg = PG_CAM_FOV;
     if (up) pg_v3(up, 0.0f, 1.0f, 0.0f);
@@ -206,9 +208,9 @@ void pg_scene_camera(const PgGame *g, float eye[3], float target[3], float up[3]
         if (intro) {
             float dock = zoom;
             ex = dist * PG_CAM_THREE_QUARTER + sinf(spin) * dist * 0.92f;
-            ez = cosf(spin) * dist;
+            ez = cosf(spin) * dist * PG_CAM_EZ_SCALE;
             height *= (0.86f + 0.14f * dock);
-            if (fov_deg) *fov_deg = PG_CAM_FOV + 16.0f * (1.0f - dock);
+            if (fov_deg) *fov_deg = 56.0f + 14.0f * (1.0f - dock);
             if (target) {
                 pg_v3(target,
                       sinf(spin) * 1.35f * (1.0f - dock),
@@ -217,7 +219,8 @@ void pg_scene_camera(const PgGame *g, float eye[3], float target[3], float up[3]
             }
         } else {
             ex = dist * PG_CAM_THREE_QUARTER;
-            ez = dist;
+            ez = dist * PG_CAM_EZ_SCALE;
+            if (fov_deg) *fov_deg = 56.0f;
         }
         if (eye) pg_v3(eye, ex, height, ez);
         return;
@@ -225,8 +228,8 @@ void pg_scene_camera(const PgGame *g, float eye[3], float target[3], float up[3]
     if (cam == PG_CAM_DERRIERE) {
         /* Derrière votre raquette (gauche = z négatif). */
         float s = (side == PG_SIDE_LEFT) ? -1.0f : 1.0f;
-        if (eye) pg_v3(eye, 0.0f, ht * 0.95f, s * (len * 0.5f + 6.0f));
-        if (target) pg_v3(target, 0.0f, ht * 0.30f, -s * len * 0.10f);
+        if (eye) pg_v3(eye, 0.0f, ht * 1.25f, s * (len * 0.5f + 6.0f));
+        if (target) pg_v3(target, 0.0f, ht * 0.42f, -s * len * 0.10f);
         if (fov_deg) *fov_deg = 56.0f;
         return;
     }
@@ -247,9 +250,9 @@ void pg_scene_camera(const PgGame *g, float eye[3], float target[3], float up[3]
         if (fov_deg) *fov_deg = 54.0f;
         return;
     }
-    /* Côté. */
-    if (eye) pg_v3(eye, len * 0.95f, ht, 0.0f);
-    if (target) pg_v3(target, 0.0f, ht * 0.25f, 0.0f);
+    /* Côté : plus haut, visée vers la tribune, pour lire le râteau de 25°. */
+    if (eye) pg_v3(eye, len * 0.95f, ht * 2.15f, 0.0f);
+    if (target) pg_v3(target, -10.0f, ht * 0.55f, 0.0f);
 }
 
 /* Boîtes du terrain aux couleurs du monde (voir pong3d.h). */
