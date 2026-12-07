@@ -75,9 +75,13 @@ const char *kMeshHlsl =
     "Texture2D texR : register(t2);\n"
     "Texture2D texA : register(t3);\n"
     "Texture2D texM : register(t4);\n"
+    "Texture2D texSky : register(t5);\n"
     "SamplerState smp0 : register(s0);\n"
     "struct Vin { float3 pos : POSITION; float3 nrm : NORMAL; };\n"
-    "struct Vout { float4 pos : SV_Position; float3 nrm : TEXCOORD0; float3 wp : TEXCOORD1; };\n"
+    "struct Vout { float4 pos : SV_Position; float3 nrm : TEXCOORD0; float3 wp : TEXCOORD1; float2 uv : TEXCOORD2; };\n"
+    "float2 sky_uv(float3 d) {\n"
+    "  return float2(atan2(d.z, d.x) * (0.5 / 3.14159265) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / 3.14159265);\n"
+    "}\n"
     "Vout vs_main(Vin i) {\n"
     "  Vout o;\n"
     "  float4 wp = mul(world, float4(i.pos, 1));\n"
@@ -85,14 +89,15 @@ const char *kMeshHlsl =
     "  float3 sx = float3(length(world[0].xyz), length(world[1].xyz), length(world[2].xyz));\n"
     "  o.nrm = i.nrm / max(sx, float3(1e-4, 1e-4, 1e-4));\n"
     "  o.wp = wp.xyz;\n"
+    "  float3 an = abs(i.nrm);\n"
+    "  float2 boxUv = (an.y > 0.6) ? (i.pos.xz * sx.xz * 0.25) : ((an.x > 0.6) ? (i.pos.zy * sx.zy * 0.30) : (i.pos.xy * sx.xy * 0.30));\n"
+    "  o.uv = boxUv + 0.5;\n"
     "  return o;\n"
     "}\n"
     "float4 ps_main(Vout i) : SV_Target {\n"
     "  if (extra.x > 3.5) {\n"
     "    float3 d = normalize(i.wp - camera.xyz);\n"
-    "    float u = atan2(d.z, d.x) * (0.5 / 3.14159265) + 0.5;\n"
-    "    float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;\n"
-    "    float3 sky = tex0.SampleLevel(smp0, float2(u, v), 0).rgb;\n"
+    "    float3 sky = tex0.SampleLevel(smp0, sky_uv(d), 0).rgb;\n"
     "    return float4(saturate(sky * color.rgb), 1.0);\n"
     "  }\n"
     "  float nlen = length(i.nrm);\n"
@@ -100,26 +105,31 @@ const char *kMeshHlsl =
     "  float3 v = normalize(camera.xyz - i.wp);\n"
     "  float3 l = normalize(lightDir.xyz);\n"
     "  float3 base = color.rgb;\n"
-    "  float rough = 0.55;\n"
+    "  float rough = 0.52;\n"
     "  float ao = 1.0;\n"
     "  float metal = 0.0;\n"
+    "  float2 dx = ddx(i.uv);\n"
+    "  float2 dy = ddy(i.uv);\n"
     "  if (extra.x > 0.5) {\n"
-    "    float2 uv = (abs(n.y) > 0.6) ? i.wp.xz * 0.22 : (abs(n.x) > 0.6 ? i.wp.zy * 0.28 : i.wp.xy * 0.28);\n"
-    "    if (extra.y > 0.5) base *= tex0.SampleLevel(smp0, uv, 0).rgb * 1.25;\n"
-    "    if (extra.z > 0.5) {\n"
-    "      float3 tn = texN.SampleLevel(smp0, uv, 0).xyz * 2.0 - 1.0;\n"
-    "      n = normalize(n + tn * 0.28);\n"
+    "    if (extra.y > 0.5) {\n"
+    "      float3 tc = tex0.SampleGrad(smp0, i.uv, dx, dy).rgb;\n"
+    "      base = (extra.x < 1.5) ? lerp(tc, tc * base * 1.15, 0.22) : (base * tc * 1.2);\n"
     "    }\n"
-    "    if (extra.w > 0.5) rough = clamp(texR.SampleLevel(smp0, uv, 0).r, 0.08, 0.96);\n"
-    "    if (extra.x > 1.5) metal = texM.SampleLevel(smp0, uv, 0).r;\n"
-    "    else ao = lerp(0.55, 1.0, texA.SampleLevel(smp0, uv, 0).r);\n"
+    "    if (extra.z > 0.5) {\n"
+    "      float3 tn = texN.SampleGrad(smp0, i.uv, dx, dy).xyz * 2.0 - 1.0;\n"
+    "      n = normalize(n + tn * 0.32);\n"
+    "    }\n"
+    "    if (extra.w > 0.5) rough = clamp(texR.SampleGrad(smp0, i.uv, dx, dy).r, 0.08, 0.96);\n"
+    "    if (extra.x > 1.5) metal = texM.SampleGrad(smp0, i.uv, dx, dy).r;\n"
+    "    else ao = lerp(0.55, 1.0, texA.SampleGrad(smp0, i.uv, dx, dy).r);\n"
     "  }\n"
     "  float ndl = saturate(dot(n, l));\n"
     "  float3 h = normalize(l + v);\n"
     "  float shin = lerp(140.0, 10.0, rough);\n"
     "  float spec = pow(saturate(dot(n, h)), shin) * lerp(0.28, 0.85, metal + (1.0 - rough) * 0.5);\n"
-    "  float fres = pow(1.0 - saturate(dot(n, v)), 3.0) * (0.12 + 0.45 * metal);\n"
-    "  float3 lit = base * lightColor.rgb * (lightDir.w * ao + ndl) + lightColor.rgb * (spec + fres);\n"
+    "  float fres = pow(1.0 - saturate(dot(n, v)), 3.0) * (0.14 + 0.50 * metal);\n"
+    "  float3 ibl = texSky.SampleLevel(smp0, sky_uv(reflect(-v, n)), 0).rgb * (fres + 0.10 * (1.0 - rough));\n"
+    "  float3 lit = base * lightColor.rgb * (lightDir.w * ao + ndl) + lightColor.rgb * spec + ibl;\n"
     "  lit += base * lightColor.w;\n"
     "  float dist = length(i.wp - camera.xyz);\n"
     "  float fk = saturate(1.0 - exp(-dist * fog.w));\n"
@@ -250,6 +260,9 @@ struct PgWinRenderer {
     ID3D11InputLayout *ilUi = nullptr;
     ID3D11Buffer *cube = nullptr;
     ID3D11Buffer *sphere = nullptr;
+    ID3D11Buffer *cyl = nullptr;
+    ID3D11Buffer *cone = nullptr;
+    ID3D11Buffer *disc = nullptr;
     ID3D11Buffer *meshCB = nullptr;
     ID3D11Buffer *uiCB = nullptr;
     ID3D11Buffer *uiVB = nullptr;
@@ -266,6 +279,10 @@ struct PgWinRenderer {
     ID3D11Texture2D *staging = nullptr;
     int cubeN = 0;
     int sphereN = 0;
+    int cylN = 0;
+    int coneN = 0;
+    int discN = 0;
+    int curSkyIdx = 0;
     int vw = 0, vh = 0;
     int vsync = 1;
     int bgra = 0;
@@ -398,8 +415,8 @@ void quad(PgWinRenderer *r, float x, float y, float w, float h,
 }
 
 void solid(PgWinRenderer *r, float x, float y, float w, float h, Rgba c) {
-    float u = 127.5f / 128.f;
-    float v = 63.5f / 64.f;
+    float u = 1023.5f / 1024.f;
+    float v = 383.5f / 384.f;
     quad(r, x, y, w, h, u, v, u, v, c);
 }
 
@@ -444,11 +461,11 @@ void text_at(PgWinRenderer *r, float x, float y, float size, const char *s, Rgba
             int idx = (int)f - 32;
             int col = idx % 16;
             int row = idx / 16;
-            float u0 = (col * 8) / 128.f;
-            float v0 = (row * 8) / 64.f;
-            float u1 = (col * 8 + 8) / 128.f;
-            float v1 = (row * 8 + 8) / 64.f;
-            quad(r, x, y, size, size, u0, v0, u1, v1, c);
+            float u0 = (col * 64 + 6) / 1024.f;
+            float v0 = (row * 64 + 4) / 384.f;
+            float u1 = (col * 64 + 54) / 1024.f;
+            float v1 = (row * 64 + 60) / 384.f;
+            quad(r, x, y, size * 0.78f, size * 1.02f, u0, v0, u1, v1, c);
         }
         x += size * 0.75f;
     }
@@ -541,7 +558,7 @@ void draw_lit(PgWinRenderer *r, const LightPack *L, ID3D11Buffer *vb, int count,
     cb.lightColor[3] = glow;
     std::memcpy(cb.fog, L->fog, sizeof(cb.fog));
     std::memcpy(cb.camera, L->camera, sizeof(cb.camera));
-    ID3D11ShaderResourceView *srvs[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+    ID3D11ShaderResourceView *srvs[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, r->skyCache[r->curSkyIdx]};
     if (matKind == WIN_MAT_COURT && r->courtSRV) {
         srvs[0] = r->courtSRV; srvs[1] = r->courtNrm; srvs[2] = r->courtRgh; srvs[3] = r->courtAo;
         cb.extra[0] = 1.f;
@@ -558,8 +575,8 @@ void draw_lit(PgWinRenderer *r, const LightPack *L, ID3D11Buffer *vb, int count,
     cb.extra[2] = srvs[1] ? 1.f : 0.f;
     cb.extra[3] = srvs[2] ? 1.f : 0.f;
     r->ctx->UpdateSubresource(r->meshCB, 0, nullptr, &cb, 0, 0);
-    if (cb.extra[0] > 0.5f && r->wrapSamp) {
-        r->ctx->PSSetShaderResources(0, 5, srvs);
+    if (r->wrapSamp) {
+        r->ctx->PSSetShaderResources(0, 6, srvs);
         r->ctx->PSSetSamplers(0, 1, &r->wrapSamp);
     }
     r->ctx->IASetVertexBuffers(0, 1, &vb, &stride, &offset);
@@ -623,7 +640,7 @@ static const wchar_t *kHdriNames[4] = {
     L"hdri-lutte", L"hdri-stade", L"hdri-orlando", L"hdri-cirque"
 };
 
-static ID3D11ShaderResourceView *load_wic_srv(ID3D11Device *dev, const wchar_t *relPath) {
+static ID3D11ShaderResourceView *load_wic_srv(ID3D11Device *dev, ID3D11DeviceContext *ctx, const wchar_t *relPath) {
     wchar_t exe[MAX_PATH], path[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     wchar_t *sl = wcsrchr(exe, L'\\');
@@ -648,14 +665,22 @@ static ID3D11ShaderResourceView *load_wic_srv(ID3D11Device *dev, const wchar_t *
             std::vector<uint8_t> px((size_t)w * (size_t)h * 4);
             if (SUCCEEDED(conv->CopyPixels(nullptr, w * 4, (UINT)px.size(), px.data()))) {
                 D3D11_TEXTURE2D_DESC td = {};
-                td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1;
+                td.Width = w; td.Height = h; td.MipLevels = 0; td.ArraySize = 1;
                 td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
                 td.SampleDesc.Count = 1;
-                td.Usage = D3D11_USAGE_IMMUTABLE;
-                td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-                D3D11_SUBRESOURCE_DATA sd = {px.data(), w * 4, 0};
-                if (SUCCEEDED(dev->CreateTexture2D(&td, &sd, &tex)) && tex)
-                    dev->CreateShaderResourceView(tex, nullptr, &srv);
+                td.Usage = D3D11_USAGE_DEFAULT;
+                td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+                td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+                if (SUCCEEDED(dev->CreateTexture2D(&td, nullptr, &tex)) && tex) {
+                    ctx->UpdateSubresource(tex, 0, nullptr, px.data(), w * 4, 0);
+                    D3D11_SHADER_RESOURCE_VIEW_DESC srvd = {};
+                    srvd.Format = td.Format;
+                    srvd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+                    srvd.Texture2D.MostDetailedMip = 0;
+                    srvd.Texture2D.MipLevels = (UINT)-1;
+                    if (SUCCEEDED(dev->CreateShaderResourceView(tex, &srvd, &srv)) && srv)
+                        ctx->GenerateMips(srv);
+                }
             }
         }
     }
@@ -663,11 +688,96 @@ static ID3D11ShaderResourceView *load_wic_srv(ID3D11Device *dev, const wchar_t *
     return srv;
 }
 
-static ID3D11ShaderResourceView *load_cc0_part(ID3D11Device *dev, const wchar_t *pack, const wchar_t *file) {
+static ID3D11ShaderResourceView *load_cc0_part(ID3D11Device *dev, ID3D11DeviceContext *ctx, const wchar_t *pack, const wchar_t *file) {
     wchar_t relp[180];
     _snwprintf(relp, 180, L"assets\\textures-cc0\\%ls\\%ls.jpg", pack, file);
     relp[179] = 0;
-    return load_wic_srv(dev, relp);
+    return load_wic_srv(dev, ctx, relp);
+}
+
+static void push_tri(std::vector<PgVert> &v,
+                     float x0, float y0, float z0, float nx0, float ny0, float nz0,
+                     float x1, float y1, float z1, float nx1, float ny1, float nz1,
+                     float x2, float y2, float z2, float nx2, float ny2, float nz2) {
+    PgVert a = {x0, y0, z0, nx0, ny0, nz0};
+    PgVert b = {x1, y1, z1, nx1, ny1, nz1};
+    PgVert c = {x2, y2, z2, nx2, ny2, nz2};
+    v.push_back(a); v.push_back(b); v.push_back(c);
+}
+
+static ID3D11Buffer *make_vb(ID3D11Device *dev, const std::vector<PgVert> &v, int *outN) {
+    D3D11_BUFFER_DESC bd = {};
+    D3D11_SUBRESOURCE_DATA init = {};
+    ID3D11Buffer *buf = nullptr;
+    bd.ByteWidth = (UINT)(v.size() * sizeof(PgVert));
+    bd.Usage = D3D11_USAGE_IMMUTABLE;
+    bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    init.pSysMem = v.data();
+    if (SUCCEEDED(dev->CreateBuffer(&bd, &init, &buf))) *outN = (int)v.size();
+    return buf;
+}
+
+static void build_cyl_mesh(std::vector<PgVert> &v, int segs, int isCone) {
+    const float twoPi = 6.2831853f;
+    for (int i = 0; i < segs; i++) {
+        float a0 = twoPi * (float)i / (float)segs;
+        float a1 = twoPi * (float)(i + 1) / (float)segs;
+        float c0 = cosf(a0), s0 = sinf(a0);
+        float c1 = cosf(a1), s1 = sinf(a1);
+        float r0 = 0.5f;
+        if (isCone) {
+            float am = 0.5f * (a0 + a1);
+            push_tri(v, c1 * r0, -0.5f, s1 * r0, c1, 0.45f, s1,
+                        c0 * r0, -0.5f, s0 * r0, c0, 0.45f, s0,
+                        0.f,      0.5f, 0.f,     cosf(am), 0.45f, sinf(am));
+        } else {
+            push_tri(v, c1 * r0, -0.5f, s1 * r0, c1, 0.f, s1,
+                        c0 * r0, -0.5f, s0 * r0, c0, 0.f, s0,
+                        c0 * r0,  0.5f, s0 * r0, c0, 0.f, s0);
+            push_tri(v, c1 * r0, -0.5f, s1 * r0, c1, 0.f, s1,
+                        c0 * r0,  0.5f, s0 * r0, c0, 0.f, s0,
+                        c1 * r0,  0.5f, s1 * r0, c1, 0.f, s1);
+            push_tri(v, 0.f, 0.5f, 0.f, 0.f, 1.f, 0.f,
+                        c1 * r0, 0.5f, s1 * r0, 0.f, 1.f, 0.f,
+                        c0 * r0, 0.5f, s0 * r0, 0.f, 1.f, 0.f);
+        }
+        push_tri(v, 0.f, -0.5f, 0.f, 0.f, -1.f, 0.f,
+                    c0 * r0, -0.5f, s0 * r0, 0.f, -1.f, 0.f,
+                    c1 * r0, -0.5f, s1 * r0, 0.f, -1.f, 0.f);
+    }
+}
+
+static void cb_cyl_trs(void *vr, float x, float y, float z,
+                       float rx, float ry, float rz,
+                       float sx, float sy, float sz,
+                       float cr, float cg, float cb, float ca,
+                       float glow, int alpha, int matKind) {
+    PgWinRenderer *r = (PgWinRenderer *)vr;
+    float m[16];
+    pg_mat4_trs(m, x, y, z, rx, ry, rz, sx, sy, sz);
+    draw_lit(r, (const LightPack *)r->curLights, r->cyl, r->cylN, m, Rgba{cr, cg, cb, ca}, glow, alpha, matKind);
+}
+
+static void cb_cone_trs(void *vr, float x, float y, float z,
+                        float rx, float ry, float rz,
+                        float sx, float sy, float sz,
+                        float cr, float cg, float cb, float ca,
+                        float glow, int alpha, int matKind) {
+    PgWinRenderer *r = (PgWinRenderer *)vr;
+    float m[16];
+    pg_mat4_trs(m, x, y, z, rx, ry, rz, sx, sy, sz);
+    draw_lit(r, (const LightPack *)r->curLights, r->cone, r->coneN, m, Rgba{cr, cg, cb, ca}, glow, alpha, matKind);
+}
+
+static void cb_disc_trs(void *vr, float x, float y, float z,
+                        float rx, float ry, float rz,
+                        float sx, float sy, float sz,
+                        float cr, float cg, float cb, float ca,
+                        float glow, int alpha, int matKind) {
+    PgWinRenderer *r = (PgWinRenderer *)vr;
+    float m[16];
+    pg_mat4_trs(m, x, y, z, rx, ry, rz, sx, sy, sz);
+    draw_lit(r, (const LightPack *)r->curLights, r->disc, r->discN, m, Rgba{cr, cg, cb, ca}, glow, alpha, matKind);
 }
 
 static void cb_box_trs(void *vr, float x, float y, float z,
@@ -1278,9 +1388,18 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
     r->cubeN = pg_mesh_cube(nullptr, 0);
     cube = new PgVert[(size_t)r->cubeN];
     pg_mesh_cube(cube, r->cubeN);
-    r->sphereN = pg_mesh_sphere(nullptr, 0, 12, 16);
+    r->sphereN = pg_mesh_sphere(nullptr, 0, 16, 24);
     sphere = new PgVert[(size_t)r->sphereN];
-    pg_mesh_sphere(sphere, r->sphereN, 12, 16);
+    pg_mesh_sphere(sphere, r->sphereN, 16, 24);
+    {
+        std::vector<PgVert> vc, vn, vd;
+        build_cyl_mesh(vc, 28, 0);
+        build_cyl_mesh(vn, 28, 1);
+        build_cyl_mesh(vd, 32, 0);
+        r->cyl = make_vb(r->dev, vc, &r->cylN);
+        r->cone = make_vb(r->dev, vn, &r->coneN);
+        r->disc = make_vb(r->dev, vd, &r->discN);
+    }
     {
         D3D11_BUFFER_DESC bd = {};
         D3D11_SUBRESOURCE_DATA init = {};
@@ -1312,33 +1431,59 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
         return nullptr;
     }
 
-    atlas = new uint8_t[128 * 64];
-    std::memset(atlas, 0, 128 * 64);
-    for (int cp = 32; cp <= 126; cp++) {
-        uint8_t rows[8];
-        int idx = cp - 32;
-        int col = idx % 16;
-        int row = idx / 16;
-        int y, x;
-        pg_glyph_rows((uint32_t)cp, rows);
-        for (y = 0; y < 8; y++) {
-            for (x = 0; x < 8; x++) {
-                int on = (rows[y] & (1u << x)) != 0;
-                atlas[(row * 8 + y) * 128 + col * 8 + x] = on ? 255 : 0;
+    atlas = new uint8_t[1024 * 384];
+    std::memset(atlas, 0, 1024 * 384);
+    {
+        HDC hdc = CreateCompatibleDC(nullptr);
+        BITMAPINFO bmi = {};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = 1024;
+        bmi.bmiHeader.biHeight = -384;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        uint32_t *bits = nullptr;
+        HBITMAP dib = hdc ? CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, (void **)&bits, nullptr, 0) : nullptr;
+        HFONT fnt = CreateFontW(50, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+                                DEFAULT_PITCH | FF_SWISS, L"Arial");
+        if (hdc && dib && bits && fnt) {
+            HGDIOBJ oldB = SelectObject(hdc, dib);
+            HGDIOBJ oldF = SelectObject(hdc, fnt);
+            std::memset(bits, 0, 1024 * 384 * 4);
+            SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, RGB(255, 255, 255));
+            for (int cp = 32; cp <= 126; cp++) {
+                int idx = cp - 32;
+                int col = idx % 16;
+                int row = idx / 16;
+                wchar_t ch[2] = {(wchar_t)cp, 0};
+                RECT rcCell = {col * 64 + 2, row * 64 + 2, col * 64 + 62, row * 64 + 62};
+                DrawTextW(hdc, ch, 1, &rcCell, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             }
+            for (int p = 0; p < 1024 * 384; p++) {
+                uint32_t px = bits[p];
+                uint8_t v = (uint8_t)(px & 0xFFu);
+                atlas[p] = v;
+            }
+            SelectObject(hdc, oldF);
+            SelectObject(hdc, oldB);
         }
+        if (fnt) DeleteObject(fnt);
+        if (dib) DeleteObject(dib);
+        if (hdc) DeleteDC(hdc);
     }
-    atlas[63 * 128 + 127] = 255;
+    atlas[383 * 1024 + 1023] = 255;
     {
         D3D11_TEXTURE2D_DESC td = {};
         D3D11_SUBRESOURCE_DATA init = {};
-        td.Width = 128; td.Height = 64; td.MipLevels = 1; td.ArraySize = 1;
+        td.Width = 1024; td.Height = 384; td.MipLevels = 1; td.ArraySize = 1;
         td.Format = DXGI_FORMAT_R8_UNORM;
         td.SampleDesc.Count = 1;
         td.Usage = D3D11_USAGE_IMMUTABLE;
         td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         init.pSysMem = atlas;
-        init.SysMemPitch = 128;
+        init.SysMemPitch = 1024;
         hr = r->dev->CreateTexture2D(&td, &init, &r->font);
         if (SUCCEEDED(hr)) hr = r->dev->CreateShaderResourceView(r->font, nullptr, &r->fontSRV);
     }
@@ -1347,10 +1492,10 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
 
     {
         D3D11_SAMPLER_DESC s = {};
-        s.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+        s.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
         s.ComparisonFunc = D3D11_COMPARISON_ALWAYS;
-        s.MaxLOD = 0;
+        s.MaxLOD = D3D11_FLOAT32_MAX;
         hr = r->dev->CreateSamplerState(&s, &r->samp);
     }
     {
@@ -1389,8 +1534,10 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
     }
     {
         D3D11_SAMPLER_DESC sd = {};
-        sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sd.Filter = D3D11_FILTER_ANISOTROPIC;
+        sd.MaxAnisotropy = 8;
         sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        sd.MaxLOD = D3D11_FLOAT32_MAX;
         r->dev->CreateSamplerState(&sd, &r->wrapSamp);
     }
     if (FAILED(hr) || !r->samp || !r->bsOpaque || !r->bsAlpha || !r->dsWrite || !r->rsCull || !r->rsNone) {
@@ -1419,6 +1566,7 @@ extern "C" void pg_win_renderer_destroy(PgWinRenderer *r) {
     rel(r->wrapSamp);
     rel(r->samp); rel(r->fontSRV); rel(r->font);
     rel(r->uiVB); rel(r->uiCB); rel(r->meshCB);
+    rel(r->disc); rel(r->cone); rel(r->cyl);
     rel(r->sphere); rel(r->cube);
     rel(r->ilUi); rel(r->ilMesh);
     rel(r->psUi); rel(r->vsUi); rel(r->psMesh); rel(r->vsMesh);
@@ -1632,27 +1780,28 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             rel(r->glassMet); rel(r->glassRgh); rel(r->glassNrm); rel(r->glassSRV);
             r->courtKitLoaded = kit;
             const wchar_t *ck = court_kit_name(kit);
-            r->courtSRV = load_cc0_part(r->dev, ck, L"albedo");
-            r->courtNrm = load_cc0_part(r->dev, ck, L"normal");
-            r->courtRgh = load_cc0_part(r->dev, ck, L"rough");
-            r->courtAo  = load_cc0_part(r->dev, ck, L"ao");
+            r->courtSRV = load_cc0_part(r->dev, r->ctx, ck, L"albedo");
+            r->courtNrm = load_cc0_part(r->dev, r->ctx, ck, L"normal");
+            r->courtRgh = load_cc0_part(r->dev, r->ctx, ck, L"rough");
+            r->courtAo  = load_cc0_part(r->dev, r->ctx, ck, L"ao");
             const wchar_t *mk = metal_kit_name(kit);
-            r->metalSRV = load_cc0_part(r->dev, mk, L"albedo");
-            r->metalNrm = load_cc0_part(r->dev, mk, L"normal");
-            r->metalRgh = load_cc0_part(r->dev, mk, L"rough");
-            r->metalMet = load_cc0_part(r->dev, mk, L"metal");
+            r->metalSRV = load_cc0_part(r->dev, r->ctx, mk, L"albedo");
+            r->metalNrm = load_cc0_part(r->dev, r->ctx, mk, L"normal");
+            r->metalRgh = load_cc0_part(r->dev, r->ctx, mk, L"rough");
+            r->metalMet = load_cc0_part(r->dev, r->ctx, mk, L"metal");
             const wchar_t *gk = glass_kit_name(kit);
-            r->glassSRV = load_cc0_part(r->dev, gk, L"albedo");
-            r->glassNrm = load_cc0_part(r->dev, gk, L"normal");
-            r->glassRgh = load_cc0_part(r->dev, gk, L"rough");
-            r->glassMet = load_cc0_part(r->dev, gk, L"metal");
+            r->glassSRV = load_cc0_part(r->dev, r->ctx, gk, L"albedo");
+            r->glassNrm = load_cc0_part(r->dev, r->ctx, gk, L"normal");
+            r->glassRgh = load_cc0_part(r->dev, r->ctx, gk, L"rough");
+            r->glassMet = load_cc0_part(r->dev, r->ctx, gk, L"metal");
         }
         int hIdx = (view.phase == PG_PHASE_INTRO) ? intro_hdri_idx(view.intro_line) : arena_hdri_idx(kit);
+        r->curSkyIdx = hIdx;
         if (!r->skyCache[hIdx]) {
             wchar_t hrel[180];
             _snwprintf(hrel, 180, L"assets\\hdri-cc0\\%ls\\latlong.jpg", kHdriNames[hIdx]);
             hrel[179] = 0;
-            r->skyCache[hIdx] = load_wic_srv(r->dev, hrel);
+            r->skyCache[hIdx] = load_wic_srv(r->dev, r->ctx, hrel);
         }
         if (r->skyCache[hIdx]) {
             float mSky[16];
@@ -1697,7 +1846,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         }
     }
     {
-        WinSceneApi sapi = {r, cb_box_trs, cb_sphere_trs};
+        WinSceneApi sapi = {r, cb_box_trs, cb_sphere_trs, cb_cyl_trs, cb_cone_trs, cb_disc_trs};
         win_draw_arenas(&sapi, game, &view, &pal);
         win_draw_chars_and_crowd(&sapi, game, &view, &pal);
         win_draw_fx_and_cinema(&sapi, game, &view, &pal);
@@ -1707,8 +1856,18 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         Rgba cR = rgb3(pal.paddle_r, 1);
         float psx = view.paddle_size[0], psy = view.paddle_size[1], psz = view.paddle_size[2];
         if (psx < 0.05f) { psx = PG_PADDLE_W; psy = PG_PADDLE_H; psz = PG_PADDLE_T; }
-        box_at(r, &L, view.paddle_l[0], view.paddle_l[1], view.paddle_l[2], psx, psy, psz, cL, 0.35f, 0);
-        box_at(r, &L, view.paddle_r[0], view.paddle_r[1], view.paddle_r[2], psx, psy, psz, cR, 0.35f, 0);
+        /* Raquettes 3D sculptées (disque + bordure néon + manche métallique) */
+        for (int s = 0; s < 2; s++) {
+            const float *pp = (s == 0) ? view.paddle_l : view.paddle_r;
+            Rgba pc = (s == 0) ? cL : cR;
+            float mFace[16], mRim[16], mHandle[16];
+            pg_mat4_trs(mFace, pp[0], pp[1], pp[2], 1.570796f, 0.f, 0.f, psx, psz, psy);
+            draw_lit(r, &L, r->disc, r->discN, mFace, pc, 0.35f, 0, WIN_MAT_GLASS);
+            pg_mat4_trs(mRim, pp[0], pp[1], pp[2], 1.570796f, 0.f, 0.f, psx * 1.07f, psz * 0.72f, psy * 1.07f);
+            draw_lit(r, &L, r->disc, r->discN, mRim, Rgba{0.85f, 0.90f, 0.96f, 1.f}, 0.25f, 0, WIN_MAT_METAL);
+            pg_mat4_trs(mHandle, pp[0], pp[1] - psy * 0.62f, pp[2], 0.f, 0.f, 0.f, psx * 0.16f, psy * 0.48f, psz * 0.9f);
+            draw_lit(r, &L, r->cyl, r->cylN, mHandle, Rgba{0.18f, 0.20f, 0.24f, 1.f}, 0.05f, 0, WIN_MAT_METAL);
+        }
         {
             float rad = view.ball_radius * (1.f + 0.28f * r->ballFlash);
             if (rad < 0.05f) rad = PG_BALL_RADIUS;

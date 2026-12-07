@@ -24,6 +24,21 @@ struct WinSceneApi {
                        float sx, float sy, float sz,
                        float cr, float cg, float cb, float ca,
                        float glow, int alpha, int matKind);
+    void (*cyl_trs)(void *r, float x, float y, float z,
+                    float rx, float ry, float rz,
+                    float sx, float sy, float sz,
+                    float cr, float cg, float cb, float ca,
+                    float glow, int alpha, int matKind);
+    void (*cone_trs)(void *r, float x, float y, float z,
+                     float rx, float ry, float rz,
+                     float sx, float sy, float sz,
+                     float cr, float cg, float cb, float ca,
+                     float glow, int alpha, int matKind);
+    void (*disc_trs)(void *r, float x, float y, float z,
+                     float rx, float ry, float rz,
+                     float sx, float sy, float sz,
+                     float cr, float cg, float cb, float ca,
+                     float glow, int alpha, int matKind);
 };
 
 inline float w_clamp(float v, float a, float b) {
@@ -58,6 +73,37 @@ inline void w_sphere_trs(const WinSceneApi *api, float x, float y, float z,
                          float cr, float cg, float cb, float ca = 1.f,
                          float glow = 0.f, int alpha = 0, int matKind = WIN_MAT_FLAT) {
     api->sphere_trs(api->r, x, y, z, rx, ry, rz, sx, sy, sz, cr, cg, cb, ca, glow, alpha, matKind);
+}
+
+inline void w_cyl(const WinSceneApi *api, float x, float y, float z,
+                  float diam, float height,
+                  float cr, float cg, float cb, float ca = 1.f,
+                  float glow = 0.f, int alpha = 0, int matKind = WIN_MAT_FLAT) {
+    api->cyl_trs(api->r, x, y, z, 0.f, 0.f, 0.f, diam, height, diam, cr, cg, cb, ca, glow, alpha, matKind);
+}
+
+inline void w_cyl_trs(const WinSceneApi *api, float x, float y, float z,
+                      float rx, float ry, float rz,
+                      float sx, float sy, float sz,
+                      float cr, float cg, float cb, float ca = 1.f,
+                      float glow = 0.f, int alpha = 0, int matKind = WIN_MAT_FLAT) {
+    api->cyl_trs(api->r, x, y, z, rx, ry, rz, sx, sy, sz, cr, cg, cb, ca, glow, alpha, matKind);
+}
+
+inline void w_cone_trs(const WinSceneApi *api, float x, float y, float z,
+                       float rx, float ry, float rz,
+                       float sx, float sy, float sz,
+                       float cr, float cg, float cb, float ca = 1.f,
+                       float glow = 0.f, int alpha = 0, int matKind = WIN_MAT_FLAT) {
+    api->cone_trs(api->r, x, y, z, rx, ry, rz, sx, sy, sz, cr, cg, cb, ca, glow, alpha, matKind);
+}
+
+inline void w_disc_trs(const WinSceneApi *api, float x, float y, float z,
+                       float rx, float ry, float rz,
+                       float sx, float sy, float sz,
+                       float cr, float cg, float cb, float ca = 1.f,
+                       float glow = 0.f, int alpha = 0, int matKind = WIN_MAT_FLAT) {
+    api->disc_trs(api->r, x, y, z, rx, ry, rz, sx, sy, sz, cr, cg, cb, ca, glow, alpha, matKind);
 }
 
 inline void w_hex_rgb(unsigned int hex, float *r, float *g, float *b) {

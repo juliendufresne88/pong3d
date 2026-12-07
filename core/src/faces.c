@@ -366,7 +366,11 @@ static void tab_end(void) {
 
 int pg_face_audit(PgFaceStats *st) {
     int seats, total, i, min_d, collisions, salts, unique, ok;
+#ifdef _WIN32
+    clock_t t0 = clock(), t1;
+#else
     struct timespec t0, t1;
+#endif
     if (!st) return 0;
     memset(st, 0, sizeof *st);
     seats = pg_face_seats_per_arena();
@@ -375,7 +379,9 @@ int pg_face_audit(PgFaceStats *st) {
     st->simultaneous = seats;
     st->spectators = total;
     if (!tab_begin()) return 0;
+#ifndef _WIN32
     clock_gettime(CLOCK_MONOTONIC, &t0);
+#endif
     unique = 0;
     collisions = 0;
     salts = 0;
@@ -419,6 +425,15 @@ int pg_face_audit(PgFaceStats *st) {
         code_put(f.code);
         unique++;
     }
+#ifdef _WIN32
+    t1 = clock();
+    tab_end();
+    st->unique_faces = unique;
+    st->collisions = collisions;
+    st->salts = salts;
+    st->min_distance = min_d;
+    st->milliseconds = (double)(t1 - t0) * 1000.0 / (double)CLOCKS_PER_SEC;
+#else
     clock_gettime(CLOCK_MONOTONIC, &t1);
     tab_end();
     st->unique_faces = unique;
@@ -427,6 +442,7 @@ int pg_face_audit(PgFaceStats *st) {
     st->min_distance = min_d;
     st->milliseconds = (double)(t1.tv_sec - t0.tv_sec) * 1000.0
         + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+#endif
     if (unique != total || collisions != 0 || salts != 0 || min_d < 4) ok = 0;
     return ok;
 }

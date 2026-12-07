@@ -277,9 +277,9 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
             float pan = (g->court_wid > 0.1f) ? (g->ball[0] / (g->court_wid * 0.5f)) : 0.0f;
             if (pan < -0.9f) pan = -0.9f;
             if (pan > 0.9f) pan = 0.9f;
-            pg_voice_start(g, PG_WAVE_TRI, 150.0f, 62.0f, 0.12f, 0.24f, pan);
-            pg_voice_start(g, PG_WAVE_HNOISE, 1.0f, 1.0f, 0.09f, 0.22f, pan);
-            pg_voice_start(g, PG_WAVE_TRI, 920.0f, 410.0f, 0.09f, 0.14f, pan);
+            pg_voice_start(g, PG_WAVE_TRI, 160.0f, 64.0f, 0.13f, 0.44f, pan);
+            pg_voice_start(g, PG_WAVE_HNOISE, 1.0f, 1.0f, 0.10f, 0.34f, pan);
+            pg_voice_start(g, PG_WAVE_TRI, 940.0f, 420.0f, 0.10f, 0.24f, pan);
         }
         break;
     case PG_EVT_SCORE:

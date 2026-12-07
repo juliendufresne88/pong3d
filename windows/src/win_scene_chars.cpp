@@ -33,12 +33,12 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
         const float *shirt = (si % 3 == 0) ? pal->paddle_l : (si % 3 == 1) ? pal->paddle_r : pal->accent;
         float sx = seat.foot_x, sy = seat.foot_y, sz = seat.foot_z;
 
-        /* Torse + tête sphérique animée + bras qui applaudissent */
-        w_box(api, sx, sy + 0.54f + bob, sz, 0.25f, 0.40f, 0.18f, shirt[0], shirt[1], shirt[2], 1.f, 0.04f, 0);
+        /* Torse cylindrique + tête sphérique animée + bras */
+        w_cyl(api, sx, sy + 0.54f + bob, sz, 0.26f, 0.40f, shirt[0], shirt[1], shirt[2], 1.f, 0.04f, 0);
         w_sphere_trs(api, sx, sy + 0.86f + bob, sz, nod, 0.f, 0.f, 0.20f, 0.20f, 0.20f,
                      0.82f, 0.65f, 0.52f, 1.f, 0.f, 0);
         float clap = 0.06f + 0.05f * sinf(tNow * 6.5f + (float)si);
-        w_box(api, sx, sy + 0.58f + bob + clap, sz + 0.14f, 0.09f, 0.22f, 0.09f, shirt[0], shirt[1], shirt[2]);
+        w_cyl(api, sx, sy + 0.58f + bob + clap, sz + 0.14f, 0.09f, 0.22f, shirt[0], shirt[1], shirt[2]);
 
         if (seat.lod <= 1 && (si % (stride * 2) == 0)) {
             PgCrowdDrink dr = {};
@@ -75,36 +75,36 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
             w_hex_rgb(ch->accent, &ar, &ag, &ab);
             float y0 = 0.15f + smash * 0.35f;
 
-            /* Torse + ceinture + épaules */
-            w_box(api, px, y0 + h * 0.56f, pz, 0.46f, 0.50f * h, 0.24f, nr, ng, nb, 1.f, 0.14f);
-            w_box(api, px, y0 + h * 0.42f, pz, 0.48f, 0.08f, 0.26f, ar, ag, ab, 1.f, 0.20f);
-            /* Jambes + chaussures */
-            w_box(api, px - 0.15f, y0 + h * 0.22f, pz + leg, 0.13f, 0.38f * h, 0.13f, nr * 0.85f, ng * 0.85f, nb * 0.85f, 1.f, 0.08f);
-            w_box(api, px + 0.15f, y0 + h * 0.22f, pz - leg, 0.13f, 0.38f * h, 0.13f, nr * 0.85f, ng * 0.85f, nb * 0.85f, 1.f, 0.08f);
+            /* Torse cylindrique + ceinture + épaules */
+            w_cyl_trs(api, px, y0 + h * 0.56f, pz, 0.f, 0.f, 0.f, 0.46f, 0.50f * h, 0.28f, nr, ng, nb, 1.f, 0.14f);
+            w_cyl_trs(api, px, y0 + h * 0.42f, pz, 0.f, 0.f, 0.f, 0.48f, 0.08f, 0.30f, ar, ag, ab, 1.f, 0.20f);
+            /* Jambes cylindriques + chaussures */
+            w_cyl(api, px - 0.15f, y0 + h * 0.22f, pz + leg, 0.14f, 0.38f * h, nr * 0.85f, ng * 0.85f, nb * 0.85f, 1.f, 0.08f);
+            w_cyl(api, px + 0.15f, y0 + h * 0.22f, pz - leg, 0.14f, 0.38f * h, nr * 0.85f, ng * 0.85f, nb * 0.85f, 1.f, 0.08f);
             w_box(api, px - 0.15f, y0 + 0.04f, pz + leg + faceZ * 0.05f, 0.15f, 0.08f, 0.22f, ar, ag, ab);
             w_box(api, px + 0.15f, y0 + 0.04f, pz - leg + faceZ * 0.05f, 0.15f, 0.08f, 0.22f, ar, ag, ab);
 
             /* Tête sphérique + yeux + coiffure/chapeau */
             w_sphere(api, px, y0 + h * 0.96f, pz, 0.19f, 0.86f, 0.70f, 0.56f, 1.f, 0.04f);
-            w_box(api, px - 0.06f, y0 + h * 0.98f, pz + faceZ * 0.17f, 0.04f, 0.04f, 0.03f, 0.08f, 0.08f, 0.10f);
-            w_box(api, px + 0.06f, y0 + h * 0.98f, pz + faceZ * 0.17f, 0.04f, 0.04f, 0.03f, 0.08f, 0.08f, 0.10f);
-            w_box(api, px, y0 + h * 1.09f, pz, 0.28f, 0.09f, 0.28f, ar, ag, ab, 1.f, 0.16f);
+            w_sphere(api, px - 0.06f, y0 + h * 0.98f, pz + faceZ * 0.17f, 0.025f, 0.08f, 0.08f, 0.10f);
+            w_sphere(api, px + 0.06f, y0 + h * 0.98f, pz + faceZ * 0.17f, 0.025f, 0.08f, 0.08f, 0.10f);
+            w_cyl_trs(api, px, y0 + h * 1.09f, pz, 0.f, 0.f, 0.f, 0.32f, 0.09f, 0.32f, ar, ag, ab, 1.f, 0.16f);
 
-            /* Bras + Raquette 3D (Rackets) */
+            /* Bras cylindriques + Raquette 3D sculptée (Rackets) */
             float rArmX = px - 0.35f;
             float rArmY = y0 + h * 0.58f + smash * 0.35f;
             float rArmZ = pz + arm;
-            w_box(api, rArmX, rArmY, rArmZ, 0.11f, 0.40f * h, 0.11f, ar, ag, ab, 1.f, 0.12f);
-            w_box(api, px + 0.35f, y0 + h * 0.56f, pz - arm * 0.6f, 0.11f, 0.40f * h, 0.11f, ar, ag, ab, 1.f, 0.12f);
+            w_cyl(api, rArmX, rArmY, rArmZ, 0.11f, 0.40f * h, ar, ag, ab, 1.f, 0.12f);
+            w_cyl(api, px + 0.35f, y0 + h * 0.56f, pz - arm * 0.6f, 0.11f, 0.40f * h, ar, ag, ab, 1.f, 0.12f);
 
-            /* Manche + palette de raquette orientée vers le terrain */
+            /* Manche + palette disque orientée vers le terrain */
             float rx = rArmX - 0.04f;
             float ry = rArmY + 0.18f + smash * 0.15f;
             float rz = rArmZ + faceZ * 0.24f;
-            w_box_trs(api, rx, ry, rz, faceZ * (0.45f + smash * 0.5f), 0.f, 0.f,
-                      0.05f, 0.24f, 0.05f, 0.32f, 0.20f, 0.10f, 1.f, 0.05f);
-            w_sphere_trs(api, rx, ry + 0.22f, rz + faceZ * 0.12f, faceZ * (0.45f + smash * 0.5f), 0.f, 0.f,
-                         0.28f, 0.32f, 0.04f, nr, ng, nb, 1.f, 0.35f);
+            w_cyl_trs(api, rx, ry, rz, faceZ * (0.45f + smash * 0.5f), 0.f, 0.f,
+                      0.05f, 0.24f, 0.05f, 0.32f, 0.20f, 0.10f, 1.f, 0.05f, 0, WIN_MAT_METAL);
+            w_disc_trs(api, rx, ry + 0.22f, rz + faceZ * 0.12f, 1.570796f + faceZ * (0.45f + smash * 0.5f), 0.f, 0.f,
+                       0.28f, 0.04f, 0.32f, nr, ng, nb, 1.f, 0.35f, 0, WIN_MAT_GLASS);
         }
     }
 }
