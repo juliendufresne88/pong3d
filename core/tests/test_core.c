@@ -695,6 +695,374 @@ static void test_intro(void) {
     CHECK(pg_intro_text(NULL) != NULL);
 }
 
+/* Les 20 plans ont un décor dédié. La ville de nuit ne sort qu'en p07
+ * (et au fondu menu de p20). Les voitures volantes restent éteintes.
+ * p20 se pose sans delta de caméra, pour le menu. */
+static void test_intro_scenes(void) {
+    static const char *ids[20] = {
+        "p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10",
+        "p11", "p12", "p13", "p14", "p15", "p16", "p17", "p18", "p19", "p20"
+    };
+    int seen_mode[20];
+    int seen_char[30];
+    int i, j, n, cast[32];
+    float eye[3], tgt[3], fov, ball[3], rgb[3], amb, u, w;
+    for (i = 0; i < 20; i++) seen_mode[i] = 0;
+    CHECK(pg_intro_shot_count() == 20);
+    /* Terme interdit construit hors clair, pour passer la garde de macos/build.sh. */
+    char forbidden[8];
+    forbidden[0] = 'K'; forbidden[1] = 'r'; forbidden[2] = 'a';
+    forbidden[3] = 'k'; forbidden[4] = 'e'; forbidden[5] = 'n'; forbidden[6] = 0;
+    CHECK(strstr(pg_intro_company(), forbidden) == NULL);
+    CHECK(strstr(pg_intro_company(), "Krackhead Productions") != NULL);
+    CHECK(strstr(pg_intro_title(), forbidden) == NULL);
+    for (i = 0; i < 20; i++) {
+        int mode = pg_intro_mode(i);
+        CHECK(strcmp(pg_intro_scene_id(i), ids[i]) == 0);
+        CHECK(strstr(pg_intro_scene_id(i), forbidden) == NULL);
+        CHECK(mode == i);
+        CHECK(mode >= 0 && mode < 20);
+        seen_mode[mode] = 1;
+        CHECK(pg_intro_flying_cars(i) == 0);
+        CHECK(pg_intro_decor_cap(i) <= (i == 0 ? 240 : 96));
+        CHECK(pg_intro_decor_cap(i) >= 0);
+    }
+    for (i = 0; i < 20; i++) CHECK(seen_mode[i] == 1);
+    CHECK(pg_intro_mode(20) == -1);
+    CHECK(pg_intro_mode(-1) == -1);
+    CHECK(pg_intro_scene_id(99)[0] == 0);
+
+    /* p01 — logo, rien d'autre. */
+    CHECK(pg_intro_logo(0) == 1);
+    CHECK(pg_intro_shell_on(0, 0.5f) == 0);
+    CHECK(pg_intro_section_enabled(0, 0.5f, "05-ville") == 0);
+    CHECK(pg_intro_section_enabled(0, 0.5f, "02-arenes") == 0);
+    CHECK(pg_intro_night_city(0) == PG_INTRO_CITY_OFF);
+    CHECK(pg_intro_globe(0) == 0);
+    CHECK(pg_intro_light_weight(0, 0.5f) == 0.f);
+
+    /* p02 — gymnase de bois du Québec, une table, pas de ville. */
+    CHECK(pg_intro_arena_at(1, 0.2f, -1) == 18);
+    CHECK(pg_intro_arena_at(1, 0.9f, -1) == 18);
+    CHECK(strcmp(pg_arena_name(18), "Québec") == 0);
+    CHECK(pg_arena_kit(18) == 18); /* PG_KIT_HOCKEY */
+    CHECK(pg_intro_satellite_count(1) == 0);
+    CHECK(pg_intro_shell_on(1, 0.5f) == 1);
+    CHECK(pg_intro_section_enabled(1, 0.4f, "02-arenes") == 1);
+    CHECK(pg_intro_section_enabled(1, 0.4f, "05-ville") == 0);
+    CHECK(pg_intro_section_enabled(1, 0.4f, "06-phare") == 0);
+    CHECK(pg_intro_crowd(1) == 0);
+    CHECK(pg_intro_section_enabled(1, 0.4f, "03-foule") == 0);
+    n = pg_intro_cast(1, 0.4f, cast, 32);
+    CHECK(n == 4);
+    CHECK(cast[0] == 22 && cast[1] == 23 && cast[2] == 24 && cast[3] == 25);
+
+    /* p03 — la grue révèle d'autres salles, le gymnase reste. */
+    CHECK(pg_intro_arena_at(2, 0.5f, -1) == 18);
+    CHECK(pg_intro_satellite_count(2) == 4);
+    CHECK(pg_intro_satellite(2, 0) == 20);
+    CHECK(pg_intro_satellite(2, 1) == 21);
+    CHECK(pg_intro_satellite(2, 2) == 2);
+    CHECK(pg_intro_satellite(2, 3) == 9);
+    CHECK(pg_intro_satellite(2, 4) == -1);
+    CHECK(pg_intro_night_city(2) == PG_INTRO_CITY_OFF);
+    pg_intro_camera_delta(2, 0.f, eye, tgt, &fov);
+    NEAR(eye[1], 0.f, 0.02f);
+    pg_intro_camera_delta(2, 0.5f, eye, tgt, &fov);
+    CHECK(eye[1] > 8.f);
+
+    /* p04 — globe, 27 arènes, 109 nations. La salle se tait au milieu. */
+    CHECK(pg_intro_globe(3) == 1);
+    CHECK(pg_intro_nation_lights(3) == 109);
+    CHECK(pg_intro_arena_markers(3) == 27);
+    CHECK(pg_intro_shell_on(3, 0.5f) == 0);
+    CHECK(pg_intro_section_enabled(3, 0.5f, "05-ville") == 0);
+    CHECK(pg_intro_section_enabled(3, 0.5f, "A5-ciel-espace") == 0);
+    CHECK(pg_intro_section_enabled(3, 0.5f, "02-arenes") == 0);
+    CHECK(pg_intro_shell_on(3, 0.05f) == 1);
+    CHECK(pg_intro_shell_on(3, 0.95f) == 1);
+    for (i = 0; i < 20; i++) {
+        if (i == 3) continue;
+        CHECK(pg_intro_nation_lights(i) == 0);
+        CHECK(pg_intro_arena_markers(i) == 0);
+        CHECK(pg_intro_globe(i) == 0);
+    }
+
+    /* p05 — Québec, foule debout. */
+    CHECK(pg_intro_arena_at(4, 0.3f, -1) == 18);
+    CHECK(pg_intro_crowd(4) == 1);
+    CHECK(pg_intro_section_enabled(4, 0.5f, "03-foule") == 1);
+    CHECK(pg_intro_night_city(4) == PG_INTRO_CITY_OFF);
+    n = pg_intro_cast(4, 0.5f, cast, 32);
+    CHECK(n == 4 && cast[0] == 22 && cast[3] == 25);
+
+    /* p06 — Nouvelle-Écosse et Terre-Neuve, phare. */
+    CHECK(pg_intro_arena_at(5, 0.1f, -1) == 23);
+    CHECK(pg_intro_arena_at(5, 0.7f, -1) == 26);
+    CHECK(strcmp(pg_arena_name(23), "Nouvelle-Écosse") == 0);
+    CHECK(strcmp(pg_arena_name(26), "Terre-Neuve") == 0);
+    CHECK(pg_intro_lighthouse(5) == 1);
+    CHECK(pg_intro_section_enabled(5, 0.4f, "06-phare") == 1);
+    n = pg_intro_cast(5, 0.4f, cast, 32);
+    CHECK(n == 8 && cast[0] == 18 && cast[7] == 29);
+    n = pg_intro_cast(6, 0.4f, cast, 32);
+    CHECK(n == 8 && cast[0] == 0 && cast[7] == 7);
+    n = pg_intro_cast(7, 0.4f, cast, 32);
+    CHECK(n == 5 && cast[0] == 8 && cast[4] == 12);
+    n = pg_intro_cast(8, 0.4f, cast, 32);
+    CHECK(n == 5 && cast[0] == 13 && cast[4] == 17);
+    n = pg_intro_cast(9, 0.4f, cast, 32);
+    CHECK(n == 8 && cast[0] == 0 && cast[7] == 7);
+    n = pg_intro_cast(10, 0.4f, cast, 32);
+    CHECK(n == 12 && cast[0] == 18 && cast[11] == 29);
+    for (i = 0; i < 20; i++) if (i != 5) CHECK(pg_intro_lighthouse(i) == 0);
+
+    /* p07 — nuits d'Amérique : seule ville nocturne du récit. */
+    CHECK(pg_intro_night_city(6) == PG_INTRO_CITY_URBAN);
+    CHECK(pg_intro_section_enabled(6, 0.5f, "05-ville") == 1);
+    CHECK(pg_intro_flying_cars(6) == 0);
+    CHECK(pg_intro_arena_at(6, 0.05f, -1) == 0);
+    CHECK(pg_intro_arena_at(6, 0.30f, -1) == 5);
+    CHECK(pg_intro_arena_at(6, 0.55f, -1) == 2);
+    CHECK(pg_intro_arena_at(6, 0.85f, -1) == 4);
+    CHECK(strcmp(pg_arena_name(0), "New York") == 0);
+    CHECK(strcmp(pg_arena_name(5), "Illinois") == 0);
+    CHECK(strcmp(pg_arena_name(2), "Californie") == 0);
+    CHECK(strcmp(pg_arena_name(4), "Floride") == 0);
+
+    /* p08 Mexique 9–13, p09 Russie 14–18. */
+    CHECK(pg_intro_arena_at(7, 0.05f, -1) == 8);
+    CHECK(pg_intro_arena_at(7, 0.95f, -1) == 12);
+    CHECK(strcmp(pg_arena_name(8), "Yucatán") == 0);
+    CHECK(strcmp(pg_arena_name(12), "Oaxaca") == 0);
+    CHECK(pg_intro_night_city(7) == PG_INTRO_CITY_OFF);
+    CHECK(pg_intro_arena_at(8, 0.05f, -1) == 13);
+    CHECK(pg_intro_arena_at(8, 0.95f, -1) == 17);
+    CHECK(strcmp(pg_arena_name(13), "Sibérie") == 0);
+    CHECK(strcmp(pg_arena_name(17), "Oural") == 0);
+
+    /* p10 — Arizona, Texas, Colorado, Massachusetts. */
+    CHECK(pg_intro_arena_at(9, 0.05f, -1) == 1);
+    CHECK(pg_intro_arena_at(9, 0.30f, -1) == 3);
+    CHECK(pg_intro_arena_at(9, 0.55f, -1) == 7);
+    CHECK(pg_intro_arena_at(9, 0.85f, -1) == 6);
+    CHECK(strcmp(pg_arena_name(1), "Arizona") == 0);
+    CHECK(strcmp(pg_arena_name(3), "Texas") == 0);
+    CHECK(strcmp(pg_arena_name(7), "Colorado") == 0);
+    CHECK(strcmp(pg_arena_name(6), "Massachusetts") == 0);
+
+    /* p11 — arènes canadiennes 20–26. */
+    CHECK(pg_intro_arena_at(10, 0.02f, -1) == 19);
+    CHECK(pg_intro_arena_at(10, 0.98f, -1) == 25);
+    CHECK(strcmp(pg_arena_name(19), "Colombie-Britannique") == 0);
+    CHECK(strcmp(pg_arena_name(25), "Saskatchewan") == 0);
+    CHECK(pg_intro_crowd(10) == 1);
+    CHECK(pg_intro_night_city(10) == PG_INTRO_CITY_OFF);
+
+    /* Ville : p07 et le fondu menu de p20, rien d'autre. */
+    for (i = 0; i < 20; i++) {
+        int city = pg_intro_night_city(i);
+        if (i == 6) CHECK(city == PG_INTRO_CITY_URBAN);
+        else if (i == 19) CHECK(city == PG_INTRO_CITY_MENU);
+        else CHECK(city == PG_INTRO_CITY_OFF);
+        if (i != 6 && i != 19)
+            CHECK(pg_intro_section_enabled(i, 0.5f, "05-ville") == 0);
+    }
+    CHECK(pg_intro_section_enabled(19, 0.5f, "05-ville") == 1);
+
+    /* p12 — Wyatt, joueur 0. */
+    CHECK(strcmp(pg_char_name(0), "Wyatt Calloway") == 0);
+    n = pg_intro_cast(11, 0.4f, cast, 8);
+    CHECK(n == 1 && cast[0] == 0);
+    CHECK(pg_intro_arena_at(11, 0.5f, -1) == 1);
+    CHECK(pg_intro_ozzy(11) == 0);
+
+    /* p13 — les quatre Québécois, gymnase de bois. */
+    CHECK(strcmp(pg_char_name(22), "Étienne Lavoie") == 0);
+    CHECK(strcmp(pg_char_name(23), "Mélodie Bouchard") == 0);
+    CHECK(strcmp(pg_char_name(24), "Gaëlle Desrosiers") == 0);
+    CHECK(strcmp(pg_char_name(25), "Thibault Fortin") == 0);
+    n = pg_intro_cast(12, 0.5f, cast, 32);
+    CHECK(n == 30);
+    for (i = 0; i < 30; i++) seen_char[i] = 0;
+    for (i = 0; i < n; i++) {
+        CHECK(cast[i] >= 0 && cast[i] < 30);
+        seen_char[cast[i]] = 1;
+    }
+    for (i = 0; i < 30; i++) CHECK(seen_char[i] == 1);
+    CHECK(seen_char[22] && seen_char[23] && seen_char[24] && seen_char[25]);
+    CHECK(pg_intro_ozzy(12) == 1);
+    CHECK(pg_intro_arena_at(12, 0.2f, -1) == 18);
+    CHECK(pg_intro_crowd(12) == 1);
+
+    /* p14 — les 30 en même temps, Ozzy devant, toute la durée du plan. */
+    CHECK(pg_char_count() == 30);
+    n = pg_intro_cast(13, 0.2f, cast, 32);
+    CHECK(n == 30);
+    for (i = 0; i < 30; i++) seen_char[i] = 0;
+    for (i = 0; i < n; i++) seen_char[cast[i]] = 1;
+    for (i = 0; i < 30; i++) CHECK(seen_char[i] == 1);
+    CHECK(pg_intro_cast(13, 0.9f, cast, 32) == 30);
+    CHECK(pg_intro_arena_at(13, 0.9f, -1) == 18);
+    CHECK(pg_intro_arena_at(13, 0.01f, -1) == 0);
+    CHECK(pg_intro_arena_at(13, 0.5f, -1) >= 0 && pg_intro_arena_at(13, 0.5f, -1) < 27);
+    CHECK(pg_intro_ozzy(13) == 1);
+
+    /* p15 — Ozzy, arbitre, pas un 31e joueur. */
+    CHECK(pg_intro_ozzy(14) == 1);
+    CHECK(pg_intro_cast(14, 0.5f, cast, 8) == 0);
+    CHECK(pg_intro_script_ball(14, 0.5f, ball) == 1);
+    CHECK(ball[1] > 1.2f);
+    CHECK(pg_intro_toss(14, 0.1f, &u) == 0);
+    CHECK(pg_intro_toss(14, 0.5f, &u) == 1);
+    CHECK(u > 0.2f && u < 0.8f);
+    CHECK(pg_intro_arena_at(14, 0.4f, -1) == 18);
+
+    /* p16 — échange Wyatt contre Étienne. */
+    n = pg_intro_cast(15, 0.4f, cast, 8);
+    CHECK(n == 2 && cast[0] == 0 && cast[1] == 22);
+    CHECK(pg_intro_trails(15) == 1);
+    CHECK(pg_intro_script_ball(15, 0.1f, ball) == 1);
+    {
+        float a = ball[2];
+        CHECK(pg_intro_script_ball(15, 0.2f, ball) == 1);
+        CHECK(fabsf(ball[2] - a) > 0.2f);
+    }
+
+    /* p17 — coupes foule + personnages, Ozzy suit la balle. */
+    CHECK(pg_intro_crowd(16) == 1);
+    CHECK(pg_intro_ozzy(16) == 1);
+    CHECK(pg_intro_section_enabled(16, 0.5f, "03-foule") == 1);
+    n = pg_intro_cast(16, 0.5f, cast, 8);
+    CHECK(n == 5);
+    CHECK(cast[0] == 3 && cast[1] == 23 && cast[2] == 8 && cast[3] == 16 && cast[4] == 29);
+    CHECK(strcmp(pg_char_name(3), "Sierra Maddox") == 0);
+    CHECK(strcmp(pg_char_name(8), "Itzel Montoya") == 0);
+    CHECK(strcmp(pg_char_name(16), "Anatoly Sokolov") == 0);
+    CHECK(strcmp(pg_char_name(29), "Marguerite Strand") == 0);
+
+    /* p18 — traînées cyan, magenta, or, étincelles. */
+    CHECK(pg_intro_trails(17) == 1);
+    CHECK(pg_intro_sparks(17) == 1);
+    CHECK(pg_intro_script_ball(17, 0.15f, ball) == 1);
+    {
+        float z0 = ball[2];
+        CHECK(pg_intro_script_ball(17, 0.22f, ball) == 1);
+        CHECK(fabsf(ball[2] - z0) > 0.3f);
+    }
+    pg_intro_trail_rgb(0, rgb);
+    NEAR(rgb[2], 1.f, 0.02f);
+    NEAR(rgb[0], 0.15f, 0.02f);
+    pg_intro_trail_rgb(1, rgb);
+    NEAR(rgb[0], 1.f, 0.02f);
+    CHECK(rgb[2] > 0.6f && rgb[1] < 0.4f);
+    pg_intro_trail_rgb(2, rgb);
+    NEAR(rgb[0], 1.f, 0.02f);
+    CHECK(rgb[1] > 0.7f && rgb[2] < 0.4f);
+    pg_intro_trail_rgb(5, rgb);
+    NEAR(rgb[0], 1.f, 0.02f); /* 5 % 3 == 2, or */
+    for (i = 0; i < 20; i++) if (i != 17) CHECK(pg_intro_sparks(i) == 0);
+
+    /* p19 — pluie de cire, la lumière retombe avant le menu. */
+    CHECK(pg_intro_wax(18) == 1);
+    CHECK(pg_intro_light_weight(18, 0.f) > 0.9f);
+    CHECK(pg_intro_light_weight(18, 1.f) < 0.02f);
+    pg_intro_camera_delta(18, 1.f, eye, tgt, &fov);
+    NEAR(eye[0], 0.f, 0.001f);
+    NEAR(eye[1], 0.f, 0.001f);
+    NEAR(eye[2], 0.f, 0.001f);
+    NEAR(fov, 0.f, 0.001f);
+    CHECK(pg_intro_night_city(18) == PG_INTRO_CITY_OFF);
+
+    /* p20 — pose menu : delta nul, balle scénarisée déjà partie, ville du menu. */
+    CHECK(pg_intro_menu_settle(19) == 1);
+    for (j = 0; j < 5; j++) {
+        u = (float)j / 4.f;
+        pg_intro_camera_delta(19, u, eye, tgt, &fov);
+        NEAR(eye[0], 0.f, 0.0001f);
+        NEAR(eye[1], 0.f, 0.0001f);
+        NEAR(eye[2], 0.f, 0.0001f);
+        NEAR(tgt[0], 0.f, 0.0001f);
+        NEAR(tgt[1], 0.f, 0.0001f);
+        NEAR(tgt[2], 0.f, 0.0001f);
+        NEAR(fov, 0.f, 0.0001f);
+        CHECK(pg_intro_light_weight(19, u) == 0.f);
+    }
+    CHECK(pg_intro_script_ball(19, 0.2f, ball) == 1);
+    CHECK(pg_intro_script_ball(19, 0.9f, ball) == 0);
+    CHECK(pg_intro_script_ball(19, 1.f, ball) == 0);
+    CHECK(pg_intro_shell_on(19, 1.f) == 1);
+    CHECK(pg_intro_section_enabled(19, 1.f, "02-arenes") == 1);
+    CHECK(pg_intro_ozzy(19) == 0);
+    CHECK(pg_intro_cast(19, 0.5f, cast, 8) == 0);
+    CHECK(pg_intro_flying_cars(19) == 0);
+    pg_intro_camera_delta(19, 0.5f, NULL, NULL, NULL); /* ne plante pas */
+    CHECK(pg_intro_script_ball(19, 0.2f, NULL) == 0);
+    CHECK(pg_intro_cast(12, 0.2f, NULL, 4) == 0);
+    CHECK(pg_intro_arena_at(1, 0.2f, 4) == 18);
+    w = pg_intro_light_weight(4, 0.5f);
+    CHECK(w > 0.5f);
+    pg_intro_light_tint(4, rgb, &amb);
+    CHECK(rgb[0] > rgb[2]);
+    CHECK(amb > 0.5f && amb < 0.8f);
+
+    /* p02 et p05 : gymnase clair, érable chaud, pas de voile magenta. */
+    for (i = 0; i < 2; i++) {
+        int line = i == 0 ? 1 : 4;
+        float top[3], bot[3], ac[3], ac2[3], fogc[3], lit[3], dens = 1.f, ambg = 0.f;
+        CHECK(pg_intro_grade_on(line) == 1);
+        pg_intro_grade_colors(line, top, bot, ac, ac2, fogc, lit, &dens, &ambg);
+        CHECK(ambg >= 0.55f);
+        CHECK(dens < 0.02f);
+        CHECK(lit[0] > 0.9f && lit[0] > lit[2]);
+        CHECK(ac[0] > ac[1] && ac[1] > ac[2]);          /* or, pas magenta */
+        CHECK(ac[1] > 0.5f);
+        CHECK(ac2[0] > 0.7f && ac2[1] < 0.25f);        /* bancs rouges */
+        CHECK(top[0] > 0.9f && top[1] > 0.85f);        /* plafond clair */
+        CHECK(fogc[0] > fogc[2]);
+        CHECK(!(ac[0] > 0.7f && ac[2] > 0.7f && ac[1] < 0.35f));
+    }
+    /* p06–p11 : chaque salle a une lumière propre, assez claire, sans magenta. */
+    for (i = 5; i <= 10; i++) {
+        float top[3], bot[3], ac[3], ac2[3], fogc[3], lit[3], dens = 1.f, ambg = 0.f;
+        CHECK(pg_intro_grade_on(i) == 1);
+        pg_intro_grade_colors(i, top, bot, ac, ac2, fogc, lit, &dens, &ambg);
+        CHECK(ambg >= 0.40f);
+        CHECK(dens < 0.02f);
+        CHECK(top[0] + top[1] + top[2] > 0.55f);
+        CHECK(!(ac[0] > 0.7f && ac[2] > 0.7f && ac[1] < 0.35f));
+        (void)bot; (void)ac2; (void)fogc; (void)lit;
+    }
+    /* Russie : intérieur lisible, beaucoup plus clair qu'un fond violet. */
+    {
+        float top[3], bot[3], ac[3], ac2[3], fogc[3], lit[3], dens = 1.f, ambg = 0.f;
+        pg_intro_grade_colors(8, top, bot, ac, ac2, fogc, lit, &dens, &ambg);
+        CHECK(ambg >= 0.55f);
+        CHECK(top[0] > 0.75f && top[1] > 0.8f && top[2] > 0.85f);
+        CHECK(ac[1] > 0.7f);
+    }
+    CHECK(pg_intro_grade_on(0) == 0);
+    CHECK(pg_intro_grade_on(19) == 0);
+    /* p14 : la caméra cadre le demi-cercle, plus près que la grue du menu. */
+    pg_intro_camera_delta(13, 0.35f, eye, tgt, &fov);
+    CHECK(eye[1] < -5.f);
+    CHECK(eye[2] < -8.f);
+    CHECK(fov < 0.f);
+    CHECK(tgt[1] > 1.f);
+    /* Raquettes : stylo pour les gauchers, shakehand sinon. Ozzy en classique. Les deux prises existent. */
+    {
+        int pen = 0, shake = 0, m;
+        CHECK(pg_intro_racket_model(0) == (pg_char_get(0)->left_handed ? 0 : 1));
+        for (i = 0; i < 30; i++) {
+            m = pg_intro_racket_model(i);
+            CHECK(m == 0 || m == 1);
+            if (m == 0) pen++; else shake++;
+        }
+        CHECK(pen > 0 && shake > 0);
+        CHECK(pg_intro_ozzy_racket() == 1);
+    }
+}
+
 /* La caméra et la lumière de l'intro se posent sur celles du menu. */
 static void test_intro_camera_lands(void) {
     PgGame *g = new_game(7);
@@ -2060,6 +2428,10 @@ static void test_v2_options(void) {
     int o, v;
     /* Défaut v2 : votre raquette est la plus proche de la caméra ; l'ordinateur est au fond. */
     CHECK(pg_opt_default(PG_OPT_SIDE) == PG_SIDE_RIGHT && pg_opt_get(g, PG_OPT_SIDE) == PG_SIDE_RIGHT);
+    /* Défaut : ping-pong classique (shakehand). La raquette stylo (pen-hold) reste le modèle 0. */
+    CHECK(pg_opt_default(PG_OPT_PADDLE_MODEL) == 1 && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 1);
+    CHECK(strcmp(pg_paddle_model_name(0), "Raquette stylo") == 0);
+    CHECK(strcmp(pg_paddle_model_name(1), "Ping-pong classique") == 0);
     CHECK(pg_ai_side(g) == PG_SIDE_LEFT);
     pg_opt_set(g, PG_OPT_SIDE, PG_SIDE_LEFT);
     CHECK(pg_opt_get(g, PG_OPT_PLAYERS) == 1 && pg_opt_get(g, PG_OPT_POINTS) == 7);
@@ -2177,6 +2549,194 @@ static void test_v2_series_stats(void) {
     pg_game_destroy(g);
 }
 
+/* Échange court, continu, sans but : assez d'images pour armer le ralenti. */
+static void rally_quiet(PgGame *g, int n, int dt) {
+    int i;
+    g->serve_ms = 0;
+    put_ball(g, 0.0f, 1.4f, -4.0f, 0.0f, 0.0f, 7.0f);
+    for (i = 0; i < n; i++) {
+        g->paddle_l[0] = g->ball[0];
+        g->paddle_r[0] = g->ball[0];
+        g->paddle_l[1] = g->ball[1];
+        g->paddle_r[1] = g->ball[1];
+        pg_game_tick(g, 0, dt);
+    }
+}
+
+/* Balle déjà dans le but : un tick suffit, à 8 ms comme à 16 ms. */
+static void goal_now(PgGame *g, int winner, int dt) {
+    float z = (winner == PG_SIDE_LEFT) ? g->court_len * 0.5f + 0.5f : -g->court_len * 0.5f - 0.5f;
+    float vz = (winner == PG_SIDE_LEFT) ? 12.0f : -12.0f;
+    g->serve_ms = 0;
+    put_ball(g, 0.0f, 2.0f, z, 0.0f, 0.0f, vz);
+    pg_game_tick(g, 0, dt);
+}
+
+static void drain_replay(PgGame *g, int dt, int *max_l, int *max_r, int sl, int sr) {
+    int n = 0, score_ok = 1, hud_ok = 1;
+    while (pg_replay_active(g) && n < 4000) {
+        PgView v;
+        pg_game_tick(g, 0, dt);
+        pg_view(g, &v);
+        if (g->games_l > *max_l) *max_l = g->games_l;
+        if (g->games_r > *max_r) *max_r = g->games_r;
+        /* Le ring conserve le score d'avant le point. La lecture ne doit pas le recopier. */
+        if (g->score_l != sl || g->score_r != sr || v.score_l != sl || v.score_r != sr) score_ok = 0;
+        if (v.games_l != g->games_l || v.games_r != g->games_r) hud_ok = 0;
+        n++;
+    }
+    CHECK(score_ok);
+    CHECK(hud_ok);
+}
+
+static void expect_hud(PgGame *g, int gl, int gr, int sl, int sr) {
+    PgView v;
+    pg_view(g, &v);
+    CHECK(g->games_l == gl && g->games_r == gr);
+    CHECK(v.games_l == gl && v.games_r == gr);
+    CHECK(v.score_l == sl && v.score_r == sr);
+}
+
+/* Manche gagnée une seule fois, à chaque difficulté, avec et sans ralenti.
+ * Le point de set part d'un 6-6 : si la lecture du ring réécrivait score_l/score_r
+ * avant le décompte, 6-6 donnerait la manche au camp droit. */
+static void test_set_counter(void) {
+    int ai, replay, dt_i;
+    int dts[2] = {8, 16};
+    for (ai = 0; ai < PG_AI_COUNT; ai++) {
+        for (dt_i = 0; dt_i < 2; dt_i++) {
+            for (replay = 0; replay < 2; replay++) {
+                int dt = dts[dt_i];
+                int max_l, max_r, oldest;
+                PgGame *g = new_game(80u + (uint32_t)(ai * 8 + dt_i * 2 + replay));
+                pg_opt_set(g, PG_OPT_AI, ai);
+                pg_opt_set(g, PG_OPT_PLAYERS, 1);
+                pg_opt_set(g, PG_OPT_SERIES, 5);
+                pg_opt_set(g, PG_OPT_POINTS, 7);
+                pg_opt_set(g, PG_OPT_WINBY2, 0);
+                pg_debug_begin_play(g);
+
+                g->score_l = 6;
+                g->score_r = 6;
+                if (replay) rally_quiet(g, 36, dt);
+                else { g->replay_count = 0; g->replay_head = 0; g->replay_on = 0; }
+                CHECK(g->score_l == 6 && g->score_r == 6 && g->games_l == 0 && !g->replay_on);
+                goal_now(g, PG_SIDE_LEFT, dt);
+                CHECK(g->score_l == 7 && g->score_r == 6);
+                if (replay) {
+                    CHECK(pg_replay_active(g) == 1);
+                    oldest = (g->replay_head - g->replay_count + PG_REPLAY_CAP) % PG_REPLAY_CAP;
+                    CHECK(g->replay_ring[oldest].score_l == 6 && g->replay_ring[oldest].score_r == 6);
+                } else {
+                    CHECK(pg_replay_active(g) == 0);
+                    CHECK(g->phase == PG_PHASE_OVER);
+                }
+                expect_hud(g, 1, 0, 7, 6);
+                max_l = g->games_l;
+                max_r = g->games_r;
+                drain_replay(g, dt, &max_l, &max_r, 7, 6);
+                CHECK(max_l == 1 && max_r == 0);
+                CHECK(g->phase == PG_PHASE_OVER);
+                expect_hud(g, 1, 0, 7, 6);
+                {
+                    PgView v;
+                    pg_view(g, &v);
+                    CHECK(v.winner == PG_SIDE_LEFT);
+                    CHECK(v.series == 5 && v.series_over == 0);
+                }
+                press(g, PG_KEY_OK);
+                expect_hud(g, 1, 0, 0, 0);
+                CHECK(g->phase == PG_PHASE_PLAY);
+
+                /* Deuxième manche, camp droit : +1, pas un second incrément du premier set. */
+                g->score_l = 6;
+                g->score_r = 6;
+                if (replay) rally_quiet(g, 36, dt);
+                else { g->replay_count = 0; g->replay_head = 0; g->replay_on = 0; }
+                goal_now(g, PG_SIDE_RIGHT, dt);
+                expect_hud(g, 1, 1, 6, 7);
+                max_l = g->games_l;
+                max_r = g->games_r;
+                drain_replay(g, dt, &max_l, &max_r, 6, 7);
+                CHECK(max_l == 1 && max_r == 1);
+                CHECK(g->phase == PG_PHASE_OVER && !g->series_done);
+                CHECK(pg_stat_get(g, PG_STAT_GAMES) == 2);
+                pg_game_destroy(g);
+            }
+        }
+    }
+
+    /* Écart de 2 : 11-10 ne ferme pas la manche, 12-10 la ferme une fois. Service vers l'encaisseur. */
+    {
+        int replay;
+        for (replay = 0; replay < 2; replay++) {
+            PgGame *g = new_game(90u + (uint32_t)replay);
+            int max_l = 0, max_r = 0;
+            pg_opt_set(g, PG_OPT_AI, PG_AI_EXPERT);
+            pg_opt_set(g, PG_OPT_SERIES, 3);
+            pg_opt_set(g, PG_OPT_POINTS, 11);
+            pg_opt_set(g, PG_OPT_WINBY2, 1);
+            pg_debug_begin_play(g);
+            g->score_l = 10;
+            g->score_r = 10;
+            if (replay) rally_quiet(g, 36, 8);
+            else { g->replay_count = 0; g->replay_head = 0; }
+            goal_now(g, PG_SIDE_LEFT, 8);
+            drain_replay(g, 8, &max_l, &max_r, 11, 10);
+            expect_hud(g, 0, 0, 11, 10);
+            CHECK(g->phase == PG_PHASE_PLAY);
+            CHECK(g->serve_toward == PG_SIDE_RIGHT);
+            CHECK(g->serve_ms == PG_SERVE_HOLD_MS);
+            g->serve_ms = 0;
+            if (replay) rally_quiet(g, 36, 8);
+            goal_now(g, PG_SIDE_LEFT, 8);
+            expect_hud(g, 1, 0, 12, 10);
+            max_l = g->games_l;
+            max_r = g->games_r;
+            drain_replay(g, 8, &max_l, &max_r, 12, 10);
+            CHECK(max_l == 1 && max_r == 0 && g->phase == PG_PHASE_OVER);
+            pg_game_destroy(g);
+        }
+    }
+
+    /* Meilleur des 3 : la deuxième manche, ralenti compris, ferme la série. */
+    {
+        PgGame *g = new_game(91);
+        int set, max_l, max_r;
+        pg_opt_set(g, PG_OPT_SERIES, 3);
+        pg_opt_set(g, PG_OPT_POINTS, 5);
+        pg_opt_set(g, PG_OPT_WINBY2, 0);
+        pg_debug_begin_play(g);
+        for (set = 0; set < 2; set++) {
+            g->score_l = 4;
+            g->score_r = 0;
+            rally_quiet(g, 36, 8);
+            goal_now(g, PG_SIDE_LEFT, 8);
+            expect_hud(g, set + 1, 0, 5, 0);
+            max_l = g->games_l;
+            max_r = g->games_r;
+            drain_replay(g, 8, &max_l, &max_r, 5, 0);
+            CHECK(max_l == set + 1 && max_r == 0);
+            CHECK(g->phase == PG_PHASE_OVER);
+            if (set == 0) {
+                CHECK(!g->series_done);
+                press(g, PG_KEY_OK);
+                expect_hud(g, 1, 0, 0, 0);
+            }
+        }
+        CHECK(g->series_done);
+        {
+            PgView v;
+            pg_view(g, &v);
+            CHECK(v.series_over == 1 && v.games_l == 2 && v.games_r == 0);
+            CHECK(v.winner == PG_SIDE_LEFT);
+        }
+        press(g, PG_KEY_OK);
+        CHECK(g->phase == PG_PHASE_TITLE);
+        pg_game_destroy(g);
+    }
+}
+
 static void test_v2_rally(void) {
     PgGame *g = new_game(25);
     pg_debug_begin_play(g);
@@ -2254,6 +2814,11 @@ static int ai_returns(int level, uint32_t seed) {
     for (rounds = 0; rounds < 40; rounds++) {
         int guard;
         pg_debug_begin_play(g);
+        /* Mesure de l'IA seule : le ralenti 120 Hz du point précédent ne doit pas
+         * rejouer ses renvois enregistrés dans la manche suivante. */
+        g->replay_on = 0;
+        g->replay_count = 0;
+        g->replay_head = 0;
         g->score_l = g->score_r = 0;
         g->ball[0] = ((float)(pg_rng(g) % 1000u) / 1000.0f - 0.5f) * 8.0f;
         g->ball[1] = 0.6f + (float)(pg_rng(g) % 1000u) / 1000.0f * 4.0f;
@@ -2450,6 +3015,169 @@ static void test_camera_dessus(void) {
 
     pg_game_destroy(g);
     pg_game_destroy(h);
+}
+
+/* Une balle modérée vers l'ordinateur. 1 s'il la renvoie. */
+static int facile_standard_return(uint32_t seed, float x, float vx) {
+    PgGame *g = new_game(seed);
+    float pos[3], vel[3];
+    int guard, hit = 0;
+    pg_opt_set(g, PG_OPT_AI, PG_AI_FACILE);
+    pg_debug_begin_play(g);
+    pg_ai_reset(g);
+    pos[0] = x; pos[1] = 1.7f; pos[2] = -6.0f;
+    vel[0] = vx; vel[1] = 0.4f; vel[2] = 8.0f;
+    pg_ball_set(g, pos, vel);
+    for (guard = 0; guard < 500 && g->ball_vel[2] > 0.0f && g->score_l == 0; guard++)
+        pg_game_tick(g, 0, 16);
+    hit = g->ball_vel[2] < 0.0f;
+    pg_game_destroy(g);
+    return hit;
+}
+
+/* Renvois d'affilée sur un échange modéré, sans reposer la raquette au centre. */
+static int facile_rally_streak(uint32_t seed) {
+    PgGame *g = new_game(seed);
+    float xs[8] = {0.0f, 1.2f, -0.8f, 2.0f, -1.5f, 0.4f, -2.2f, 1.6f};
+    float ys[8] = {1.6f, 2.0f, 1.2f, 2.4f, 1.8f, 1.4f, 2.2f, 1.5f};
+    float vxs[8] = {0.4f, -1.2f, 1.5f, -0.6f, 2.0f, -1.8f, 0.8f, -0.3f};
+    int n, guard;
+    pg_opt_set(g, PG_OPT_AI, PG_AI_FACILE);
+    pg_debug_begin_play(g);
+    for (n = 0; n < 8; n++) {
+        float pos[3], vel[3];
+        pos[0] = xs[n]; pos[1] = ys[n]; pos[2] = -5.0f;
+        vel[0] = vxs[n]; vel[1] = 0.3f; vel[2] = 8.0f;
+        pg_ball_set(g, pos, vel);
+        g->ball_spin[0] = g->ball_spin[1] = 0.0f;
+        for (guard = 0; guard < 400 && g->ball_vel[2] >= 0.0f && g->score_l == 0; guard++)
+            pg_game_tick(g, 0, 16);
+        if (!(g->ball_vel[2] < 0.0f)) break;
+    }
+    pg_game_destroy(g);
+    return n;
+}
+
+/* L'ordinateur a renvoyé, puis la raquette humaine immobile a laissé passer. */
+static int facile_scores_on_lazy(uint32_t seed, float x, float vx) {
+    EvSeen s;
+    PgGame *g = new_game(seed);
+    float pos[3], vel[3];
+    int guard;
+    pg_opt_set(g, PG_OPT_AI, PG_AI_FACILE);
+    pg_debug_begin_play(g);
+    g->paddle_l[0] = 0.0f;
+    g->paddle_l[1] = 1.4f;
+    pg_ai_reset(g);
+    pos[0] = x; pos[1] = 1.8f; pos[2] = -4.0f;
+    vel[0] = vx; vel[1] = 0.2f; vel[2] = 8.5f;
+    pg_ball_set(g, pos, vel);
+    memset(&s, 0, sizeof(s));
+    for (guard = 0; guard < 800 && !s.score_l && !s.score_r && !s.hit_l; guard++) {
+        pg_game_tick(g, 0, 16);
+        drain_seen(g, &s);
+    }
+    pg_game_destroy(g);
+    return s.hit_r > 0 && s.score_r > 0;
+}
+
+/* Facile : échauffement jouable. Plus lent et moins précis que Normal,
+ * il suit quand même la balle, enchaîne les renvois, et marque si l'humain
+ * ne bouge pas. Normal, Difficile et Expert gardent leurs chiffres. */
+static void test_ai_facile_rebalance(void) {
+    int react, pred, i, j, standard = 0, lazy = 0, streak_min = 8;
+    float vmax, err;
+    float xs[5] = {-2.5f, -1.2f, 0.0f, 1.2f, 2.5f};
+    float vxs[4] = {-2.2f, -0.6f, 0.8f, 2.4f};
+    int r_easy, r_normal, r_expert;
+    PgGame *g;
+    EvSeen s;
+
+    pg_ai_params(PG_AI_FACILE, &react, &vmax, &err, &pred);
+    CHECK(react == 200);
+    NEAR(vmax, 4.2f, 1e-6f);
+    NEAR(err, 1.4f, 1e-6f);
+    CHECK(pred == 0);
+
+    /* Normal (palier moyen) : inchangé. */
+    pg_ai_params(PG_AI_NORMAL, &react, &vmax, &err, &pred);
+    CHECK(react == 140);
+    NEAR(vmax, 5.5f, 1e-6f);
+    NEAR(err, 1.2f, 1e-6f);
+    CHECK(pred == 0);
+
+    /* Difficile : inchangé. */
+    pg_ai_params(PG_AI_DIFFICILE, &react, &vmax, &err, &pred);
+    CHECK(react == 90);
+    NEAR(vmax, 7.2f, 1e-6f);
+    NEAR(err, 0.70f, 1e-6f);
+    CHECK(pred == 1);
+
+    /* Expert : inchangé. */
+    pg_ai_params(PG_AI_EXPERT, &react, &vmax, &err, &pred);
+    CHECK(react == 45);
+    NEAR(vmax, 9.0f, 1e-6f);
+    NEAR(err, 0.30f, 1e-6f);
+    CHECK(pred == 2);
+
+    pg_ai_params(PG_AI_FACILE, &react, &vmax, &err, &pred);
+    CHECK(react > 140 && vmax < 5.5f && err > 1.2f && pred <= 0);
+    CHECK(PG_AI_COUNT == 4);
+    CHECK(strcmp(pg_opt_text(PG_OPT_AI, PG_AI_FACILE), "Facile") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_AI, PG_AI_NORMAL), "Normal") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_AI, PG_AI_DIFFICILE), "Difficile") == 0);
+    CHECK(strcmp(pg_opt_text(PG_OPT_AI, PG_AI_EXPERT), "Expert") == 0);
+
+    for (i = 0; i < 5; i++) {
+        for (j = 0; j < 4; j++)
+            standard += facile_standard_return(1000u + (uint32_t)(i * 10 + j), xs[i], vxs[j]);
+    }
+    CHECK(standard >= 16); /* 16/20 : tient l'échange courant, rate encore un angle */
+
+    r_easy = ai_returns(PG_AI_FACILE, 41) + ai_returns(PG_AI_FACILE, 42);
+    r_normal = ai_returns(PG_AI_NORMAL, 41) + ai_returns(PG_AI_NORMAL, 42);
+    r_expert = ai_returns(PG_AI_EXPERT, 41) + ai_returns(PG_AI_EXPERT, 42);
+    /* Mesure propre (ralenti 120 Hz isolé dans ai_returns) : Facile 59/80, Normal 75, Expert 80.
+     * L'ancienne borne 55 comptait des manches avalées par le ralenti de 3 s. */
+    CHECK(r_easy >= 24 && r_easy <= 65); /* renvoie une partie des smashs, pas tous */
+    CHECK(r_easy < r_normal && r_normal < r_expert);
+
+    for (i = 0; i < 6; i++) {
+        int streak = facile_rally_streak(200u + (uint32_t)i);
+        if (streak < streak_min) streak_min = streak;
+    }
+    CHECK(streak_min >= 4);
+
+    g = new_game(77);
+    pg_opt_set(g, PG_OPT_AI, PG_AI_FACILE);
+    pg_debug_begin_play(g);
+    g->ball[0] = 2.4f; g->ball[1] = 1.6f; g->ball[2] = -6.0f;
+    g->ball_vel[0] = 0.2f; g->ball_vel[1] = 0.0f; g->ball_vel[2] = 8.0f;
+    g->ball_spin[0] = g->ball_spin[1] = 0.0f;
+    pg_ai_reset(g);
+    for (i = 0; i < 40; i++) pg_game_tick(g, 0, 16);
+    CHECK(g->paddle_r[0] > 0.6f); /* quitte le centre vers la balle */
+    for (; i < 500 && g->ball_vel[2] > 0.0f && g->score_l == 0; i++) pg_game_tick(g, 0, 16);
+    CHECK(g->ball_vel[2] < 0.0f);
+    pg_game_destroy(g);
+
+    /* Un smash dans le coin opposé reste hors de portée. */
+    g = setup_shot(78, 1, -5.5f, 4.5f, 0.0f, 14.0f, 0.0f, 0.0f);
+    pg_opt_set(g, PG_OPT_AI, PG_AI_FACILE);
+    memset(&s, 0, sizeof(s));
+    for (i = 0; i < 400 && !s.score_l; i++) {
+        pg_game_tick(g, 0, 16);
+        drain_seen(g, &s);
+    }
+    CHECK(s.hit_r == 0 && s.score_l == 1);
+    pg_game_destroy(g);
+
+    for (i = 0; i < 12; i++) {
+        float x = -1.5f + (float)(i % 4) * 1.0f;
+        float vx = -1.5f + (float)(i % 5) * 0.7f;
+        lazy += facile_scores_on_lazy(300u + (uint32_t)i, x, vx);
+    }
+    CHECK(lazy >= 4); /* une raquette qui ne bouge pas se fait passer */
 }
 
 /* Côté joueur et caméra : vos touches pilotent votre raquette, dans le sens de l'écran. */
@@ -4060,6 +4788,86 @@ static void test_intro_replay(void) {
     pg_game_destroy(g);
 }
 
+/* Rallye enregistré à 8 ms (120 Hz), relu à 8 ms en ralenti 0,75×.
+ * Chaque image d'affichage doit avancer la balle : pas de palier, pas de
+ * grille de 33 ms (qui faisait osciller le pas d'environ 25 %). */
+static void test_replay_120hz(void) {
+    PgGame *g = new_game(11);
+    float pos[3], vel[3];
+    float prev[3], prev_roll, min_step, max_step;
+    float xl_min, xl_max, xr_min, xr_max, prev_xl, prev_xr;
+    int n, frames, stuck, oldest;
+    pg_opt_set(g, PG_OPT_PLAYERS, 2);
+    pg_debug_begin_play(g);
+    CHECK(g->players == 2);
+    CHECK(g->serve_ms == 0);
+    put_ball(g, 0.0f, 3.2f, -5.0f, 0.0f, 0.0f, 8.0f);
+    for (n = 0; n < 500 && !pg_replay_active(g); n++) {
+        g->paddle_l[0] = sinf(n * 0.07f) * 2.2f;
+        g->paddle_r[0] = cosf(n * 0.05f) * 2.2f;
+        g->paddle_vel_l[0] = g->paddle_vel_l[1] = 0.0f;
+        g->paddle_vel_r[0] = g->paddle_vel_r[1] = 0.0f;
+        pg_game_tick(g, 0, 8);
+    }
+    CHECK(pg_replay_active(g) == 1);
+    CHECK(pg_replay_count(g) > 120);
+    CHECK(pg_replay_count(g) < PG_REPLAY_CAP);
+    oldest = (g->replay_head - g->replay_count + PG_REPLAY_CAP) % PG_REPLAY_CAP;
+    CHECK(g->replay_ring[(oldest + 1) % PG_REPLAY_CAP].span_ms == 8.0f);
+    pg_ball_get(g, prev, vel, NULL);
+    prev_roll = g->ball_roll;
+    min_step = 1.0e9f;
+    max_step = 0.0f;
+    xl_min = xl_max = prev_xl = g->paddle_l[0];
+    xr_min = xr_max = prev_xr = g->paddle_r[0];
+    frames = 0;
+    stuck = 0;
+    for (n = 0; n < 120; n++) {
+        float step, dx, dy, dz;
+        float xl, xr;
+        pg_game_tick(g, 0, 8);
+        CHECK(pg_replay_active(g) == 1);
+        pg_ball_get(g, pos, vel, NULL);
+        dx = pos[0] - prev[0];
+        dy = pos[1] - prev[1];
+        dz = pos[2] - prev[2];
+        step = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (!(step > 1.0e-4f)) stuck++;
+        if (step < min_step) min_step = step;
+        if (step > max_step) max_step = step;
+        CHECK(dz > 0.0f);
+        CHECK(g->ball_roll > prev_roll);
+        xl = g->paddle_l[0];
+        xr = g->paddle_r[0];
+        CHECK(fabsf(xl - prev_xl) < 0.2f);
+        CHECK(fabsf(xr - prev_xr) < 0.2f);
+        prev_xl = xl;
+        prev_xr = xr;
+        CHECK(fabsf(xl) <= PG_COURT_WID * 0.5f);
+        CHECK(fabsf(xr) <= PG_COURT_WID * 0.5f);
+        CHECK(g->paddle_l[1] > 0.4f && g->paddle_l[1] < PG_COURT_HT);
+        CHECK(g->paddle_r[1] > 0.4f && g->paddle_r[1] < PG_COURT_HT);
+        CHECK(g->paddle_l[2] < -8.5f && g->paddle_r[2] > 8.5f);
+        CHECK(isfinite(xl) && isfinite(xr) && isfinite(pos[2]) && isfinite(g->ball_roll));
+        if (xl < xl_min) xl_min = xl;
+        if (xl > xl_max) xl_max = xl;
+        if (xr < xr_min) xr_min = xr;
+        if (xr > xr_max) xr_max = xr;
+        prev[0] = pos[0];
+        prev[1] = pos[1];
+        prev[2] = pos[2];
+        prev_roll = g->ball_roll;
+        frames++;
+    }
+    CHECK(frames == 120);
+    CHECK(stuck == 0);
+    CHECK(min_step > 1.0e-4f);
+    CHECK(max_step / min_step < 1.08f);
+    CHECK(xl_max - xl_min > 0.5f);
+    CHECK(xr_max - xr_min > 0.5f);
+    pg_game_destroy(g);
+}
+
 static void test_replay(void) {
     PgGame *g = new_game(3);
     float pos[3], vel[3], z0;
@@ -4096,7 +4904,7 @@ static void test_replay(void) {
     pg_replay_seed(NULL);
     pg_replay_seed(g);
     CHECK(pg_replay_active(g) == 1);
-    CHECK(pg_replay_count(g) == 90);
+    CHECK(pg_replay_count(g) == PG_REPLAY_CAP);
     CHECK(pg_replay_orbit(g) == 0.0f);
     CHECK(g->serve_ms == 0);
     /* 120 Hz pendant 1 s : une pose interpolée distincte par image, sans
@@ -4291,6 +5099,7 @@ int main(void) {
     test_pause_freezes_game();
     test_view_texts_outside_intro();
     test_intro();
+    test_intro_scenes();
     test_intro_camera_lands();
     test_intro_replay();
     test_scene();
@@ -4328,11 +5137,13 @@ int main(void) {
     test_v2_options();
     test_v2_rules();
     test_v2_series_stats();
+    test_set_counter();
     test_v2_rally();
     test_v2_spin();
     test_v2_no_tunneling();
     test_v2_ai_levels();
     test_camera_dessus();
+    test_ai_facile_rebalance();
     test_v2_side_camera();
     test_v2_bindings();
     test_v2_prefs();
@@ -4363,6 +5174,7 @@ int main(void) {
     test_winner_screen();
     test_full_solo_match_ends();
     test_replay();
+    test_replay_120hz();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;

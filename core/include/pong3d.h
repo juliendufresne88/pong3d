@@ -160,6 +160,7 @@ typedef struct PgView {
     const char *name_l;     /* "Vous", "Ordinateur", "Joueur 1"... */
     const char *name_r;
     int serve_ms;           /* > 0 : balle au centre, service dans serve_ms ms */
+    float ball_roll;        /* angle de coque (rad) pendant le ralenti */
 } PgView;
 
 typedef struct PgVert {
@@ -282,6 +283,73 @@ float pg_intro_shot_unit(const PgGame *g); /* 0..1 dans le plan courant */
 const char *pg_intro_subtitle(const PgGame *g);
 const char *pg_intro_act(const PgGame *g);
 const char *pg_intro_shot_id(const PgGame *g);
+
+/* Décors des 20 plans. Le rendu Mac lit ces drapeaux : une arène, des
+ * personnages, le globe, la ville de nuit. Les voitures volantes restent
+ * éteintes pendant toute l'intro. p20 a un delta caméra nul (pose du menu). */
+enum {
+    PG_INTRO_MODE_LOGO = 0,
+    PG_INTRO_MODE_GYM,
+    PG_INTRO_MODE_CRANE,
+    PG_INTRO_MODE_GLOBE,
+    PG_INTRO_MODE_QUEBEC,
+    PG_INTRO_MODE_COASTS,
+    PG_INTRO_MODE_AMERICA,
+    PG_INTRO_MODE_MEXICO,
+    PG_INTRO_MODE_RUSSIA,
+    PG_INTRO_MODE_SOUTH,
+    PG_INTRO_MODE_CANADA,
+    PG_INTRO_MODE_WYATT,
+    PG_INTRO_MODE_QC4,
+    PG_INTRO_MODE_ROSTER,
+    PG_INTRO_MODE_OZZY,
+    PG_INTRO_MODE_RALLY,
+    PG_INTRO_MODE_CROWD,
+    PG_INTRO_MODE_BALL,
+    PG_INTRO_MODE_TITLE,
+    PG_INTRO_MODE_MENU
+};
+enum {
+    PG_INTRO_CITY_OFF = 0,
+    PG_INTRO_CITY_URBAN = 1, /* p07, arènes de nuit */
+    PG_INTRO_CITY_MENU = 2   /* p20, même ville que le menu */
+};
+const char *pg_intro_scene_id(int line);
+int pg_intro_mode(int line);
+int pg_intro_night_city(int line);
+int pg_intro_flying_cars(int line);
+int pg_intro_lighthouse(int line);
+int pg_intro_globe(int line);
+int pg_intro_crowd(int line);
+int pg_intro_ozzy(int line);
+int pg_intro_logo(int line);
+int pg_intro_menu_settle(int line);
+int pg_intro_trails(int line);
+int pg_intro_sparks(int line);
+int pg_intro_wax(int line);
+int pg_intro_nation_lights(int line);
+int pg_intro_arena_markers(int line);
+int pg_intro_decor_cap(int line);
+int pg_intro_shell_on(int line, float unit);
+int pg_intro_section_enabled(int line, float unit, const char *section_id);
+int pg_intro_arena_at(int line, float unit, int fallback);
+int pg_intro_satellite_count(int line);
+int pg_intro_satellite(int line, int index);
+int pg_intro_cast(int line, float unit, int *out, int cap);
+/* 0 = stylo (pen-hold), 1 = shakehand classique. Ozzy joue en shakehand. */
+int pg_intro_racket_model(int index);
+int pg_intro_ozzy_racket(void);
+void pg_intro_camera_delta(int line, float unit, float eye[3], float target[3], float *fov);
+int pg_intro_script_ball(int line, float unit, float out[3]);
+int pg_intro_toss(int line, float unit, float *u);
+float pg_intro_light_weight(int line, float unit);
+void pg_intro_light_tint(int line, float rgb[3], float *ambient);
+/* 1 si le plan remplace le voile du monde (néon violet) par une lumière de décor. */
+int pg_intro_grade_on(int line);
+void pg_intro_grade_colors(int line, float bg_top[3], float bg_bottom[3],
+                           float accent[3], float accent2[3], float fog[3], float light[3],
+                           float *fog_density, float *ambient);
+void pg_intro_trail_rgb(int index, float rgb[3]);
 
 /* --- Adversaire ordinateur (démo solo) ---
  * Mode 1 joueur (défaut) : la raquette droite est pilotée par l'ordinateur ;

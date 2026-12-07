@@ -12,18 +12,24 @@ private let racketShaderSrc = """
 #include <metal_stdlib>
 using namespace metal;
 
+/* Même empreinte que GPUUniforms (Renderer.swift) : 304 octets, alignement 16.
+ * viewProj 0, camera 64, light 80, params 96, lightColor 112, fog 128,
+ * bgTop 144, bgBottom 160, accent 176, accent2 192, screen 208,
+ * invViewProj 224, cc0 288. Un champ en moins décale la lumière et le brouillard. */
 struct Uniforms {
     float4x4 viewProj;
     float4 camera;
     float4 light;
-    float4 params;
+    float4 params;     // x ambiant, y temps, z pulsation, w monde
     float4 lightColor;
-    float4 fog;
+    float4 fog;        // rgb, densité
     float4 bgTop;
     float4 bgBottom;
     float4 accent;
     float4 accent2;
-    float4 screen;
+    float4 screen;     // largeur, hauteur, rapport, 0
+    float4x4 invViewProj;
+    float4 cc0;        // x = 1 si un HDRI de reflet est lié
 };
 struct Part {
     float4x4 model;
@@ -504,9 +510,41 @@ final class RacketKit {
         return (all, ball)
     }
 
+    /// `Uniforms` du nuanceur (304 o, alignement 16) doit coller à `GPUUniforms`,
+    /// et `Part` (128 o) à `PartConst`. Sinon les constantes glissent dans le tampon.
+    static func uniformLayoutMatchesRenderer() -> Bool {
+        guard MemoryLayout<GPUUniforms>.stride == 304, MemoryLayout<GPUUniforms>.alignment == 16 else { return false }
+        guard MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.viewProj) == 0,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.camera) == 64,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.light) == 80,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.params) == 96,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.lightColor) == 112,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.fog) == 128,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.bgTop) == 144,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.bgBottom) == 160,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.accent) == 176,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.accent2) == 192,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.screen) == 208,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.invViewProj) == 224,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.cc0) == 288
+        else { return false }
+        guard MemoryLayout<PartConst>.stride == 128, MemoryLayout<PartConst>.alignment == 16 else { return false }
+        guard MemoryLayout<PartConst>.offset(of: \PartConst.model) == 0,
+              MemoryLayout<PartConst>.offset(of: \PartConst.tint) == 64,
+              MemoryLayout<PartConst>.offset(of: \PartConst.mat) == 80,
+              MemoryLayout<PartConst>.offset(of: \PartConst.fx) == 96,
+              MemoryLayout<PartConst>.offset(of: \PartConst.rim) == 112
+        else { return false }
+        return true
+    }
+
     // MARK: init
 
     init?(device: MTLDevice, queue: MTLCommandQueue) {
+        guard RacketKit.uniformLayoutMatchesRenderer() else {
+            fputs("Raquettes : Uniforms et GPUUniforms divergent (lumière / brouillard décalés).\n", stderr)
+            return nil
+        }
         guard let tex = ProcTex.build(device: device, queue: queue) else { return nil }
         albedo = tex.albedo
         normal = tex.normal

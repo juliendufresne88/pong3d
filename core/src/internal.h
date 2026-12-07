@@ -35,14 +35,22 @@ typedef struct PgEvent {
     int a, b;
 } PgEvent;
 
+/* 3 s à 120 Hz (8 ms), avec marge pour les pas de 9 ms. */
+#define PG_REPLAY_CAP 384
+#define PG_REPLAY_MIN 15
+#define PG_REPLAY_SKIP_MS 250
+
 typedef struct PgReplayFrame {
     float ball[3];
     float vel[3];
     float spin[2];
     float pad_l[3];
     float pad_r[3];
+    float roll;     /* angle de coque intégré, radians */
+    float span_ms;  /* durée réelle depuis l'échantillon précédent */
     int16_t score_l, score_r;
     int8_t spark;
+    int8_t cut;     /* 1 : téléport (service), pas une continuité */
 } PgReplayFrame;
 
 struct PgGame {
@@ -91,6 +99,7 @@ struct PgGame {
     int games_l, games_r, series_done;
     int rally;
     float ball_spin[2];
+    float ball_roll; /* coque : interpolé pendant le ralenti */
     uint16_t bind[PG_ACT_COUNT][PG_BIND_SLOTS];
     int bind_capture;
     int ptr_on;          /* souris : cible active */
@@ -196,21 +205,16 @@ struct PgGame {
     float pt_speed;
     int pt_game, pt_match, pt_comeback;
 
-    /* Replay : 90 images × 33 ms = 3 s. Aucune allocation dans la boucle. */
-    PgReplayFrame replay_ring[90];
-    int replay_count, replay_head, replay_acc_ms;
+    /* Replay : un échantillon par tick (120 Hz), anneau fixe, aucun malloc. */
+    PgReplayFrame replay_ring[PG_REPLAY_CAP];
+    int replay_count, replay_head, replay_prev_dt;
     int replay_on, replay_play_i, replay_play_acc, replay_elapsed;
-    float replay_play_ms, replay_alpha;
+    float replay_play_ms, replay_alpha, replay_roll;
     int replay_spark_pending;
     float replay_hold_ball[3], replay_hold_vel[3];
     float replay_hold_pl[3], replay_hold_pr[3];
     int replay_hold_serve_ms, replay_hold_serve_toward, replay_hold_phase;
 };
-
-#define PG_REPLAY_CAP 90
-#define PG_REPLAY_STEP_MS 33
-#define PG_REPLAY_MIN 15
-#define PG_REPLAY_SKIP_MS 250
 
 void pg_glass_init(PgGame *g);
 void pg_glass_free(PgGame *g);

@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Pong3D",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v15)],
     products: [
         .executable(name: "Pong3D", targets: ["Pong3D"])
     ],
@@ -15,7 +15,9 @@ let package = Package(
             sources: ["src"],
             publicHeadersPath: "include",
             cSettings: [
-                .headerSearchPath("include")
+                .headerSearchPath("include"),
+                /* Release Apple Silicon : cœur C en -O3, ciblé M4+ (M5 Max compatible). */
+                .unsafeFlags(["-O3", "-mcpu=apple-m4"], .when(configuration: .release))
             ]
         ),
         .target(
@@ -26,6 +28,9 @@ let package = Package(
             name: "Pong3D",
             dependencies: ["CPong3D", "MacInput"],
             path: "macos/Sources/Pong3D",
+            swiftSettings: [
+                .unsafeFlags(["-O", "-wmo"], .when(configuration: .release))
+            ],
             linkerSettings: [
                 .linkedFramework("Metal"),
                 .linkedFramework("MetalKit"),

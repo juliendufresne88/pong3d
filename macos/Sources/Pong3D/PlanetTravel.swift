@@ -26,6 +26,9 @@ final class PlanetTravel {
     private(set) var streak: Float = 0
     private(set) var roomRise: Float = 0      /* 0 = caméra de jeu, 1 = très haut au-dessus de la ville */
     private(set) var focusArena = -1
+    /// Plan p04 : le globe tient l'image sans lancer un voyage de tournoi.
+    private var introGlobe = false
+    private(set) var showNationLights = false
     private var camDir = SIMD3<Float>(0, 0, 1)
     private var camDist: Float = 3.2
     private var camTilt: Float = 0
@@ -92,8 +95,28 @@ final class PlanetTravel {
         return simd_normalize((sin((1 - t) * th) * a + sin(t * th) * b) / sin(th))
     }
 
+    /// Mosaïque-monde de l'intro. 27 marqueurs d'arènes, 109 lueurs de nations dans le nuanceur.
+    func syncIntroGlobe(on: Bool, unit: Float, arena: Int) {
+        introGlobe = on
+        showNationLights = on
+        guard on else { return }
+        let e = min(max(unit, 0), 1)
+        let inn = Self.smooth(0.02, 0.28, e)
+        let out = 1 - Self.smooth(0.78, 0.98, e)
+        let k = inn * out
+        focusArena = max(0, arena)
+        roomRise = 0
+        planetAlpha = k
+        veil = exp(-pow((e - 0.5) / 0.2, 2)) * 0.25 * k
+        streak = 0.12 * k
+        camDir = Self.dir(max(0, arena))
+        camDist = 2.15 + 0.85 * sin(.pi * e)
+        camTilt = 0.15 * (1 - e)
+    }
+
     func update(dt: Float) {
         time += dt
+        if introGlobe { return }
         guard let (leg, dur) = legs.first else { planetAlpha = 0; veil = 0; streak = 0; roomRise = 0; return }
         legT += dt
         let u = min(1, legT / dur), e = Self.ease(u)
@@ -196,7 +219,7 @@ final class PlanetTravel {
     }
 
     func draw(_ enc: MTLRenderCommandEncoder, W: Float, H: Float, beat: Float) {
-        guard active, planetAlpha > 0.001 || veil > 0.001 || streak > 0.001,
+        guard active || introGlobe, planetAlpha > 0.001 || veil > 0.001 || streak > 0.001,
               let pipe, let ubuf, let sampler else { return }
         /* Caméra du globe : au-dessus de l'arène, légère inclinaison vers le nord quand on est bas. */
         let n = simd_normalize(camDir)
@@ -216,6 +239,7 @@ final class PlanetTravel {
         u.up = SIMD4(up, planetAlpha)
         u.sun = SIMD4(sun, veil)
         u.fx = SIMD4(streak, beat, earth == nil ? 0 : 1, Float(focusArena))
+        u.pad0 = showNationLights ? 109 : 0
         /* Marqueurs : 27 arènes ; la sélection pulse aux couleurs du drapeau (≤ 1,25 changement / s). */
         let pal = focusArena >= 0 ? PongFlagPalette.colors(focusArena) : [SIMD3<Float>(1, 0.8, 0.3)]
         let pc = pal.isEmpty ? SIMD3<Float>(1, 0.8, 0.3) : pal[Int(floor(time * 1.25)) % pal.count]
@@ -323,6 +347,16 @@ fragment float4 plPS(VO in [[stage_in]], constant U& u [[buffer(0)]],
         float night = smoothstep(0.05, -0.15, dot(n, sun));
         float city = step(0.86, n3(n * 160.0)) * (1.0 - ocean) * night;
         lit += city * float3(1.0, 0.75, 0.4) * 0.6;
+        /* 109 nations : une cellule, pas 109 boucles. Seulement pendant p04 (p0 == 109). */
+        if (u.p0 == 109) {
+            float3 g = n * 9.5;
+            float slot = h31(floor(g)) * 160.0;
+            if (slot < 109.0 && ocean < 0.45) {
+                float2 f = fract(g.xz) - 0.5;
+                float glow = exp(-dot(f, f) * 28.0) * max(night, 0.35);
+                lit += float3(0.65, 0.82, 1.0) * glow * 1.35;
+            }
+        }
         /* Nuages légers (fbm qui dérive), ombre douce */
         float cl = smoothstep(0.55, 0.85, fbm(n * 5.0 + float3(t * 0.012, 0.0, t * 0.008)));
         lit = mix(lit, float3(1.0) * (0.15 + 0.95 * dif), cl * 0.75);

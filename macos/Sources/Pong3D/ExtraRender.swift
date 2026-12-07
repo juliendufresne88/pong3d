@@ -162,7 +162,7 @@ extension MetalRenderer {
 
     func appendArena(_ cubes: inout [GPUInstance], _ glow: inout [GPUInstance], _ trans: inout [GPUInstance],
                      game: UnsafeMutablePointer<PgGame>, bv: PgView, time t: Float,
-                     accent: SIMD3<Float>, accent2: SIMD3<Float>) {
+                     accent: SIMD3<Float>, accent2: SIMD3<Float>, arenaOverride: Int? = nil) {
         var ids: [(Int, Float, Float)] = [] /* (arena, ox, alpha) */
         if let cur = arenaBrowseCursor(game, bv) {
             tickArenaSlide(cursor: cur, time: t)
@@ -176,6 +176,8 @@ extension MetalRenderer {
             if let b = arenaId(forCursor: arenaSlideTo, game: game) {
                 ids.append((b, oxB, 0.35 + 0.65 * ease))
             }
+        } else if let over = arenaOverride {
+            ids.append((over, 0, 1))
         } else {
             ids.append((Int(pg_arena_current(game)), 0, 1))
         }
@@ -259,21 +261,22 @@ extension MetalRenderer {
 
     func appendCameos(_ cubes: inout [GPUInstance], _ glow: inout [GPUInstance], _ sph: inout [GPUInstance],
                       game: UnsafeMutablePointer<PgGame>, bv: PgView, time t: Float,
-                      detailed: Bool = false, cast: inout [GPUInstance]) {
+                      detailed: Bool = false, cast: inout [GPUInstance],
+                      forceOzzy: Bool = false, onlyOzzy: Bool = false, tossU: Float? = nil) {
         let y: Float = 1.2
         let z: Float = 0
         /* Hogan holographique, à gauche près du filet. */
-        if pg_opt_get(game, Int32(PG_OPT_CAMEO_HOGAN)) != 0 {
+        if !onlyOzzy && pg_opt_get(game, Int32(PG_OPT_CAMEO_HOGAN)) != 0 {
             let x: Float = -bv.court_wid * 0.5 - 2.2
             let bob = sin(t * 1.5) * 0.05
             glow.append(inst(trs(x, y + 0.7 + bob, z, 0.7, 0.9, 0.35), SIMD3<Float>(0.95, 0.8, 0.15), 0.45, glow: 0.8)) /* torse */
             glow.append(inst(trs(x, y + 1.35 + bob, z, 0.35, 0.35, 0.35), SIMD3<Float>(0.9, 0.7, 0.4), 0.45, glow: 0.7))
             glow.append(inst(trs(x, y + 1.5 + bob, z, 0.4, 0.08, 0.4), SIMD3<Float>(0.85, 0.1, 0.1), 0.5, glow: 0.9)) /* bandana */
         }
-        if pg_opt_get(game, Int32(PG_OPT_CAMEO_OZZY)) != 0 {
+        if forceOzzy || pg_opt_get(game, Int32(PG_OPT_CAMEO_OZZY)) != 0 {
             let x: Float = bv.court_wid * 0.5 + 2.0
-            let tossing = bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0
-            let u = tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0
+            let tossing = tossU != nil || (bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0)
+            let u = tossU ?? (tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0)
             if detailed {
                 /* Veste cuir PBR + cheveux 3D sur le bloc. Nez local +Z vers la table (−X). */
                 let body = CharacterDetail.place(CharacterDetail.ozzy(time: t, tossing: tossing, tossU: u),
@@ -314,22 +317,22 @@ extension MetalRenderer {
             }
         }
         /* 4 figurants originaux, autour de l'arène. */
-        if pg_opt_get(game, Int32(PG_OPT_CAMEO_DJ)) != 0 {
+        if !onlyOzzy && pg_opt_get(game, Int32(PG_OPT_CAMEO_DJ)) != 0 {
             let x: Float = -8, zz: Float = 8
             cubes.append(inst(trs(x, 1.3, zz, 0.7, 1.1, 0.5), SIMD3<Float>(0.2, 0.2, 0.25), 1, glow: 0.3))
             glow.append(inst(trs(x, 0.7, zz + 0.5, 1.2, 0.2, 0.5), SIMD3<Float>(1, 0.2, 0.8), 0.8, glow: 1))
         }
-        if pg_opt_get(game, Int32(PG_OPT_CAMEO_ALIEN)) != 0 {
+        if !onlyOzzy && pg_opt_get(game, Int32(PG_OPT_CAMEO_ALIEN)) != 0 {
             let x: Float = 8, zz: Float = 8
             sph.append(inst(trs(x, 2.0, zz, 0.7, 0.7, 0.7), SIMD3<Float>(0.3, 1, 0.5), 1, glow: 0.6))
             glow.append(inst(trs(x, 2.5, zz, 0.08, 0.5, 0.08), SIMD3<Float>(0.9, 0.9, 0.2), 0.9, glow: 1))
         }
-        if pg_opt_get(game, Int32(PG_OPT_CAMEO_SAMURAI)) != 0 {
+        if !onlyOzzy && pg_opt_get(game, Int32(PG_OPT_CAMEO_SAMURAI)) != 0 {
             let x: Float = -8, zz: Float = -8
             cubes.append(inst(trs(x, 1.3, zz, 0.55, 1.2, 0.35), SIMD3<Float>(0.15, 0.18, 0.3), 1, glow: 0.2))
             glow.append(inst(trs(x + 0.6, 1.3, zz, 0.08, 0.08, 1.4), SIMD3<Float>(0.7, 0.85, 1), 0.8, glow: 0.7))
         }
-        if pg_opt_get(game, Int32(PG_OPT_CAMEO_LUCHADOR)) != 0 {
+        if !onlyOzzy && pg_opt_get(game, Int32(PG_OPT_CAMEO_LUCHADOR)) != 0 {
             let x: Float = 8, zz: Float = -8
             cubes.append(inst(trs(x, 1.2, zz, 0.7, 1.0, 0.4), SIMD3<Float>(0.9, 0.15, 0.2), 1, glow: 0.3))
             glow.append(inst(trs(x, 1.8, zz, 0.4, 0.35, 0.35), SIMD3<Float>(0.95, 0.9, 0.2), 0.9, glow: 0.6))
@@ -339,7 +342,7 @@ extension MetalRenderer {
 
     func appendCharFigure(_ glow: inout [GPUInstance], _ cubes: inout [GPUInstance],
                           id: Int, at o: SIMD3<Float>, scale: Float, yaw: Float, time t: Float, hit: Float,
-                          detailed: Bool = false, cast: inout [GPUInstance]) {
+                          detailed: Bool = false, cast: inout [GPUInstance], faceYaw: Float? = nil) {
         guard let c = pg_char_get(Int32(id)) else { return }
         let neon = rgbHex(UInt32(c.pointee.neon))
         let acc = rgbHex(UInt32(c.pointee.accent))
@@ -351,7 +354,7 @@ extension MetalRenderer {
         let y = o.y + walk + smash
         if detailed {
             /* Tranche = identifiant. Nez vers le centre en jeu, rotation libre à la sélection (z ≈ 0). */
-            let spin: Float = o.z > 0.5 ? .pi : (o.z < -0.5 ? 0 : yaw)
+            let spin: Float = faceYaw ?? (o.z > 0.5 ? .pi : (o.z < -0.5 ? 0 : yaw))
             emitCast(CharacterDetail.place(CharacterDetail.figure(id: id, time: t, scale: scale, bob: walk + smash),
                                            at: o, yaw: spin), into: &cast)
         } else {
@@ -437,11 +440,14 @@ extension MetalRenderer {
             /* Replay : chaque avatar reste derrière SA raquette (le z du snapshot),
                pour que l'adversaire ne disparaisse pas au bout opposé. */
             if pg_replay_active(game) != 0 {
-                let behind: Float = 1.6
+                let behind: Float = 1.8
+                /* Décalé vers les gradins : dans l'axe de la raquette, l'avatar
+                 * masque le cordage quand l'orbite passe derrière la ligne de fond. */
+                let clear: Float = 2.8
                 let sL: Float = bv.paddle_l.2 >= 0 ? 1 : -1
                 let sR: Float = bv.paddle_r.2 >= 0 ? 1 : -1
-                atL = SIMD3(bv.paddle_l.0, 0.15, bv.paddle_l.2 + sL * behind)
-                atR = SIMD3(bv.paddle_r.0, 0.15, bv.paddle_r.2 + sR * behind)
+                atL = SIMD3(bv.paddle_l.0 - clear, 0.15, bv.paddle_l.2 + sL * behind)
+                atR = SIMD3(bv.paddle_r.0 - clear, 0.15, bv.paddle_r.2 + sR * behind)
             }
             /* En vue derrière la raquette, l'avatar du joueur (côté caméra) sort du couloir,
                vers les gradins, pour ne plus masquer la table. L'adversaire reste en place. */

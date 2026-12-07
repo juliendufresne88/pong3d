@@ -39,7 +39,7 @@ static const PgOptDef kOpt[PG_OPT_COUNT] = {
     /* FULLSCREEN*/ {"Plein écran", 2, {0, 1}, {"Non", "Oui"}, 0, 0},
     /* AIM       */ {"Aide de visée", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
     /* PADDLE MD */ {"Modèle de raquette", 6, {0, 1, 2, 3, 4, 5},
-                     {"Raquette stylo", "Ping-pong classique", "Tennis", "Padel", "Plage (bois)", "Badminton"}, 2, 0},
+                     {"Raquette stylo", "Ping-pong classique", "Tennis", "Padel", "Plage (bois)", "Badminton"}, 1, 0},
     /* CAMEO HOG */ {"Hologramme Hogan", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
     /* CAMEO OZZ */ {"Arbitre Ozzy", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
     /* CAMEO DJ  */ {"DJ robot", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
