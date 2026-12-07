@@ -382,28 +382,32 @@ enum CharacterDetail {
     }
 
     /// Repère local : pieds à l'origine, nez vers +Z. `place` amène le tout dans la salle.
-    static func figure(id: Int, time: Float, scale: Float, bob: Float = 0) -> [Part] {
+    static func figure(id: Int, time: Float, scale: Float, bob: Float = 0, hit: Float = 0, moveX: Float = 0) -> [Part] {
         let i = min(max(id, 0), sliceCount - 1)
         let tr = traits[i]
         let h = tr.height * 2.2 * scale
         let y0 = bob
         let sl = Float(i)
         let white = SIMD3<Float>(1, 1, 1)
-        let swing = sin(time * 5 + Float(i)) * 0.25 * scale
+        let strideAmp = min(1.0, 0.28 + abs(moveX) * 0.14)
+        let legSwing = sin(time * 9.0 + Float(i)) * 0.24 * scale * strideAmp
+        let lean = max(-0.20, min(0.20, moveX * 0.035))
+        let smash = hit > 0 ? hit * 0.65 * scale : 0
+        let swing = sin(time * 5 + Float(i)) * 0.22 * scale + smash
         let bulk = 0.82 + 0.22 * min(tr.bulk, 1.45)
         let tw = 0.46 * scale * bulk
         var parts: [Part] = []
-        parts.append(box(0, y0 + h * 0.55, 0, tw, 0.52 * h, 0.24 * scale, white, region: regCloth, slice: sl, rough: 0))
-        parts.append(box(-0.16 * scale, y0 + h * 0.22, 0, 0.12 * scale, 0.40 * h, 0.12 * scale, white, region: regCloth, slice: sl, rough: 0))
-        parts.append(box(0.16 * scale, y0 + h * 0.22, 0, 0.12 * scale, 0.40 * h, 0.12 * scale, white, region: regCloth, slice: sl, rough: 0))
-        parts.append(box(-0.38 * scale * bulk, y0 + h * 0.56, swing, 0.10 * scale, 0.42 * h, 0.10 * scale, white, region: regCloth, slice: sl, rough: 0))
-        parts.append(box(0.38 * scale * bulk, y0 + h * 0.56, -swing, 0.10 * scale, 0.42 * h, 0.10 * scale, white, region: regCloth, slice: sl, rough: 0))
+        parts.append(box(lean * 0.35, y0 + h * 0.55, 0, tw, 0.52 * h, 0.24 * scale, white, region: regCloth, slice: sl, rough: 0, yaw: lean))
+        parts.append(box(-0.16 * scale, y0 + h * 0.22, legSwing, 0.12 * scale, 0.40 * h, 0.12 * scale, white, region: regCloth, slice: sl, rough: 0))
+        parts.append(box(0.16 * scale, y0 + h * 0.22, -legSwing, 0.12 * scale, 0.40 * h, 0.12 * scale, white, region: regCloth, slice: sl, rough: 0))
+        parts.append(box(-0.38 * scale * bulk + lean * 0.2, y0 + h * 0.56 + smash * 0.35, swing, 0.10 * scale, 0.42 * h, 0.10 * scale, white, region: regCloth, slice: sl, rough: 0))
+        parts.append(box(0.38 * scale * bulk + lean * 0.2, y0 + h * 0.56, -swing * 0.6, 0.10 * scale, 0.42 * h, 0.10 * scale, white, region: regCloth, slice: sl, rough: 0))
         let skin = skinTone(i)
-        parts.append(box(-0.38 * scale * bulk, y0 + h * 0.32, swing, 0.09 * scale, 0.09 * scale, 0.09 * scale, skin, region: regSkin, slice: sl, rough: 0))
-        parts.append(box(0.38 * scale * bulk, y0 + h * 0.32, -swing, 0.09 * scale, 0.09 * scale, 0.09 * scale, skin, region: regSkin, slice: sl, rough: 0))
+        parts.append(box(-0.38 * scale * bulk + lean * 0.2, y0 + h * 0.32 + smash * 0.35, swing, 0.09 * scale, 0.09 * scale, 0.09 * scale, skin, region: regSkin, slice: sl, rough: 0))
+        parts.append(box(0.38 * scale * bulk + lean * 0.2, y0 + h * 0.32, -swing * 0.6, 0.09 * scale, 0.09 * scale, 0.09 * scale, skin, region: regSkin, slice: sl, rough: 0))
         let headY = y0 + h * 0.95
         let headS = 0.30 * scale
-        parts.append(box(0, headY, 0, headS, headS, headS, white, region: regFace, slice: sl, rough: 0))
+        parts.append(box(lean * 0.5, headY, 0, headS, headS, headS, white, region: regFace, slice: sl, rough: 0, yaw: lean * 0.7))
         parts.append(contentsOf: hairParts(id: i, time: time, headY: headY, scale: scale))
         return parts
     }

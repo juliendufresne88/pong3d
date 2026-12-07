@@ -273,9 +273,13 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
             pg_voice_start(g, PG_WAVE_NOISE, 1.0f, 1.0f, dur * 0.7f, 0.16f, pan);
             pg_cry(g, a);
         } else {
-            /* Verre : bruit brillant + tintement court. */
-            pg_voice_start(g, PG_WAVE_HNOISE, 1.0f, 1.0f, 0.055f, 0.30f, 0.0f);
-            pg_voice_start(g, PG_WAVE_TRI, 1680.0f, 980.0f, 0.08f, 0.18f, 0.0f);
+            /* Fracas sur les côtés de l'arène : impact grave + craquement + résonance panoramique. */
+            float pan = (g->court_wid > 0.1f) ? (g->ball[0] / (g->court_wid * 0.5f)) : 0.0f;
+            if (pan < -0.9f) pan = -0.9f;
+            if (pan > 0.9f) pan = 0.9f;
+            pg_voice_start(g, PG_WAVE_TRI, 150.0f, 62.0f, 0.12f, 0.24f, pan);
+            pg_voice_start(g, PG_WAVE_HNOISE, 1.0f, 1.0f, 0.09f, 0.22f, pan);
+            pg_voice_start(g, PG_WAVE_TRI, 920.0f, 410.0f, 0.09f, 0.14f, pan);
         }
         break;
     case PG_EVT_SCORE:

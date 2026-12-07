@@ -987,6 +987,9 @@ final class MetalRenderer {
     private var stringFlex = [(SIMD2<Float>, Float)](repeating: (.zero, 10), count: 2)
     /* Liseré de plafond : 0 = repos, 1 = impact. */
     private var ceilFlash: Float = 0
+    private var ballRotX: Float = 0
+    private var ballRotY: Float = 0
+    private var ballRotZ: Float = 0
     private var ceilAt = SIMD2<Float>(0, 0)
     private var sawIntro = false
     private var introTrail: [SIMD3<Float>] = []
@@ -1405,6 +1408,28 @@ final class MetalRenderer {
         pongTRS(x, y, z, sx, sy, sz, rx: rx, ry: ry)
     }
 
+    func rot3D(_ rx: Float, _ ry: Float, _ rz: Float) -> float3x3 {
+        let cx = cos(rx), sx = sin(rx)
+        let cy = cos(ry), sy = sin(ry)
+        let cz = cos(rz), sz = sin(rz)
+        let rX = float3x3(SIMD3(1, 0, 0), SIMD3(0, cx, sx), SIMD3(0, -sx, cx))
+        let rY = float3x3(SIMD3(cy, 0, -sy), SIMD3(0, 1, 0), SIMD3(sy, 0, cy))
+        let rZ = float3x3(SIMD3(cz, sz, 0), SIMD3(-sz, cz, 0), SIMD3(0, 0, 1))
+        return rY * rX * rZ
+    }
+
+    func trs3D(_ pos: SIMD3<Float>, _ scale: SIMD3<Float>, _ R: float3x3) -> float4x4 {
+        let c0 = R.columns.0 * scale.x
+        let c1 = R.columns.1 * scale.y
+        let c2 = R.columns.2 * scale.z
+        return float4x4(
+            SIMD4(c0.x, c0.y, c0.z, 0),
+            SIMD4(c1.x, c1.y, c1.z, 0),
+            SIMD4(c2.x, c2.y, c2.z, 0),
+            SIMD4(pos.x, pos.y, pos.z, 1)
+        )
+    }
+
     /// Segment lumineux aligné sur a→b (traînée). Le rayon local Z suit le segment.
     func appendStreak(_ glow: inout [GPUInstance], _ a: SIMD3<Float>, _ b: SIMD3<Float>,
                       _ thick: Float, _ color: SIMD3<Float>, _ alpha: Float) {
@@ -1559,48 +1584,70 @@ final class MetalRenderer {
         put(trs(0.05, 0.02, -0.078, 0.10, 0.12, 0.012), color, glow: 0.9)
     }
 
-    /// Balle mate / texturée (non lumineuse), avec seulement une traînée lumineuse derrière elle.
+    /// Balle mate / texturée (non lumineuse) avec rotation 3D réelle, repères de surface et traînée + tourbillon d'effet.
     private func appendVisibleBall(_ lit: inout [GPUInstance], _ glow: inout [GPUInstance],
                                    _ shell: inout [GPUInstance],
                                    ball: SIMD3<Float>, rad: Float, flash: Float,
-                                   arena: Int, detailed: Bool, spin: Float,
-                                   hdr: SIMD3<Float>? = nil, vel: SIMD3<Float> = .zero) {
+                                   arena: Int, detailed: Bool,
+                                   rotX: Float, rotY: Float, rotZ: Float,
+                                   hdr: SIMD3<Float>? = nil, vel: SIMD3<Float> = .zero,
+                                   spinXY: SIMD2<Float> = .zero) {
         let speed = simd_length(vel)
+        let spinMag = simd_length(spinXY)
+        let effectColor = hdr ?? SIMD3<Float>(0.35, 0.75, 1.0)
         if speed > 0.5 {
             let dir = vel / speed
-            let trailColor = hdr ?? SIMD3<Float>(0.35, 0.75, 1.0)
             let speedK = min(speed / 24, 1)
             for ti in 1...5 {
                 let f = Float(ti)
                 let tp = ball - dir * (rad * (1.4 + f * 1.35 * (0.6 + 0.8 * speedK)))
                 let ts = rad * max(0.35, 1.45 - f * 0.20)
                 let ta = (0.36 - f * 0.055) * (0.5 + 0.5 * speedK)
-                glow.append(inst(trs(tp.x, tp.y, tp.z, ts, ts, ts), trailColor * (0.9 + 0.5 * flash), max(0.04, ta)))
+                glow.append(inst(trs(tp.x, tp.y, tp.z, ts, ts, ts), effectColor * (0.9 + 0.5 * flash), max(0.04, ta)))
             }
         }
+        /* Tourbillon d'effet visible autour de la balle quand il y a du spin (topspin / backspin / courbe). */
+        if spinMag > 0.30 {
+            let spinK = min(spinMag / 6.0, 1.0)
+            let swirlCol = spinXY.y > 0.2 ? SIMD3<Float>(1.0, 0.45, 0.15) : (spinXY.y < -0.2 ? SIMD3<Float>(0.20, 0.85, 1.0) : effectColor)
+            let orbitR = rad * 1.55
+            for si in 0..<4 {
+                let a = rotY * 1.6 + rotX * 1.4 + Float(si) * (.pi * 0.5)
+                let ox = cos(a) * orbitR
+                let oy = sin(a) * orbitR * 0.75
+                let oz = sin(a + rotZ) * orbitR * 0.55
+                let s = rad * (0.24 + 0.14 * spinK)
+                glow.append(inst(trs(ball.x + ox, ball.y + oy, ball.z + oz, s, s, s), swirlCol * 1.15, 0.45 * spinK))
+            }
+        }
+        let R = rot3D(rotX, rotY, rotZ)
+        let st = CharacterDetail.ballStyle(arena: arena)
         if detailed {
-            let st = CharacterDetail.ballStyle(arena: arena)
-            shell.append(castInst(trs(ball.x, ball.y, ball.z, rad * 2, rad * 2, rad * 2, ry: spin),
+            shell.append(castInst(trs3D(ball, SIMD3<Float>(repeating: rad * 2), R),
                                   SIMD3<Float>(1, 1, 1), 1, region: CharacterDetail.regBall,
                                   slice: Float(min(max(arena, 0), CharacterDetail.ballSliceCount - 1)),
                                   rough: 0.25, glow: 0.0))
-            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.16, rad * 2.06, rad * 2.06, ry: spin), st.band, 1, glow: 0.0))
-            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.06, rad * 0.12, rad * 2.06, ry: spin * 0.4), st.fleck, 1, glow: 0.0))
-            return
+            lit.append(inst(trs3D(ball, SIMD3<Float>(rad * 0.18, rad * 2.08, rad * 2.08), R), st.band, 1, glow: 0.0))
+            lit.append(inst(trs3D(ball, SIMD3<Float>(rad * 2.08, rad * 0.14, rad * 2.08), R), st.fleck, 1, glow: 0.0))
+        } else {
+            let core = SIMD3<Float>(0.30, 0.25, 0.20)
+            let shade = SIMD3<Float>(0.12, 0.10, 0.08)
+            let lite = SIMD3<Float>(0.58, 0.50, 0.40)
+            lit.append(inst(trs3D(ball, SIMD3<Float>(repeating: rad * 2), R), core, 1, glow: 0.0))
+            lit.append(inst(trs3D(ball, SIMD3<Float>(rad * 0.18, rad * 2.06, rad * 2.06), R), shade, 1, glow: 0.0))
+            lit.append(inst(trs3D(ball, SIMD3<Float>(rad * 2.06, rad * 0.14, rad * 2.06), R), lite, 1, glow: 0.0))
         }
-        let core = SIMD3<Float>(0.30, 0.25, 0.20)
-        let shade = SIMD3<Float>(0.12, 0.10, 0.08)
-        let lite = SIMD3<Float>(0.58, 0.50, 0.40)
-        lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2, rad * 2, rad * 2), core, 1, glow: 0.0))
-        lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.18, rad * 2.04, rad * 2.04, ry: spin), shade, 1, glow: 0.0))
-        lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.04, rad * 0.14, rad * 2.04, ry: spin * 0.4), lite, 1, glow: 0.0))
-        for k in 0..<6 {
-            let a = spin + Float(k) * 1.047
-            let b = sin(Float(k) * 1.7) * 0.9
-            let n = SIMD3<Float>(cos(a) * cos(b), sin(b), sin(a) * cos(b))
-            let p = ball + simd_normalize(n) * rad * 0.9
-            let s = rad * (k % 2 == 0 ? 0.32 : 0.2)
-            lit.append(inst(trs(p.x, p.y, p.z, s, s * 0.7, s), k % 2 == 0 ? shade : lite, 1, glow: 0.0))
+        /* 6 repères contrastés collés à la surface pour voir nettement la rotation sur elle-même. */
+        let axes: [SIMD3<Float>] = [
+            SIMD3(1, 0, 0), SIMD3(-1, 0, 0),
+            SIMD3(0, 1, 0), SIMD3(0, -1, 0),
+            SIMD3(0, 0, 1), SIMD3(0, 0, -1),
+        ]
+        for (k, ax) in axes.enumerated() {
+            let p = ball + (R * ax) * (rad * 0.94)
+            let s = rad * (k % 2 == 0 ? 0.34 : 0.26)
+            let col = k % 2 == 0 ? st.band : st.fleck
+            lit.append(inst(trs3D(p, SIMD3<Float>(s, s, s), R), col, 1, glow: 0.0))
         }
     }
 
@@ -2429,9 +2476,21 @@ final class MetalRenderer {
                                                       spinX: bv.ball_spin.0, spinY: bv.ball_spin.1) : nil
         let ballSpeed01 = ballLook?.speed ?? 0
         let introK: Float = introOn ? 0.55 : 1
+        let invR = 1.0 / max(rad, 0.05)
+        if replaying {
+            ballRotY = bv.ball_roll
+            ballRotX = bv.ball_roll * 0.7
+            ballRotZ = bv.ball_roll * 0.4
+        } else {
+            ballRotX += (bv.ball_spin.1 * 2.8 + ballVel.z * invR * 0.55) * fx.dt
+            ballRotY += (bv.ball_spin.0 * 3.0 + ballVel.x * invR * 0.45) * fx.dt
+            ballRotZ += (-ballVel.x * invR * 0.45 + bv.ball_spin.0 * 1.1) * fx.dt
+        }
         appendVisibleBall(&prioritySpheres, &priorityGlow, &ballShell, ball: drawBall, rad: rad, flash: fx.ball,
-                          arena: ballArena, detailed: detailedCast, spin: shellSpin,
-                          hdr: ballLook.map { $0.color * introK }, vel: ballVel)
+                          arena: ballArena, detailed: detailedCast,
+                          rotX: ballRotX, rotY: ballRotY, rotZ: ballRotZ,
+                          hdr: ballLook.map { $0.color * introK }, vel: ballVel,
+                          spinXY: SIMD2<Float>(bv.ball_spin.0, bv.ball_spin.1))
         let shadowK = max(0.15, 1 - drawBall.y / 6)
         /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
         if playing {

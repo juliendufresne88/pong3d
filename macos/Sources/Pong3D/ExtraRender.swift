@@ -411,7 +411,7 @@ extension MetalRenderer {
 
     func appendCharFigure(_ glow: inout [GPUInstance], _ cubes: inout [GPUInstance],
                           id: Int, at o: SIMD3<Float>, scale: Float, yaw: Float, time t: Float, hit: Float,
-                          detailed: Bool = false, cast: inout [GPUInstance], faceYaw: Float? = nil) {
+                          detailed: Bool = false, cast: inout [GPUInstance], faceYaw: Float? = nil, moveX: Float = 0) {
         guard let c = pg_char_get(Int32(id)) else { return }
         let neon = rgbHex(UInt32(c.pointee.neon))
         let acc = rgbHex(UInt32(c.pointee.accent))
@@ -424,7 +424,7 @@ extension MetalRenderer {
         if detailed {
             /* Tranche = identifiant. Nez vers le centre en jeu, rotation libre à la sélection (z ≈ 0). */
             let spin: Float = faceYaw ?? (o.z > 0.5 ? .pi : (o.z < -0.5 ? 0 : yaw))
-            emitCast(CharacterDetail.place(CharacterDetail.figure(id: id, time: t, scale: scale, bob: walk + smash),
+            emitCast(CharacterDetail.place(CharacterDetail.figure(id: id, time: t, scale: scale, bob: walk + smash, hit: hit, moveX: moveX),
                                            at: o, yaw: spin), into: &cast)
         } else {
         /* Corps fil de fer : boîtes minces bicolores (look des aperçus). */
@@ -518,18 +518,24 @@ extension MetalRenderer {
                 atL = SIMD3(bv.paddle_l.0 - clear, 0.15, bv.paddle_l.2 + sL * behind)
                 atR = SIMD3(bv.paddle_r.0 - clear, 0.15, bv.paddle_r.2 + sR * behind)
             }
-            /* En vue derrière la raquette, l'avatar du joueur (côté caméra) sort du couloir,
-               vers les gradins, pour ne plus masquer la table. L'adversaire reste en place. */
+            /* En vue derrière la raquette, on décale légèrement le joueur côté caméra sur le côté de sa raquette
+               pour qu'il reste bien visible en 3D sans masquer la balle ni le filet. */
             if pg_replay_active(game) == 0 && pg_opt_get(game, Int32(PG_OPT_CAMERA)) == Int32(PG_CAM_DERRIERE) {
-                atL = CameraCorridor.offsetCharacter(atL, eyeZ: eyeZ)
-                atR = CameraCorridor.offsetCharacter(atR, eyeZ: eyeZ)
+                let sideOffset: Float = 1.25
+                if eyeZ > 0 {
+                    atL.x += (atL.x >= 0 ? -sideOffset : sideOffset)
+                } else {
+                    atR.x += (atR.x >= 0 ? -sideOffset : sideOffset)
+                }
             }
+            let moveL = sin(t * 2.4) * 1.5 + (atL.x * 0.25)
+            let moveR = cos(t * 2.4) * 1.5 + (atR.x * 0.25)
             appendCharFigure(&glow, &cubes, id: idL, at: atL, scale: 1.0,
                              yaw: 0, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_LEFT)),
-                             detailed: detailed, cast: &cast)
+                             detailed: detailed, cast: &cast, moveX: moveL)
             appendCharFigure(&glow, &cubes, id: idR, at: atR, scale: 1.0,
                              yaw: 3.14, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_RIGHT)),
-                             detailed: detailed, cast: &cast)
+                             detailed: detailed, cast: &cast, moveX: moveR)
         }
     }
 
