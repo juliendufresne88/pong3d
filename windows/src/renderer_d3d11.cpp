@@ -92,10 +92,11 @@ const char *kMeshHlsl =
     "    float3 d = normalize(i.wp - camera.xyz);\n"
     "    float u = atan2(d.z, d.x) * (0.5 / 3.14159265) + 0.5;\n"
     "    float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;\n"
-    "    float3 sky = tex0.Sample(smp0, float2(u, v)).rgb;\n"
+    "    float3 sky = tex0.SampleLevel(smp0, float2(u, v), 0).rgb;\n"
     "    return float4(saturate(sky * color.rgb), 1.0);\n"
     "  }\n"
-    "  float3 n = normalize(i.nrm);\n"
+    "  float nlen = length(i.nrm);\n"
+    "  float3 n = (nlen > 1e-4) ? (i.nrm / nlen) : float3(0.0, 1.0, 0.0);\n"
     "  float3 v = normalize(camera.xyz - i.wp);\n"
     "  float3 l = normalize(lightDir.xyz);\n"
     "  float3 base = color.rgb;\n"
@@ -104,14 +105,14 @@ const char *kMeshHlsl =
     "  float metal = 0.0;\n"
     "  if (extra.x > 0.5) {\n"
     "    float2 uv = (abs(n.y) > 0.6) ? i.wp.xz * 0.22 : (abs(n.x) > 0.6 ? i.wp.zy * 0.28 : i.wp.xy * 0.28);\n"
-    "    if (extra.y > 0.5) base *= tex0.Sample(smp0, uv).rgb * 1.25;\n"
+    "    if (extra.y > 0.5) base *= tex0.SampleLevel(smp0, uv, 0).rgb * 1.25;\n"
     "    if (extra.z > 0.5) {\n"
-    "      float3 tn = texN.Sample(smp0, uv).xyz * 2.0 - 1.0;\n"
+    "      float3 tn = texN.SampleLevel(smp0, uv, 0).xyz * 2.0 - 1.0;\n"
     "      n = normalize(n + tn * 0.28);\n"
     "    }\n"
-    "    if (extra.w > 0.5) rough = clamp(texR.Sample(smp0, uv).r, 0.08, 0.96);\n"
-    "    if (extra.x > 1.5) metal = texM.Sample(smp0, uv).r;\n"
-    "    else ao = lerp(0.55, 1.0, texA.Sample(smp0, uv).r);\n"
+    "    if (extra.w > 0.5) rough = clamp(texR.SampleLevel(smp0, uv, 0).r, 0.08, 0.96);\n"
+    "    if (extra.x > 1.5) metal = texM.SampleLevel(smp0, uv, 0).r;\n"
+    "    else ao = lerp(0.55, 1.0, texA.SampleLevel(smp0, uv, 0).r);\n"
     "  }\n"
     "  float ndl = saturate(dot(n, l));\n"
     "  float3 h = normalize(l + v);\n"
@@ -296,10 +297,9 @@ struct PgWinRenderer {
     ID3D11ShaderResourceView *glassNrm = nullptr;
     ID3D11ShaderResourceView *glassRgh = nullptr;
     ID3D11ShaderResourceView *glassMet = nullptr;
-    ID3D11ShaderResourceView *skySRV   = nullptr;
+    ID3D11ShaderResourceView *skyCache[4] = {};
     ID3D11SamplerState *wrapSamp = nullptr;
     int courtKitLoaded = -1;
-    int skyKeyLoaded = -1;
     const void *curLights = nullptr;
 };
 
@@ -551,9 +551,8 @@ void draw_lit(PgWinRenderer *r, const LightPack *L, ID3D11Buffer *vb, int count,
     } else if (matKind == WIN_MAT_GLASS && r->glassSRV) {
         srvs[0] = r->glassSRV; srvs[1] = r->glassNrm; srvs[2] = r->glassRgh; srvs[4] = r->glassMet;
         cb.extra[0] = 3.f;
-    } else if (matKind == WIN_MAT_SKY && r->skySRV) {
-        srvs[0] = r->skySRV;
-        cb.extra[0] = 4.f;
+    } else if (matKind == WIN_MAT_SKY && r->skyCache[0]) {
+        /* bound directly in frame */
     }
     cb.extra[1] = srvs[0] ? 1.f : 0.f;
     cb.extra[2] = srvs[1] ? 1.f : 0.f;
@@ -601,25 +600,28 @@ static const wchar_t *glass_kit_name(int kit) {
     return L"facade-verre";
 }
 
-static const wchar_t *arena_hdri_name(int kit) {
+static int arena_hdri_idx(int kit) {
     switch (kit) {
-    case 0: case 2: case 7: case 19: case 21: return L"hdri-orlando";
-    case 3: case 4: case 9: case 12: case 16: return L"hdri-cirque";
-    case 1: case 10: case 11: case 13: case 17: return L"hdri-lutte";
-    default: return L"hdri-stade";
+    case 0: case 2: case 7: case 19: case 21: return 2;
+    case 3: case 4: case 9: case 12: case 16: return 3;
+    case 1: case 10: case 11: case 13: case 17: return 0;
+    default: return 1;
     }
 }
 
-static const wchar_t *intro_hdri_name(int shot) {
+static int intro_hdri_idx(int shot) {
     switch (shot) {
-    case 0: case 18: case 19: return L"hdri-lutte";
-    case 1: case 4: case 12: return L"hdri-stade";
-    case 3: case 5: case 11: return L"hdri-orlando";
-    case 6: case 14: case 17: return L"hdri-cirque";
-    case 8: return L"hdri-lutte";
-    default: return (shot % 2 == 0) ? L"hdri-cirque" : L"hdri-stade";
+    case 0: case 18: case 19: case 8: return 0;
+    case 1: case 4: case 12: return 1;
+    case 3: case 5: case 11: return 2;
+    case 6: case 14: case 17: return 3;
+    default: return (shot % 2 == 0) ? 3 : 1;
     }
 }
+
+static const wchar_t *kHdriNames[4] = {
+    L"hdri-lutte", L"hdri-stade", L"hdri-orlando", L"hdri-cirque"
+};
 
 static ID3D11ShaderResourceView *load_wic_srv(ID3D11Device *dev, const wchar_t *relPath) {
     wchar_t exe[MAX_PATH], path[MAX_PATH];
@@ -1410,7 +1412,7 @@ extern "C" void pg_win_renderer_destroy(PgWinRenderer *r) {
     rel(r->rsNone); rel(r->rsCull);
     rel(r->dsOff); rel(r->dsRead); rel(r->dsWrite);
     rel(r->bsAlpha); rel(r->bsOpaque);
-    rel(r->skySRV);
+    for (int hi = 0; hi < 4; hi++) rel(r->skyCache[hi]);
     rel(r->glassMet); rel(r->glassRgh); rel(r->glassNrm); rel(r->glassSRV);
     rel(r->metalMet); rel(r->metalRgh); rel(r->metalNrm); rel(r->metalSRV);
     rel(r->courtAo);  rel(r->courtRgh); rel(r->courtNrm); rel(r->courtSRV);
@@ -1645,20 +1647,36 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             r->glassRgh = load_cc0_part(r->dev, gk, L"rough");
             r->glassMet = load_cc0_part(r->dev, gk, L"metal");
         }
-        int skyKey = (view.phase == PG_PHASE_INTRO) ? (1000 + view.intro_line) : kit;
-        if (skyKey != r->skyKeyLoaded) {
-            rel(r->skySRV);
-            r->skyKeyLoaded = skyKey;
-            const wchar_t *hn = (view.phase == PG_PHASE_INTRO) ? intro_hdri_name(view.intro_line) : arena_hdri_name(kit);
+        int hIdx = (view.phase == PG_PHASE_INTRO) ? intro_hdri_idx(view.intro_line) : arena_hdri_idx(kit);
+        if (!r->skyCache[hIdx]) {
             wchar_t hrel[180];
-            _snwprintf(hrel, 180, L"assets\\hdri-cc0\\%ls\\latlong.jpg", hn);
+            _snwprintf(hrel, 180, L"assets\\hdri-cc0\\%ls\\latlong.jpg", kHdriNames[hIdx]);
             hrel[179] = 0;
-            r->skySRV = load_wic_srv(r->dev, hrel);
+            r->skyCache[hIdx] = load_wic_srv(r->dev, hrel);
         }
-        if (r->skySRV) {
+        if (r->skyCache[hIdx]) {
             float mSky[16];
-            pg_mat4_trs(mSky, L.camera[0], L.camera[1], L.camera[2], 0, 0, 0, 360.f, 360.f, 360.f);
-            draw_lit(r, &L, r->sphere, r->sphereN, mSky, Rgba{1.f, 1.f, 1.f, 1.f}, 0.f, 0, WIN_MAT_SKY);
+            pg_mat4_trs(mSky, L.camera[0], L.camera[1], L.camera[2], 0, 0, 0, 140.f, 140.f, 140.f);
+            MeshCB cb;
+            UINT stride = (UINT)sizeof(PgVert), offset = 0;
+            std::memset(&cb, 0, sizeof(cb));
+            std::memcpy(cb.viewProj, r->viewProj, sizeof(cb.viewProj));
+            std::memcpy(cb.world, mSky, sizeof(cb.world));
+            cb.color[0] = 1.f; cb.color[1] = 1.f; cb.color[2] = 1.f; cb.color[3] = 1.f;
+            std::memcpy(cb.camera, L.camera, sizeof(cb.camera));
+            cb.extra[0] = 4.f;
+            r->ctx->UpdateSubresource(r->meshCB, 0, nullptr, &cb, 0, 0);
+            if (r->wrapSamp) {
+                r->ctx->PSSetShaderResources(0, 1, &r->skyCache[hIdx]);
+                r->ctx->PSSetSamplers(0, 1, &r->wrapSamp);
+            }
+            r->ctx->IASetVertexBuffers(0, 1, &r->sphere, &stride, &offset);
+            r->ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            r->ctx->RSSetState(r->rsNone);
+            r->ctx->OMSetBlendState(r->bsOpaque, nullptr, 0xFFFFFFFFu);
+            r->ctx->OMSetDepthStencilState(r->dsOff, 0);
+            r->ctx->Draw((UINT)r->sphereN, 0);
+            r->ctx->RSSetState(r->rsCull);
         }
     }
     nBoxes = pg_scene_boxes(game, boxes, 32);

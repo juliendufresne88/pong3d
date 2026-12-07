@@ -23,7 +23,7 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
     }
 
     int seatN = pg_stand_seat_count();
-    int stride = (pg_opt_get(game, PG_OPT_GFX) == PG_GFX_HARD) ? 2 : 4;
+    int stride = (pg_opt_get(game, PG_OPT_GFX) == PG_GFX_HARD) ? 10 : 14;
     for (int si = 0; si < seatN; si += stride) {
         PgStandSeat seat = {};
         if (!pg_stand_seat(si, &seat)) continue;
@@ -33,25 +33,14 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
         const float *shirt = (si % 3 == 0) ? pal->paddle_l : (si % 3 == 1) ? pal->paddle_r : pal->accent;
         float sx = seat.foot_x, sy = seat.foot_y, sz = seat.foot_z;
 
-        /* Torse + épaules */
+        /* Torse + tête sphérique animée + bras qui applaudissent */
         w_box(api, sx, sy + 0.54f + bob, sz, 0.25f, 0.40f, 0.18f, shirt[0], shirt[1], shirt[2], 1.f, 0.04f, 0);
-        /* Tête sphérique + yeux/visage (FouleFaces) */
         w_sphere_trs(api, sx, sy + 0.86f + bob, sz, nod, 0.f, 0.f, 0.20f, 0.20f, 0.20f,
                      0.82f, 0.65f, 0.52f, 1.f, 0.f, 0);
-        if (seat.lod <= 1) {
-            float dirX = (sx > 0.f) ? -0.09f : 0.09f;
-            w_box(api, sx + dirX, sy + 0.88f + bob, sz - 0.04f, 0.03f, 0.03f, 0.03f, 0.08f, 0.08f, 0.10f);
-            w_box(api, sx + dirX, sy + 0.88f + bob, sz + 0.04f, 0.03f, 0.03f, 0.03f, 0.08f, 0.08f, 0.10f);
-            if ((si % 4) == 0) {
-                w_box(api, sx, sy + 0.98f + bob, sz, 0.22f, 0.06f, 0.22f, shirt[0], shirt[1], shirt[2]);
-            }
-        }
-        /* Bras qui applaudissent */
         float clap = 0.06f + 0.05f * sinf(tNow * 6.5f + (float)si);
-        w_box(api, sx, sy + 0.58f + bob + clap, sz + 0.13f, 0.08f, 0.22f, 0.08f, shirt[0], shirt[1], shirt[2]);
-        w_box(api, sx, sy + 0.58f + bob + clap, sz - 0.13f, 0.08f, 0.22f, 0.08f, shirt[0], shirt[1], shirt[2]);
+        w_box(api, sx, sy + 0.58f + bob + clap, sz + 0.14f, 0.09f, 0.22f, 0.09f, shirt[0], shirt[1], shirt[2]);
 
-        if (seat.lod <= 1 && (si % 5 == 0)) {
+        if (seat.lod <= 1 && (si % (stride * 2) == 0)) {
             PgCrowdDrink dr = {};
             pg_crowd_drink((unsigned)(arenaIdx * 97 + 13), seat.global_row, 0, seat.slot, 0, &dr);
             if (dr.kind != PG_DRINK_NONE) {
