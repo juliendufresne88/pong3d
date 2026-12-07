@@ -181,6 +181,7 @@ final class GameView: MTKView {
         if let saved = UserDefaults.standard.string(forKey: GameView.prefsKey) {
             _ = saved.withCString { pg_prefs_load(game, $0) }
         }
+        if !Bench.enabled { pg_intro_start(game) }
         board.load(game)
         /* Benchmark : écrase le préréglage sauvé. Défaut C = Hard as Fuck (2). */
         Bench.applyQuality(game)

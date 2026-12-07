@@ -693,6 +693,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         prefs_path();
         prefs_load(g_game);
     }
+    if (!arg_is(cmd, L"--screenshot")) pg_intro_start(g_game);
     pg_win_renderer_set_version(g_rend, PG_WIN_VERSION_FULL);
     if (noaudio) {
         log_msg("audio: saute (--noaudio)");
