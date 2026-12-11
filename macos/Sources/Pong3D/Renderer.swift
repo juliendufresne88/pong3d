@@ -2210,12 +2210,13 @@ final class MetalRenderer {
 
         var bv = PgView()
         pg_view(game, &bv)
+        Nibbles3D.shared.beginFrame()
         var pal = PgPalette()
         pg_world_palette(bv.world, &pal)
         func v3(_ t: (Float, Float, Float)) -> SIMD3<Float> { SIMD3<Float>(t.0, t.1, t.2) }
         let accent = v3(pal.accent), accent2 = v3(pal.accent2)
         let beat = fx.beat
-        let introOn = bv.phase == PG_PHASE_INTRO
+        let introOn = !Nibbles3D.shared.isActive && bv.phase == PG_PHASE_INTRO
         let introLine = Int(bv.intro_line)
         let introUnit: Float = introOn ? pg_intro_shot_unit(game) : 0
         let liveArena = Int(pg_arena_current(game))
@@ -2358,6 +2359,14 @@ final class MetalRenderer {
                 lcol[2] = lcol[2] * (1 - w) + rgb[2] * w
                 amb = amb * (1 - w) + ambT * w
             }
+        }
+
+        if Nibbles3D.shared.isActive {
+            let cam = Nibbles3D.shared.camera(courtWid: bv.court_wid, courtLen: bv.court_len, courtHt: bv.court_ht)
+            eye = [cam.eye.x, cam.eye.y, cam.eye.z]
+            tgt = [cam.target.x, cam.target.y, cam.target.z]
+            upv = [0, 1, 0]
+            fov = 48
         }
 
         let W = Float(view.drawableSize.width)
@@ -2773,6 +2782,8 @@ final class MetalRenderer {
                                           SIMD3<Float>(0.92, 0.96, 1.0), 0.22))
             }
         }
+        appendNibbles3D(opaque: &priorityOpaque, glow: &priorityGlow,
+                        courtWid: bv.court_wid, courtLen: bv.court_len, courtHt: bv.court_ht)
         if introOn && pg_intro_trails(Int32(introLine)) != 0 {
             introTrail.insert(drawBall, at: 0)
             if introTrail.count > 16 { introTrail.removeLast(introTrail.count - 16) }
