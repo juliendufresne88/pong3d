@@ -1,4 +1,5 @@
 #include "pg_nibbles.h"
+#include "pg_succes.h"
 #include <string.h>
 
 static uint32_t nib_rand(PgNibbles *n) {
@@ -84,6 +85,7 @@ void pg_nibbles_init(PgNibbles *n, uint32_t seed) {
     n->level = 1;
     n->lives = 3;
     n->step_period = 0.135f;
+    n->death_cause = PG_NIB_DIE_NONE;
 }
 
 void pg_nibbles_start(PgNibbles *n, uint32_t seed) {
@@ -137,18 +139,23 @@ static void step_snake(PgNibbles *n) {
     else if (n->dir == PG_NIB_DIR_UP) ny--;
 
     if (pg_nibbles_wall_at(n->level, nx, ny)) {
+        int border = (nx <= 0 || ny <= 0 || nx >= PG_NIBBLES_W - 1 || ny >= PG_NIBBLES_H - 1);
+        n->death_cause = border ? PG_NIB_DIE_MUR : PG_NIB_DIE_OBSTACLE;
         n->lives--;
         n->phase = (n->lives <= 0) ? PG_NIB_GAME_OVER : PG_NIB_DEAD;
         n->phase_sec = 0.0f;
+        pg_succes_observe_nibbles(n);
         return;
     }
 
     int tail_check = n->grow > 0 ? n->len : n->len - 1;
     for (int i = 0; i < tail_check; i++) {
         if (n->sx[i] == nx && n->sy[i] == ny) {
+            n->death_cause = PG_NIB_DIE_QUEUE;
             n->lives--;
             n->phase = (n->lives <= 0) ? PG_NIB_GAME_OVER : PG_NIB_DEAD;
             n->phase_sec = 0.0f;
+            pg_succes_observe_nibbles(n);
             return;
         }
     }
@@ -175,6 +182,7 @@ static void step_snake(PgNibbles *n) {
             n->bats_eaten = 0;
             n->phase = PG_NIB_LEVEL_CLEAR;
             n->phase_sec = 0.0f;
+            pg_succes_observe_nibbles(n);
         } else {
             spawn_bat(n);
         }
@@ -212,6 +220,8 @@ void pg_nibbles_tick(PgNibbles *n, float dt) {
         }
         return;
     }
+
+    pg_succes_observe_nibbles(n);
 
     if (n->phase == PG_NIB_PLAY) {
         n->possessed = 1.0f;

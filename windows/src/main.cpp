@@ -15,6 +15,8 @@
 
 #include "platform.h"
 #include "pong3d.h"
+#include "pg_joual.h"
+#include "pg_succes.h"
 #include "version.gen.h"
 
 static PgGame *g_game = nullptr;
@@ -344,6 +346,50 @@ static void prefs_path(void) {
     if (swprintf(dir, MAX_PATH, L"%s\\Pong3D", app) < 0) return;
     CreateDirectoryW(dir, nullptr);
     if (swprintf(g_prefs, MAX_PATH, L"%s\\prefs.txt", dir) < 0) g_prefs[0] = 0;
+}
+
+static wchar_t g_succes[MAX_PATH];
+
+static void succes_path(void) {
+    wchar_t app[MAX_PATH];
+    DWORD n = GetEnvironmentVariableW(L"APPDATA", app, MAX_PATH);
+    g_succes[0] = 0;
+    if (!n || n >= MAX_PATH) return;
+    wchar_t dir[MAX_PATH];
+    if (swprintf(dir, MAX_PATH, L"%s\\Pong3D", app) < 0) return;
+    CreateDirectoryW(dir, nullptr);
+    if (swprintf(g_succes, MAX_PATH, L"%s\\succes.txt", dir) < 0) g_succes[0] = 0;
+}
+
+static void succes_load(void) {
+    HANDLE f;
+    char buf[512];
+    DWORD n = 0;
+    succes_path();
+    if (!g_succes[0]) return;
+    f = CreateFileW(g_succes, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    if (ReadFile(f, buf, sizeof(buf) - 1, &n, nullptr)) {
+        buf[n] = 0;
+        (void)pg_succes_load(buf);
+    }
+    CloseHandle(f);
+    pg_succes_clear_dirty();
+}
+
+static void succes_save(void) {
+    char buf[512];
+    int n;
+    HANDLE f;
+    DWORD wrote = 0;
+    if (!g_succes[0] || !pg_succes_dirty()) return;
+    n = pg_succes_save(buf, (int)sizeof(buf));
+    if (n < 0) return;
+    f = CreateFileW(g_succes, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    WriteFile(f, buf, (DWORD)n, &wrote, nullptr);
+    CloseHandle(f);
+    pg_succes_clear_dirty();
 }
 
 static void prefs_load(PgGame *g) {
@@ -692,6 +738,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     if (!fresh) {
         prefs_path();
         prefs_load(g_game);
+        succes_load();
     }
     if (!arg_is(cmd, L"--screenshot")) pg_intro_start(g_game);
     pg_win_renderer_set_version(g_rend, PG_WIN_VERSION_FULL);
@@ -735,6 +782,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                     if (ch == 8 || (ch >= 32 && ch < 127)) (void)pg_net_join_edit(g_game, (int)ch);
                 } else if (pg_lb_name_row(g_game)) {
                     if (ch == 8 || (ch >= 32 && ch < 127)) (void)pg_lb_name_edit(g_game, (int)ch);
+                } else if (ch >= 32 && ch < 127) {
+                    (void)pg_joual_feed((int)ch);
                 }
             } else if (msg.message == WM_KEYUP || msg.message == WM_SYSKEYUP) {
                 unsigned vk = (unsigned)msg.wParam;
@@ -947,7 +996,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             }
         }
 
-        if (!fresh && frame % 60 == 0) prefs_save(g_game);
+        if (!fresh && frame % 60 == 0) {
+            prefs_save(g_game);
+            succes_save();
+        }
         frame++;
         if (!novsync) {
             double left = 16.0 - dt_ms;
@@ -958,6 +1010,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     }
 
     if (!fresh) prefs_save(g_game);
+    succes_save();
     g_net.close_sock();
     if (g_net.wsa_ok) WSACleanup();
     pg_win_audio_stop();

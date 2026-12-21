@@ -17,6 +17,10 @@
 
 #include "platform.h"
 #include "pong3d.h"
+#include "pg_commentateur.h"
+#include "pg_joual.h"
+#include "pg_nibbles.h"
+#include "pg_succes.h"
 #include "version.gen.h"
 #include "win_render_internal.h"
 
@@ -1682,6 +1686,11 @@ extern "C" void pg_win_renderer_cycle_ball_stripe(PgWinRenderer *r) {
     if (r) r->ballStripeIndex = (r->ballStripeIndex + 1) % 7;
 }
 
+#if defined(__GNUC__)
+extern "C" int win_nibbles_active(void) __attribute__((weak));
+extern "C" const PgNibbles *win_nibbles_state(void) __attribute__((weak));
+#endif
+
 extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_sec,
                                     const wchar_t *shot, int *bright) {
     PgView view;
@@ -1993,6 +2002,41 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     default:
         break;
     }
+    {
+        const char *bandeau = pg_commentateur_bandeau();
+        const char *toast = pg_succes_toast();
+        const char *joual = pg_joual_bandeau();
+        if (bandeau && bandeau[0] && (view.phase == PG_PHASE_PLAY || view.phase == PG_PHASE_PAUSE || view.phase == PG_PHASE_OVER)) {
+            solid(r, W * 0.12f, H - 92.f * u, W * 0.76f, 36.f * u, Rgba{0.04f, 0.03f, 0.08f, 0.78f});
+            text_c(r, W * 0.5f, H - 84.f * u, 16.f * u, bandeau, rgb3(pal.accent2, 1));
+        }
+        if (joual && joual[0])
+            text_c(r, W * 0.5f, 6.f * u, 13.f * u, joual, Rgba{1.f, 0.72f, 0.28f, 1});
+        if (toast && toast[0]) {
+            solid(r, W * 0.22f, 26.f * u, W * 0.56f, 32.f * u, Rgba{0.10f, 0.08f, 0.02f, 0.86f});
+            text_c(r, W * 0.5f, 32.f * u, 16.f * u, toast, Rgba{1.f, 0.90f, 0.45f, 1});
+        }
+    }
+#if defined(__GNUC__)
+    /* Pont optionnel : la parité Windows (Nibbles jouable) fournit ces symboles. */
+    {
+        if (win_nibbles_active && win_nibbles_state && win_nibbles_active()) {
+            const PgNibbles *nib = win_nibbles_state();
+            pg_nibbles_hud_rafraichir(nib);
+            solid(r, 0, 0, W, H, Rgba{0, 0, 0, 0.18f});
+            solid(r, W * 0.08f, 16.f * u, W * 0.84f, 92.f * u, Rgba{0.03f, 0.05f, 0.08f, 0.84f});
+            text_c(r, W * 0.5f, 24.f * u, 22.f * u, pg_nibbles_hud_l1(), rgb3(pal.accent, 1));
+            text_c(r, W * 0.5f, 50.f * u, 16.f * u, pg_nibbles_hud_l2(), Rgba{1, 1, 1, 1});
+            text_c(r, W * 0.5f, 74.f * u, 16.f * u, pg_nibbles_hud_l3(), rgb3(pal.accent2, 1));
+            text_c(r, W * 0.5f, H - 36.f * u, 14.f * u, pg_nibbles_controles(), Rgba{0.82f, 0.86f, 0.94f, 1});
+            if (nib && nib->phase == PG_NIB_GAME_OVER) {
+                solid(r, W * 0.18f, H * 0.38f, W * 0.64f, 88.f * u, Rgba{0.05f, 0.02f, 0.04f, 0.90f});
+                text_c(r, W * 0.5f, H * 0.38f + 22.f * u, 22.f * u, pg_nibbles_hud_l3(), Rgba{1.f, 0.85f, 0.55f, 1});
+                text_c(r, W * 0.5f, H * 0.38f + 54.f * u, 15.f * u, "Entree : rejouer    Echap : Pong 3D", Rgba{0.9f, 0.92f, 0.98f, 1});
+            }
+        }
+    }
+#endif
     if (r->tourOpen) draw_tour(r, W, H, u, &pal);
     if (r->quitOpen) draw_quit(r, W, H, u, &pal);
     if (!r->version[0]) { /* déjà posé dans le HUD de jeu */ }

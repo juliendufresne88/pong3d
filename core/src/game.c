@@ -2,6 +2,8 @@
  * Orchestre les phases et appelle les modules. Pas de logique de
  * raquette, balle, intro, physique ou menu ici au-delà du câblage. */
 #include "internal.h"
+#include "pg_commentateur.h"
+#include "pg_succes.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -138,6 +140,7 @@ void pg_match_start(PgGame *g, int new_series) {
     g->rally = 0;
     g->phase = PG_PHASE_PLAY;
     pg_glass_wear_reset(g);
+    pg_commentateur_match_start(g);
 }
 
 #define PG_MOVE_P1 (PG_KEY_P1_LEFT | PG_KEY_P1_RIGHT | PG_KEY_P1_UP | PG_KEY_P1_DOWN)
@@ -286,6 +289,9 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
         }
     }
     pg_intro_settle_tick(g, dt_ms);
+    pg_commentateur_tick(g, dt_ms);
+    pg_succes_observe_pong(g);
+    pg_succes_toast_tick((float)dt_ms / 1000.0f);
     g->keys_prev = keys;
 }
 
@@ -301,18 +307,7 @@ static const char *pg_side_name(const PgGame *g, int side) {
 }
 
 static const char *pg_result_text(const PgGame *g, int winner) {
-    int series = pg_opt_get(g, PG_OPT_SERIES);
-    int human_won = g->players == 1 && winner == pg_opt_get(g, PG_OPT_SIDE);
-    if (series <= 1) {
-        if (g->players == 1) return pg_ui(human_won ? PG_UI_WIN_YOU : PG_UI_WIN_CPU);
-        return pg_ui(winner == PG_SIDE_LEFT ? PG_UI_WIN_P1 : PG_UI_WIN_P2);
-    }
-    if (g->series_done) {
-        if (g->players == 1) return pg_ui(human_won ? PG_UI_WIN_SERIES_YOU : PG_UI_WIN_SERIES_CPU);
-        return pg_ui(winner == PG_SIDE_LEFT ? PG_UI_WIN_SERIES_P1 : PG_UI_WIN_SERIES_P2);
-    }
-    if (g->players == 1) return pg_ui(human_won ? PG_UI_GAME_YOU : PG_UI_GAME_CPU);
-    return pg_ui(winner == PG_SIDE_LEFT ? PG_UI_GAME_P1 : PG_UI_GAME_P2);
+    return pg_commentateur_resultat(g, winner);
 }
 
 void pg_view(const PgGame *g, PgView *out) {
