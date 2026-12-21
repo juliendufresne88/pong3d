@@ -2475,6 +2475,15 @@ static void test_v2_options(void) {
     CHECK(pg_opt_default(PG_OPT_PADDLE_MODEL) == 1 && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 1);
     CHECK(strcmp(pg_paddle_model_name(0), "Raquette stylo") == 0);
     CHECK(strcmp(pg_paddle_model_name(1), "Ping-pong classique") == 0);
+    CHECK(strcmp(pg_paddle_model_name(2), "Tennis") == 0);
+    CHECK(strcmp(pg_paddle_model_name(3), "Padel") == 0);
+    CHECK(strcmp(pg_paddle_model_name(4), "Plage (bois)") == 0);
+    CHECK(strcmp(pg_paddle_model_name(5), "Badminton") == 0);
+    CHECK(pg_paddle_model_name(-1)[0] == 0 && pg_paddle_model_name(6)[0] == 0);
+    CHECK(pg_opt_set(g, PG_OPT_PADDLE_MODEL, 0) && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 0);
+    CHECK(pg_opt_set(g, PG_OPT_PADDLE_MODEL, 5) && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 5);
+    CHECK(pg_opt_set(g, PG_OPT_PADDLE_MODEL, 6) == 0 && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 5);
+    CHECK(pg_opt_set(g, PG_OPT_PADDLE_MODEL, 1));
     CHECK(pg_ai_side(g) == PG_SIDE_LEFT);
     pg_opt_set(g, PG_OPT_SIDE, PG_SIDE_LEFT);
     CHECK(pg_opt_get(g, PG_OPT_PLAYERS) == 1 && pg_opt_get(g, PG_OPT_POINTS) == 7);
