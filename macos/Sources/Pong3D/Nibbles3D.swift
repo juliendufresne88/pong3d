@@ -14,6 +14,12 @@ final class Nibbles3D {
     private var ozzyCloseUp: Bool = false
     private var ozzyClicks: Int = 0
     private var lastOzzyClick: Double = 0
+    private var lastPhase: Int32 = Int32(PG_NIB_OFF.rawValue)
+    private var lastScore: Int32 = 0
+    /// 1 juste après une collision, décroît ensuite (feedback visuel).
+    private(set) var hitFlash: Float = 0
+    /// 1 juste après un niveau terminé, décroît ensuite.
+    private(set) var clearFlash: Float = 0
 
     var isActive: Bool { state.phase != Int32(PG_NIB_OFF.rawValue) }
 
@@ -77,15 +83,56 @@ final class Nibbles3D {
     func start() {
         let seed = UInt32(truncatingIfNeeded: Int(CACurrentMediaTime() * 1000)) ^ 0x02270227
         pg_nibbles_start(&state, seed)
+        lastPhase = Int32(PG_NIB_OFF.rawValue)
+        lastScore = 0
+        hitFlash = 0
+        clearFlash = 0
     }
 
     func stop() {
         pg_nibbles_stop(&state)
+        lastPhase = Int32(PG_NIB_OFF.rawValue)
+        lastScore = 0
+        hitFlash = 0
+        clearFlash = 0
     }
 
     func tick(dt: Float) {
         guard isActive else { return }
         pg_nibbles_tick(&state, dt)
+        if hitFlash > 0 { hitFlash = max(0, hitFlash - dt * 2.4) }
+        if clearFlash > 0 { clearFlash = max(0, clearFlash - dt * 1.6) }
+        if state.phase == Int32(PG_NIB_DEAD.rawValue) || state.phase == Int32(PG_NIB_GAME_OVER.rawValue) {
+            hitFlash = max(hitFlash, 0.85)
+        }
+        if state.phase == Int32(PG_NIB_LEVEL_CLEAR.rawValue) {
+            clearFlash = max(clearFlash, 0.90)
+        }
+    }
+
+    /// Déclenche les sons Nibbles dans le cœur, via AudioDirector, sans toucher
+    /// aux bus Pong 3D. Appelé chaque frame après `tick`.
+    func emitAudio(game: UnsafeMutablePointer<PgGame>, director: AudioDirector) {
+        let phase = state.phase
+        if lastPhase == Int32(PG_NIB_OFF.rawValue) && phase == Int32(PG_NIB_INTRO.rawValue) {
+            director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_INTRO))
+        }
+        if state.score > lastScore {
+            director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_EAT))
+        }
+        if phase == Int32(PG_NIB_LEVEL_CLEAR.rawValue) && lastPhase != Int32(PG_NIB_LEVEL_CLEAR.rawValue) {
+            director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_LEVEL))
+        }
+        let dying = phase == Int32(PG_NIB_DEAD.rawValue) || phase == Int32(PG_NIB_GAME_OVER.rawValue)
+        let wasDying = lastPhase == Int32(PG_NIB_DEAD.rawValue) || lastPhase == Int32(PG_NIB_GAME_OVER.rawValue)
+        if dying && !wasDying {
+            director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_DIE))
+        }
+        lastPhase = phase
+        lastScore = state.score
+        if phase == Int32(PG_NIB_OFF.rawValue) {
+            lastScore = 0
+        }
     }
 
     func handleKeyDown(_ event: NSEvent) -> Bool {
@@ -215,22 +262,42 @@ extension MetalRenderer {
             return
         }
 
-        /* 2. Murs 3D sur le dessus du plexiglas (bordure + obstacles du niveau) */
-        let wallCol = SIMD3<Float>(0.75, 0.14, 0.22)
-        let wallGlow = SIMD3<Float>(1.15, 0.20, 0.32)
+        /* 2. Plateau : dalle de plexiglas, damier léger, liseré. */
+        let hitK = nib.hitFlash
+        let clearK = nib.clearFlash
+        let floorTint = SIMD3<Float>(0.10 + 0.35 * hitK, 0.16 + 0.08 * clearK, 0.20 + 0.22 * clearK)
+        opaque.append(inst(trs(0, topY - 0.012, 0, cw * 0.98, 0.018, cl * 0.98), floorTint, 1.0))
+        for y in 1..<(Int(PG_NIBBLES_H) - 1) {
+            for x in 1..<(Int(PG_NIBBLES_W) - 1) {
+                if pg_nibbles_wall_at(state.level, Int32(x), Int32(y)) != 0 { continue }
+                if ((x + y) & 1) == 0 { continue }
+                let p = cellPos(x, y, yOff: 0.004)
+                let tile = SIMD3<Float>(0.13 + 0.22 * hitK, 0.20 + 0.10 * clearK, 0.24)
+                opaque.append(inst(trs(p.x, p.y, p.z, cellW * 0.92, 0.008, cellL * 0.92), tile, 0.92))
+            }
+        }
+        glow.append(inst(trs(0, topY + 0.01, 0, cw * 0.99, 0.006, cl * 0.99),
+                         SIMD3<Float>(0.35 + 0.9 * hitK, 0.55 + 0.4 * clearK, 0.70), 0.18 + 0.35 * clearK))
+
+        /* 3. Murs 3D sur le dessus du plexiglas (bordure + obstacles du niveau) */
+        let wallCol = SIMD3<Float>(0.75 + 0.20 * hitK, 0.14, 0.22 + 0.18 * clearK)
+        let wallGlow = SIMD3<Float>(1.15 + 0.4 * clearK, 0.20 + 0.5 * hitK, 0.32 + 0.4 * clearK)
         for y in 0..<Int(PG_NIBBLES_H) {
             for x in 0..<Int(PG_NIBBLES_W) {
                 if pg_nibbles_wall_at(state.level, Int32(x), Int32(y)) != 0 {
                     let p = cellPos(x, y, yOff: cellS * 0.42)
                     opaque.append(inst(trs(p.x, p.y, p.z, cellW * 0.94, cellS * 0.85, cellL * 0.94), wallCol, 1.0))
+                    /* Face supérieure plus claire : lecture du relief sous la lumière du haut. */
+                    opaque.append(inst(trs(p.x, p.y + cellS * 0.40, p.z, cellW * 0.78, cellS * 0.08, cellL * 0.78),
+                                       wallCol * 1.18, 1.0))
                     if (x + y) % 4 == 0 {
-                        glow.append(inst(trs(p.x, p.y + cellS * 0.45, p.z, cellW * 0.5, 0.03, cellL * 0.5), wallGlow, 0.65))
+                        glow.append(inst(trs(p.x, p.y + cellS * 0.45, p.z, cellW * 0.5, 0.03, cellL * 0.5), wallGlow, 0.65 + 0.25 * clearK))
                     }
                 }
             }
         }
 
-        /* 3. Serpent possédé d'Ozzy en 3D */
+        /* 4. Serpent possédé d'Ozzy en 3D */
         let pulse = 0.5 + 0.5 * sin(state.time_sec * 12.0)
         let sxArr = withUnsafeBytes(of: state.sx) { Array($0.bindMemory(to: Int16.self)) }
         let syArr = withUnsafeBytes(of: state.sy) { Array($0.bindMemory(to: Int16.self)) }
@@ -239,18 +306,46 @@ extension MetalRenderer {
             let p = cellPos(Int(sxArr[i]), Int(syArr[i]), yOff: cellS * 0.48)
             if i == 0 {
                 /* Tête de serpent possédé */
+                var headCol = SIMD3<Float>(0.10, 0.58, 0.22)
+                if hitK > 0.05 { headCol = SIMD3<Float>(0.72, 0.12, 0.10) * hitK + headCol * (1 - hitK) }
+                if clearK > 0.05 { headCol = SIMD3<Float>(0.85, 0.72, 0.18) * clearK + headCol * (1 - clearK) }
                 opaque.append(inst(trs(p.x, p.y, p.z, cellW * 1.12, cellS * 0.95, cellL * 1.12),
-                                   SIMD3<Float>(0.10, 0.58, 0.22), 1.0))
+                                   headCol, 1.0))
+                /* Écailles dorsales + reflet */
+                opaque.append(inst(trs(p.x, p.y + cellS * 0.38, p.z, cellW * 0.55, cellS * 0.16, cellL * 0.55),
+                                   headCol * 1.25, 1.0))
+                glow.append(inst(trs(p.x, p.y + cellS * 0.52, p.z, cellW * 0.28, cellS * 0.08, cellL * 0.28),
+                                 SIMD3<Float>(0.55, 1.15, 0.45), 0.35 + 0.25 * pulse))
                 /* Yeux rouges possédés */
                 let eyeY = p.y + cellS * 0.35
                 let eyeCol = SIMD3<Float>(1.9, 0.12 + 0.2 * pulse, 0.12)
                 glow.append(inst(trs(p.x - cellW * 0.25, eyeY, p.z, cellS * 0.24, cellS * 0.22, cellS * 0.24), eyeCol, 1.0))
                 glow.append(inst(trs(p.x + cellW * 0.25, eyeY, p.z, cellS * 0.24, cellS * 0.22, cellS * 0.24), eyeCol, 1.0))
+                if hitK > 0.08 {
+                    glow.append(inst(trs(p.x, p.y + cellS * 0.2, p.z, cellW * 1.6, cellS * 0.4, cellL * 1.6),
+                                     SIMD3<Float>(1.6, 0.18, 0.12), hitK))
+                }
             } else {
                 let t = Float(i) / Float(max(1, nLen))
                 let sc = max(0.55, 1.0 - t * 0.38)
-                let bodyCol = SIMD3<Float>(0.08 + 0.12 * pulse, 0.45 * (1 - 0.35 * t), 0.16 + 0.08 * t)
+                var bodyCol = SIMD3<Float>(0.08 + 0.12 * pulse, 0.45 * (1 - 0.35 * t), 0.16 + 0.08 * t)
+                if hitK > 0.05 { bodyCol = SIMD3<Float>(0.62, 0.10, 0.10) * hitK + bodyCol * (1 - hitK) }
+                if clearK > 0.05 { bodyCol = SIMD3<Float>(0.70, 0.62, 0.16) * (clearK * 0.65) + bodyCol * (1 - clearK * 0.65) }
                 opaque.append(inst(trs(p.x, p.y, p.z, cellW * 0.88 * sc, cellS * 0.78 * sc, cellL * 0.88 * sc), bodyCol, 1.0))
+                if i % 2 == 0 {
+                    opaque.append(inst(trs(p.x, p.y + cellS * 0.32 * sc, p.z, cellW * 0.42 * sc, cellS * 0.12 * sc, cellL * 0.42 * sc),
+                                       bodyCol * 1.22, 1.0))
+                }
+            }
+        }
+
+        if clearK > 0.08 {
+            for k in 0..<8 {
+                let a = Float(k) * 0.785398 + state.time_sec * 2.4
+                let rad = min(cw, cl) * (0.18 + 0.22 * (1 - clearK))
+                glow.append(inst(trs(cos(a) * rad, topY + cellS * (0.6 + 0.8 * clearK), sin(a) * rad,
+                                     cellS * 0.35, cellS * 0.35, cellS * 0.35),
+                                 SIMD3<Float>(1.4, 1.15, 0.35), clearK))
             }
         }
 

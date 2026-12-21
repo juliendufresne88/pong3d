@@ -87,9 +87,10 @@ bash windows/smoke.sh
 
 ## Limites de cette version
 
-- Police 5x7 du coeur : les lettres sortent en capitales, les accents sont ramenes a la lettre de base.
+- Le client Windows charge les 10 materiaux CC0 du pack PBR (parquet-gymnase, asphalte-piste, piste-bleue, caoutchouc-gym, acier-brosse, acier-brosse-argent, alu-brosse, verre-nuit, onyx, facade-verre) et les 4 HDRI (hdri-stade, hdri-cirque, hdri-lutte, hdri-orlando) depuis `assets/` a cote de l'executable. Un fichier absent fait retomber la surface sur les couleurs unies du coeur.
+- Le paquet zip embarque aussi les polices OFL Audiowide et Exo 2, les textures de la planete et les etiquettes `assets/drinks`. Le rendu Windows s'en sert des que le pipeline les charge ; sinon il garde le repli deja en place (atlas GDI, sphere de transit unie, boisson sans etiquette).
 - Le menu reseau s'affiche. Les sockets UDP ne sont pas branches.
 - « Tournoi des nations » ouvre un panneau qui lance un match. Le tableau des series complet reste celui du client Mac.
-- Les decors Mac (foule en volume, voyage planete, feux d'artifice, textures CC0) ne sont pas portes. L'arene vient des boites, de la camera et des couleurs du coeur.
+- La foule en volume, le voyage planete cinematique et les feux d'artifice du client Mac ne sont pas portes a l'identique. L'arene Windows s'appuie sur les boites, la camera et les couleurs du coeur, plus les materiaux et HDRI ci-dessus.
 - Pas de plein ecran exclusif : le plein ecran est une fenetre sans bord sur l'ecran.
 - Sans peripherique audio, le jeu continue en silence au lieu d'ouvrir XAudio2.
