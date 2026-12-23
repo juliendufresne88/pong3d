@@ -242,8 +242,9 @@ final class FouleDrinkLabels {
                                      sampler shadowSamp [[sampler(1)]]) {
             if (in.lnrm.z < 0.5) discard_fragment();
             constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
+            constexpr sampler s16(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(16));
             float2 uv = float2(in.lpos.x + 0.5, 0.5 - in.lpos.y);
-            float4 t = tex.sample(s, uv);
+            float4 t = u.cc0.z > 0.5 ? tex.sample(s16, uv) : tex.sample(s, uv);
             float3 col = t.rgb * in.color.rgb;
             if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
                 float3 n = normalize(in.nrm);
