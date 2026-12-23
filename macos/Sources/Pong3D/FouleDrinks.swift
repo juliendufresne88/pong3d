@@ -125,11 +125,15 @@ final class FouleDrinkLabels {
     private var texture: MTLTexture?
     private var bufs: [MTLBuffer] = []
     private var shadowBuf: MTLBuffer?
-    private let cap = 256
+    /// Léger et Moyen gardent 256. Hard as Fuck tient une étiquette par siège, plus les glacières.
+    private var cap = 256
 
     func setup(_ k: SectionKit) {
         cube = k.cube
         cubeCount = k.cubeCount
+        cap = GfxProfile.current.level == Int(PG_GFX_HARD)
+            ? KrackheadCrowdCeiling.seatCount + Int(pg_crowd_cooler_count())
+            : 256
         let len = cap * MemoryLayout<GPUInstance>.stride
         for _ in 0..<3 {
             if let b = k.device.makeBuffer(length: len, options: .storageModeShared) { bufs.append(b) }
