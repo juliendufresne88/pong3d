@@ -12,10 +12,11 @@ private let racketShaderSrc = """
 #include <metal_stdlib>
 using namespace metal;
 
-/* Même empreinte que GPUUniforms (Renderer.swift) : 304 octets, alignement 16.
+/* Même empreinte que GPUUniforms (Renderer.swift) : 336 octets, alignement 16.
  * viewProj 0, camera 64, light 80, params 96, lightColor 112, fog 128,
  * bgTop 144, bgBottom 160, accent 176, accent2 192, screen 208,
- * invViewProj 224, cc0 288. Un champ en moins décale la lumière et le brouillard. */
+ * invViewProj 224, cc0 288, ballPos 304, ballRgb 320.
+ * Un champ en moins décale la lumière et le brouillard. */
 struct Uniforms {
     float4x4 viewProj;
     float4 camera;
@@ -30,6 +31,8 @@ struct Uniforms {
     float4 screen;     // largeur, hauteur, rapport, 0
     float4x4 invViewProj;
     float4 cc0;        // x = 1 si un HDRI de reflet est lié
+    float4 ballPos;    // xyz, w intensité (0 hors Hard as Fuck)
+    float4 ballRgb;    // rgb HDR, w = 1 en Hard as Fuck
 };
 struct Part {
     float4x4 model;
@@ -123,6 +126,19 @@ fragment float4 racketPS(TOut i [[stage_in]],
     float rim = pow(saturate(1.0 - ndv), 3.0);
     col += rim * p.rim.rgb * p.rim.w;
     col += base * p.fx.x * 0.55;
+    if (u.ballRgb.w > 0.5) {
+        float y = dot(base, float3(0.2126, 0.7152, 0.0722));
+        base = mix(float3(y), base, metal > 0.5 ? 1.15 : 1.55);
+        col = mix(float3(dot(col, float3(0.2126, 0.7152, 0.0722))), col, 1.22);
+        col += spec * (metal * 1.15);
+        col += p.rim.rgb * p.fx.x * 5.0;
+        float3 toL = u.ballPos.xyz - i.world;
+        float d2 = max(dot(toL, toL), 0.05);
+        float3 L = toL * rsqrt(d2);
+        float3 H = normalize(L + v);
+        float sp = pow(saturate(dot(n, H)), mix(36.0, 120.0, metal));
+        col += u.ballRgb.rgb * (u.ballPos.w / (1.0 + d2 * 0.10)) * (saturate(dot(n, L)) * base + sp * (0.35 + 1.8 * metal));
+    }
 
     float d = length(u.camera.xyz - i.world);
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 8.0, 0.0)));
@@ -510,10 +526,10 @@ final class RacketKit {
         return (all, ball)
     }
 
-    /// `Uniforms` du nuanceur (304 o, alignement 16) doit coller à `GPUUniforms`,
+    /// `Uniforms` du nuanceur (336 o, alignement 16) doit coller à `GPUUniforms`,
     /// et `Part` (128 o) à `PartConst`. Sinon les constantes glissent dans le tampon.
     static func uniformLayoutMatchesRenderer() -> Bool {
-        guard MemoryLayout<GPUUniforms>.stride == 304, MemoryLayout<GPUUniforms>.alignment == 16 else { return false }
+        guard MemoryLayout<GPUUniforms>.stride == 336, MemoryLayout<GPUUniforms>.alignment == 16 else { return false }
         guard MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.viewProj) == 0,
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.camera) == 64,
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.light) == 80,
@@ -526,7 +542,9 @@ final class RacketKit {
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.accent2) == 192,
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.screen) == 208,
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.invViewProj) == 224,
-              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.cc0) == 288
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.cc0) == 288,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballPos) == 304,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballRgb) == 320
         else { return false }
         guard MemoryLayout<PartConst>.stride == 128, MemoryLayout<PartConst>.alignment == 16 else { return false }
         guard MemoryLayout<PartConst>.offset(of: \PartConst.model) == 0,

@@ -4,6 +4,7 @@
  * avantage de la glace au mieux classé (matchs 1, 2, 5, 7 ; l'autre reçoit 3, 4, 6) ;
  * séries IA contre IA simulées de façon déterministe (graine + ronde + série + match). */
 #include "pong3d.h"
+#include <stdio.h>
 #include <string.h>
 
 static unsigned tour_hash(unsigned x) {
@@ -165,4 +166,130 @@ void pg_tour_sim_all(PgTour *t) {
         pg_tour_advance(t);
     }
     t->player = keep;
+}
+
+int pg_tour_save(const PgTour *t, char *buf, int cap) {
+    int n, r, k, i;
+    if (!t || !buf || cap < 32) return -1;
+    n = snprintf(buf, (size_t)cap, "PGT1 %d %d %d %d %u %d %d",
+                 t->size, t->rounds, t->wins_needed, t->player, t->seed, t->round, t->champion);
+    if (n < 0 || n >= cap) return -1;
+    for (i = 0; i < 16; i++) {
+        int w = snprintf(buf + n, (size_t)(cap - n), " %d", t->team[i]);
+        if (w < 0 || n + w >= cap) return -1;
+        n += w;
+    }
+    for (r = 0; r < 4; r++) {
+        for (k = 0; k < 8; k++) {
+            const PgTourSeries *s = &t->s[r][k];
+            int w = snprintf(buf + n, (size_t)(cap - n), " %d %d %d %d %d %d",
+                             s->hi, s->lo, s->w_hi, s->w_lo, s->done, s->winner);
+            if (w < 0 || n + w >= cap) return -1;
+            n += w;
+        }
+    }
+    if (n + 1 >= cap) return -1;
+    buf[n++] = '\n';
+    buf[n] = 0;
+    return n;
+}
+
+static int tour_load_int(const char **p, int *out) {
+    const char *s = *p;
+    int sign = 1, v = 0, any = 0;
+    while (*s == ' ' || *s == '\n' || *s == '\r' || *s == '\t') s++;
+    if (*s == '-') { sign = -1; s++; }
+    while (*s >= '0' && *s <= '9') {
+        v = v * 10 + (*s - '0');
+        s++;
+        any = 1;
+        if (v > 100000000) return 0;
+    }
+    if (!any) return 0;
+    *out = v * sign;
+    *p = s;
+    return 1;
+}
+
+static int tour_load_uint(const char **p, unsigned *out) {
+    const char *s = *p;
+    unsigned v = 0;
+    int any = 0;
+    while (*s == ' ' || *s == '\n' || *s == '\r' || *s == '\t') s++;
+    while (*s >= '0' && *s <= '9') {
+        unsigned d = (unsigned)(*s - '0');
+        if (v > 429496729u) return 0;
+        v = v * 10u + d;
+        s++;
+        any = 1;
+    }
+    if (!any) return 0;
+    *out = v;
+    *p = s;
+    return 1;
+}
+
+static int tour_series_empty(const PgTourSeries *s) {
+    return s->hi == 0 && s->lo == 0 && s->w_hi == 0 && s->w_lo == 0 && s->done == 0 &&
+           (s->winner == 0 || s->winner == -1);
+}
+
+static int tour_series_ok(const PgTour *t, int r, int k) {
+    const PgTourSeries *s = &t->s[r][k];
+    int n = pg_tour_series_count(t, r);
+    /* Case encore vide : hors tableau, ou ronde pas encore appariée. */
+    if (k >= n || r > t->round) return tour_series_empty(s);
+    if (s->hi < 0 || s->lo < 0 || s->hi >= t->size || s->lo >= t->size || s->hi >= s->lo) return 0;
+    if (s->w_hi < 0 || s->w_lo < 0 || s->w_hi > t->wins_needed || s->w_lo > t->wins_needed) return 0;
+    if (s->done) {
+        if (s->winner != s->hi && s->winner != s->lo) return 0;
+        if (s->w_hi != t->wins_needed && s->w_lo != t->wins_needed) return 0;
+        if ((s->winner == s->hi) != (s->w_hi == t->wins_needed)) return 0;
+    } else if (s->winner != -1) {
+        return 0;
+    }
+    return 1;
+}
+
+int pg_tour_load(PgTour *t, const char *text) {
+    PgTour tmp;
+    const char *p;
+    int i, r, k;
+    if (!t || !text) return 0;
+    while (*text == ' ' || *text == '\n' || *text == '\r' || *text == '\t') text++;
+    if (text[0] != 'P' || text[1] != 'G' || text[2] != 'T' || text[3] != '1') return 0;
+    p = text + 4;
+    memset(&tmp, 0, sizeof(tmp));
+    if (!tour_load_int(&p, &tmp.size) || !tour_load_int(&p, &tmp.rounds) ||
+        !tour_load_int(&p, &tmp.wins_needed) || !tour_load_int(&p, &tmp.player) ||
+        !tour_load_uint(&p, &tmp.seed) || !tour_load_int(&p, &tmp.round) ||
+        !tour_load_int(&p, &tmp.champion))
+        return 0;
+    if (tmp.size != 8 && tmp.size != 16) return 0;
+    if (tmp.rounds != (tmp.size == 16 ? 4 : 3)) return 0;
+    if (tmp.wins_needed < 1 || tmp.wins_needed > 4) return 0;
+    if (tmp.player < -1 || tmp.player >= tmp.size) return 0;
+    if (tmp.round < 0 || tmp.round >= tmp.rounds) return 0;
+    if (tmp.champion < -1 || tmp.champion >= tmp.size) return 0;
+    if (tmp.seed == 0) tmp.seed = 1u;
+    for (i = 0; i < 16; i++) {
+        if (!tour_load_int(&p, &tmp.team[i])) return 0;
+        if (i < tmp.size && (tmp.team[i] < 0 || tmp.team[i] >= PG_ARENA_COUNT)) return 0;
+    }
+    for (r = 0; r < 4; r++) {
+        for (k = 0; k < 8; k++) {
+            PgTourSeries *s = &tmp.s[r][k];
+            if (!tour_load_int(&p, &s->hi) || !tour_load_int(&p, &s->lo) ||
+                !tour_load_int(&p, &s->w_hi) || !tour_load_int(&p, &s->w_lo) ||
+                !tour_load_int(&p, &s->done) || !tour_load_int(&p, &s->winner))
+                return 0;
+            if (!tour_series_ok(&tmp, r, k)) return 0;
+        }
+    }
+    if (tmp.champion >= 0) {
+        if (tmp.round != tmp.rounds - 1) return 0;
+        if (!tmp.s[tmp.round][0].done || tmp.s[tmp.round][0].winner != tmp.champion) return 0;
+    }
+    *t = tmp;
+    return 1;
 }

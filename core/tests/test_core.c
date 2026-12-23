@@ -14,6 +14,7 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <time.h>
 
 static int g_fail = 0;
 static int g_checks = 0;
@@ -67,8 +68,13 @@ static int phase_of(const PgGame *g) {
 
 static void confirm_select(PgGame *g) {
     int n = 0, ph;
-    while (n++ < 16) {
+    while (n++ < 20) {
         ph = phase_of(g);
+        /* « Jouer » ouvre d'abord le nom : Entrée confirme, puis la sélection. */
+        if (ph == PG_PHASE_TITLE && pg_menu_page(g) == PG_PAGE_IDENTITY) {
+            press(g, PG_KEY_OK);
+            continue;
+        }
         if (ph != PG_PHASE_SELECT && ph != PG_PHASE_ARENA &&
             ph != PG_PHASE_BRIEFING && ph != PG_PHASE_TRANSIT) break;
         press(g, PG_KEY_OK);
@@ -77,8 +83,8 @@ static void confirm_select(PgGame *g) {
 
 static PgGame *game_in_play(uint32_t seed) {
     PgGame *g = new_game(seed);
-    press(g, PG_KEY_OK); /* saute l'intro */
-    press(g, PG_KEY_OK); /* ouvre la sélection */
+    press(g, PG_KEY_OK); /* Jouer : nom déjà prêt */
+    press(g, PG_KEY_OK); /* confirmer, ouvre la sélection */
     confirm_select(g);
     CHECK(phase_of(g) == PG_PHASE_PLAY);
     return g;
@@ -369,27 +375,56 @@ static void test_font_shapes(void) {
 }
 
 static void test_font_accents(void) {
-    static const struct { uint32_t cp; char base; } map[] = {
-        {0x00C0, 'A'}, {0x00C2, 'A'}, {0x00E0, 'A'}, {0x00E2, 'A'}, {0x00E4, 'A'},
-        {0x00C7, 'C'}, {0x00E7, 'C'},
-        {0x00C8, 'E'}, {0x00C9, 'E'}, {0x00CA, 'E'}, {0x00CB, 'E'},
-        {0x00E8, 'E'}, {0x00E9, 'E'}, {0x00EA, 'E'}, {0x00EB, 'E'},
-        {0x00CE, 'I'}, {0x00CF, 'I'}, {0x00EE, 'I'}, {0x00EF, 'I'},
-        {0x00D4, 'O'}, {0x00F4, 'O'}, {0x00F6, 'O'}, {0x0153, 'O'},
-        {0x00D9, 'U'}, {0x00DB, 'U'}, {0x00DC, 'U'}, {0x00F9, 'U'}, {0x00FB, 'U'}, {0x00FC, 'U'},
-        {0x00FF, 'Y'},
+    /* Diacritiques hors jeu français 5x7, ponctuation : toujours repliés. */
+    static const struct { uint32_t cp; char base; } folded[] = {
+        {0x00E4, 'A'}, {0x00C4, 'A'}, {0x00E3, 'A'}, {0x00C1, 'A'},
+        {0x00F6, 'O'}, {0x00D6, 'O'}, {0x0153, 'O'}, {0x0152, 'O'},
+        {0x00FC, 'U'}, {0x00DC, 'U'}, {0x00FA, 'U'}, {0x00DA, 'U'},
+        {0x00FF, 'Y'}, {0x00F1, 'N'}, {0x00D1, 'N'},
         {0x2019, '\''}, {0x2018, '\''},
         {0x00AB, '"'}, {0x00BB, '"'},
         {0x2013, '-'}, {0x2014, '-'},
         {0x00A0, ' '},
     };
-    uint8_t r[8], b[8];
-    size_t i;
-    for (i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
-        pg_glyph_rows(map[i].cp, r);
-        pg_glyph_rows((uint32_t)(unsigned char)map[i].base, b);
+    /* Accents français : glyphe dédié, distinct de la lettre de base. */
+    static const struct { uint32_t lo; uint32_t hi; char base; } fr[] = {
+        {0x00E9, 0x00C9, 'E'}, {0x00E8, 0x00C8, 'E'}, {0x00EA, 0x00CA, 'E'}, {0x00EB, 0x00CB, 'E'},
+        {0x00E0, 0x00C0, 'A'}, {0x00E2, 0x00C2, 'A'},
+        {0x00E7, 0x00C7, 'C'},
+        {0x00F4, 0x00D4, 'O'},
+        {0x00F9, 0x00D9, 'U'}, {0x00FB, 0x00DB, 'U'},
+        {0x00EE, 0x00CE, 'I'}, {0x00EF, 0x00CF, 'I'},
+    };
+    uint8_t r[8], b[8], lo[8], hi[8];
+    size_t i, j;
+    for (i = 0; i < sizeof(folded) / sizeof(folded[0]); i++) {
+        pg_glyph_rows(folded[i].cp, r);
+        pg_glyph_rows((uint32_t)(unsigned char)folded[i].base, b);
         CHECK(memcmp(r, b, 8) == 0);
     }
+    for (i = 0; i < sizeof(fr) / sizeof(fr[0]); i++) {
+        CHECK(pg_glyph_rows(fr[i].lo, lo) == 1);
+        CHECK(pg_glyph_rows(fr[i].hi, hi) == 1);
+        pg_glyph_rows((uint32_t)(unsigned char)fr[i].base, b);
+        CHECK(memcmp(lo, hi, 8) == 0);
+        CHECK(memcmp(lo, b, 8) != 0);
+        CHECK(!blank(lo));
+        CHECK(!is_box(lo));
+        CHECK(lo[7] == 0);
+        /* Accent haut, sauf cédille en rangée 6. */
+        if (fr[i].lo == 0x00E7 || fr[i].lo == 0x00C7)
+            CHECK(lo[6] != 0);
+        else
+            CHECK(lo[0] != 0);
+        for (j = i + 1; j < sizeof(fr) / sizeof(fr[0]); j++) {
+            pg_glyph_rows(fr[j].hi, r);
+            CHECK(memcmp(hi, r, 8) != 0);
+        }
+    }
+    /* É et È se distinguent par le sens de l'accent. */
+    pg_glyph_rows(0x00C9, lo);
+    pg_glyph_rows(0x00C8, hi);
+    CHECK(lo[0] != hi[0]);
     /* Tout le texte d'interface s'affiche sans bloc de substitution. */
     {
         int id;
@@ -432,8 +467,8 @@ static void test_menu_flow(void) {
     PgGame *g = new_game(7);
     PgView v;
     pg_view(g, &v);
-    CHECK(v.phase == PG_PHASE_INTRO);
-    /* Saut d'intro par Entrée. */
+    CHECK(v.phase == PG_PHASE_TITLE);
+    /* Entrée ouvre l'identité ; la sélection attend la confirmation. */
     step(g, PG_KEY_OK, 16);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     CHECK(pg_intro_done(g) == 1);
@@ -477,9 +512,11 @@ static void test_menu_flow(void) {
 
 static void test_menu_handle_direct(void) {
     PgGame *g = new_game(5);
-    /* Arguments dégénérés. */
+    /* Arguments dégénérés. L'intro n'est plus au lancement : on la démarre exprès. */
     CHECK(pg_menu_handle(NULL, PG_KEY_OK) == 0);
     CHECK(pg_menu_handle(g, 0) == 0);
+    CHECK(phase_of(g) == PG_PHASE_TITLE);
+    pg_intro_start(g);
     CHECK(phase_of(g) == PG_PHASE_INTRO);
     /* Touches de jeu sans effet pendant l'intro. */
     CHECK(pg_menu_handle(g, PG_KEY_P1_LEFT | PG_KEY_PAUSE | PG_KEY_QUITMENU) == 0);
@@ -491,6 +528,8 @@ static void test_menu_handle_direct(void) {
     /* Titre : seules Entrée/Espace lancent. */
     CHECK(pg_menu_handle(g, PG_KEY_PAUSE | PG_KEY_BACK | PG_KEY_QUITMENU | PG_KEY_P1_UP) == 0);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
+    CHECK(pg_menu_handle(g, PG_KEY_OK) == 0);
+    CHECK(pg_menu_page(g) == PG_PAGE_IDENTITY);
     CHECK(pg_menu_handle(g, PG_KEY_OK) == 1);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
     confirm_select(g);
@@ -596,8 +635,12 @@ static void test_view_texts_outside_intro(void) {
     PgGame *g = new_game(2);
     PgView v;
     pg_view(g, &v);
-    CHECK(v.intro_text != NULL && v.intro_text[0] != 0);
+    CHECK(v.phase == PG_PHASE_TITLE);
+    CHECK(v.intro_text != NULL && v.intro_text[0] == 0);
     CHECK(v.speech_text != NULL);
+    pg_intro_start(g);
+    pg_view(g, &v);
+    CHECK(v.intro_text != NULL && v.intro_text[0] != 0);
     press(g, PG_KEY_OK);
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_TITLE);
@@ -649,6 +692,7 @@ static void test_intro(void) {
     CHECK(pg_intro_duration_ms() == 114000);
     CHECK(pg_intro_shot_count() == 20);
     CHECK(pg_debug_check(g) == 0);
+    pg_intro_start(g);
     pg_view(g, &v);
     CHECK(v.phase == PG_PHASE_INTRO);
     CHECK(strcmp(v.intro_text, pg_intro_company()) == 0);
@@ -679,6 +723,7 @@ static void test_intro(void) {
     /* Plafond de dt : un énorme dt ne casse rien. La cinématique dure 114 s,
      * donc 5 s laissent encore le logo à l'écran. */
     g = new_game(43);
+    pg_intro_start(g);
     pg_game_tick(g, 0, 1000000);
     CHECK(pg_debug_check(g) == 0);
     CHECK(phase_of(g) == PG_PHASE_INTRO);
@@ -689,6 +734,7 @@ static void test_intro(void) {
     pg_game_destroy(g);
     /* dt négatif traité comme zéro. */
     g = new_game(44);
+    pg_intro_start(g);
     pg_game_tick(g, 0, -500);
     pg_view(g, &v);
     CHECK(v.time_sec == 0.0f);
@@ -1072,6 +1118,7 @@ static void test_intro_scenes(void) {
 static void test_intro_camera_lands(void) {
     PgGame *g = new_game(7);
     int i;
+    pg_intro_start(g);
     for (i = 0; i < 12; i++) {
         float z, s;
         pg_game_tick(g, 0, 400);
@@ -1085,6 +1132,7 @@ static void test_intro_camera_lands(void) {
     pg_game_destroy(g);
 
     g = new_game(8);
+    pg_intro_start(g);
     {
         float eyeI[3], tgtI[3], upI[3], fovI;
         float eyeT[3], tgtT[3], upT[3], fovT;
@@ -1726,6 +1774,18 @@ static void test_invariants_and_determinism(void) {
     int differ = 0;
     int saw_play = 0, saw_pause = 0, saw_title = 0;
     int dts[] = {16, 16, 33, 8, 100, 250, 16, 1};
+    int boot;
+    /* Le menu est ouvert tout de suite : on le note, puis on entre en jeu
+     * ensemble (même touches) avant le scénario aléatoire. */
+    pg_view(a, &va);
+    if (va.phase == PG_PHASE_TITLE) saw_title = 1;
+    for (boot = 0; boot < 20; boot++) {
+        int pa = phase_of(a);
+        if (pa == PG_PHASE_PLAY) break;
+        press(a, PG_KEY_OK);
+        press(b, PG_KEY_OK);
+        press(c, PG_KEY_OK);
+    }
     for (i = 0; i < 6000; i++) {
         uint32_t k = script_keys(i);
         int dt = dts[i % (sizeof(dts) / sizeof(dts[0]))];
@@ -1949,6 +2009,7 @@ static void test_audio(void) {
     float buf[256];
     PgGame *g = new_game(3);
     int i;
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0); /* le menu joue ; ce test isole le tampon */
     CHECK(pg_audio_queued(g) == 0);
     pg_audio_render(g, 48000, 32);
     CHECK(pg_audio_queued(g) == 32);
@@ -2036,6 +2097,7 @@ static void test_intro_skip(void) {
     PgGame *g;
     /* Direct : une fois, puis plus rien à sauter. */
     g = new_game(5);
+    pg_intro_start(g);
     CHECK(pg_intro_skip(NULL) == 0);
     CHECK(pg_intro_skip(g) == 1);
     pg_view(g, &v);
@@ -2051,6 +2113,7 @@ static void test_intro_skip(void) {
         size_t i;
         for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
             g = new_game(6 + (uint32_t)i);
+            pg_intro_start(g);
             step(g, 0, 4000);
             CHECK(phase_of(g) == PG_PHASE_INTRO);
             step(g, keys[i], 16);
@@ -2067,12 +2130,14 @@ static void test_intro_skip(void) {
     press(g, PG_KEY_ANY);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     press(g, PG_KEY_OK);
+    press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
     confirm_select(g);
     CHECK(phase_of(g) == PG_PHASE_PLAY);
     pg_game_destroy(g);
     /* Aucune touche : l'intro suit son cours. */
     g = new_game(21);
+    pg_intro_start(g);
     step(g, 0, 1000);
     CHECK(phase_of(g) == PG_PHASE_INTRO);
     pg_game_destroy(g);
@@ -2136,6 +2201,7 @@ static void test_audio_blips(void) {
     float pl, pr;
     int k;
     PgGame *g = new_game(9);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
     /* Silence exact sans évènement. */
     render_peak(g, 2000, &pl, &pr);
     CHECK(pl == 0.0f && pr == 0.0f);
@@ -2254,7 +2320,8 @@ static void test_ai_menu_toggle(void) {
     CHECK(pg_players(g) == 1 && pg_menu_cursor(g) == 0);
     press(g, PG_KEY_P1_RIGHT);
     CHECK(pg_players(g) == 2);
-    press(g, PG_KEY_OK);                 /* ouvre la sélection ; le mode 2 joueurs est gardé */
+    press(g, PG_KEY_OK);                 /* identité, le mode 2 joueurs est gardé */
+    press(g, PG_KEY_OK);                 /* confirmer : ouvre la sélection */
     CHECK(phase_of(g) == PG_PHASE_SELECT && pg_players(g) == 2);
     confirm_select(g);
     CHECK(phase_of(g) == PG_PHASE_PLAY && pg_players(g) == 2);
@@ -2437,6 +2504,15 @@ static void test_v2_options(void) {
     CHECK(pg_opt_default(PG_OPT_PADDLE_MODEL) == 1 && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 1);
     CHECK(strcmp(pg_paddle_model_name(0), "Raquette stylo") == 0);
     CHECK(strcmp(pg_paddle_model_name(1), "Ping-pong classique") == 0);
+    CHECK(strcmp(pg_paddle_model_name(2), "Tennis") == 0);
+    CHECK(strcmp(pg_paddle_model_name(3), "Padel") == 0);
+    CHECK(strcmp(pg_paddle_model_name(4), "Plage (bois)") == 0);
+    CHECK(strcmp(pg_paddle_model_name(5), "Badminton") == 0);
+    CHECK(pg_paddle_model_name(-1)[0] == 0 && pg_paddle_model_name(6)[0] == 0);
+    CHECK(pg_opt_set(g, PG_OPT_PADDLE_MODEL, 0) && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 0);
+    CHECK(pg_opt_set(g, PG_OPT_PADDLE_MODEL, 5) && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 5);
+    CHECK(pg_opt_set(g, PG_OPT_PADDLE_MODEL, 6) == 0 && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 5);
+    CHECK(pg_opt_set(g, PG_OPT_PADDLE_MODEL, 1));
     CHECK(pg_ai_side(g) == PG_SIDE_LEFT);
     pg_opt_set(g, PG_OPT_SIDE, PG_SIDE_LEFT);
     CHECK(pg_opt_get(g, PG_OPT_PLAYERS) == 1 && pg_opt_get(g, PG_OPT_POINTS) == 7);
@@ -2552,6 +2628,194 @@ static void test_v2_series_stats(void) {
     CHECK(strcmp(v.name_r, pg_ui(PG_UI_YOU)) == 0 && strcmp(v.name_l, pg_ui(PG_UI_CPU)) == 0);
     CHECK(v.ai_side == PG_SIDE_LEFT && v.human_side == PG_SIDE_RIGHT);
     pg_game_destroy(g);
+}
+
+/* Échange court, continu, sans but : assez d'images pour armer le ralenti. */
+static void rally_quiet(PgGame *g, int n, int dt) {
+    int i;
+    g->serve_ms = 0;
+    put_ball(g, 0.0f, 1.4f, -4.0f, 0.0f, 0.0f, 7.0f);
+    for (i = 0; i < n; i++) {
+        g->paddle_l[0] = g->ball[0];
+        g->paddle_r[0] = g->ball[0];
+        g->paddle_l[1] = g->ball[1];
+        g->paddle_r[1] = g->ball[1];
+        pg_game_tick(g, 0, dt);
+    }
+}
+
+/* Balle déjà dans le but : un tick suffit, à 8 ms comme à 16 ms. */
+static void goal_now(PgGame *g, int winner, int dt) {
+    float z = (winner == PG_SIDE_LEFT) ? g->court_len * 0.5f + 0.5f : -g->court_len * 0.5f - 0.5f;
+    float vz = (winner == PG_SIDE_LEFT) ? 12.0f : -12.0f;
+    g->serve_ms = 0;
+    put_ball(g, 0.0f, 2.0f, z, 0.0f, 0.0f, vz);
+    pg_game_tick(g, 0, dt);
+}
+
+static void drain_replay(PgGame *g, int dt, int *max_l, int *max_r, int sl, int sr) {
+    int n = 0, score_ok = 1, hud_ok = 1;
+    while (pg_replay_active(g) && n < 4000) {
+        PgView v;
+        pg_game_tick(g, 0, dt);
+        pg_view(g, &v);
+        if (g->games_l > *max_l) *max_l = g->games_l;
+        if (g->games_r > *max_r) *max_r = g->games_r;
+        /* Le ring conserve le score d'avant le point. La lecture ne doit pas le recopier. */
+        if (g->score_l != sl || g->score_r != sr || v.score_l != sl || v.score_r != sr) score_ok = 0;
+        if (v.games_l != g->games_l || v.games_r != g->games_r) hud_ok = 0;
+        n++;
+    }
+    CHECK(score_ok);
+    CHECK(hud_ok);
+}
+
+static void expect_hud(PgGame *g, int gl, int gr, int sl, int sr) {
+    PgView v;
+    pg_view(g, &v);
+    CHECK(g->games_l == gl && g->games_r == gr);
+    CHECK(v.games_l == gl && v.games_r == gr);
+    CHECK(v.score_l == sl && v.score_r == sr);
+}
+
+/* Manche gagnée une seule fois, à chaque difficulté, avec et sans ralenti.
+ * Le point de set part d'un 6-6 : si la lecture du ring réécrivait score_l/score_r
+ * avant le décompte, 6-6 donnerait la manche au camp droit. */
+static void test_set_counter(void) {
+    int ai, replay, dt_i;
+    int dts[2] = {8, 16};
+    for (ai = 0; ai < PG_AI_COUNT; ai++) {
+        for (dt_i = 0; dt_i < 2; dt_i++) {
+            for (replay = 0; replay < 2; replay++) {
+                int dt = dts[dt_i];
+                int max_l, max_r, oldest;
+                PgGame *g = new_game(80u + (uint32_t)(ai * 8 + dt_i * 2 + replay));
+                pg_opt_set(g, PG_OPT_AI, ai);
+                pg_opt_set(g, PG_OPT_PLAYERS, 1);
+                pg_opt_set(g, PG_OPT_SERIES, 5);
+                pg_opt_set(g, PG_OPT_POINTS, 7);
+                pg_opt_set(g, PG_OPT_WINBY2, 0);
+                pg_debug_begin_play(g);
+
+                g->score_l = 6;
+                g->score_r = 6;
+                if (replay) rally_quiet(g, 36, dt);
+                else { g->replay_count = 0; g->replay_head = 0; g->replay_on = 0; }
+                CHECK(g->score_l == 6 && g->score_r == 6 && g->games_l == 0 && !g->replay_on);
+                goal_now(g, PG_SIDE_LEFT, dt);
+                CHECK(g->score_l == 7 && g->score_r == 6);
+                if (replay) {
+                    CHECK(pg_replay_active(g) == 1);
+                    oldest = (g->replay_head - g->replay_count + PG_REPLAY_CAP) % PG_REPLAY_CAP;
+                    CHECK(g->replay_ring[oldest].score_l == 6 && g->replay_ring[oldest].score_r == 6);
+                } else {
+                    CHECK(pg_replay_active(g) == 0);
+                    CHECK(g->phase == PG_PHASE_OVER);
+                }
+                expect_hud(g, 1, 0, 7, 6);
+                max_l = g->games_l;
+                max_r = g->games_r;
+                drain_replay(g, dt, &max_l, &max_r, 7, 6);
+                CHECK(max_l == 1 && max_r == 0);
+                CHECK(g->phase == PG_PHASE_OVER);
+                expect_hud(g, 1, 0, 7, 6);
+                {
+                    PgView v;
+                    pg_view(g, &v);
+                    CHECK(v.winner == PG_SIDE_LEFT);
+                    CHECK(v.series == 5 && v.series_over == 0);
+                }
+                press(g, PG_KEY_OK);
+                expect_hud(g, 1, 0, 0, 0);
+                CHECK(g->phase == PG_PHASE_PLAY);
+
+                /* Deuxième manche, camp droit : +1, pas un second incrément du premier set. */
+                g->score_l = 6;
+                g->score_r = 6;
+                if (replay) rally_quiet(g, 36, dt);
+                else { g->replay_count = 0; g->replay_head = 0; g->replay_on = 0; }
+                goal_now(g, PG_SIDE_RIGHT, dt);
+                expect_hud(g, 1, 1, 6, 7);
+                max_l = g->games_l;
+                max_r = g->games_r;
+                drain_replay(g, dt, &max_l, &max_r, 6, 7);
+                CHECK(max_l == 1 && max_r == 1);
+                CHECK(g->phase == PG_PHASE_OVER && !g->series_done);
+                CHECK(pg_stat_get(g, PG_STAT_GAMES) == 2);
+                pg_game_destroy(g);
+            }
+        }
+    }
+
+    /* Écart de 2 : 11-10 ne ferme pas la manche, 12-10 la ferme une fois. Service vers l'encaisseur. */
+    {
+        int replay;
+        for (replay = 0; replay < 2; replay++) {
+            PgGame *g = new_game(90u + (uint32_t)replay);
+            int max_l = 0, max_r = 0;
+            pg_opt_set(g, PG_OPT_AI, PG_AI_EXPERT);
+            pg_opt_set(g, PG_OPT_SERIES, 3);
+            pg_opt_set(g, PG_OPT_POINTS, 11);
+            pg_opt_set(g, PG_OPT_WINBY2, 1);
+            pg_debug_begin_play(g);
+            g->score_l = 10;
+            g->score_r = 10;
+            if (replay) rally_quiet(g, 36, 8);
+            else { g->replay_count = 0; g->replay_head = 0; }
+            goal_now(g, PG_SIDE_LEFT, 8);
+            drain_replay(g, 8, &max_l, &max_r, 11, 10);
+            expect_hud(g, 0, 0, 11, 10);
+            CHECK(g->phase == PG_PHASE_PLAY);
+            CHECK(g->serve_toward == PG_SIDE_RIGHT);
+            CHECK(g->serve_ms == PG_SERVE_HOLD_MS);
+            g->serve_ms = 0;
+            if (replay) rally_quiet(g, 36, 8);
+            goal_now(g, PG_SIDE_LEFT, 8);
+            expect_hud(g, 1, 0, 12, 10);
+            max_l = g->games_l;
+            max_r = g->games_r;
+            drain_replay(g, 8, &max_l, &max_r, 12, 10);
+            CHECK(max_l == 1 && max_r == 0 && g->phase == PG_PHASE_OVER);
+            pg_game_destroy(g);
+        }
+    }
+
+    /* Meilleur des 3 : la deuxième manche, ralenti compris, ferme la série. */
+    {
+        PgGame *g = new_game(91);
+        int set, max_l, max_r;
+        pg_opt_set(g, PG_OPT_SERIES, 3);
+        pg_opt_set(g, PG_OPT_POINTS, 5);
+        pg_opt_set(g, PG_OPT_WINBY2, 0);
+        pg_debug_begin_play(g);
+        for (set = 0; set < 2; set++) {
+            g->score_l = 4;
+            g->score_r = 0;
+            rally_quiet(g, 36, 8);
+            goal_now(g, PG_SIDE_LEFT, 8);
+            expect_hud(g, set + 1, 0, 5, 0);
+            max_l = g->games_l;
+            max_r = g->games_r;
+            drain_replay(g, 8, &max_l, &max_r, 5, 0);
+            CHECK(max_l == set + 1 && max_r == 0);
+            CHECK(g->phase == PG_PHASE_OVER);
+            if (set == 0) {
+                CHECK(!g->series_done);
+                press(g, PG_KEY_OK);
+                expect_hud(g, 1, 0, 0, 0);
+            }
+        }
+        CHECK(g->series_done);
+        {
+            PgView v;
+            pg_view(g, &v);
+            CHECK(v.series_over == 1 && v.games_l == 2 && v.games_r == 0);
+            CHECK(v.winner == PG_SIDE_LEFT);
+        }
+        press(g, PG_KEY_OK);
+        CHECK(g->phase == PG_PHASE_TITLE);
+        pg_game_destroy(g);
+    }
 }
 
 static void test_v2_rally(void) {
@@ -3254,9 +3518,12 @@ static void test_v2_music(void) {
     PgGame *g = new_game(50);
     float pl, pr, b;
     int w, k;
-    render_peak(g, 4000, &pl, &pr); /* intro : silence */
+    CHECK(pg_audio_music_on(g)); /* le menu est là dès le lancement */
+    pg_intro_start(g);
+    render_peak(g, 4000, &pl, &pr); /* cinématique : silence du cœur */
     CHECK(pl == 0.0f && pr == 0.0f && !pg_audio_music_on(g));
-    to_title(g);
+    press(g, PG_KEY_OK);
+    CHECK(phase_of(g) == PG_PHASE_TITLE);
     CHECK(pg_audio_music_on(g));
     for (w = 0; w < PG_WORLD_COUNT; w++) {
         float best = 0.0f;
@@ -3323,10 +3590,7 @@ static void test_pad(void) {
     CHECK(pg_pad_mask(g, NAN, INFINITY, 0) == 0);
     CHECK(pg_pad_mask(g, 0, 0, PG_PAD_MENU) == (PG_KEY_PAUSE | PG_KEY_ANY));
     CHECK(pg_pad_mask(g, 0, 0, PG_PAD_B) == (PG_KEY_BACK | PG_KEY_ANY));
-    /* Intro sautée par un bouton, puis navigation et Valider au menu. */
-    step(g, 0, 16);
-    step(g, pg_pad_mask(g, 0, 0, PG_PAD_A), 16);
-    step(g, 0, 16);
+    /* Le menu est déjà là : croix et A naviguent, sans cinématique. */
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     step(g, pg_pad_mask(g, 0, 0, PG_PAD_DOWN), 16);
     step(g, 0, 16);
@@ -3554,6 +3818,7 @@ static void test_characters(void) {
     CHECK(strstr(a->name, "Wyatt") && strstr(b->name, "Marguerite"));
     /* Sélection : Jouer ouvre l'écran, Aléatoire et les 30 sont confirmables. */
     to_title(g);
+    press(g, PG_KEY_OK);
     press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
     for (i = 0; i < 30; i++) {
@@ -3917,6 +4182,7 @@ static void test_arena_pages(void) {
     /* Parcours pré-match : flèches gauche/droite, pas haut/bas. */
     pg_menu_set_cursor(g, 0); /* Jouer */
     press(g, PG_KEY_OK);
+    press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
     press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_ARENA);
@@ -3939,6 +4205,7 @@ static void test_briefing(void) {
     CHECK(strstr(pg_briefing_page(0), "2682") && strstr(pg_briefing_page(3), "Ozzy"));
     to_title(g);
     press(g, PG_KEY_OK);
+    press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
     confirm_select(g);
     CHECK(phase_of(g) == PG_PHASE_PLAY);
@@ -3946,6 +4213,7 @@ static void test_briefing(void) {
     press(g, PG_KEY_PAUSE);
     press(g, PG_KEY_QUITMENU);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
+    press(g, PG_KEY_OK);
     press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_SELECT);
     press(g, PG_KEY_OK); /* confirme le perso */
@@ -4321,6 +4589,130 @@ static void test_tournament_e2e_20261202(void) {
     }
 }
 
+/* Déroulement client : choix de nation, matchs jusqu'à la coupe, sauvegarde / reprise. */
+static void test_tournament_client_flow_20261223(void) {
+    static const int teams8[8] = {18, 20, 3, 0, 14, 10, 2, 15};
+    static const int teams16[16] = {18, 20, 3, 0, 14, 10, 2, 15, 19, 21, 4, 5, 9, 13, 16, 23};
+    char buf[4096], bad[64];
+    PgTour t, u, v;
+    int n, k, games, guard, pick, size, wn;
+
+    /* Choix de nation : chaque tête de série peut lancer le tableau. */
+    for (pick = 0; pick < 8; pick++) {
+        pg_tour_init(&t, 8, 3, teams8, pick, 100u + (unsigned)pick);
+        CHECK(t.player == pick);
+        CHECK(t.team[pick] == teams8[pick]);
+        CHECK(pg_tour_player_alive(&t));
+        CHECK(pg_tour_player_series(&t) >= 0);
+        CHECK(pg_arena_name(t.team[pick])[0] != 0);
+    }
+
+    /* Victoire jusqu'à la finale : le joueur (Québec, tête 0) gagne, le tableau avance, la coupe a un vainqueur. */
+    pg_tour_init(&t, 8, 2, teams8, 0, 4242u);
+    CHECK(strcmp(pg_arena_name(t.team[0]), "Québec") == 0);
+    guard = 0;
+    while (t.champion < 0 && guard++ < 8) {
+        k = pg_tour_player_series(&t);
+        CHECK(k >= 0);
+        games = 0;
+        while (!t.s[t.round][k].done && games++ < 8) {
+            int hi_is_p = t.s[t.round][k].hi == t.player;
+            int host = pg_tour_next_host(&t, t.round, k);
+            int j, nser;
+            CHECK(host == t.s[t.round][k].hi || host == t.s[t.round][k].lo);
+            CHECK(t.team[host] >= 0 && t.team[host] < PG_ARENA_COUNT);
+            pg_tour_record(&t, t.round, k, hi_is_p ? 1 : 0);
+            nser = pg_tour_series_count(&t, t.round);
+            for (j = 0; j < nser; j++)
+                if (j != k && !t.s[t.round][j].done)
+                    pg_tour_record(&t, t.round, j, pg_tour_sim_game(&t, t.round, j));
+        }
+        CHECK(t.s[t.round][k].winner == 0);
+        pg_tour_sim_round(&t);
+        CHECK(pg_tour_advance(&t) == 1);
+        /* Reprise au milieu du tournoi : sauver, recharger, continuer. */
+        n = pg_tour_save(&t, buf, (int)sizeof buf);
+        CHECK(n > 32);
+        memset(&u, 0, sizeof u);
+        CHECK(pg_tour_load(&u, buf) == 1);
+        CHECK(u.player == t.player && u.round == t.round && u.champion == t.champion);
+        CHECK(u.seed == t.seed && u.wins_needed == t.wins_needed);
+        CHECK(memcmp(u.team, t.team, sizeof t.team) == 0);
+        CHECK(memcmp(u.s, t.s, sizeof t.s) == 0);
+        t = u;
+    }
+    CHECK(t.champion == 0);
+    CHECK(t.round == t.rounds - 1);
+    CHECK(pg_tour_player_alive(&t));
+    CHECK(pg_tour_player_series(&t) < 0);
+    CHECK(strcmp(pg_arena_name(t.team[t.champion]), "Québec") == 0);
+
+    /* Défaite en première série : éliminé, on simule la suite, un champion est couronné. */
+    pg_tour_init(&t, 8, 1, teams8, 7, 77u);
+    k = pg_tour_player_series(&t);
+    CHECK(k >= 0);
+    {
+        int hi_is_p = t.s[0][k].hi == 7;
+        CHECK(pg_tour_record(&t, 0, k, hi_is_p ? 0 : 1) == 1);
+    }
+    CHECK(!pg_tour_player_alive(&t));
+    CHECK(pg_tour_player_series(&t) < 0);
+    pg_tour_sim_round(&t);
+    CHECK(pg_tour_advance(&t) == 1);
+    while (t.champion < 0) {
+        pg_tour_sim_round(&t);
+        CHECK(pg_tour_advance(&t) == 1);
+    }
+    CHECK(t.champion >= 0 && t.champion != 7);
+    CHECK(pg_arena_name(t.team[t.champion])[0] != 0);
+
+    /* 16 nations, premier à 3 : même déroulement jusqu'à la coupe. */
+    pg_tour_init(&t, 16, 3, teams16, 4, 2026u);
+    CHECK(t.rounds == 4 && t.team[4] == teams16[4]);
+    guard = 0;
+    while (t.champion < 0 && guard++ < 10) {
+        k = pg_tour_player_series(&t);
+        CHECK(k >= 0);
+        games = 0;
+        while (!t.s[t.round][k].done && games++ < 8) {
+            int hi_is_p = t.s[t.round][k].hi == t.player;
+            pg_tour_record(&t, t.round, k, hi_is_p ? 1 : 0);
+        }
+        pg_tour_sim_round(&t);
+        CHECK(pg_tour_advance(&t) == 1);
+    }
+    CHECK(t.champion == 4 && t.round == 3);
+
+    /* Sauvegarde : aller-retour, tampon trop petit, texte corrompu. */
+    pg_tour_init(&t, 8, 3, teams8, 2, 9u);
+    pg_tour_record(&t, 0, pg_tour_player_series(&t), t.s[0][pg_tour_player_series(&t)].hi == 2 ? 1 : 0);
+    n = pg_tour_save(&t, buf, (int)sizeof buf);
+    CHECK(n > 0 && buf[0] == 'P');
+    CHECK(pg_tour_load(&v, buf) == 1);
+    CHECK(v.s[0][pg_tour_player_series(&t)].w_hi + v.s[0][pg_tour_player_series(&t)].w_lo == 1 ||
+          v.champion < 0);
+    CHECK(pg_tour_save(&t, bad, 8) == -1);
+    CHECK(pg_tour_save(NULL, buf, (int)sizeof buf) == -1);
+    CHECK(pg_tour_load(&v, "PGT1 8") == 0);
+    CHECK(pg_tour_load(&v, "XXXX") == 0);
+    CHECK(pg_tour_load(NULL, buf) == 0);
+    CHECK(pg_tour_load(&v, NULL) == 0);
+    /* Taille hors 8/16 refusée, l'état précédent reste. */
+    memcpy(&u, &v, sizeof u);
+    CHECK(pg_tour_load(&v, "PGT1 7 3 3 0 1 0 -1") == 0);
+    CHECK(v.size == u.size && v.player == u.player);
+
+    /* Toutes les combinaisons taille / longueur de série restent jouables après une reprise. */
+    for (size = 8; size <= 16; size *= 2)
+    for (wn = 1; wn <= 4; wn++) {
+        pg_tour_init(&t, size, wn, teams16, size - 1, 3000u + (unsigned)(size + wn));
+        n = pg_tour_save(&t, buf, (int)sizeof buf);
+        CHECK(n > 0 && pg_tour_load(&u, buf) == 1);
+        CHECK(u.size == size && u.wins_needed == wn && u.player == size - 1);
+        CHECK(pg_tour_player_series(&u) >= 0);
+    }
+}
+
 /* Menus 30 nov. : pause à options, bouton Quitter, retour hiérarchique, flèches lisibles. */
 static void test_menus_nav_20261130(void) {
     PgGame *g = new_game(77);
@@ -4411,6 +4803,7 @@ static void test_audio_ui_menu(void) {
     float pl, pr;
     int i, cur;
     PgGame *g = new_game(11);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
     for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); i++)
         ui_blip_then_silence(g, kinds[i]);
     pg_audio_ui(NULL, PG_AUD_MENU_OK);
@@ -4711,16 +5104,18 @@ static void test_audio_crowd_ovation(void) {
 
 static void test_intro_replay(void) {
     PgGame *g = new_game(9);
-    int i, found = -1;
-    press(g, PG_KEY_ANY);
+    int i, found = -1, board = -1;
     CHECK(phase_of(g) == PG_PHASE_TITLE && pg_intro_done(g) == 1);
-    for (i = 0; i < pg_menu_count(g); i++)
+    for (i = 0; i < pg_menu_count(g); i++) {
         if (pg_menu_kind(g, i) == PG_ITEM_REPLAY) found = i;
-    CHECK(found > 0);
-    CHECK(strcmp(pg_menu_label(g, found), "Revoir l'intro") == 0);
+        if (pg_menu_kind(g, i) == PG_ITEM_PAGE && pg_menu_arg(g, i) == PG_PAGE_BOARD) board = i;
+    }
+    CHECK(found < 0);
+    CHECK(board > 0);
+    CHECK(strcmp(pg_menu_label(g, board), "Classement") == 0);
     CHECK(pg_menu_kind(g, pg_menu_count(g) - 1) == PG_ITEM_QUIT);
-    nav_to(g, found);
-    press(g, PG_KEY_OK);
+    /* Le code d'intro reste appelable, il n'est simplement plus au menu. */
+    pg_intro_start(g);
     CHECK(phase_of(g) == PG_PHASE_INTRO);
     CHECK(pg_intro_done(g) == 0);
     CHECK(pg_intro_line(g) == 0);
@@ -5029,6 +5424,463 @@ static void test_audio_beds_clean(void) {
     pg_game_destroy(g);
 }
 
+/* Râteau 25°, pieds sur la marche, 2064 places, dégagement de vue ≥ 6 cm. */
+static void test_stand_rake(void) {
+    int i, n, rows, boxes, steps, rails;
+    float rake, rise, prev_y, clearance;
+    PgStandRow front, back, row;
+    rake = pg_stand_rake_deg(0);
+    rise = pg_stand_riser();
+    if (!(fabsf(rake - 25.0f) <= 0.1f))
+        fprintf(stderr, "râteau = %.4f deg, contremarche = %.5f\n", rake, rise);
+    CHECK(fabsf(rake - PG_STAND_RAKE_DEG) <= 0.1f);
+    CHECK(fabsf(pg_stand_rake_deg(1) - 25.0f) <= 0.1f);
+    NEAR(rise, PG_STAND_ROW_DEPTH * tanf(25.0f * 3.14159265358979323846f / 180.0f), 1e-5f);
+    CHECK(pg_stand_row_count() == PG_STAND_ROWS);
+    rows = pg_stand_row_count();
+    CHECK(pg_stand_row(0, &front) == 1);
+    CHECK(pg_stand_row(rows - 1, &back) == 1);
+    NEAR(front.top_y, PG_STAND_FLOOR_TOP, 1e-4f);
+    NEAR(front.tread, PG_STAND_ROW_DEPTH, 1e-5f);
+    CHECK(front.nosing_x > back.nosing_x);
+    CHECK(back.top_y > front.top_y + 1.0f);
+    CHECK(front.nosing_x < -PG_COURT_WID * 0.5f - 1.5f);
+    CHECK(back.top_y + PG_STAND_HEAD_H < 13.5f);
+    CHECK(back.back_x > pg_stand_inner_x());
+    CHECK(pg_stand_inner_x() > pg_stand_wall_x());
+    prev_y = front.top_y;
+    for (i = 0; i < rows; i++) {
+        CHECK(pg_stand_row(i, &row) == 1);
+        NEAR(row.riser, rise, 1e-5f);
+        NEAR(row.nosing_x - row.back_x, PG_STAND_ROW_DEPTH, 1e-4f);
+        NEAR(row.top_y, PG_STAND_FLOOR_TOP + (float)i * rise, 1e-4f);
+        if (i > 0) {
+            NEAR(row.top_y - prev_y, rise, 1e-4f);
+            CHECK(row.nosing_x < front.nosing_x);
+        }
+        prev_y = row.top_y;
+    }
+    n = pg_stand_seat_count();
+    CHECK(n == PG_STAND_ROWS * PG_STAND_FILES * PG_STAND_SLOTS);
+    CHECK(n == 2064);
+    CHECK(n * PG_STAND_ARENAS == 55728);
+    for (i = 0; i < n; i++) {
+        PgStandSeat s, o;
+        PgStandRow rr;
+        CHECK(pg_stand_seat(i, &s) == 1);
+        CHECK(s.index == i);
+        CHECK(pg_stand_row(s.global_row, &rr) == 1);
+        CHECK(pg_stand_foot_on_tread(s.foot_x, s.foot_y, s.foot_z) == 1);
+        NEAR(s.foot_y, rr.top_y, 1e-4f);
+        CHECK(s.foot_x < rr.nosing_x - 0.15f && s.foot_x > rr.back_x + 0.12f);
+        CHECK(s.foot_x < -PG_COURT_WID * 0.5f - 1.5f);
+        CHECK(fabsf(s.foot_z) < 17.5f);
+        CHECK(s.lod == 0 || s.lod == 2 || s.lod == 4);
+        if (s.global_row < 6) CHECK(s.lod == 0);
+        if (s.global_row >= 14) CHECK(s.lod == 4);
+        if (s.tier == 0 && pg_stand_seat(i + PG_STAND_SLOTS, &o) == 1 && o.global_row == s.global_row) {
+            NEAR(o.foot_y, s.foot_y, 1e-4f);
+            NEAR(o.foot_x, s.foot_x - PG_STAND_FILE_GAP, 1e-4f);
+            NEAR(o.foot_z, s.foot_z + PG_STAND_STAGGER, 1e-4f);
+            CHECK(fabsf(o.foot_x - s.foot_x) >= 0.25f);
+        }
+        if ((i + 1) % PG_STAND_SLOTS != 0 && pg_stand_seat(i + 1, &o) == 1 && o.section == s.section) {
+            NEAR(o.foot_z - s.foot_z, PG_STAND_SEAT_PITCH, 1e-4f);
+            CHECK(fabsf(o.foot_z - s.foot_z) >= 0.50f);
+        }
+    }
+    clearance = pg_stand_min_clearance();
+    if (!(clearance >= PG_STAND_CLEAR_MIN))
+        fprintf(stderr, "dégagement de vue = %.4f m\n", clearance);
+    CHECK(clearance >= PG_STAND_CLEAR_MIN);
+    CHECK(pg_stand_seat(-1, &((PgStandSeat){0})) == 0);
+    CHECK(pg_stand_foot_on_tread(0.0f, PG_STAND_FLOOR_TOP, 0.0f) == 0);
+    boxes = pg_stand_box_count();
+    steps = 0;
+    rails = 0;
+    for (i = 0; i < boxes; i++) {
+        PgStandBox b;
+        float top, x1;
+        int k, hit = 0;
+        CHECK(pg_stand_box(i, &b) == 1);
+        CHECK(b.sx > 0.0f && b.sy > 0.0f && b.sz > 0.0f);
+        top = b.y + b.sy * 0.5f;
+        x1 = b.x + b.sx * 0.5f;
+        CHECK(x1 < -PG_COURT_WID * 0.5f + 0.02f);
+        if (b.kind == PG_STAND_BOX_STEP || b.kind == PG_STAND_BOX_AISLE) {
+            steps++;
+            for (k = 0; k < rows; k++) {
+                pg_stand_row(k, &row);
+                if (fabsf(top - row.top_y) < 0.02f) hit = 1;
+            }
+            CHECK(hit);
+        }
+        if (b.kind == PG_STAND_BOX_RAIL) rails++;
+    }
+    CHECK(steps == rows * (PG_STAND_SECTIONS * 2 - 1));
+    CHECK(rails >= PG_STAND_SECTIONS);
+    CHECK(pg_stand_box(boxes, &((PgStandBox){0})) == 0);
+}
+
+/* Même mélange que SectionFoule : la graine du siège, puis le seuil de type. */
+static unsigned drink_spec_hash(unsigned a, unsigned b) {
+    unsigned x = a + b * 0x9E3779B9u;
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x;
+}
+
+static int drink_spec_kind(unsigned seed, const PgStandSeat *s) {
+    unsigned h0 = drink_spec_hash(seed, (unsigned)(s->global_row * 4096 + s->slot * 17 + s->section * 257));
+    float u0 = (float)(h0 & 0x00FFFFFFu) / (float)0x01000000u;
+    if (u0 < 0.10f) return PG_SPEC_CHILD;
+    if (u0 >= 0.42f && u0 < 0.50f) return PG_SPEC_SLEEPER;
+    return 0;
+}
+
+/* Hard as Fuck : Gatorade et jus, tenus ou posés, via l'index de siège des gradins plats. */
+static void test_crowd_drinks(void) {
+    int arena, row, file, slot, i;
+    PgCrowdDrink a, b;
+    CHECK(PG_STAND_ROWS == 24 && PG_STAND_FILES == 2 && PG_STAND_SLOTS == 43);
+    CHECK(PG_STAND_ROWS * PG_STAND_FILES * PG_STAND_SLOTS == 2064);
+    NEAR(PG_STAND_AISLE_W, 1.20f, 1e-5f);
+    NEAR(PG_STAND_FRONT, -38.0f, 1e-3f);
+    NEAR(PG_STAND_STAGGER, 0.26f, 1e-4f);
+    NEAR(pg_stand_rake_deg(0), PG_STAND_RAKE_DEG, 0.05f);
+    {
+        PgStandRow lo, hi;
+        CHECK(pg_stand_row(0, &lo) == 1 && pg_stand_row(8, &hi) == 1);
+        CHECK(hi.top_y > lo.top_y);
+        NEAR(hi.top_y - lo.top_y, 8.0f * pg_stand_riser(), 1e-3f);
+        NEAR(lo.nosing_x, PG_STAND_FRONT, 1e-4f);
+    }
+    CHECK(pg_crowd_cooler_count() == PG_STAND_SECTIONS);
+    CHECK(pg_crowd_seat_index(0, 0, 0) == 0);
+    CHECK(pg_crowd_seat_index(3, 1, 7) == (3 * PG_STAND_FILES + 1) * PG_STAND_SLOTS + 7);
+    CHECK(pg_crowd_seat_index(-1, 0, 0) < 0);
+    CHECK(pg_crowd_seat_index(PG_STAND_ROWS, 0, 0) < 0);
+    CHECK(pg_crowd_drink_height(PG_DRINK_NONE) == 0.0f);
+    CHECK(pg_crowd_drink_height(PG_DRINK_BOTTLE) > pg_crowd_drink_height(PG_DRINK_CUP));
+
+    pg_crowd_drink(0xA11Cu, 2, 1, 9, 0, &a);
+    pg_crowd_drink(0xA11Cu, 2, 1, 9, 0, &b);
+    CHECK(a.kind == b.kind && a.brand == b.brand && a.liquid == b.liquid && a.place == b.place && a.sip == b.sip);
+    pg_crowd_drink(0xA11Cu, 2, 1, 9, PG_SPEC_CHILD, &b);
+    if (a.kind != PG_DRINK_NONE && a.place == PG_DRINK_HELD) {
+        CHECK(b.place == PG_DRINK_FLOOR && b.sip == 0 && b.kind == a.kind);
+    }
+    pg_crowd_drink(0xA11Cu, 4, 0, 0, 0, &b);
+    pg_crowd_drink(0xA11Cu, 4, 0, 0, 0, &a);
+    CHECK(a.kind == b.kind && a.place == b.place && a.liquid == b.liquid);
+
+    for (i = 0; i < pg_crowd_cooler_count(); i++) {
+        float x, y, z, rx = 0.0f, top = 0.0f, z0 = 0.0f, z1 = 0.0f;
+        PgStandBox box;
+        int bi, got = 0;
+        CHECK(pg_crowd_cooler(i, &x, &y, &z) == 1);
+        CHECK(y < PG_STAND_FLOOR_TOP);
+        CHECK(x > PG_STAND_FRONT);
+        CHECK(x < -PG_COURT_WID * 0.5f);
+        for (bi = 0; bi < pg_stand_box_count(); bi++) {
+            pg_stand_box(bi, &box);
+            if (box.kind == PG_STAND_BOX_RAIL && box.section == i && box.sz > 0.5f) {
+                rx = box.x;
+                top = box.y + box.sy * 0.5f;
+                z0 = box.z - box.sz * 0.5f;
+                z1 = box.z + box.sz * 0.5f;
+                got = 1;
+            }
+        }
+        CHECK(got);
+        CHECK(x > rx);
+        CHECK(z > z0 && z < z1);
+        (void)top;
+    }
+    CHECK(pg_crowd_cooler(PG_STAND_SECTIONS, NULL, NULL, NULL) == 0);
+
+    printf("boissons (râteau %.0f°, %d×%d×%d, giron %.2f, contremarche %.3f) :\n",
+           pg_stand_rake_deg(0), PG_STAND_ROWS, PG_STAND_FILES, PG_STAND_SLOTS,
+           PG_STAND_ROW_DEPTH, pg_stand_riser());
+    for (arena = 0; arena < PG_ARENA_COUNT; arena++) {
+        unsigned seed = pg_arena_seed(arena);
+        int seats = 0, drinks = 0, gat = 0, juice = 0;
+        int held = 0, floor = 0, rail = 0, drawn = 0;
+        int gbot = 0, gcup = 0, jbot = 0, jcart = 0, jcup = 0;
+        int liq[PG_LIQ_COUNT];
+        for (i = 0; i < PG_LIQ_COUNT; i++) liq[i] = 0;
+        for (row = 0; row < PG_STAND_ROWS; row++) {
+            for (file = 0; file < PG_STAND_FILES; file++) {
+                for (slot = 0; slot < PG_STAND_SLOTS; slot++) {
+                    int index = pg_crowd_seat_index(row, file, slot);
+                    PgStandSeat seat;
+                    PgCrowdDrink d;
+                    PgDrinkRest rest;
+                    int spec;
+                    CHECK(index == (row * PG_STAND_FILES + file) * PG_STAND_SLOTS + slot);
+                    CHECK(pg_stand_seat(index, &seat) == 1);
+                    CHECK(seat.global_row == row && seat.tier == file && seat.slot == slot);
+                    spec = drink_spec_kind(seed, &seat);
+                    pg_crowd_drink(seed, row, file, slot, spec, &d);
+                    seats++;
+                    if (d.kind == PG_DRINK_NONE) {
+                        CHECK(pg_crowd_drink_rest(&d, row, file, slot, &rest) == 0);
+                        continue;
+                    }
+                    drinks++;
+                    if (d.brand == PG_DRINK_GATORADE) {
+                        gat++;
+                        CHECK(d.liquid >= PG_LIQ_G_ORANGE && d.liquid <= PG_LIQ_G_PUNCH);
+                        CHECK(d.kind == PG_DRINK_BOTTLE || d.kind == PG_DRINK_CUP);
+                        if (d.kind == PG_DRINK_BOTTLE) gbot++;
+                        else gcup++;
+                    } else {
+                        juice++;
+                        CHECK(d.liquid >= PG_LIQ_J_ORANGE && d.liquid <= PG_LIQ_J_GRAPE);
+                        if (d.kind == PG_DRINK_BOTTLE) jbot++;
+                        else if (d.kind == PG_DRINK_CARTON) jcart++;
+                        else jcup++;
+                    }
+                    liq[d.liquid]++;
+                    if (d.place == PG_DRINK_HELD) held++;
+                    else if (d.place == PG_DRINK_FLOOR) floor++;
+                    else rail++;
+                    if (spec == PG_SPEC_CHILD || spec == PG_SPEC_SLEEPER) CHECK(d.place != PG_DRINK_HELD);
+                    CHECK(pg_crowd_drink_rest(&d, row, file, slot, &rest) == 1);
+                    CHECK(rest.visible == (seat.lod < 4));
+                    if (rest.visible) drawn++;
+                    NEAR(rest.height, pg_crowd_drink_height(d.kind), 1e-6f);
+                    if (d.place == PG_DRINK_HELD) {
+                        NEAR(rest.y, seat.foot_y + 0.95f, 1e-3f);
+                    }
+                    if (d.place != PG_DRINK_HELD) {
+                        float bottom = rest.y - rest.height * 0.5f;
+                        if (rest.surface == PG_DRINK_FLOOR) {
+                            NEAR(bottom, seat.foot_y, 1e-4f);
+                            CHECK(fabsf(rest.z - seat.foot_z) < 0.2f);
+                            CHECK(fabsf(rest.x - seat.foot_x) < 0.05f);
+                        } else if (row == 0) {
+                            float rx = 0.0f, top = 0.0f, z0 = 0.0f, z1 = 0.0f;
+                            int bi, got = 0;
+                            PgStandBox box;
+                            for (bi = 0; bi < pg_stand_box_count(); bi++) {
+                                pg_stand_box(bi, &box);
+                                if (box.kind == PG_STAND_BOX_RAIL && box.section == seat.section && box.sz > 0.5f) {
+                                    rx = box.x; top = box.y + box.sy * 0.5f;
+                                    z0 = box.z - box.sz * 0.5f; z1 = box.z + box.sz * 0.5f;
+                                    got = 1;
+                                }
+                            }
+                            CHECK(got);
+                            NEAR(rest.x, rx, 1e-4f);
+                            NEAR(bottom, top, 1e-3f);
+                            CHECK(rest.z >= z0 && rest.z <= z1);
+                        } else {
+                            PgStandRow step;
+                            CHECK(pg_stand_row(row, &step) == 1);
+                            NEAR(bottom, step.top_y, 1e-3f);
+                            NEAR(rest.x, step.nosing_x - 0.05f, 1e-3f);
+                            CHECK(rest.x > seat.foot_x && rest.x < step.nosing_x);
+                        }
+                    }
+                }
+            }
+        }
+        CHECK(seats == 2064);
+        CHECK(drinks * 100 >= seats * 15 && drinks * 100 <= seats * 25);
+        CHECK(gat * 100 >= drinks * 40 && gat * 100 <= drinks * 60);
+        CHECK(juice * 100 >= drinks * 40 && juice * 100 <= drinks * 60);
+        CHECK(held > 0 && floor > 0 && rail > 0);
+        CHECK(gbot > 0 && gcup > 0 && jbot > 0 && jcart > 0 && jcup > 0);
+        CHECK(drawn < drinks && drawn > drinks / 3);
+        for (i = 0; i < PG_LIQ_COUNT; i++) CHECK(liq[i] > 0);
+        printf("  salle %2d  buv %3d/%d (%5.1f%%)  gat %3d (bout %3d gobelet %3d)  jus %3d (bout %3d berlingot %3d gobelet %3d)\n",
+               arena, drinks, seats, 100.0 * drinks / seats, gat, gbot, gcup, juice, jbot, jcart, jcup);
+        printf("           liquide  or %3d  citron %3d  punch %3d  |  orange %3d  pomme %3d  raisin %3d\n",
+               liq[0], liq[1], liq[2], liq[3], liq[4], liq[5]);
+        printf("           tenu %3d  sol %3d  rail/nez %3d  dessinés %3d  glacières %d\n",
+               held, floor, rail, drawn, pg_crowd_cooler_count());
+    }
+}
+
+/* Visages : 0 doublon sur toutes les salles, distance perceptuelle minimale. */
+static void test_unique_faces(void) {
+    PgFaceStats st;
+    PgFace a, b, c;
+    struct timespec t0, t1;
+    double ms;
+    int seats, i;
+    float us, mx, ru;
+    CHECK(pg_face_slots_per_file() == 86);
+    CHECK(pg_face_seats_per_arena() == 2064);
+    CHECK(pg_face_max_simultaneous() == 2064);
+    CHECK(pg_face_spectator_count() == 2064 * 27);
+    CHECK(pg_face_audit(&st) == 1);
+    CHECK(st.unique_faces == st.spectators);
+    CHECK(st.collisions == 0);
+    CHECK(st.salts == 0);
+    CHECK(st.min_distance >= 4 && st.min_distance < 90);
+    CHECK(st.simultaneous == 2064);
+    CHECK(st.milliseconds < 8000.0);
+    CHECK(pg_face_rejection_probe() == 1);
+    pg_face_make(18, 100, &a);
+    pg_face_make(18, 100, &b);
+    CHECK(memcmp(&a, &b, sizeof a) == 0);
+    CHECK(a.salt == 0);
+    pg_face_make(18, 101, &c);
+    CHECK(a.key != c.key);
+    CHECK(pg_face_distance(&a, &c) >= 4);
+    pg_face_make(3, 100, &b);
+    CHECK(a.key != b.key);
+    seats = pg_face_seats_per_arena();
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    for (i = 0; i < seats; i++) pg_face_make(0, i, &a);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+    CHECK(ms < 200.0);
+    us = pg_face_mean_skin_luma(0);
+    mx = pg_face_mean_skin_luma(8);
+    ru = pg_face_mean_skin_luma(14);
+    CHECK(ru > us && us > mx);
+    printf("visages uniques : %d / %d spectateurs (max simultané %d, distance min %d, collisions %d, sels %d, audit %.2f ms, salle %.2f ms)\n",
+           st.unique_faces, st.spectators, st.simultaneous, st.min_distance, st.collisions, st.salts, st.milliseconds, ms);
+}
+
+static void test_leaderboard(void) {
+    PgGame *g = new_game(3), *h;
+    PgLbSlot row;
+    PgLbSubmit sub;
+    char buf[8192], hex[80], can[512], bad[8192];
+    int i, n, score;
+    const char *names[12] = {
+        "Ana", "Bob", "Cid", "Dina", "Eli", "Fay",
+        "Gia", "Hugo", "Ines", "Joe", "Kim", "Leo"
+    };
+    CHECK(phase_of(g) == PG_PHASE_TITLE);
+    CHECK(pg_lb_sha256_selftest());
+    CHECK(strcmp(pg_lb_country(g), "QUE") == 0);
+    CHECK(strcmp(pg_lb_country_name(g), "Québec") == 0);
+    CHECK(pg_lb_country_count() == 109);
+    CHECK(pg_lb_country_ok("QUE") && pg_lb_country_ok("CAN") && !pg_lb_country_ok("ZZ"));
+    CHECK(pg_lb_name_ok("Joueur") && !pg_lb_name_ok("A") && !pg_lb_name_ok(""));
+    CHECK(!pg_lb_name_ok("xxputainyy"));
+    /* Formule : 21 points en Expert, 2 manches → 21×5/2 + 100 = 152. */
+    CHECK(pg_lb_score(21, 1, PG_AI_EXPERT, 2) == 152);
+    CHECK(pg_lb_score(21, 1, PG_AI_FACILE, 2) == 121);
+    CHECK(pg_lb_score(21, 1, PG_AI_NORMAL, 0) == 31);
+    CHECK(pg_lb_score(21, 1, PG_AI_DIFFICILE, 1) == 92);
+    CHECK(pg_lb_score(10, 2, PG_AI_EXPERT, 1) == 60); /* deux joueurs : pas de bonus d'IA */
+    /* Tri : score, puis manches, puis nom. */
+    CHECK(pg_lb_offer(g, "Bob", "CAN", 50, 1, 1, 0, 10, 5, 1000) == 1);
+    CHECK(pg_lb_offer(g, "Ana", "FRA", 80, 1, 2, 0, 20, 8, 2000) == 1);
+    CHECK(pg_lb_offer(g, "Cid", "USA", 80, 1, 1, 1, 20, 12, 2000) == 1);
+    CHECK(pg_lb_local_count(g) == 3);
+    CHECK(pg_lb_local_at(g, 0, &row) && strcmp(row.name, "Ana") == 0 && row.score == 80 && row.sets == 2);
+    CHECK(pg_lb_local_at(g, 1, &row) && strcmp(row.name, "Cid") == 0);
+    CHECK(pg_lb_local_at(g, 2, &row) && strcmp(row.name, "Bob") == 0 && row.score == 50);
+    /* Même nom : on met à jour, on ne double pas la ligne. */
+    CHECK(pg_lb_offer(g, "bob", "QUE", 40, 0, 0, 1, 8, 11, 900) == 1);
+    CHECK(pg_lb_local_count(g) == 3);
+    CHECK(pg_lb_local_at(g, 2, &row) && row.score == 50 && row.played == 2 && row.losses == 1);
+    CHECK(strcmp(row.country, "QUE") == 0);
+    /* Plafond 10 : les deux plus faibles sortent. */
+    pg_game_destroy(g);
+    g = new_game(4);
+    for (i = 0; i < 12; i++)
+        CHECK(pg_lb_offer(g, names[i], "CAN", (i + 1) * 10, 1, 1, 0, 7, 3, 5000) == 1);
+    CHECK(pg_lb_local_count(g) == 10);
+    CHECK(pg_lb_local_at(g, 0, &row) && strcmp(row.name, "Leo") == 0 && row.score == 120);
+    CHECK(pg_lb_local_at(g, 9, &row) && strcmp(row.name, "Cid") == 0 && row.score == 30);
+    for (i = 0; i < 10; i++) {
+        CHECK(pg_lb_local_at(g, i, &row));
+        CHECK(strcmp(row.name, "Ana") != 0 && strcmp(row.name, "Bob") != 0);
+    }
+    /* Aller-retour JSON. */
+    n = pg_lb_export(g, buf, (int)sizeof(buf));
+    CHECK(n > 0 && buf[0] == '{');
+    h = new_game(5);
+    CHECK(pg_lb_import(h, buf) == 0);
+    CHECK(pg_lb_local_count(h) == 10);
+    CHECK(strcmp(pg_lb_name(h), "Joueur") == 0 && strcmp(pg_lb_country(h), "QUE") == 0);
+    for (i = 0; i < 10; i++) {
+        PgLbSlot a, b;
+        CHECK(pg_lb_local_at(g, i, &a) && pg_lb_local_at(h, i, &b));
+        CHECK(strcmp(a.name, b.name) == 0 && a.score == b.score && a.sets == b.sets);
+        CHECK(a.wins == b.wins && strcmp(a.country, b.country) == 0);
+    }
+    /* Fichier corrompu : la mémoire ne bouge pas. */
+    CHECK(pg_lb_import(h, NULL) == -1 && pg_lb_local_count(h) == 10);
+    CHECK(pg_lb_import(h, "") == -1 && pg_lb_local_count(h) == 10);
+    CHECK(pg_lb_import(h, "{") == -1 && pg_lb_local_count(h) == 10);
+    CHECK(pg_lb_import(h, "{\"v\":2,\"name\":\"Joueur\",\"country\":\"QUE\",\"local\":[],\"remote\":[]}") == -1);
+    CHECK(pg_lb_local_count(h) == 10 && strcmp(pg_lb_name(h), "Joueur") == 0);
+    CHECK(pg_lb_import(h, "{\"v\":1,\"name\":\"Joueur\",\"country\":\"QUE\",\"local\":[") == -1);
+    CHECK(pg_lb_local_count(h) == 10);
+    CHECK(n + 2 < (int)sizeof(bad));
+    memcpy(bad, buf, (size_t)n);
+    bad[n] = 'X';
+    bad[n + 1] = 0;
+    CHECK(pg_lb_import(h, bad) == -1 && pg_lb_local_count(h) == 10);
+    CHECK(pg_lb_import(h, "{\"v\":1,\"name\":\"Joueur\",\"country\":\"ZZZ\",\"local\":[],\"remote\":[]}") == -1);
+    /* Vide valide. */
+    CHECK(pg_lb_import(h, "{\"v\":1,\"name\":\"Lise\",\"country\":\"CAN\",\"local\":[],\"remote\":[]}") == 0);
+    CHECK(pg_lb_local_count(h) == 0 && strcmp(pg_lb_name(h), "Lise") == 0);
+    CHECK(strcmp(pg_lb_country(h), "CAN") == 0);
+    /* Signature : le même octet que le serveur. */
+    memset(&sub, 0, sizeof(sub));
+    snprintf(sub.name, sizeof(sub.name), "Joueur");
+    snprintf(sub.country, sizeof(sub.country), "QUE");
+    sub.score = 152; sub.won = 1; sub.sets_won = 2; sub.sets_lost = 0;
+    sub.points_for = 21; sub.points_against = 11; sub.duration_ms = 90000; sub.ts = 1700000000000LL;
+    CHECK(pg_lb_canonical(&sub, can, (int)sizeof(can)) > 0);
+    CHECK(pg_lb_hmac_hex("dev-pong3d-build-key", can, hex, (int)sizeof(hex)) == 64);
+    CHECK(strcmp(hex, "b65bb98fc03b7dc6c49059daa2f784c93f4a1923862894eb5311b243b1bda622") == 0);
+    /* Menu : Classement, pas d'intro, identité navigable. */
+    pg_game_destroy(g);
+    g = new_game(9);
+    {
+        int board = -1, replay = -1, k;
+        for (k = 0; k < pg_menu_count(g); k++) {
+            if (pg_menu_kind(g, k) == PG_ITEM_REPLAY) replay = k;
+            if (pg_menu_kind(g, k) == PG_ITEM_PAGE && pg_menu_arg(g, k) == PG_PAGE_BOARD) board = k;
+        }
+        CHECK(replay < 0 && board > 0);
+        nav_to(g, board);
+        press(g, PG_KEY_OK);
+        CHECK(pg_menu_page(g) == PG_PAGE_BOARD);
+        CHECK(pg_lb_view_count(g) == 0);
+        CHECK(strstr(pg_menu_label(g, 1), "Aucun résultat") != NULL);
+        press(g, PG_KEY_BACK);
+        CHECK(pg_menu_page(g) == PG_PAGE_MAIN);
+    }
+    pg_menu_set_cursor(g, 0);
+    press(g, PG_KEY_OK);
+    CHECK(pg_menu_page(g) == PG_PAGE_IDENTITY && pg_menu_cursor(g) == 5);
+    press(g, PG_KEY_P1_UP); /* Pays */
+    press(g, PG_KEY_P1_RIGHT);
+    CHECK(strcmp(pg_lb_country(g), "ALG") == 0);
+    press(g, PG_KEY_P1_LEFT);
+    CHECK(strcmp(pg_lb_country(g), "QUE") == 0);
+    press(g, PG_KEY_P1_DOWN);
+    press(g, PG_KEY_OK);
+    CHECK(phase_of(g) == PG_PHASE_SELECT);
+    /* Une série terminée inscrit le score. */
+    pg_debug_begin_play(g);
+    score = pg_lb_score(7, 1, pg_opt_get(g, PG_OPT_AI), 1);
+    pg_debug_force_over(g);
+    /* L'ordinateur marque : le joueur (défaut à droite) peut quand même avoir des points. */
+    CHECK(pg_lb_pending(g) == 1);
+    CHECK(pg_lb_take_pending(g, &sub) == 1);
+    CHECK(sub.score == pg_lb_score(sub.points_for, 1, pg_opt_get(g, PG_OPT_AI), sub.sets_won));
+    CHECK(pg_lb_take_pending(g, &sub) == 0);
+    (void)score;
+    pg_game_destroy(g);
+    pg_game_destroy(h);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -5080,6 +5932,7 @@ int main(void) {
     test_v2_options();
     test_v2_rules();
     test_v2_series_stats();
+    test_set_counter();
     test_v2_rally();
     test_v2_spin();
     test_v2_no_tunneling();
@@ -5095,6 +5948,7 @@ int main(void) {
     test_menus_nav_20261130();
     test_tournament_menu_full_20261201();
     test_tournament_e2e_20261202();
+    test_tournament_client_flow_20261223();
     test_v2_music();
     test_audio_pause_exit();
     test_v2_sphere();
@@ -5118,6 +5972,10 @@ int main(void) {
     test_full_solo_match_ends();
     test_replay();
     test_replay_120hz();
+    test_stand_rake();
+    test_crowd_drinks();
+    test_unique_faces();
+    test_leaderboard();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;

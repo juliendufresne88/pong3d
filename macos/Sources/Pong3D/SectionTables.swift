@@ -90,7 +90,7 @@ enum TablesData {
     static let mexico: [TablesShape] = TablesKit.cat(TablesKit.vstripes([0x006847, 0xF4F4F4, 0xCE1126]), [
         .disc(0.5, 0.48, 0.1, 0x8B5A2B, 1), .rect(0.47, 0.58, 0.53, 0.62, 0x2E7D32, 1), .disc(0.5, 0.47, 0.04, 0xC9A227, 2),
     ])
-    static let russia: [TablesShape] = TablesKit.hstripes([0xF4F4F4, 0x0039A6, 0xD52B1E], [0, 1.0 / 3, 2.0 / 3, 1])
+    static let russia: [TablesShape] = TablesKit.hstripes([0xF4F4F4, 0x0039A6, 0xD52B1E], [0, Float(1) / 3, Float(2) / 3, 1])
 
     /// Un drapeau par arène (index 0…26 = pg_arena_*). Construit pas à pas (vérif. de types rapide).
     static let flags: [TablesFlag] = makeFlags()
@@ -117,7 +117,7 @@ enum TablesData {
         }
         /* 3 */
         do {
-            let sh: [TablesShape] = [.rect(0, 0, 1.0 / 3, 1, 0x002868, 0), .rect(1.0 / 3, 0.5, 1, 1, 0xBF0A30, 0), .star(1.0 / 6, 0.5, 0.17, W, 1)]
+            let sh: [TablesShape] = [.rect(0, 0, Float(1) / 3, 1, 0x002868, 0), .rect(Float(1) / 3, 0.5, 1, 1, 0xBF0A30, 0), .star(Float(1) / 6, 0.5, 0.17, W, 1)]
             f.append(TablesFlag(name: "Texas", base: W, line: DARK, railTop: 0x002868, railLow: 0xBF0A30, shapes: sh))
         }
         /* 4 */
@@ -128,7 +128,7 @@ enum TablesData {
         }
         /* 5 */
         do {
-            let sh: [TablesShape] = TablesKit.cat([.rect(0, 1.0 / 6, 1, 2.0 / 6, 0x41B6E6, 0), .rect(0, 4.0 / 6, 1, 5.0 / 6, 0x41B6E6, 0)], [0.2, 0.4, 0.6, 0.8].map { TablesShape.star(Float($0), 0.5, 0.09, 0xE4002B, 1) })
+            let sh: [TablesShape] = TablesKit.cat([.rect(0, Float(1) / 6, 1, Float(2) / 6, 0x41B6E6, 0), .rect(0, Float(4) / 6, 1, Float(5) / 6, 0x41B6E6, 0)], [0.2, 0.4, 0.6, 0.8].map { TablesShape.star(Float($0), 0.5, 0.09, 0xE4002B, 1) })
             f.append(TablesFlag(name: "Ville de Chicago", base: W, line: DARK, railTop: 0x41B6E6, railLow: 0xE4002B, shapes: sh))
         }
         /* 6 */
@@ -139,12 +139,12 @@ enum TablesData {
         }
         /* 7 */
         do {
-            let sh: [TablesShape] = TablesKit.cat(TablesKit.hstripes([0x002868], [0, 1.0 / 3]), TablesKit.hstripes([0x002868], [2.0 / 3, 1]), [.disc(0.42, 0.5, 0.25, 0xBF0A30, 1), .disc(0.42, 0.5, 0.13, 0xFFD700, 2), .rect(0.5, 0.43, 0.6, 0.57, W, 2)])
+            let sh: [TablesShape] = TablesKit.cat(TablesKit.hstripes([0x002868], [0, Float(1) / 3]), TablesKit.hstripes([0x002868], [Float(2) / 3, 1]), [.disc(0.42, 0.5, 0.25, 0xBF0A30, 1), .disc(0.42, 0.5, 0.13, 0xFFD700, 2), .rect(0.5, 0.43, 0.6, 0.57, W, 2)])
             f.append(TablesFlag(name: "Colorado", base: W, line: DARK, railTop: 0x002868, railLow: 0xBF0A30, shapes: sh))
         }
         /* 8 */
         do {
-            let sh: [TablesShape] = TablesKit.cat([.rect(0, 0, 1.0 / 3, 1, 0x2E8B57, 0), .rect(1.0 / 3, 0, 1, 1.0 / 3, 0xC1272D, 0), .rect(1.0 / 3, 2.0 / 3, 1, 1, 0xC1272D, 0)], [0.14, 0.32, 0.5, 0.68, 0.86].map { TablesShape.star(1.0 / 6, Float($0), 0.06, W, 1) })
+            let sh: [TablesShape] = TablesKit.cat([.rect(0, 0, Float(1) / 3, 1, 0x2E8B57, 0), .rect(Float(1) / 3, 0, 1, Float(1) / 3, 0xC1272D, 0), .rect(Float(1) / 3, Float(2) / 3, 1, 1, 0xC1272D, 0)], [0.14, 0.32, 0.5, 0.68, 0.86].map { TablesShape.star(Float(1) / 6, Float($0), 0.06, W, 1) })
             f.append(TablesFlag(name: "Yucatán (république de 1841)", base: W, line: DARK, railTop: 0x2E8B57, railLow: 0xC1272D, shapes: sh))
         }
         /* 9 */

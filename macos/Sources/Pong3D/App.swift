@@ -170,6 +170,7 @@ final class GameView: MTKView {
     var inputFocused = false
     weak var hostWindow: NSWindow?
     var net: NetPlay?
+    let board = LeaderboardNet()
     var logoKeysPrev: UInt32 = 0
 
     func boot() {
@@ -180,6 +181,9 @@ final class GameView: MTKView {
         if let saved = UserDefaults.standard.string(forKey: GameView.prefsKey) {
             _ = saved.withCString { pg_prefs_load(game, $0) }
         }
+        if !Bench.enabled { pg_intro_start(game) }
+        board.load(game)
+        tourCtl.restore()
         /* Benchmark : écrase le préréglage sauvé. Défaut C = Hard as Fuck (2). */
         Bench.applyQuality(game)
         audio = SpeakerAudio(game: game)
@@ -433,7 +437,9 @@ final class GameView: MTKView {
     }
 
     func savePrefs() {
-        guard game != nil, pg_prefs_dirty(game) != 0 else { return }
+        guard game != nil else { return }
+        board.save(game)
+        guard pg_prefs_dirty(game) != 0 else { return }
         var buf = [CChar](repeating: 0, count: 8192)
         let n = buf.withUnsafeMutableBufferPointer { pg_prefs_save(game, $0.baseAddress, Int32($0.count)) }
         if n > 0 {
@@ -643,6 +649,10 @@ final class GameView: MTKView {
             if event.keyCode == 53, !event.isARepeat, quitAllowed() { openQuit(); return }
         }
         if handleNetCodeKey(event) { return }
+        if handlePlayerNameKey(event) { return }
+        if event.keyCode == 11, !event.isARepeat, renderer != nil { /* B : couleur des lignes de rotation de la balle */
+            renderer.cycleBallStripe()
+        }
         guard focus.acceptsKeys else { return }
         held.insert(event.keyCode)
     }
@@ -668,6 +678,26 @@ final class GameView: MTKView {
         guard let s = event.charactersIgnoringModifiers, s.unicodeScalars.count == 1,
               let u = s.unicodeScalars.first, u.value >= 32, u.value < 127 else { return true }
         _ = pg_net_join_edit(game, Int32(u.value))
+        return true
+    }
+
+    private func handlePlayerNameKey(_ event: NSEvent) -> Bool {
+        guard game != nil else { return false }
+        let onIdent = pg_menu_page(game) == Int32(PG_PAGE_IDENTITY) &&
+            (pg_menu_cursor(game) == 0 || pg_menu_cursor(game) == 1)
+        guard pg_lb_name_row(game) != 0 || onIdent else { return false }
+        if event.modifierFlags.contains(.command) { return false }
+        let code = event.keyCode
+        if code == 51 || code == 117 {
+            _ = pg_lb_name_edit(game, 8)
+            return true
+        }
+        if code == 36 || code == 76 || code == 53 || code == 123 || code == 124 || code == 125 || code == 126 {
+            return false
+        }
+        guard let s = event.characters, s.unicodeScalars.count == 1,
+              let u = s.unicodeScalars.first, u.value >= 32, u.value < 127 else { return false }
+        _ = pg_lb_name_edit(game, Int32(u.value))
         return true
     }
 
@@ -698,7 +728,6 @@ final class GameView: MTKView {
     }
     /// Écrans du tournoi : clavier.
     func handleTourKey(_ event: NSEvent) {
-        if event.isARepeat { return }
         let tc = tourCtl
         switch tc.screen {
         case .setup:
@@ -707,12 +736,13 @@ final class GameView: MTKView {
             case 124, 2: tc.pick = (tc.pick + 1) % tc.size
             case 126, 13: tc.winsNeeded = min(4, tc.winsNeeded + 1)
             case 125, 1: tc.winsNeeded = max(1, tc.winsNeeded - 1)
-            case 48: tc.size = tc.size == 8 ? 16 : 8; tc.pick = min(tc.pick, tc.size - 1)
-            case 36, 76, 49: tc.begin()
-            case 53: tc.screen = .closed
+            case 48: if !event.isARepeat { tc.size = tc.size == 8 ? 16 : 8; tc.pick = min(tc.pick, tc.size - 1) }
+            case 36, 76, 49: if !event.isARepeat { tc.begin() }
+            case 53: if !event.isARepeat { tc.screen = .closed }
             default: break
             }
         case .bracket:
+            if event.isARepeat { return }
             switch event.keyCode {
             case 36, 76, 49:
                 if !tc.playNext(game) { if tc.tour.champion < 0 { tc.simulateRest() } else { tc.screen = .closed } }
@@ -883,15 +913,21 @@ final class GameView: MTKView {
             latchLogoKeys = true
         }
         if renderer.krackhead.presenting && !quitOwns {
-            let raw = mask() | pad
-            let edges = raw & ~logoKeysPrev
-            logoKeysPrev = raw
-            if edges != 0 || pendingClick {
+            var probe = PgView()
+            pg_view(game, &probe)
+            if probe.phase != PG_PHASE_INTRO {
                 renderer.krackhead.dismiss()
-                pendingClick = false
+            } else {
+                let raw = mask() | pad
+                let edges = raw & ~logoKeysPrev
+                logoKeysPrev = raw
+                if edges != 0 || pendingClick {
+                    renderer.krackhead.dismiss()
+                    pendingClick = false
+                }
+                tickKeys = 0
+                latchLogoKeys = true
             }
-            tickKeys = 0
-            latchLogoKeys = true
         }
         pg_game_tick(game, tickKeys, Int32(ms))
         if latchLogoKeys { pg_keys_latch(game, mask() | pad) }
@@ -1014,6 +1050,8 @@ final class GameView: MTKView {
         }
         pollDebugCommands(now: now)
         syncGfx(now: now)
+        board.service(game)
+        renderer.lbStatus = board.status
         renderer.draw(view: self, game: game, fx: fx)
         if BenchTelemetry.enabled {
             var detail = 2

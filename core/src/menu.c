@@ -3,8 +3,9 @@
  * Options, Statistiques), séries de manches.
  *
  * Transitions (edges = fronts montants, calculés par pg_game_tick) :
- *   INTRO  --OK/BACK-->            TITLE   (n'importe quelle touche via pg_intro_skip)
- *   TITLE  --OK sur « Jouer »-->   PLAY    (nouvelle série)
+ *   Lancement : TITLE (la cinématique n'est plus jouée ; pg_intro_start la garde).
+ *   INTRO  --OK/BACK-->            TITLE   (pg_intro_skip, si une cinématique est en cours)
+ *   TITLE  --OK sur « Jouer »-->   identité, puis sélection, puis PLAY
  *          haut/bas : curseur (borné) ; gauche/droite : change la valeur ;
  *          OK : ouvre la page / valide ; BACK : page principale.
  *   PLAY   --PAUSE/BACK-->         PAUSE
@@ -84,7 +85,7 @@ static const PgItem kMain[] = {
     {PG_ITEM_PAGE, PG_PAGE_STATS, "Statistiques"},
     {PG_ITEM_PAGE, PG_PAGE_RANKING, "Classement mondial"},
     {PG_ITEM_PAGE, PG_PAGE_ARENA, "Choisir l'arène"},
-    {PG_ITEM_REPLAY, 0, "Revoir l'intro"},
+    {PG_ITEM_PAGE, PG_PAGE_BOARD, "Classement"},
     {PG_ITEM_TOURNAMENT, 0, "Tournoi des nations"},
     {PG_ITEM_QUIT, 0, "Quitter"},
 };
@@ -104,6 +105,8 @@ static const PgItem kControls[] = {
     {PG_ITEM_BIND, 0, 0}, {PG_ITEM_BIND, 1, 0}, {PG_ITEM_BIND, 2, 0}, {PG_ITEM_BIND, 3, 0},
     {PG_ITEM_BIND, 4, 0}, {PG_ITEM_BIND, 5, 0}, {PG_ITEM_BIND, 6, 0}, {PG_ITEM_BIND, 7, 0},
     {PG_ITEM_BIND, 8, 0}, {PG_ITEM_BIND, 9, 0}, {PG_ITEM_BIND, 10, 0}, {PG_ITEM_BIND, 11, 0},
+    {PG_ITEM_INFO, 210, "Manettes / Joysticks : fonctionnels"},
+    {PG_ITEM_INFO, 211, "Calibration joystick : zone morte 0.20 (OK)"},
     {PG_ITEM_RESET_BINDS, 0, "Touches par défaut"}, {PG_ITEM_BACK, 0, "Retour"},
 };
 static const PgItem kOptions[] = {
@@ -130,6 +133,15 @@ static const PgItem kArenaTitle[] = {
 static const PgItem kRanking[] = {
     {PG_ITEM_INFO, 10, "Trier"},
     {PG_ITEM_INFO, 11, "Vous partez à 1500 Elo (31e et plus)."},
+    {PG_ITEM_BACK, 0, "Retour"},
+};
+static const PgItem kIdentity[] = {
+    {PG_ITEM_IDENT, 0, "Nom"},
+    {PG_ITEM_IDENT, 1, "Lettre"},
+    {PG_ITEM_IDENT, 2, "Ajouter"},
+    {PG_ITEM_IDENT, 3, "Effacer"},
+    {PG_ITEM_IDENT, 4, "Pays"},
+    {PG_ITEM_IDENT, 5, "Confirmer"},
     {PG_ITEM_BACK, 0, "Retour"},
 };
 static const PgItem kNetBase[] = {
@@ -160,6 +172,8 @@ static const struct { const PgItem *items; int n; const char *title; } kPages[PG
     {kCameos, PG_N(kCameos), "Figurants"},
     {kRanking, PG_N(kRanking), "Classement mondial"},
     {kArenaTitle, PG_N(kArenaTitle), "Choisir l'arène"},
+    {NULL, 0, "Classement"},
+    {kIdentity, PG_N(kIdentity), "Votre nom"},
 };
 
 static int pg_page_ok(int p) { return p >= 0 && p < PG_PAGE_COUNT; }
@@ -208,8 +222,42 @@ static int pg_net_rebuild(const PgGame *g) {
     return n;
 }
 
+static PgItem kBoardDyn[PG_MENU_MAX];
+static int kBoardDynN;
+static char kBoardLab[PG_MENU_MAX][64];
+
+static int pg_board_rebuild(const PgGame *g) {
+    int n = 0, i, c;
+    PgLbSlot row;
+    kBoardDynN = 0;
+    if (!g) return 0;
+    kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 420, "Score"};
+    n++;
+    c = pg_lb_view_count(g);
+    if (c <= 0) {
+        kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 421, "Aucun résultat pour l'instant."};
+        n++;
+    } else {
+        for (i = 0; i < c && n < PG_MENU_MAX - 1; i++) {
+            if (!pg_lb_view_at(g, i, &row)) break;
+            snprintf(kBoardLab[n], sizeof(kBoardLab[n]), "#%d  %s", i + 1, row.name);
+            kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 430 + i, kBoardLab[n]};
+            n++;
+        }
+    }
+    kBoardDyn[n] = (PgItem){PG_ITEM_BACK, 0, "Retour"};
+    n++;
+    kBoardDynN = n;
+    return n;
+}
+
 static const PgItem *pg_item(const PgGame *g, int i) {
     if (!g || !pg_page_ok(g->menu_page)) return NULL;
+    if (g->menu_page == PG_PAGE_BOARD) {
+        pg_board_rebuild(g);
+        if (i < 0 || i >= kBoardDynN) return NULL;
+        return &kBoardDyn[i];
+    }
     if (g->menu_page == PG_PAGE_ARENA) {
         pg_arena_rebuild(g);
         if (i < 0 || i >= kArenaDynN) return NULL;
@@ -230,6 +278,7 @@ int pg_menu_count(const PgGame *g) {
     if (!g || !pg_page_ok(g->menu_page)) return 0;
     if (g->menu_page == PG_PAGE_NET) return pg_net_rebuild(g);
     if (g->menu_page == PG_PAGE_ARENA) return pg_arena_rebuild(g);
+    if (g->menu_page == PG_PAGE_BOARD) return pg_board_rebuild(g);
     return kPages[g->menu_page].n;
 }
 int pg_menu_cursor(const PgGame *g) { return g ? g->menu_cursor : 0; }
@@ -313,8 +362,27 @@ const char *pg_menu_value(PgGame *g, int i) {
             if (s < 0 || s > 3) s = 0;
             return kSort[s];
         }
+        if (it->arg == 420) return pg_lb_formula();
+        if (it->arg == 421) return "Terminez une partie pour inscrire un score.";
+        if (it->arg >= 430 && it->arg < 430 + PG_LB_CAP) {
+            PgLbSlot row;
+            int ratio;
+            if (!pg_lb_view_at(g, it->arg - 430, &row)) return "";
+            ratio = row.played > 0 ? (row.wins * 100) / row.played : 0;
+            snprintf(buf, 64, "%d  %s  %d-%d  %d%%", row.score, row.country, row.wins, row.losses, ratio);
+            return buf;
+        }
         return "";
     case PG_ITEM_STAT: snprintf(buf, 64, "%d", pg_stat_get(g, it->arg)); return buf;
+    case PG_ITEM_IDENT:
+        if (it->arg == 0) return g->lb_name;
+        if (it->arg == 1) return pg_lb_glyph(g);
+        if (it->arg == 4) {
+            snprintf(buf, 64, "%s  %s", pg_lb_country(g), pg_lb_country_name(g));
+            return buf;
+        }
+        if (it->arg == 5) return g->lb_err[0] ? g->lb_err : "Lancer la partie";
+        return "";
     case PG_ITEM_PAGE:
         if (it->arg == PG_PAGE_WORLD) return pg_world_name(pg_opt_get(g, PG_OPT_WORLD));
         if (it->arg == PG_PAGE_MODE)
@@ -432,6 +500,8 @@ static int pg_title_handle(PgGame *g, uint32_t edges) {
         else if (it->kind == PG_ITEM_PADDLE) pg_opt_set(g, PG_OPT_PADDLE_MODEL, it->arg);
         else if (it->kind == PG_ITEM_INFO && it->arg == 10)
             pg_rank_set_sort(g, (pg_rank_sort_mode(g) + (dir > 0 ? 1 : 3)) % 4);
+        else if (it->kind == PG_ITEM_IDENT && (it->arg == 1 || it->arg == 4))
+            pg_lb_ident_step(g, it->arg, dir);
         else {
             /* Ligne sans valeur à régler : Gauche/Droite déplace la sélection (navigation uniforme). */
             int c = g->menu_cursor + dir;
@@ -443,9 +513,10 @@ static int pg_title_handle(PgGame *g, uint32_t edges) {
     if (edges & PG_KEY_OK) {
         switch (it->kind) {
         case PG_ITEM_PLAY:
-            pg_char_begin_select(g);
+            pg_open_page(g, PG_PAGE_IDENTITY);
+            g->menu_cursor = 5; /* Confirmer : le dernier nom est déjà là */
             pg_audio_ui(g, PG_AUD_MENU_OK);
-            return 1;
+            return 0;
         case PG_ITEM_PAGE: pg_open_page(g, it->arg); break;
         case PG_ITEM_OPTION: pg_opt_step(g, it->arg, 1); break;
         case PG_ITEM_WORLD: pg_opt_set(g, PG_OPT_WORLD, it->arg); break;
@@ -461,6 +532,12 @@ static int pg_title_handle(PgGame *g, uint32_t edges) {
         case PG_ITEM_BIND: pg_bind_capture_start(g, it->arg); break;
         case PG_ITEM_RESET_BINDS: pg_bind_defaults(g); break;
         case PG_ITEM_RESET_STATS: pg_stats_reset(g); break;
+        case PG_ITEM_IDENT:
+            if (pg_lb_ident_activate(g, it->arg)) {
+                pg_audio_ui(g, PG_AUD_MENU_OK);
+                return 1;
+            }
+            break;
         case PG_ITEM_REPLAY:
             pg_intro_start(g);
             pg_audio_ui(g, PG_AUD_MENU_OK);
