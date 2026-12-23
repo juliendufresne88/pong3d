@@ -72,6 +72,9 @@ static const float PG_PHYS_PADDLE_DRAG = 0.25f;   /* vitesse raquette ajoutée *
 static const float PG_PHYS_MIN_VZ = 1.0f;
 static const float PG_PHYS_SERVE_DRIFT_X = 2.0f;
 static const float PG_PHYS_SERVE_DRIFT_Y = 1.0f;
+static const float PG_PHYS_GRAVITY = 9.81f;
+static const float PG_PHYS_RESTITUTION = 0.78f; /* rebond amorti */
+static const float PG_PHYS_MAGNUS = 0.045f;
 
 static float pg_phys_clampf(float x, float lo, float hi) {
     if (x < lo) return lo;
@@ -181,15 +184,14 @@ static float pg_phys_dt_for(const float vel[3]) {
 }
 
 static void pg_phys_spin_step(float vel[3], float spin[2], float dt) {
-    if (spin[0] == 0.0f && spin[1] == 0.0f) return;
-    {
-        float k = 1.0f - PG_PHYS_SPIN_DECAY * dt;
-        if (k < 0.0f) k = 0.0f;
-        vel[0] += spin[0] * dt;
-        vel[1] += spin[1] * dt;
-        spin[0] *= k;
-        spin[1] *= k;
-    }
+    float k = 1.0f - PG_PHYS_SPIN_DECAY * dt;
+    /* Même modèle que PhysX sous Linux : gravité, spin et effet Magnus. */
+    vel[1] -= PG_PHYS_GRAVITY * dt;
+    if (k < 0.0f) k = 0.0f;
+    vel[0] += spin[0] * dt + spin[0] * PG_PHYS_MAGNUS * vel[2] * dt;
+    vel[1] += spin[1] * dt + spin[1] * PG_PHYS_MAGNUS * fabsf(vel[2]) * dt;
+    spin[0] *= k;
+    spin[1] *= k;
 }
 
 static void pg_phys_limit_vel(const PgGame *g, float vel[3]) {
@@ -214,12 +216,12 @@ static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad,
     int bounced = 0, side = 0;
     if (pos[0] < -hw + rad) {
         pos[0] = -hw + rad;
-        if (vel[0] < 0.0f) vel[0] = -vel[0];
+        if (vel[0] < 0.0f) vel[0] = -vel[0] * PG_PHYS_RESTITUTION;
         side = -1;
         bounced = 1;
     } else if (pos[0] > hw - rad) {
         pos[0] = hw - rad;
-        if (vel[0] > 0.0f) vel[0] = -vel[0];
+        if (vel[0] > 0.0f) vel[0] = -vel[0] * PG_PHYS_RESTITUTION;
         side = 1;
         bounced = 1;
     }
@@ -227,8 +229,8 @@ static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad,
      * x est ramené au plan de la bande. g n'est écrit que si record != 0,
      * et seul pg_physics_tick le demande. */
     if (side && record) pg_glass_note((PgGame *)g, side, pos[1], pos[2], vy, vz);
-    if (pos[1] < rad) { pos[1] = rad; if (vel[1] < 0.0f) vel[1] = -vel[1]; bounced = 1; }
-    else if (pos[1] > ht - rad) { pos[1] = ht - rad; if (vel[1] > 0.0f) vel[1] = -vel[1]; bounced = 1; }
+    if (pos[1] < rad) { pos[1] = rad; if (vel[1] < 0.0f) vel[1] = -vel[1] * PG_PHYS_RESTITUTION; bounced = 1; }
+    else if (pos[1] > ht - rad) { pos[1] = ht - rad; if (vel[1] > 0.0f) vel[1] = -vel[1] * PG_PHYS_RESTITUTION; bounced = 1; }
     return bounced;
 }
 
