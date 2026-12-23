@@ -77,6 +77,7 @@ vertex float4 racketShadowVS(TIn in [[stage_in]],
 }
 
 constexpr sampler smp(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(8));
+constexpr sampler smp16(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(16));
 constexpr sampler racketEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
 
 static float2 racketEquirectUV(float3 d) {
@@ -108,9 +109,9 @@ fragment float4 racketPS(TOut i [[stage_in]],
                          sampler shadowSamp [[sampler(1)]]) {
     float2 uv = i.uv * p.mat.y;
     uint sl = uint(p.mat.x + 0.5);
-    float4 alb = albT.sample(smp, uv, sl);
+    float4 alb = u.cc0.z > 0.5 ? albT.sample(smp16, uv, sl) : albT.sample(smp, uv, sl);
     if (alb.a < p.fx.w) discard_fragment();
-    float4 nm = nrmT.sample(smp, uv, sl);
+    float4 nm = u.cc0.z > 0.5 ? nrmT.sample(smp16, uv, sl) : nrmT.sample(smp, uv, sl);
     float3 v = normalize(u.camera.xyz - i.world);
     float3 N = normalize(i.n);
     if (p.fx.z > 0.5 && dot(N, v) < 0.0) N = -N;
