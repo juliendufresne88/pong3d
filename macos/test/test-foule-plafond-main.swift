@@ -3,7 +3,7 @@ import Foundation
 @main
 struct FoulePlafondTest {
     static func main() {
-        let fail = InstanceBudget.runSelfTest() + FouleCulture.runSelfTest()
+        let fail = InstanceBudget.runSelfTest() + FouleCulture.runSelfTest() + FouleNod.runSelfTest()
         if fail.isEmpty {
             let n = FouleStand.seats().count
             let base = FouleStand.baselineCount()

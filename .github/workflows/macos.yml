@@ -1,0 +1,27 @@
+name: macOS client
+
+on:
+  push:
+    paths:
+      - "macos/**"
+      - "core/**"
+      - "assets/**"
+      - "Package.swift"
+      - ".github/workflows/macos.yml"
+  pull_request:
+
+jobs:
+  core-and-mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests du cœur
+        run: make -C core test CC=cc
+      - name: Client Mac (signature ad hoc)
+        run: bash macos/build.sh
+      - name: Vérifier le paquet
+        run: |
+          test -x "macos/Pong 3D.app/Contents/MacOS/Pong-3D"
+          codesign --verify --deep --strict "macos/Pong 3D.app"
+          /usr/libexec/PlistBuddy -c 'Print :PongLeaderboardURL' "macos/Pong 3D.app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleName' "macos/Pong 3D.app/Contents/Info.plist"

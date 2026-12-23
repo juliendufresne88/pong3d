@@ -1,0 +1,32 @@
+#!/bin/bash
+# Cross-compilation MinGW-w64 (Linux ou WSL) -> Pong3D.exe x64.
+# Le meme CMake sert pour MSVC : voir windows/README.md.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+SHA="$(git rev-parse --short=12 HEAD 2>/dev/null || echo dev)"
+VER="1.0.0-windows"
+GEN="windows/build/generated"
+mkdir -p "$GEN"
+cat > "$GEN/version.gen.h" << EOF
+#pragma once
+#define PG_WIN_VERSION "${VER}"
+#define PG_WIN_GIT "${SHA}"
+#define PG_WIN_VERSION_FULL PG_WIN_VERSION "+" PG_WIN_GIT
+EOF
+
+cmake -S windows -B windows/build \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_SYSTEM_NAME=Windows \
+    -DCMAKE_SYSTEM_PROCESSOR=AMD64 \
+    -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc \
+    -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++ \
+    -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres \
+    -DCMAKE_FIND_ROOT_PATH=/usr/x86_64-w64-mingw32 \
+    -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
+    -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
+    -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY
+
+cmake --build windows/build --parallel "${NPROC:-$(nproc)}"
+echo "Binaire : $(pwd)/windows/build/bin/Pong3D.exe"
+echo "Version : ${VER}+${SHA}"

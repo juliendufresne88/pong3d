@@ -370,8 +370,8 @@ final class SectionCielEspace: PongSection {
         if simd_length(right) < 1e-4 { right = SIMD3<Float>(1, 0, 0) }
         right = simd_normalize(right)
         let up = simd_cross(right, fdir)
-        let planetC = c.eye + fdir * 48 + right * 20 + up * 9
-        let sun = simd_normalize(right * -0.55 + up * 0.35 + fdir * 0.25)
+        let planetC = c.eye + fdir * Float(48) + right * Float(20) + up * Float(9)
+        let sun = simd_normalize(right * Float(-0.55) + up * Float(0.35) + fdir * Float(0.25))
 
         var f = CielFrame(
             invViewProj: c.viewProj.inverse,

@@ -382,28 +382,32 @@ enum CharacterDetail {
     }
 
     /// Repère local : pieds à l'origine, nez vers +Z. `place` amène le tout dans la salle.
-    static func figure(id: Int, time: Float, scale: Float, bob: Float = 0) -> [Part] {
+    static func figure(id: Int, time: Float, scale: Float, bob: Float = 0, hit: Float = 0, moveX: Float = 0) -> [Part] {
         let i = min(max(id, 0), sliceCount - 1)
         let tr = traits[i]
         let h = tr.height * 2.2 * scale
         let y0 = bob
         let sl = Float(i)
         let white = SIMD3<Float>(1, 1, 1)
-        let swing = sin(time * 5 + Float(i)) * 0.25 * scale
+        let strideAmp = min(1.0, 0.28 + abs(moveX) * 0.14)
+        let legSwing = sin(time * 9.0 + Float(i)) * 0.24 * scale * strideAmp
+        let lean = max(-0.20, min(0.20, moveX * 0.035))
+        let smash = hit > 0 ? hit * 0.65 * scale : 0
+        let swing = sin(time * 5 + Float(i)) * 0.22 * scale + smash
         let bulk = 0.82 + 0.22 * min(tr.bulk, 1.45)
         let tw = 0.46 * scale * bulk
         var parts: [Part] = []
-        parts.append(box(0, y0 + h * 0.55, 0, tw, 0.52 * h, 0.24 * scale, white, region: regCloth, slice: sl, rough: 0))
-        parts.append(box(-0.16 * scale, y0 + h * 0.22, 0, 0.12 * scale, 0.40 * h, 0.12 * scale, white, region: regCloth, slice: sl, rough: 0))
-        parts.append(box(0.16 * scale, y0 + h * 0.22, 0, 0.12 * scale, 0.40 * h, 0.12 * scale, white, region: regCloth, slice: sl, rough: 0))
-        parts.append(box(-0.38 * scale * bulk, y0 + h * 0.56, swing, 0.10 * scale, 0.42 * h, 0.10 * scale, white, region: regCloth, slice: sl, rough: 0))
-        parts.append(box(0.38 * scale * bulk, y0 + h * 0.56, -swing, 0.10 * scale, 0.42 * h, 0.10 * scale, white, region: regCloth, slice: sl, rough: 0))
+        parts.append(box(lean * 0.35, y0 + h * 0.55, 0, tw, 0.52 * h, 0.24 * scale, white, region: regCloth, slice: sl, rough: 0, yaw: lean))
+        parts.append(box(-0.16 * scale, y0 + h * 0.22, legSwing, 0.12 * scale, 0.40 * h, 0.12 * scale, white, region: regCloth, slice: sl, rough: 0))
+        parts.append(box(0.16 * scale, y0 + h * 0.22, -legSwing, 0.12 * scale, 0.40 * h, 0.12 * scale, white, region: regCloth, slice: sl, rough: 0))
+        parts.append(box(-0.38 * scale * bulk + lean * 0.2, y0 + h * 0.56 + smash * 0.35, swing, 0.10 * scale, 0.42 * h, 0.10 * scale, white, region: regCloth, slice: sl, rough: 0))
+        parts.append(box(0.38 * scale * bulk + lean * 0.2, y0 + h * 0.56, -swing * 0.6, 0.10 * scale, 0.42 * h, 0.10 * scale, white, region: regCloth, slice: sl, rough: 0))
         let skin = skinTone(i)
-        parts.append(box(-0.38 * scale * bulk, y0 + h * 0.32, swing, 0.09 * scale, 0.09 * scale, 0.09 * scale, skin, region: regSkin, slice: sl, rough: 0))
-        parts.append(box(0.38 * scale * bulk, y0 + h * 0.32, -swing, 0.09 * scale, 0.09 * scale, 0.09 * scale, skin, region: regSkin, slice: sl, rough: 0))
+        parts.append(box(-0.38 * scale * bulk + lean * 0.2, y0 + h * 0.32 + smash * 0.35, swing, 0.09 * scale, 0.09 * scale, 0.09 * scale, skin, region: regSkin, slice: sl, rough: 0))
+        parts.append(box(0.38 * scale * bulk + lean * 0.2, y0 + h * 0.32, -swing * 0.6, 0.09 * scale, 0.09 * scale, 0.09 * scale, skin, region: regSkin, slice: sl, rough: 0))
         let headY = y0 + h * 0.95
         let headS = 0.30 * scale
-        parts.append(box(0, headY, 0, headS, headS, headS, white, region: regFace, slice: sl, rough: 0))
+        parts.append(box(lean * 0.5, headY, 0, headS, headS, headS, white, region: regFace, slice: sl, rough: 0, yaw: lean * 0.7))
         parts.append(contentsOf: hairParts(id: i, time: time, headY: headY, scale: scale))
         return parts
     }
@@ -486,6 +490,10 @@ enum CharacterDetail {
         let head = SIMD3<Float>(0, 1.42, 0)
         p.append(box(head.x, head.y, head.z, 0.34, 0.38, 0.34, skin, region: regFace, slice: -1, rough: 0.50))
         p.append(contentsOf: ozzyHair(time: time, head: head, half: 0.19))
+        /* Pipe dans la bouche (+Z local = vers la table) : tuyau + fourneau. */
+        p.append(box(0.05, head.y - 0.11, head.z + 0.25, 0.032, 0.028, 0.18, SIMD3(0.08, 0.06, 0.05), region: regSkin, slice: -1, rough: 0.35))
+        p.append(box(0.05, head.y - 0.08, head.z + 0.35, 0.070, 0.095, 0.070, SIMD3(0.26, 0.12, 0.06), region: regSkin, slice: -1, rough: 0.42))
+        p.append(box(0.05, head.y - 0.03, head.z + 0.35, 0.045, 0.022, 0.045, SIMD3(0.95, 0.35, 0.05), region: regSkin, slice: -1, rough: 0.30, glow: 0.9))
         let raise: Float = tossing ? min(1, tossU / 0.38) : 0
         let shoulder = SIMD3<Float>(-0.06, 1.05, 0.28)
         let dir = SIMD3<Float>(-0.15, -0.55 + 1.45 * raise, 0.35 + 0.2 * raise)
@@ -498,16 +506,16 @@ enum CharacterDetail {
         return p
     }
 
-    /// Mèches posées sur le bloc de la tête : raie, chutes latérales, quelques mèches grises, frange.
+    /// Longs cheveux noirs avec mèches blanches.
     static func ozzyHair(time: Float, head: SIMD3<Float>, half: Float) -> [Part] {
         let colors: [SIMD3<Float>] = [
-            SIMD3(0.05, 0.045, 0.04), SIMD3(0.09, 0.07, 0.06), SIMD3(0.24, 0.22, 0.20),
+            SIMD3(0.025, 0.025, 0.03), SIMD3(0.05, 0.05, 0.06), SIMD3(0.03, 0.03, 0.035), SIMD3(0.92, 0.93, 0.96),
         ]
         var out: [Part] = []
         let scalp = colors[0]
         out.append(box(head.x, head.y + half * 0.95, head.z - half * 0.05, half * 1.75, 0.055, half * 1.45, scalp, region: regHair, slice: -1, rough: 0.36, glow: 0.04))
-        let strands = 16
-        let segs = 4
+        let strands = 20
+        let segs = 6
         for i in 0..<strands {
             let u = Float(i) / Float(strands - 1)
             let side = (u - 0.5) * 2
@@ -515,18 +523,18 @@ enum CharacterDetail {
             let bang = i % 5 == 0
             for s in 0..<segs {
                 let t = Float(s) / Float(segs - 1)
-                let sway = sin(time * 2.4 + Float(i) * 0.65) * 0.02 * t
-                let thick = 0.03 * (1 - 0.35 * t)
-                let len = half * 0.48
+                let sway = sin(time * 2.4 + Float(i) * 0.65) * 0.03 * t
+                let thick = 0.032 * (1 - 0.25 * t)
+                let len = half * 0.68
                 if bang {
-                    let y = head.y + half * 0.88 - t * half * 0.55
-                    let z = head.z + half * 0.72 + t * half * 0.15
-                    out.append(box(head.x + side * half * 0.55 + sway, y, z, thick, len, thick * 0.8, col, region: regHair, slice: -1, rough: 0.32, glow: 0.05))
+                    let y = head.y + half * 0.88 - t * half * 0.72
+                    let z = head.z + half * 0.72 + t * half * 0.18
+                    out.append(box(head.x + side * half * 0.55 + sway, y, z, thick, len, thick * 0.8, col, region: regHair, slice: -1, rough: 0.32, glow: 0.06))
                 } else {
-                    let y = head.y + half * 0.82 - t * half * 1.15
-                    let z = head.z - half * 0.15 - t * half * 1.25
-                    let x = head.x + side * half * 0.92 + sway
-                    out.append(box(x, y, z, thick, len, thick, col, region: regHair, slice: -1, rough: 0.33, yaw: side * 0.15, glow: 0.04))
+                    let y = head.y + half * 0.84 - t * half * 2.15
+                    let z = head.z - half * 0.15 - t * half * 1.35
+                    let x = head.x + side * half * 0.96 + sway
+                    out.append(box(x, y, z, thick, len, thick, col, region: regHair, slice: -1, rough: 0.33, yaw: side * 0.15, glow: 0.05))
                 }
             }
         }

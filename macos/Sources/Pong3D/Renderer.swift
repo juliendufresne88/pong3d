@@ -15,7 +15,6 @@ private let shaderSrc = """
 #include <metal_stdlib>
 using namespace metal;
 
-constexpr sampler cc0Clamp(filter::linear, address::clamp_to_edge);
 constexpr sampler cc0Repeat(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(16));
 /* Latlong : wrap en U (méridien 0/1), clamp en V (pôles). Le clamp des deux axes
    cousait une ligne verticale dans le ciel d'intro et les reflets PBR. */
@@ -35,7 +34,27 @@ struct Uniforms {
     float4 screen;     // largeur, hauteur, rapport, 0
     float4x4 invViewProj;
     float4 cc0;        // x = 1 si un HDRI de reflet est lié
+    float4 ballPos;    // xyz monde, w intensité (0 = éteint, Léger / Moyen)
+    float4 ballRgb;    // rgb HDR, w = 1 seulement en Hard as Fuck
 };
+float3 satLift(float3 c, float k) {
+    float y = dot(c, float3(0.2126, 0.7152, 0.0722));
+    return mix(float3(y), c, k);
+}
+float3 ballPoint(float3 n, float3 world, float3 v, float3 base, float rough, float metal, constant Uniforms &u) {
+    float intens = u.ballPos.w;
+    if (intens <= 0.001) return float3(0.0);
+    float3 toL = u.ballPos.xyz - world;
+    float d2 = max(dot(toL, toL), 0.05);
+    float3 L = toL * rsqrt(d2);
+    float3 H = L + v;
+    float h2 = dot(H, H);
+    H = h2 > 1e-8 ? H * rsqrt(h2) : float3(0.0, 1.0, 0.0);
+    float shin = mix(28.0, 150.0, saturate(1.0 - rough));
+    float sp = pow(saturate(dot(n, H)), shin);
+    float ndl = saturate(dot(n, L));
+    return u.ballRgb.rgb * (intens / (1.0 + d2 * 0.10)) * (ndl * base + sp * mix(0.22, 2.6, metal));
+}
 struct Instance {
     float4x4 model;
     float4 color;
@@ -116,11 +135,15 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
     float d = length(u.camera.xyz - i.world);
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, f * (1.0 - saturate(glow * 0.85)));
+    if (u.ballRgb.w > 0.5) {
+        col = satLift(col, 1.18);
+        col += ballPoint(n, i.world, v, base, rough, 0.08, u);
+    }
     return float4(max(col, float3(0.0)), i.color.a);
 }
 
-/* Foule : matière, motif, peau et cheveux dans le nuanceur (extra.z / extra.w).
-   Un seul dessin instancié, sans texture par spectateur : les 40 cœurs restent en ALU. */
+/* Foule : matière, motif, peau et cheveux (extra.z / extra.w).
+   Tête : extra.w = indice de visage + 1, paramètres dans FouleFaces (tampon une fois). */
 float crowdHash(float3 p) {
     p = fract(p * 0.1031);
     p += dot(p, p.yzx + 33.33);
@@ -172,9 +195,15 @@ float crowdRough(float kind, float mat) {
     return 0.38;
 }
 
-fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
+\(FouleFaceShader.metal)
+fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                        const device FouleFaceGPU *faces [[buffer(3)]],
+                        constant float4 *faceFrame [[buffer(4)]]) {
     float z = max(i.extra.z, 0.0);
     float kind = floor(z * (1.0 / 32.0));
+    if (kind > 1.5 && kind < 2.5 && i.extra.w >= 1.0) {
+        return fouleFaceShade(i, u, faces, faceFrame);
+    }
     float pat = z - kind * 32.0;
     float mat = i.extra.w;
     float3 n = safeN(i.nrm);
@@ -247,6 +276,10 @@ fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]])
     float d = length(u.camera.xyz - i.world);
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, f * (1.0 - saturate(glow * 0.85)));
+    if (u.ballRgb.w > 0.5) {
+        col = satLift(col, 1.48);
+        col += ballPoint(n, i.world, v, base, rough, kind > 2.5 ? 0.25 : 0.04, u);
+    }
     return float4(max(col, float3(0.0)), i.color.a);
 }
 
@@ -563,6 +596,12 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * (1.0 - saturate(glow * 0.85)));
+    if (u.ballRgb.w > 0.5) {
+        float varnish = role > 2.5 ? 0.92 : (role > 1.5 ? 0.82 : 0.38);
+        float sharp = role < 1.5 ? min(rough, 0.16) : rough;
+        col = satLift(col, role > 1.5 ? 1.2 : 1.28);
+        col += ballPoint(n, i.world, v, base, sharp, varnish, u);
+    }
     return float4(max(col, float3(0.0)), i.color.a);
 }
 
@@ -679,6 +718,8 @@ struct GPUUniforms {
     var screen: SIMD4<Float>
     var invViewProj: float4x4
     var cc0: SIMD4<Float>
+    var ballPos: SIMD4<Float>
+    var ballRgb: SIMD4<Float>
 }
 
 struct GPUInstance {
@@ -909,10 +950,20 @@ final class MetalRenderer {
     let fireworks = FireworksShow()
     let planet = PlanetTravel()
     let krackhead = KrackheadLogo()
+    /// Nil hors de Hard as Fuck, ou si `PONG3D_SPECTACLE=0`.
+    var hardSpec: HardSpectacle?
+    var presentLit: MTLRenderPipelineState?
+    var presentGlow: MTLRenderPipelineState?
+    var presentUI: MTLRenderPipelineState?
+    var titleHDR: [UIVert] = []
+    var titleClock: Float = 0
+    var hardFrame = false
     private var logoRing = 0
     private var introShotLogged = -1
     /// Ligne de diagnostic des 10 premières secondes. Vide ensuite.
     var introDebugLine = ""
+    /// Bandeau du classement (chargé hors du fil de rendu).
+    var lbStatus = ""
     var introSkipNote = ""
     weak var tournament: TournamentController?
     var bevelFrames = true
@@ -936,6 +987,24 @@ final class MetalRenderer {
     private var stringFlex = [(SIMD2<Float>, Float)](repeating: (.zero, 10), count: 2)
     /* Liseré de plafond : 0 = repos, 1 = impact. */
     private var ceilFlash: Float = 0
+    private var ballRotX: Float = 0
+    private var ballRotY: Float = 0
+    private var ballRotZ: Float = 0
+    private var ballStripeIndex: Int = 1 /* Rouge très pétant par défaut */
+
+    private static let ballStripeColors: [SIMD3<Float>] = [
+        SIMD3(0.15, 1.00, 0.25), /* Vert fluorescent */
+        SIMD3(1.00, 0.08, 0.08), /* Rouge très pétant */
+        SIMD3(1.00, 0.42, 0.02), /* Orange très pétant */
+        SIMD3(0.82, 0.68, 0.52), /* Brun très très clair */
+        SIMD3(0.85, 0.87, 0.90), /* Gris très très clair */
+        SIMD3(0.08, 0.55, 1.00), /* Bleu très pétant */
+        SIMD3(1.00, 0.92, 0.06), /* Jaune très pétant */
+    ]
+
+    func cycleBallStripe() {
+        ballStripeIndex = (ballStripeIndex + 1) % Self.ballStripeColors.count
+    }
     private var ceilAt = SIMD2<Float>(0, 0)
     private var sawIntro = false
     private var introTrail: [SIMD3<Float>] = []
@@ -1077,6 +1146,16 @@ final class MetalRenderer {
             pbrPipeline = try device.makeRenderPipelineState(descriptor: pbrDesc)
             pbrOpaquePipeline = try device.makeRenderPipelineState(descriptor: pbrOpaqueDesc)
             uiPipeline = try device.makeRenderPipelineState(descriptor: uiDesc)
+            if profile.level == Int(PG_GFX_HARD) {
+                func flat(_ d: MTLRenderPipelineDescriptor) -> MTLRenderPipelineState? {
+                    let c = d.copy() as! MTLRenderPipelineDescriptor
+                    c.rasterSampleCount = 1
+                    return try? device.makeRenderPipelineState(descriptor: c)
+                }
+                presentLit = flat(litDesc)
+                presentGlow = flat(glowDesc)
+                presentUI = flat(uiDesc)
+            }
         } catch {
             fputs("Pipeline Metal : \(error)\n", stderr)
             return nil
@@ -1145,6 +1224,10 @@ final class MetalRenderer {
                          CharacterDetail.sliceCount, k.texMs), stderr)
         }
         Bench.shadersMs = max(0, (CACurrentMediaTime() - shaderT0) * 1000 - Bench.procMs)
+        if profile.level == Int(PG_GFX_HARD), presentUI != nil, presentLit != nil, presentGlow != nil {
+            hardSpec = HardSpectacle(device: device)
+            titleHDR.reserveCapacity(4096)
+        }
         fireworks.setup(device: device)
         planet.setup(device: device)
         krackhead.setup(device: device)
@@ -1159,6 +1242,7 @@ final class MetalRenderer {
                 fputs("Section \(sec.id) ignorée (setup a échoué)\n", stderr)
             }
         }
+        FouleFaceBank.prepare(device)
     }
 
     var fontNames: [String] { atlas.loadedNames }
@@ -1220,6 +1304,10 @@ final class MetalRenderer {
 
     /// Impact : étincelles, fumée, feu et énergie. En Hard as Fuck, le mélange suit la salle.
     func impact(at p: SIMD3<Float>, color: SIMD3<Float>, power: Float, arena: Int = -1) {
+        if hardSpec != nil {
+            let pw = min(max(power, 0.15), 2.4)
+            hardSpec?.burst(at: p, color: color, count: Int(16 + 24 * pw), speed: 4.2 + 3.8 * pw)
+        }
         guard particlesOn else { return }
         if CharacterDetail.hardAsFuck, castKit != nil, arena >= 0 {
             let b = CharacterDetail.burst(for: CharacterDetail.ballStyle(arena: arena), power: power)
@@ -1333,6 +1421,28 @@ final class MetalRenderer {
 
     func trsAxis(_ x: Float, _ y: Float, _ z: Float, _ sx: Float, _ sy: Float, _ sz: Float, rx: Float = 0, ry: Float = 0) -> float4x4 {
         pongTRS(x, y, z, sx, sy, sz, rx: rx, ry: ry)
+    }
+
+    func rot3D(_ rx: Float, _ ry: Float, _ rz: Float) -> float3x3 {
+        let cx = cos(rx), sx = sin(rx)
+        let cy = cos(ry), sy = sin(ry)
+        let cz = cos(rz), sz = sin(rz)
+        let rX = float3x3(SIMD3(1, 0, 0), SIMD3(0, cx, sx), SIMD3(0, -sx, cx))
+        let rY = float3x3(SIMD3(cy, 0, -sy), SIMD3(0, 1, 0), SIMD3(sy, 0, cy))
+        let rZ = float3x3(SIMD3(cz, sz, 0), SIMD3(-sz, cz, 0), SIMD3(0, 0, 1))
+        return rY * rX * rZ
+    }
+
+    func trs3D(_ pos: SIMD3<Float>, _ scale: SIMD3<Float>, _ R: float3x3) -> float4x4 {
+        let c0 = R.columns.0 * scale.x
+        let c1 = R.columns.1 * scale.y
+        let c2 = R.columns.2 * scale.z
+        return float4x4(
+            SIMD4(c0.x, c0.y, c0.z, 0),
+            SIMD4(c1.x, c1.y, c1.z, 0),
+            SIMD4(c2.x, c2.y, c2.z, 0),
+            SIMD4(pos.x, pos.y, pos.z, 1)
+        )
     }
 
     /// Segment lumineux aligné sur a→b (traînée). Le rayon local Z suit le segment.
@@ -1489,37 +1599,66 @@ final class MetalRenderer {
         put(trs(0.05, 0.02, -0.078, 0.10, 0.12, 0.012), color, glow: 0.9)
     }
 
-    /// Balle mate, ou coque texturée selon la salle (Hard as Fuck).
+    /// Balle mate / texturée (non lumineuse) avec rotation 3D réelle, repères de surface et traînée + tourbillon d'effet.
     private func appendVisibleBall(_ lit: inout [GPUInstance], _ glow: inout [GPUInstance],
                                    _ shell: inout [GPUInstance],
                                    ball: SIMD3<Float>, rad: Float, flash: Float,
-                                   arena: Int, detailed: Bool, spin: Float) {
+                                   arena: Int, detailed: Bool,
+                                   rotX: Float, rotY: Float, rotZ: Float,
+                                   hdr: SIMD3<Float>? = nil, vel: SIMD3<Float> = .zero,
+                                   spinXY: SIMD2<Float> = .zero) {
+        let speed = simd_length(vel)
+        let spinMag = simd_length(spinXY)
+        let effectColor = hdr ?? SIMD3<Float>(0.35, 0.75, 1.0)
+        if speed > 0.5 {
+            let dir = vel / speed
+            let speedK = min(speed / 24, 1)
+            for ti in 1...5 {
+                let f = Float(ti)
+                let tp = ball - dir * (rad * (1.4 + f * 1.35 * (0.6 + 0.8 * speedK)))
+                let ts = rad * max(0.35, 1.45 - f * 0.20)
+                let ta = (0.36 - f * 0.055) * (0.5 + 0.5 * speedK)
+                glow.append(inst(trs(tp.x, tp.y, tp.z, ts, ts, ts), effectColor * (0.9 + 0.5 * flash), max(0.04, ta)))
+            }
+        }
+        /* Tourbillon d'effet visible autour de la balle quand il y a du spin (topspin / backspin / courbe). */
+        if spinMag > 0.30 {
+            let spinK = min(spinMag / 6.0, 1.0)
+            let swirlCol = spinXY.y > 0.2 ? SIMD3<Float>(1.0, 0.45, 0.15) : (spinXY.y < -0.2 ? SIMD3<Float>(0.20, 0.85, 1.0) : effectColor)
+            let orbitR = rad * 1.55
+            for si in 0..<4 {
+                let a = rotY * 1.6 + rotX * 1.4 + Float(si) * (.pi * 0.5)
+                let ox = cos(a) * orbitR
+                let oy = sin(a) * orbitR * 0.75
+                let oz = sin(a + rotZ) * orbitR * 0.55
+                let s = rad * (0.24 + 0.14 * spinK)
+                glow.append(inst(trs(ball.x + ox, ball.y + oy, ball.z + oz, s, s, s), swirlCol * 1.15, 0.45 * spinK))
+            }
+        }
+        let R = rot3D(rotX, rotY, rotZ)
+        let stripeCol = Self.ballStripeColors[ballStripeIndex % Self.ballStripeColors.count]
+        let whiteBall = SIMD3<Float>(0.96, 0.96, 0.96)
         if detailed {
-            let st = CharacterDetail.ballStyle(arena: arena)
-            shell.append(castInst(trs(ball.x, ball.y, ball.z, rad * 2, rad * 2, rad * 2, ry: spin),
-                                  SIMD3<Float>(1, 1, 1), 1, region: CharacterDetail.regBall,
+            shell.append(castInst(trs3D(ball, SIMD3<Float>(repeating: rad * 2), R),
+                                  whiteBall, 1, region: CharacterDetail.regBall,
                                   slice: Float(min(max(arena, 0), CharacterDetail.ballSliceCount - 1)),
-                                  rough: 0, glow: 0.12 + flash * 0.25))
-            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.16, rad * 2.06, rad * 2.06, ry: spin), st.band, 1, glow: 0.05))
-            lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.06, rad * 0.12, rad * 2.06, ry: spin * 0.4), st.fleck, 1, glow: 0.06))
-            glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 3.1, rad * 3.1, rad * 3.1), st.trail, 0.18 + 0.16 * flash))
-            return
+                                  rough: 0.25, glow: 0.0))
+        } else {
+            lit.append(inst(trs3D(ball, SIMD3<Float>(repeating: rad * 2), R), whiteBall, 1, glow: 0.0))
         }
-        let core = SIMD3<Float>(0.30, 0.25, 0.20)
-        let shade = SIMD3<Float>(0.12, 0.10, 0.08)
-        let lite = SIMD3<Float>(0.58, 0.50, 0.40)
-        lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2, rad * 2, rad * 2), core, 1, glow: 0.18 + flash * 0.3))
-        lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 0.18, rad * 2.04, rad * 2.04, ry: spin), shade, 1, glow: 0.04))
-        lit.append(inst(trs(ball.x, ball.y, ball.z, rad * 2.04, rad * 0.14, rad * 2.04, ry: spin * 0.4), lite, 1, glow: 0.06))
-        for k in 0..<6 {
-            let a = spin + Float(k) * 1.047
-            let b = sin(Float(k) * 1.7) * 0.9
-            let n = SIMD3<Float>(cos(a) * cos(b), sin(b), sin(a) * cos(b))
-            let p = ball + simd_normalize(n) * rad * 0.9
-            let s = rad * (k % 2 == 0 ? 0.32 : 0.2)
-            lit.append(inst(trs(p.x, p.y, p.z, s, s * 0.7, s), k % 2 == 0 ? shade : lite, 1, glow: 0.05))
+        lit.append(inst(trs3D(ball, SIMD3<Float>(rad * 0.20, rad * 2.08, rad * 2.08), R), stripeCol, 1, glow: 0.0))
+        lit.append(inst(trs3D(ball, SIMD3<Float>(rad * 2.08, rad * 0.16, rad * 2.08), R), stripeCol, 1, glow: 0.0))
+        /* 6 repères contrastés collés à la surface pour voir nettement la rotation sur elle-même. */
+        let axes: [SIMD3<Float>] = [
+            SIMD3(1, 0, 0), SIMD3(-1, 0, 0),
+            SIMD3(0, 1, 0), SIMD3(0, -1, 0),
+            SIMD3(0, 0, 1), SIMD3(0, 0, -1),
+        ]
+        for (k, ax) in axes.enumerated() {
+            let p = ball + (R * ax) * (rad * 0.94)
+            let s = rad * (k % 2 == 0 ? 0.34 : 0.26)
+            lit.append(inst(trs3D(p, SIMD3<Float>(s, s, s), R), stripeCol, 1, glow: 0.0))
         }
-        glow.append(inst(trs(ball.x, ball.y, ball.z, rad * 3.1, rad * 3.1, rad * 3.1), core, 0.22 + 0.18 * flash))
     }
 
     /// Liseré lumineux sur le bord haut du volume de jeu. Il s'allume au rebond au plafond.
@@ -1534,10 +1673,34 @@ final class MetalRenderer {
         glow.append(inst(trs(0, y, hl, bv.court_wid, t, t), col, hot, glow: 0.35 + ceilFlash))
         glow.append(inst(trs(-hw, y, 0, t, t, bv.court_len), col, hot, glow: 0.35 + ceilFlash))
         glow.append(inst(trs(hw, y, 0, t, t, bv.court_len), col, hot, glow: 0.35 + ceilFlash))
+        if hardFrame { appendHardBeams(&glow, bv: bv, time: bv.time_sec, accent: accent, accent2: SIMD3<Float>(0.95, 0.55, 0.25)) }
         if ceilFlash > 0.02 {
             glow.append(inst(trs(ceilAt.x, y, ceilAt.y, 0.7, 0.1, 0.7),
                              SIMD3<Float>(1, 0.92, 0.7), 0.9 * ceilFlash, glow: 1.4))
         }
+    }
+
+    /// Faisceaux de projecteur et halos colorés. Uniquement Hard as Fuck : quelques rubans additifs.
+    private func appendOneBeam(_ glow: inout [GPUInstance], _ x: Float, _ z: Float, _ yLamp: Float,
+                               _ tint: SIMD3<Float>, _ time: Float, _ i: Float, _ ht: Float) {
+        let pulse = 0.82 + 0.18 * sin(time * 1.7)
+        let wob = sin(time * 0.6 + i) * 0.18
+        let col = tint * (3.4 * pulse)
+        glow.append(inst(trs(x + wob, ht * 0.55 + 1.1, z, 0.42, ht * 0.92, 0.42), col, 0.20))
+        glow.append(inst(trs(x, yLamp, z, 1.7, 1.7, 1.7), col * 1.35, 0.50))
+        glow.append(inst(trs(x, yLamp, z, 0.28, 0.28, 0.28), SIMD3<Float>(repeating: 6.5), 0.95))
+    }
+
+    private func appendHardBeams(_ glow: inout [GPUInstance], bv: PgView, time: Float,
+                                 accent: SIMD3<Float>, accent2: SIMD3<Float>) {
+        let y = bv.court_ht + 3.4
+        let ht = bv.court_ht
+        appendOneBeam(&glow, -bv.court_wid * 0.42, -bv.court_len * 0.35, y, accent, time, 0, ht)
+        appendOneBeam(&glow, bv.court_wid * 0.42, -bv.court_len * 0.35, y, accent2, time, 1, ht)
+        appendOneBeam(&glow, -bv.court_wid * 0.42, bv.court_len * 0.35, y, accent2, time, 2, ht)
+        appendOneBeam(&glow, bv.court_wid * 0.42, bv.court_len * 0.35, y, accent, time, 3, ht)
+        appendOneBeam(&glow, 0, -bv.court_len * 0.15, y, SIMD3<Float>(1, 0.92, 0.72), time, 4, ht)
+        appendOneBeam(&glow, 0, bv.court_len * 0.15, y, SIMD3<Float>(0.72, 0.86, 1), time, 5, ht)
     }
 
     /// `role` : 0 couleur plate, 1 sol sportif, 2 métal brossé, 3 verre. Ignoré si la texture manque.
@@ -1742,6 +1905,128 @@ final class MetalRenderer {
         text(&ui, x, y, size, s, SIMD4<Float>(b * 0.35 + SIMD3<Float>(repeating: 0.65), 1), .title)
     }
 
+    /// Titre Hard as Fuck : dégradé saturé, copie HDR (bloom), balayage spéculaire, reflet au sol.
+    func spectacularTitle(_ ui: inout [UIVert], _ cx: Float, _ y: Float, _ size: Float, _ s: String,
+                          _ accent: SIMD3<Float>, _ accent2: SIMD3<Float>, _ pulse: Float,
+                          gain: Float, reflect: Bool, alpha: Float = 1) {
+        guard hardFrame, !s.isEmpty else {
+            glowTitle(&ui, cx, y, size, s, accent, accent2, pulse)
+            return
+        }
+        let k = size / Float(FontAtlas.px)
+        let w = measure(s, size, .title)
+        var pen = cx - w * 0.5
+        let baseY = y + atlas.ascent[FontKind.title.rawValue] * k
+        let sweep = titleClock * 0.37 - floor(titleClock * 0.37)
+        var index = 0
+        var sum = SIMD3<Float>(repeating: 0)
+        for sc in s.unicodeScalars {
+            defer { index += 1 }
+            guard let g = atlas.glyph(sc.value, FontKind.title.rawValue), g.w > 0 else { pen += (atlas.glyph(sc.value, FontKind.title.rawValue)?.adv ?? 0) * k; continue }
+            let x0 = pen + g.bx * k
+            let y0 = baseY - g.top * k
+            let x1 = x0 + g.w * k
+            let y1 = y0 + g.h * k
+            let h = titleClock * 0.55 + Float(index) * 0.46
+            var col = SIMD3<Float>(0.55 + 0.45 * sin(h), 0.22 + 0.78 * sin(h + 2.094), 0.32 + 0.68 * sin(h + 4.189))
+            col = col * 0.40 + accent * 0.32 + accent2 * 0.28
+            let luma = col.x * 0.2126 + col.y * 0.7152 + col.z * 0.0722
+            col = SIMD3<Float>(repeating: luma) + (col - SIMD3<Float>(repeating: luma)) * 1.65
+            sum += col
+            pushQuad(&ui, hdr: false, x0, y0, x1, y1, SIMD4<Float>(col, alpha), g.u0, g.v0, g.u1, g.v1, false)
+            pushQuad(&ui, hdr: true, x0, y0, x1, y1, SIMD4<Float>(col * gain * max(alpha, 0.2), alpha), g.u0, g.v0, g.u1, g.v1, false)
+            let halo = size * 0.072
+            let haloC = SIMD4<Float>(col * gain * 0.65, 0.85)
+            pushQuad(&ui, hdr: true, x0 - halo, y0, x1 - halo, y1, haloC, g.u0, g.v0, g.u1, g.v1, false)
+            pushQuad(&ui, hdr: true, x0 + halo, y0, x1 + halo, y1, haloC, g.u0, g.v0, g.u1, g.v1, false)
+            pushQuad(&ui, hdr: true, x0, y0 - halo, x1, y1 - halo, haloC, g.u0, g.v0, g.u1, g.v1, false)
+            pushQuad(&ui, hdr: true, x0, y0 + halo, x1, y1 + halo, haloC, g.u0, g.v0, g.u1, g.v1, false)
+            if reflect {
+                /* Bande courte sous les lettres : le nom du studio reste lisible en dessous. */
+                let gap = size * 0.03
+                let rh = min(y1 - y0, size * 0.16)
+                if y1 + gap + rh < y + size * 1.12 {
+                    let fade = SIMD4<Float>(col, 0.20 * alpha)
+                    pushQuad(&ui, hdr: false, x0, y1 + gap, x1, y1 + gap + rh, fade, g.u0, g.v0, g.u1, g.v1, true)
+                    pushQuad(&ui, hdr: true, x0, y1 + gap, x1, y1 + gap + rh, SIMD4<Float>(col * gain * 0.22, 0.22), g.u0, g.v0, g.u1, g.v1, true)
+                }
+            }
+            pen += g.adv * k
+        }
+        let gx = cx - w * 0.5 + sweep * w
+        let gw = max(2, size * 0.16)
+        let gy0 = y
+        let gy1 = y + size
+        let glint = SIMD4<Float>(1, 1, 1, 0.55)
+        ui.append(UIVert(pos: SIMD2(gx, gy0), uv: SIMD2(-1, -1), col: glint))
+        ui.append(UIVert(pos: SIMD2(gx + gw, gy0), uv: SIMD2(-1, -1), col: glint))
+        ui.append(UIVert(pos: SIMD2(gx + gw, gy1), uv: SIMD2(-1, -1), col: glint))
+        ui.append(UIVert(pos: SIMD2(gx, gy0), uv: SIMD2(-1, -1), col: glint))
+        ui.append(UIVert(pos: SIMD2(gx + gw, gy1), uv: SIMD2(-1, -1), col: glint))
+        ui.append(UIVert(pos: SIMD2(gx, gy1), uv: SIMD2(-1, -1), col: glint))
+        if titleHDR.count + 6 <= 4096 {
+            let hg = SIMD4<Float>(repeating: gain * 1.4)
+            let h4 = SIMD4<Float>(hg.x, hg.y, hg.z, 0.85)
+            titleHDR.append(UIVert(pos: SIMD2(gx, gy0), uv: SIMD2(-1, -1), col: h4))
+            titleHDR.append(UIVert(pos: SIMD2(gx + gw, gy0), uv: SIMD2(-1, -1), col: h4))
+            titleHDR.append(UIVert(pos: SIMD2(gx + gw, gy1), uv: SIMD2(-1, -1), col: h4))
+            titleHDR.append(UIVert(pos: SIMD2(gx, gy0), uv: SIMD2(-1, -1), col: h4))
+            titleHDR.append(UIVert(pos: SIMD2(gx + gw, gy1), uv: SIMD2(-1, -1), col: h4))
+            titleHDR.append(UIVert(pos: SIMD2(gx, gy1), uv: SIMD2(-1, -1), col: h4))
+        }
+        let avg = sum / Float(max(index, 1))
+        hardSpec?.setTitle(anchor: SIMD2<Float>(cx, y + size * 0.45), mode: (reflect || gain >= 5) ? 2 : 1, color: avg)
+    }
+
+    /// « PONG 3D » discret en jeu : coin haut gauche, s'il ne mange pas le tableau des scores.
+    func hudWordmark(_ ui: inout [UIVert], W: Float, H: Float, u: Float,
+                     accent: SIMD3<Float>, accent2: SIMD3<Float>, beat: Float) {
+        let label = cstr(pg_ui(Int32(PG_UI_TITLE))).uppercased()
+        let sz: Float = 20 * u
+        let tw = measure(label, sz, .title)
+        let boardLeft = (W - 720 * u) * 0.5
+        guard 28 * u + tw + 16 * u < boardLeft else { return }
+        spectacularTitle(&ui, 28 * u + tw * 0.5, 14 * u, sz, label, accent, accent2, beat, gain: 2.2, reflect: false)
+    }
+
+    private func pushQuad(_ ui: inout [UIVert], hdr: Bool, _ xa: Float, _ ya: Float, _ xb: Float, _ yb: Float,
+                          _ c: SIMD4<Float>, _ u0: Float, _ v0: Float, _ u1: Float, _ v1: Float, _ flipV: Bool) {
+        let p0 = flipV ? SIMD2(u0, v1) : SIMD2(u0, v0)
+        let p1 = flipV ? SIMD2(u1, v1) : SIMD2(u1, v0)
+        let p2 = flipV ? SIMD2(u1, v0) : SIMD2(u1, v1)
+        let p3 = flipV ? SIMD2(u0, v0) : SIMD2(u0, v1)
+        let vA = UIVert(pos: SIMD2(xa, ya), uv: p0, col: c)
+        let vB = UIVert(pos: SIMD2(xb, ya), uv: p1, col: c)
+        let vC = UIVert(pos: SIMD2(xb, yb), uv: p2, col: c)
+        let vD = UIVert(pos: SIMD2(xa, yb), uv: p3, col: c)
+        if hdr {
+            if titleHDR.count + 6 <= 4096 {
+                titleHDR.append(vA); titleHDR.append(vB); titleHDR.append(vC)
+                titleHDR.append(vA); titleHDR.append(vC); titleHDR.append(vD)
+            }
+        } else {
+            ui.append(vA); ui.append(vB); ui.append(vC)
+            ui.append(vA); ui.append(vC); ui.append(vD)
+        }
+    }
+
+    private func drawTitleHDR(_ enc: MTLRenderCommandEncoder, W: Float, H: Float) {
+        guard !titleHDR.isEmpty, let spec = hardSpec else { return }
+        let n = min(titleHDR.count, 4096)
+        titleHDR.withUnsafeBytes { raw in
+            if let base = raw.baseAddress {
+                spec.titleRing.contents().copyMemory(from: base, byteCount: n * MemoryLayout<UIVert>.stride)
+            }
+        }
+        var screen = SIMD2<Float>(W, H)
+        enc.setRenderPipelineState(uiPipeline)
+        enc.setDepthStencilState(depthOff)
+        enc.setVertexBuffer(spec.titleRing.current, offset: 0, index: 0)
+        enc.setVertexBytes(&screen, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+        enc.setFragmentTexture(atlas.texture, index: 0)
+        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: n)
+    }
+
     /// Cartouche de la cinématique (114 s, 20 plans). Rien hors de PG_PHASE_INTRO.
     private func drawIntroOverlay(_ ui: inout [UIVert], game: UnsafeMutablePointer<PgGame>, bv: PgView,
                                   W: Float, H: Float, u: Float, accent: SIMD3<Float>, accent2: SIMD3<Float>) {
@@ -1783,14 +2068,23 @@ final class MetalRenderer {
             let w = measure(it, size, .title)
             let x = W * 0.5 - w * 0.5
             let y = H * (shot == 0 ? 0.62 : 0.16)
-            let halo = SIMD4<Float>(accent, 0.30 * a)
-            let spread = max(1.5, size * 0.035)
-            let offs: [(Float, Float)] = [(-spread, 0), (spread, 0), (0, -spread), (0, spread)]
-            for (dx, dy) in offs {
-                text(&ui, x + dx, y + dy, size, it, halo, .title, shadow: false)
+            let titleCard = hardFrame && it.range(of: "PONG 3D", options: .caseInsensitive) != nil
+            if titleCard {
+                spectacularTitle(&ui, W * 0.5, y, size, it, accent, accent2, 0.6, gain: 5.6, reflect: false, alpha: a)
+            } else {
+                let halo = SIMD4<Float>(accent * 1.45, 0.72 * a)
+                let spread = max(2.2, size * 0.055)
+                let offs: [(Float, Float)] = [
+                    (-spread, 0), (spread, 0), (0, -spread), (0, spread),
+                    (-spread * 0.7, -spread * 0.7), (spread * 0.7, -spread * 0.7),
+                    (-spread * 0.7, spread * 0.7), (spread * 0.7, spread * 0.7)
+                ]
+                for (dx, dy) in offs {
+                    text(&ui, x + dx, y + dy, size, it, halo, .title, shadow: false)
+                }
+                let ink = accent2 * 0.18 + SIMD3<Float>(0.90, 0.91, 0.94)
+                text(&ui, x, y, size, it, SIMD4<Float>(ink, a), .title, shadow: false)
             }
-            let ink = accent2 * 0.18 + SIMD3<Float>(0.90, 0.91, 0.94)
-            text(&ui, x, y, size, it, SIMD4<Float>(ink, a), .title, shadow: false)
             let sub = cstr(pg_intro_subtitle(game))
             if !sub.isEmpty {
                 textC(&ui, W * 0.5, y + size * 1.15, 24 * u, sub, SIMD4<Float>(0.82, 0.86, 0.92, a))
@@ -1887,6 +2181,8 @@ final class MetalRenderer {
               let rpd = view.currentRenderPassDescriptor,
               let cmd = queue.makeCommandBuffer() else { return }
         FrameRing.begin(cmd)
+        hardFrame = false
+        titleHDR.removeAll(keepingCapacity: true)
         var logoCover = krackhead.presenting
         if logoCover {
             var probe = PgView()
@@ -1903,16 +2199,24 @@ final class MetalRenderer {
             drawKrackheadOpening(view: view, rpd: rpd, cmd: cmd, drawable: drawable, fx: fx)
             return
         }
-        guard let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
+        let sceneW = rpd.colorAttachments[0].texture?.width ?? Int(view.drawableSize.width)
+        let sceneH = rpd.colorAttachments[0].texture?.height ?? Int(view.drawableSize.height)
+        if let spec = hardSpec, spec.arm(width: sceneW, height: sceneH),
+           presentUI != nil, presentLit != nil, presentGlow != nil {
+            hardFrame = spec.redirect(rpd)
+        }
+        guard var enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
+        var post = false
 
         var bv = PgView()
         pg_view(game, &bv)
+        Nibbles3D.shared.beginFrame()
         var pal = PgPalette()
         pg_world_palette(bv.world, &pal)
         func v3(_ t: (Float, Float, Float)) -> SIMD3<Float> { SIMD3<Float>(t.0, t.1, t.2) }
         let accent = v3(pal.accent), accent2 = v3(pal.accent2)
         let beat = fx.beat
-        let introOn = bv.phase == PG_PHASE_INTRO
+        let introOn = !Nibbles3D.shared.isActive && bv.phase == PG_PHASE_INTRO
         let introLine = Int(bv.intro_line)
         let introUnit: Float = introOn ? pg_intro_shot_unit(game) : 0
         let liveArena = Int(pg_arena_current(game))
@@ -1921,6 +2225,7 @@ final class MetalRenderer {
             : liveArena
         func introHides(_ id: String) -> Bool {
             guard introOn else { return false }
+            if id == "03-foule" { return false }
             return pg_intro_section_enabled(Int32(introLine), introUnit, id) == 0
         }
 
@@ -1949,6 +2254,55 @@ final class MetalRenderer {
             fov += dfov
             planet.syncIntroGlobe(on: pg_intro_globe(Int32(introLine)) != 0, unit: introUnit,
                                   arena: max(0, shownArena))
+            if introLine == 0 {
+                /* Séquence d'ouverture : grosse balle fracassant la vitre + logo Krackhead, passe à droite de l'oreille, puis suivi vers le joueur au centre et recul de 50 % avant le plan suivant */
+                let u = introUnit
+                if u < 0.60 {
+                    eye[0] = 0; eye[1] = 2.6; eye[2] = 8.4
+                    tgt[0] = 0; tgt[1] = 2.2; tgt[2] = 0.0
+                    fov = 52
+                } else if u < 0.82 {
+                    let k = (u - 0.60) / 0.22
+                    let s = k * k * (3 - 2 * k)
+                    eye[0] = 0 * (1 - s) + 3.6 * s
+                    eye[1] = 2.6 * (1 - s) + 2.8 * s
+                    eye[2] = 8.4 * (1 - s) + 4.8 * s
+                    tgt[0] = 0
+                    tgt[1] = 2.2 * (1 - s) + 1.45 * s
+                    tgt[2] = 0
+                    fov = 52 - 6 * s
+                } else {
+                    let k = (u - 0.82) / 0.18
+                    let s = k * k * (3 - 2 * k)
+                    let pull = 1.0 + 0.50 * s
+                    eye[0] = 3.6 * pull
+                    eye[1] = 1.45 + (2.8 - 1.45) * pull
+                    eye[2] = 4.8 * pull
+                    tgt[0] = 0; tgt[1] = 1.45; tgt[2] = 0
+                    fov = 46 + 8 * s
+                }
+            } else if pg_intro_ozzy(Int32(introLine)) != 0 {
+                /* Plan rapproché sur Ozzy et sa pipe fumante, avec recul de 50 % avant de passer au plan suivant */
+                let mode = pg_intro_mode(Int32(introLine))
+                let dramatic = mode == Int32(PG_INTRO_MODE_OZZY)
+                let scale: Float = dramatic ? 1.0 : 1.28
+                let ozX: Float = dramatic ? (bv.court_wid * 0.5 + 2.0) : (bv.court_wid * 0.5 + 1.5)
+                let ozY: Float = dramatic ? 1.2 : 0.0
+                let ozZ: Float = dramatic ? 0.0 : 0.2
+                tgt[0] = ozX; tgt[1] = ozY + 1.38 * scale; tgt[2] = ozZ
+                let k = max(0, min(1, (introUnit - 0.45) / 0.55))
+                let pull = 1.0 + 0.50 * (k * k * (3 - 2 * k))
+                eye[0] = tgt[0] + (dramatic ? -3.1 : 1.0) * pull
+                eye[1] = tgt[1] + 0.65 * scale * pull
+                eye[2] = tgt[2] + (dramatic ? 2.3 : 3.4) * pull
+                fov = 46
+            } else {
+                /* Caméra d'intro moins serrée sur les personnages avec recul de 50 % avant la transition */
+                let k = max(0, min(1, (introUnit - 0.50) / 0.50))
+                let s = k * k * (3 - 2 * k)
+                let zoomBack: Float = 0.68 * (1.0 + 0.50 * s)
+                for j in 0..<3 { eye[j] = tgt[j] + (eye[j] - tgt[j]) * zoomBack }
+            }
         } else {
             planet.syncIntroGlobe(on: false, unit: 0, arena: 0)
         }
@@ -1956,14 +2310,14 @@ final class MetalRenderer {
         planet.applyRoomCamera(eye: &eye, tgt: &tgt, fov: &fov)
         if pg_replay_active(game) != 0 {
             let ang = pg_replay_orbit(game)
-            let radius: Float = 15
+            let radius: Float = 20
             eye[0] = sin(ang) * radius
-            eye[1] = 6.4
+            eye[1] = 12
             eye[2] = cos(ang) * radius
-            tgt[0] = 0
-            tgt[1] = 1.3
+            tgt[0] = -6
+            tgt[1] = 2.2
             tgt[2] = 0
-            fov = 48
+            fov = 52
         }
         ldir.withUnsafeMutableBufferPointer { d in
             lcol.withUnsafeMutableBufferPointer { c in
@@ -2005,6 +2359,14 @@ final class MetalRenderer {
                 lcol[2] = lcol[2] * (1 - w) + rgb[2] * w
                 amb = amb * (1 - w) + ambT * w
             }
+        }
+
+        if Nibbles3D.shared.isActive {
+            let cam = Nibbles3D.shared.camera(courtWid: bv.court_wid, courtLen: bv.court_len, courtHt: bv.court_ht)
+            eye = [cam.eye.x, cam.eye.y, cam.eye.z]
+            tgt = [cam.target.x, cam.target.y, cam.target.z]
+            upv = [0, 1, 0]
+            fov = 48
         }
 
         let W = Float(view.drawableSize.width)
@@ -2051,7 +2413,9 @@ final class MetalRenderer {
             accent2: SIMD4<Float>(gradeOn ? gAcc2 : accent2, 1),
             screen: SIMD4<Float>(W, H, aspect, sectionsReplace.contains("stars") ? 1 : 0),
             invViewProj: vpMat.inverse,
-            cc0: SIMD4<Float>(envTex == nil ? 0 : 1, introOn ? 1 : 0, 0, 0)
+            cc0: SIMD4<Float>(envTex == nil ? 0 : 1, introOn ? 1 : 0, 0, 0),
+            ballPos: .zero,
+            ballRgb: .zero
         )
         uniforms.contents().copyMemory(from: &uni, byteCount: MemoryLayout<GPUUniforms>.stride)
 
@@ -2159,6 +2523,12 @@ final class MetalRenderer {
         let haloK: Float = useRackets ? 0.30 : 1.0
         priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
         priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * fx.padR) * haloK))
+        if hardFrame && fx.padL > 0.04 {
+            priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 2.3, ps.y * 2.6, 1.5), v3(pal.paddle_l) * (4.2 * fx.padL), 0.62))
+        }
+        if hardFrame && fx.padR > 0.04 {
+            priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 2.3, ps.y * 2.6, 1.5), v3(pal.paddle_r) * (4.2 * fx.padR), 0.62))
+        }
 
         /* Balle : coque texturée par salle, ou cuir mat si le tableau n'est pas là.
            Pendant l'échange, Ozzy et le dernier rebond, une balle scénarisée remplace la balle au repos. */
@@ -2174,8 +2544,30 @@ final class MetalRenderer {
         let rad = bv.ball_radius * (1 + 0.35 * fx.ball)
         let ballArena = introOn ? shownArena : arenaNow
         let shellSpin = replaying ? bv.ball_roll : (drawBall.x * 1.8 + drawBall.z * 1.2)
+        let ballVel = SIMD3<Float>(bv.ball_vel.0, bv.ball_vel.1, bv.ball_vel.2)
+        let ballLook = hardFrame ? HardSpectacle.ballLook(vel: ballVel,
+                                                      spinX: bv.ball_spin.0, spinY: bv.ball_spin.1) : nil
+        let ballSpeed01 = ballLook?.speed ?? 0
+        let introK: Float = introOn ? 0.55 : 1
+        let invR = 1.0 / max(rad, 0.05)
+        if introOn {
+            ballRotX += 3.1 * fx.dt
+            ballRotY += 4.3 * fx.dt
+            ballRotZ += 2.6 * fx.dt
+        } else if replaying {
+            ballRotY = bv.ball_roll
+            ballRotX = bv.ball_roll * 0.7
+            ballRotZ = bv.ball_roll * 0.4
+        } else {
+            ballRotX += (bv.ball_spin.1 * 2.8 + ballVel.z * invR * 0.55) * fx.dt
+            ballRotY += (bv.ball_spin.0 * 3.0 + ballVel.x * invR * 0.45) * fx.dt
+            ballRotZ += (-ballVel.x * invR * 0.45 + bv.ball_spin.0 * 1.1) * fx.dt
+        }
         appendVisibleBall(&prioritySpheres, &priorityGlow, &ballShell, ball: drawBall, rad: rad, flash: fx.ball,
-                          arena: ballArena, detailed: detailedCast, spin: shellSpin)
+                          arena: ballArena, detailed: detailedCast,
+                          rotX: ballRotX, rotY: ballRotY, rotZ: ballRotZ,
+                          hdr: ballLook.map { $0.color * introK }, vel: ballVel,
+                          spinXY: SIMD2<Float>(bv.ball_spin.0, bv.ball_spin.1))
         let shadowK = max(0.15, 1 - drawBall.y / 6)
         /* Contour sombre derrière la balle (lisible sur les tables aux drapeaux clairs). */
         if playing {
@@ -2185,7 +2577,224 @@ final class MetalRenderer {
             priorityTransSpheres.append(inst(trs(cp.x, cp.y, cp.z, d, d, d), SIMD3<Float>(0.02, 0.02, 0.05), 0.62))
         }
         priorityTransSpheres.append(inst(trs(drawBall.x, 0.012, drawBall.z, rad * 2.6, 0.01, rad * 2.6), SIMD3<Float>(0, 0, 0), 0.45 * shadowK))
+        if introOn && introLine == 0 {
+            /* Grosse balle fracassant la vitre noire + logo Krackhead Productions, passant à droite de l'oreille vers l'arène */
+            let u = introUnit
+            if u < 0.35 {
+                /* Mur de verre noir intact devant le fond */
+                priorityTrans.append(inst(trs(0, 2.2, 0.2, 16, 9, 0.08), SIMD3<Float>(0.02, 0.02, 0.04), 0.92))
+                let bz = -14.0 + (u / 0.35) * 14.0
+                let spin = u * 18.0
+                prioritySpheres.append(inst(trsMatrix(0, 2.2, bz, spin, spin * 1.2, spin * 0.7, 2.7, 2.7, 2.7),
+                                            SIMD3<Float>(0.96, 0.96, 0.96), 0.0))
+            } else {
+                let k = (u - 0.35) / 0.65
+                /* Éclats de vitre noire et de lettres Krackhead qui volent */
+                for si in 0..<36 {
+                    let ang = Float(si) * 0.4363 + Float(si % 5) * 0.3
+                    let spd = 3.5 + Float(si % 7) * 1.4
+                    let sx = cos(ang) * spd * k
+                    let sy = 2.2 + sin(ang) * spd * k - 3.8 * k * k
+                    let sz = 0.2 + (2.5 + Float(si % 4) * 1.8) * k
+                    let spin = k * (8.0 + Float(si % 5) * 3.0)
+                    let dark = (si % 3 != 0)
+                    let col = dark ? SIMD3<Float>(0.04, 0.04, 0.06) : accent
+                    let m = trsMatrix(sx, sy, sz, spin, spin * 0.7, spin * 1.3, 0.48, 0.36, 0.06)
+                    if dark { priorityTrans.append(inst(m, col, max(0.05, 0.88 * (1 - k)))) }
+                    else { priorityGlow.append(inst(m, col, max(0.15, 0.65 * (1 - k)))) }
+                }
+                if u < 0.62 {
+                    /* La grosse balle passe à droite de l'oreille */
+                    let p = (u - 0.35) / 0.27
+                    let bx = 0.0 + 0.95 * p
+                    let by = 2.2 + 0.12 * p
+                    let bz = 0.0 + 8.6 * p
+                    let spin = u * 24.0
+                    prioritySpheres.append(inst(trsMatrix(bx, by, bz, spin, spin * 1.3, spin * 0.9, 2.7, 2.7, 2.7),
+                                                SIMD3<Float>(0.96, 0.96, 0.96), 0.0))
+                } else {
+                    /* La balle file au centre de l'arène pour être attrapée par le joueur en gros plan avec clin d'œil */
+                    let p = min(1.0, (u - 0.62) / 0.20)
+                    let bx = 0.95 * (1 - p)
+                    let by = 2.32 * (1 - p) + 1.45 * p
+                    let bz = 8.6 * (1 - p)
+                    let radNow: Float = 1.35 * (1 - p) + 0.22 * p
+                    let spin = u * 20.0
+                    prioritySpheres.append(inst(trsMatrix(bx, by, bz, spin, spin * 1.2, spin * 0.8, radNow * 2, radNow * 2, radNow * 2),
+                                                SIMD3<Float>(0.96, 0.96, 0.96), 0.0))
+                    /* Joueur en gros plan au centre qui attrape la balle et fait un clin d'œil (u = 0.78..0.90) */
+                    let wink = (u >= 0.78 && u <= 0.90)
+                    priorityGlow.append(inst(trs(0, 0.95, 0, 0.56, 1.05, 0.30), accent, 0.25))
+                    prioritySpheres.append(inst(trs(0, 1.72, 0, 0.44, 0.44, 0.44), SIMD3<Float>(0.86, 0.70, 0.56), 0.05))
+                    priorityGlow.append(inst(trs(-0.08, 1.76, 0.20, 0.06, 0.06, 0.04), SIMD3<Float>(0.05, 0.05, 0.08), 0.05))
+                    priorityGlow.append(inst(trs(0.08, 1.76, 0.20, 0.07, wink ? 0.015 : 0.06, 0.04), SIMD3<Float>(0.05, 0.05, 0.08), 0.05))
+                }
+            }
+        }
         appendCeilingStrip(&glow, bv: bv, accent: accent)
+        /* Cadre de balles Pong 3D multicolores tournantes autour de l'écran : intro seulement, jamais pendant le jeu */
+        if introOn {
+            let eyeV = SIMD3<Float>(eye[0], eye[1], eye[2])
+            let tgtV = SIMD3<Float>(tgt[0], tgt[1], tgt[2])
+            let upV  = SIMD3<Float>(upv[0], upv[1], upv[2])
+            let fwd  = simd_normalize(tgtV - eyeV)
+            let right = simd_normalize(simd_cross(fwd, upV))
+            let camUp = simd_cross(right, fwd)
+            let dist: Float = 3.4
+            let halfH = dist * tan(fov * .pi / 360.0)
+            let halfW = halfH * max(aspect, 0.5)
+            let bxEdge = halfW * 0.90
+            let byEdge = halfH * 0.89
+            let bRad = halfH * 0.050
+            let nx = 14, ny = 8
+            let borderColors: [SIMD3<Float>] = [
+                SIMD3(0.15, 1.00, 0.25), SIMD3(1.00, 0.08, 0.12), SIMD3(1.00, 0.42, 0.04),
+                SIMD3(0.88, 0.72, 0.54), SIMD3(0.85, 0.88, 0.92), SIMD3(0.08, 0.48, 1.00),
+                SIMD3(1.00, 0.92, 0.08)
+            ]
+            var idx = 0
+            func emitBorderBall(_ u: Float, _ v: Float) {
+                let pos = eyeV + fwd * dist + right * u + camUp * v
+                let col = borderColors[idx % borderColors.count]
+                let spin = Float(bv.time_sec) * 3.4 + Float(idx) * 0.45
+                let m = trsMatrix(pos.x, pos.y, pos.z, spin, spin * 1.3, spin * 0.8, bRad * 2, bRad * 2, bRad * 2)
+                prioritySpheres.append(inst(m, col, 0.18))
+                idx += 1
+            }
+            for ix in 0...nx {
+                let tx = -bxEdge + (2 * bxEdge) * Float(ix) / Float(nx)
+                emitBorderBall(tx, byEdge)
+            }
+            for iy in 1..<ny {
+                let ty = byEdge - (2 * byEdge) * Float(iy) / Float(ny)
+                emitBorderBall(bxEdge, ty)
+            }
+            for ix in 0...nx {
+                let tx = bxEdge - (2 * bxEdge) * Float(ix) / Float(nx)
+                emitBorderBall(tx, -byEdge)
+            }
+            for iy in 1..<ny {
+                let ty = -byEdge + (2 * byEdge) * Float(iy) / Float(ny)
+                emitBorderBall(-bxEdge, ty)
+            }
+        }
+        /* Deux grosses balles 3D texturées tournant sur l'axe vertical aux extrémités du menu, OU les 6 raquettes classiques en bas de l'écran */
+        let onMenuPage = (bv.phase == PG_PHASE_TITLE || bv.phase == PG_PHASE_ARENA || bv.phase == PG_PHASE_SELECT)
+        if onMenuPage {
+            let eyeV = SIMD3<Float>(eye[0], eye[1], eye[2])
+            let tgtV = SIMD3<Float>(tgt[0], tgt[1], tgt[2])
+            let upV  = SIMD3<Float>(upv[0], upv[1], upv[2])
+            let fwd  = simd_normalize(tgtV - eyeV)
+            let right = simd_normalize(simd_cross(fwd, upV))
+            let camUp = simd_cross(right, fwd)
+            let dist: Float = 5.0
+            let halfH = dist * tan(fov * .pi / 360.0)
+            let halfW = halfH * max(aspect, 0.5)
+            let page = pg_menu_page(game)
+            if page == Int32(PG_PAGE_PADDLE) || bv.phase == PG_PHASE_SELECT {
+                let pModel = Int(pg_opt_get(game, Int32(PG_OPT_PADDLE_MODEL)))
+                let rY = -halfH * 0.86
+                let rXSpan = halfW * 0.78
+                let rScale: Float = 0.32
+                /* Les 6 modèles classiques, dans l'ordre du menu (0 stylo … 5 badminton). */
+                for ri in 0..<6 {
+                    let frac = (Float(ri) / 5.0) * 2.0 - 1.0
+                    let pos = eyeV + fwd * dist + right * (frac * rXSpan) + camUp * rY
+                    let spin = Float(bv.time_sec) * 1.8 + Float(ri) * 0.45
+                    let chosen = ri == pModel
+                    let rCol = chosen ? accent : ((ri % 2 == 0) ? v3(pal.paddle_l) : v3(pal.paddle_r))
+                    let mFace = trsMatrix(pos.x, pos.y, pos.z, 0.35, spin, 0, rScale * 1.0, rScale * 1.25, rScale * 0.14)
+                    let mRim  = trsMatrix(pos.x, pos.y, pos.z, 0.35, spin, 0, rScale * 1.12, rScale * 1.36, rScale * 0.08)
+                    let mGrip = trsMatrix(pos.x, pos.y - rScale * 0.82, pos.z, 0.35, spin, 0, rScale * 0.22, rScale * 0.55, rScale * 0.12)
+                    priorityOpaque.append(inst(mFace, rCol, 1.0, glow: chosen ? 0.55 : 0.22))
+                    priorityOpaque.append(inst(mRim, accent, 1.0, glow: chosen ? 0.55 : 0.28))
+                    priorityOpaque.append(inst(mGrip, SIMD3<Float>(0.22, 0.16, 0.10), 1.0, glow: 0.05))
+                }
+            } else {
+                let bRad = halfH * 0.21
+                let spinY = Float(bv.time_sec) * 2.2
+                for sideSign: Float in [-1.0, 1.0] {
+                    let pos = eyeV + fwd * dist + right * (sideSign * halfW * 0.78)
+                    appendVisibleBall(&prioritySpheres, &priorityGlow, &ballShell, ball: pos, rad: bRad, flash: 0,
+                                      arena: arenaNow, detailed: true,
+                                      rotX: 0, rotY: spinY * sideSign, rotZ: 0,
+                                      hdr: nil, vel: .zero, spinXY: .zero)
+                }
+            }
+            /* Drapeau haute définition animé par le vent, centré au premier plan dans le menu d'accueil / Votre nom */
+            if page == Int32(PG_PAGE_MAIN) || page == Int32(PG_PAGE_IDENTITY) {
+                let fDist: Float = 3.2
+                let fHalfH = fDist * tan(fov * .pi / 360.0)
+                let fW: Float = fHalfH * 0.52
+                let fH: Float = fW * 0.62
+                let fCenter = eyeV + fwd * fDist - camUp * (fHalfH * 0.78)
+                let cIdx = Int(max(0, pg_opt_get(game, Int32(PG_OPT_WORLD))))
+                let cPal: [[SIMD3<Float>]] = [
+                    [SIMD3(0.05, 0.32, 0.78), SIMD3(0.96, 0.97, 0.99), SIMD3(0.05, 0.32, 0.78)],
+                    [SIMD3(0.86, 0.12, 0.14), SIMD3(0.96, 0.97, 0.99), SIMD3(0.86, 0.12, 0.14)],
+                    [SIMD3(0.08, 0.56, 0.24), SIMD3(0.96, 0.97, 0.99), SIMD3(0.84, 0.14, 0.16)],
+                    [SIMD3(0.08, 0.28, 0.68), SIMD3(0.96, 0.97, 0.99), SIMD3(0.84, 0.14, 0.16)],
+                    [SIMD3(0.94, 0.74, 0.12), SIMD3(0.12, 0.12, 0.16), SIMD3(0.84, 0.16, 0.14)]
+                ]
+                let stripes = cPal[cIdx % cPal.count]
+                let cols = 18
+                let rows = 3
+                let cellW = fW / Float(cols)
+                let cellH = fH / Float(rows)
+                for r in 0..<rows {
+                    let baseC = stripes[r % stripes.count]
+                    for c in 0..<cols {
+                        let u = Float(c) / Float(cols - 1)
+                        let wind = sin(Float(bv.time_sec) * 5.2 - u * 5.4 + Float(r) * 0.35) * (0.045 * (0.25 + u))
+                        let p = fCenter + right * ((u - 0.5) * fW) + camUp * ((0.5 - (Float(r) + 0.5) / Float(rows)) * fH) + fwd * wind
+                        let shade = 0.88 + 0.22 * cos(Float(bv.time_sec) * 5.2 - u * 5.4)
+                        priorityGlow.append(inst(trs(p.x, p.y, p.z, cellW * 1.05, cellH * 1.05, 0.015), baseC * shade, 0.55))
+                    }
+                }
+            }
+        }
+        /* Véhicules volants dans le ciel (dont une escadrille à 2× la vitesse des autres) */
+        for vi in 0..<6 {
+            let express = (vi >= 3)
+            let spd: Float = express ? 13.0 : 6.5
+            let span: Float = 72.0
+            let vx = fmod(Float(bv.time_sec) * spd + Float(vi) * 14.0, span) - span * 0.5
+            let vy: Float = 9.5 + Float(vi % 3) * 2.4
+            let vz: Float = -28.0 - Float(vi % 3) * 4.5
+            let vCol = express ? accent : accent2
+            priorityOpaque.append(inst(trs(vx, vy, vz, 1.6, 0.34, 0.55), vCol, 1.0, glow: 0.45))
+            priorityGlow.append(inst(trs(vx - 0.9, vy, vz, 0.45, 0.22, 0.32), SIMD3<Float>(0.4, 0.9, 1.0), 0.95))
+        }
+        /* Surface et toit complet en plexiglas au-dessus de la table et des bordures avec reflets et marques d'usure.
+           Vue du dessus en Pong 3D : le toit (verre PBR, métal 0,65) couvre toute la table et éblouit.
+           On le masque alors, et on le garde dès que Nibbles 3D se joue dessus. */
+        if bv.court_wid > 1 && bv.court_len > 1 {
+            let cw = bv.court_wid
+            let cl = bv.court_len
+            let topY = max(bv.court_ht, 2.8)
+            let showRoof = Nibbles3D.plexiRoofVisible(
+                camera: pg_opt_get(game, Int32(PG_OPT_CAMERA)),
+                introOn: introOn,
+                replay: pg_replay_active(game) != 0,
+                planet: planet.active)
+            if showRoof {
+                var mTop = inst(trs(0, topY, 0, cw + 0.3, 0.04, cl + 0.3), SIMD3<Float>(0.78, 0.90, 1.0), 0.18)
+                mTop.extra.y = 3.0
+                priorityTrans.append(mTop)
+                /* Reflets obliques et marques d'usure visibles sur le plexiglas du dessus */
+                for ui in 0..<5 {
+                    let ux = (Float(ui) - 2.0) * (cw * 0.22)
+                    let uz = sin(Float(ui) * 1.7) * (cl * 0.28)
+                    priorityTrans.append(inst(trsMatrix(ux, topY + 0.025, uz, 0, 0.42, 0, 1.35, 0.008, 0.06),
+                                              SIMD3<Float>(0.92, 0.96, 1.0), 0.22))
+                }
+            }
+            var mDeck = inst(trs(0, 0.035, 0, cw, 0.015, cl), SIMD3<Float>(0.82, 0.92, 1.0), 0.14)
+            mDeck.extra.y = 3.0
+            priorityTrans.append(mDeck)
+        }
+        appendNibbles3D(opaque: &priorityOpaque, glow: &priorityGlow,
+                        courtWid: bv.court_wid, courtLen: bv.court_len, courtHt: bv.court_ht)
         if introOn && pg_intro_trails(Int32(introLine)) != 0 {
             introTrail.insert(drawBall, at: 0)
             if introTrail.count > 16 { introTrail.removeLast(introTrail.count - 16) }
@@ -2196,7 +2805,8 @@ final class MetalRenderer {
                     pg_intro_trail_rgb(Int32(k), &rgb)
                     let col = SIMD3<Float>(rgb[0], rgb[1], rgb[2])
                     let f = 1 - Float(k) / n
-                    appendStreak(&glow, introTrail[k], introTrail[k - 1], rad * (0.55 + 1.4 * f), col, 0.72 * f)
+                    let mul: Float = hardFrame ? 1.8 : 1
+                    appendStreak(&glow, introTrail[k], introTrail[k - 1], rad * (0.55 + 1.4 * f), col * mul, 0.72 * f)
                 }
             }
             if pg_intro_sparks(Int32(introLine)) != 0 {
@@ -2215,9 +2825,13 @@ final class MetalRenderer {
         if !scriptedBall && trail.count > 2 {
             if detailedCast {
                 let st = CharacterDetail.ballStyle(arena: arenaNow)
+                let mul: Float = hardFrame ? (2.6 + 4.2 * ballSpeed01) : 1
                 for k in 1..<trail.count {
                     for s in CharacterDetail.trailStamps(style: st, index: k, count: trail.count, radius: rad) where !s.gap {
-                        appendStreak(&glow, trail[k], trail[k - 1], s.thick, s.color, s.alpha)
+                        appendStreak(&glow, trail[k], trail[k - 1], s.thick, s.color * mul, s.alpha)
+                        if hardFrame {
+                            appendStreak(&glow, trail[k], trail[k - 1], s.thick * 2.4, s.color * mul * 0.42, s.alpha * 0.55)
+                        }
                     }
                 }
             } else {
@@ -2227,8 +2841,9 @@ final class MetalRenderer {
                     let f = 1 - Float(k) / n
                     let c = accent * (1 - f) + ballCol * f
                     let thick = rad * (0.32 + 1.25 * f)
-                    appendStreak(&glow, trail[k], trail[k - 1], thick * 2.2, accent2, 0.14 * f)
-                    appendStreak(&glow, trail[k], trail[k - 1], thick, c, 0.58 * f)
+                    let mul: Float = hardFrame ? (2.6 + 4.2 * ballSpeed01) : 1
+                    appendStreak(&glow, trail[k], trail[k - 1], thick * 2.2, accent2 * mul, 0.14 * f)
+                    appendStreak(&glow, trail[k], trail[k - 1], thick, c * mul, 0.58 * f)
                 }
             }
         }
@@ -2416,7 +3031,27 @@ final class MetalRenderer {
         let rCourtT = pushLot(courtItems.filter { $0.color.w < 0.999 })
         let rMetalT = pushLot(metalItems.filter { $0.color.w < 0.999 })
         let rGlass = pushLot(glassItems)
+        var charWire: [GPUInstance] = []
+        if playing && !charCubes.isEmpty {
+            let eyeV = SIMD3<Float>(eye[0], eye[1], eye[2])
+            let ray = padL - eyeV
+            let rayLen2 = max(0.01, simd_length_squared(ray))
+            var kept: [GPUInstance] = []
+            kept.reserveCapacity(charCubes.count)
+            for instItem in charCubes {
+                let p = SIMD3<Float>(instItem.model.columns.3.x, instItem.model.columns.3.y, instItem.model.columns.3.z)
+                let tProj = simd_dot(p - eyeV, ray) / rayLen2
+                let closest = eyeV + ray * tProj
+                if tProj > 0.05 && tProj < 0.98 && simd_length(p - closest) < 0.75 {
+                    charWire.append(instItem)
+                } else {
+                    kept.append(instItem)
+                }
+            }
+            charCubes = kept
+        }
         let rChar = pushLot(charCubes)
+        let rCharW = pushLot(charWire)
         let rCharT = pushLot(charTrans)
         let rBall = pushLot(ballShell)
         let rPlayOpaque = pushLot(priorityOpaque + op.plain)
@@ -2505,7 +3140,7 @@ final class MetalRenderer {
         }
         func drawGlow(_ r: (Int, Int)) {
             guard r.1 > 0 else { return }
-            enc.setRenderPipelineState(glowPipeline)
+            enc.setRenderPipelineState(post ? (presentGlow ?? glowPipeline) : glowPipeline)
             enc.setVertexBuffer(uniforms, offset: 0, index: 1)
             enc.setVertexBuffer(instances, offset: r.0 * stride, index: 2)
             enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
@@ -2514,6 +3149,7 @@ final class MetalRenderer {
         enc.setCullMode(.none)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
+        FouleFaceBank.bind(enc, ball: ball)
         drawRange(rPlayOpaque, cube, cubeCount)
         drawTexturedRackets(enc, game: game, bv: bv, ps: ps, padL: padL, padR: padR,
                             colL: colL, colR: colR, fx: fx)
@@ -2530,6 +3166,12 @@ final class MetalRenderer {
         enc.setDepthStencilState(depth)
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rChar.0 * stride,
                       count: rChar.1, mesh: cube, meshVerts: cubeCount)
+        if rCharW.1 > 0 {
+            enc.setTriangleFillMode(.lines)
+            castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rCharW.0 * stride,
+                          count: rCharW.1, mesh: cube, meshVerts: cubeCount)
+            enc.setTriangleFillMode(.fill)
+        }
         if !introRacketPoses.isEmpty {
             enc.setDepthStencilState(depth)
             enc.setCullMode(.none)
@@ -2576,6 +3218,8 @@ final class MetalRenderer {
         planet.draw(enc, W: W, H: H, beat: beat)
 
         // MARK: interface
+        titleClock = bv.time_sec
+        if hardFrame { hardSpec?.beginFrame() }
         var ui: [UIVert] = []
         let u = H / 900
         appendIntroDebug(&ui, W: W, H: H)
@@ -2716,6 +3360,7 @@ final class MetalRenderer {
         if planet.active {
             /* Pendant le voyage : pas de menus, seulement le cartouche du globe. */
             ui.removeAll(keepingCapacity: true)
+            titleHDR.removeAll(keepingCapacity: true)
             if let (l1, l2) = planet.label() {
                 let a = min(1, (planet.planetAlpha - 0.6) / 0.3)
                 frame(&ui, W * 0.5 - 300 * u, H - 150 * u, 600 * u, 96 * u, SIMD4<Float>(0.02, 0.04, 0.10, 0.78 * a), SIMD4<Float>(accent, a), 2.5 * u)
@@ -2723,9 +3368,42 @@ final class MetalRenderer {
                 textC(&ui, W * 0.5, H - 88 * u, 22 * u, l2, SIMD4<Float>(0.75, 0.85, 1, a))
             }
         }
+        if hardFrame && !planet.active && bv.phase != PG_PHASE_TITLE && bv.phase != PG_PHASE_INTRO {
+            hudWordmark(&ui, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
+        }
         var uiTop: [UIVert] = []
         drawQuitConfirm(&ui, &uiTop, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
 
+        if hardFrame, let spec = hardSpec {
+            spec.placeLamps(wid: bv.court_wid, len: bv.court_len, ht: bv.court_ht)
+            spec.step(dt: fx.dt)
+            if spec.reveal > 0.02 && titleHDR.count + 6 <= 4096 {
+                let a = spec.reveal * spec.reveal
+                let c = SIMD4<Float>(7.5 * a, 7.0 * a, 6.2 * a, 0.42)
+                let uv = SIMD2<Float>(-1, -1)
+                titleHDR.append(UIVert(pos: SIMD2(0, 0), uv: uv, col: c))
+                titleHDR.append(UIVert(pos: SIMD2(W, 0), uv: uv, col: c))
+                titleHDR.append(UIVert(pos: SIMD2(W, H), uv: uv, col: c))
+                titleHDR.append(UIVert(pos: SIMD2(0, 0), uv: uv, col: c))
+                titleHDR.append(UIVert(pos: SIMD2(W, H), uv: uv, col: c))
+                titleHDR.append(UIVert(pos: SIMD2(0, H), uv: uv, col: c))
+            }
+            drawTitleHDR(enc, W: W, H: H)
+            spec.encodeSparks(enc, uniforms: uniforms, depthRead: depthRead, screen: SIMD2<Float>(W, H))
+            enc.endEncoding()
+            if let next = spec.beginPresent(cmd, target: drawable.texture) {
+                enc = next
+                post = true
+            } else {
+                cmd.addCompletedHandler { _ in gate.release() }
+                cmd.present(drawable)
+                cmd.commit()
+                submitted = true
+                return
+            }
+        }
+
+        let uiPipe = post ? (presentUI ?? uiPipeline) : uiPipeline
         if !ui.isEmpty {
             let n = min(ui.count, uiCap)
             ui.withUnsafeBytes { raw in
@@ -2734,7 +3412,7 @@ final class MetalRenderer {
                 }
             }
             var screen = SIMD2<Float>(W, H)
-            enc.setRenderPipelineState(uiPipeline)
+            enc.setRenderPipelineState(uiPipe)
             enc.setDepthStencilState(depthOff)
             enc.setVertexBuffer(uiVerts, offset: 0, index: 0)
             enc.setVertexBytes(&screen, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
@@ -2744,13 +3422,13 @@ final class MetalRenderer {
         if quit.open {
             /* Pongiste 3D au-dessus du voile (profondeur effacée pour lui : il est devant tout). */
             enc.setCullMode(.none)
-            if let dr = depthResetPipeline, let aw = depthAlwaysWrite {
+            if !post, let dr = depthResetPipeline, let aw = depthAlwaysWrite {
                 enc.setRenderPipelineState(dr)
                 enc.setDepthStencilState(aw)
                 enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
                 enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             }
-            enc.setRenderPipelineState(litPipeline)
+            enc.setRenderPipelineState(post ? (presentLit ?? litPipeline) : litPipeline)
             enc.setDepthStencilState(depth)
             drawRange(rQCubes, cube, cubeCount)
             drawRange(rQSph, sphere, sphereCount)
@@ -2764,7 +3442,7 @@ final class MetalRenderer {
                     }
                 }
                 var screen = SIMD2<Float>(W, H)
-                enc.setRenderPipelineState(uiPipeline)
+                enc.setRenderPipelineState(uiPipe)
                 enc.setDepthStencilState(depthOff)
                 enc.setVertexBuffer(uiVerts, offset: off * MemoryLayout<UIVert>.stride, index: 0)
                 enc.setVertexBytes(&screen, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
@@ -2802,10 +3480,14 @@ final class MetalRenderer {
             drawArenaPick(&ui, game: game, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat, panelFill: panelFill)
             return
         }
+        if pg_menu_page(game) == Int32(PG_PAGE_BOARD) {
+            drawLeaderboard(&ui, game: game, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat, panelFill: panelFill)
+            return
+        }
         let A4 = SIMD4<Float>(accent, 1), B4 = SIMD4<Float>(accent2, 1)
         let soft = SIMD4<Float>(0.88, 0.90, 0.96, 1)
         let dimText = SIMD4<Float>(0.66, 0.70, 0.80, 1)
-        glowTitle(&ui, W * 0.5, 46 * u, 118 * u, cstr(pg_ui(Int32(PG_UI_TITLE))).uppercased(), accent, accent2, beat)
+        spectacularTitle(&ui, W * 0.5, 46 * u, 118 * u, cstr(pg_ui(Int32(PG_UI_TITLE))).uppercased(), accent, accent2, beat, gain: 6.2, reflect: true)
         textC(&ui, W * 0.5, 186 * u, 26 * u, cstr(pg_ui(Int32(PG_UI_COMPANY))), B4)
         navHeaderEnd = ui.count   /* l'en-tête reste fixe entre deux pages du menu */
 
@@ -2886,6 +3568,8 @@ final class MetalRenderer {
             navHint(&ui, W: W, H: H, u: u, "Partagez le code ou l'IP · Échap : menu (l'écoute continue)")
         } else if page == Int(PG_PAGE_MAIN) {
             navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée OK · Échap Quitter")
+        } else if page == Int(PG_PAGE_IDENTITY) {
+            navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · ←→ Lettre ou pays · Entrée OK · Échap Retour")
         } else {
             navHint(&ui, W: W, H: H, u: u, cstr(pg_ui(Int32(PG_UI_MENU_HINT))))
         }
@@ -2899,6 +3583,71 @@ final class MetalRenderer {
             textC(&ui, W * 0.5, (H - ch) * 0.5 + 166 * u, 19 * u, "Mode modification : lettres, chiffres et flèches acceptés",
                   SIMD4<Float>(accent2, 0.6 + 0.4 * beat))
         }
+    }
+
+    /// Top 10 : rang, nom, score, pays (pastille + code), victoires / défaites, ratio.
+    private func drawLeaderboard(_ ui: inout [UIVert], game: UnsafeMutablePointer<PgGame>, W: Float, H: Float, u: Float,
+                                 accent: SIMD3<Float>, accent2: SIMD3<Float>, beat: Float, panelFill: SIMD4<Float>) {
+        let A4 = SIMD4<Float>(accent, 1), B4 = SIMD4<Float>(accent2, 1)
+        let soft = SIMD4<Float>(0.88, 0.90, 0.96, 1)
+        let dim = SIMD4<Float>(0.66, 0.70, 0.80, 1)
+        glowTitle(&ui, W * 0.5, 36 * u, 92 * u, "CLASSEMENT", accent, accent2, beat)
+        textC(&ui, W * 0.5, 128 * u, 20 * u, lbStatus.isEmpty ? "Classement" : lbStatus, B4)
+        navHeaderEnd = ui.count
+        let n = Int(pg_menu_count(game))
+        let cur = Int(pg_menu_cursor(game))
+        let pw = min(W - 80 * u, 1180 * u)
+        let px = (W - pw) * 0.5
+        let py = 168 * u
+        let rowH = min(46 * u, (H - py - 120 * u) / Float(max(n + 1, 1)))
+        let ph = 78 * u + Float(n) * rowH + 16 * u
+        frame(&ui, px, py, pw, ph, panelFill, SIMD4<Float>(accent, 0.85), 3 * u)
+        text(&ui, px + 28 * u, py + 16 * u, 28 * u, "Top 10", A4, .title)
+        let hx = px + 24 * u
+        let hy = py + 58 * u
+        text(&ui, hx, hy, 15 * u, "Rang", dim)
+        text(&ui, hx + 90 * u, hy, 15 * u, "Joueur", dim)
+        text(&ui, hx + pw * 0.48, hy, 15 * u, "Score", dim)
+        text(&ui, hx + pw * 0.62, hy, 15 * u, "Pays", dim)
+        text(&ui, hx + pw * 0.78, hy, 15 * u, "V/D", dim)
+        textR(&ui, px + pw - 28 * u, hy, 15 * u, "%", dim)
+        for i in 0..<n {
+            let y = py + 78 * u + Float(i) * rowH
+            let sel = i == cur
+            let kind = Int(pg_menu_kind(game, Int32(i)))
+            let arg = Int(pg_menu_arg(game, Int32(i)))
+            menuRows.append((i, SIMD4<Float>(px + 14 * u, y, pw - 28 * u, rowH - 4 * u)))
+            if sel {
+                frame(&ui, px + 14 * u, y, pw - 28 * u, rowH - 6 * u, SIMD4<Float>(accent, 0.22 + 0.10 * beat), B4, 2 * u)
+            }
+            if arg >= 430, arg < 440 {
+                var namePtr: UnsafePointer<CChar>?
+                var ccPtr: UnsafePointer<CChar>?
+                var score: Int32 = 0, wins: Int32 = 0, losses: Int32 = 0, played: Int32 = 0
+                if pg_lb_view_fields(game, Int32(arg - 430), &namePtr, &ccPtr, &score, &wins, &losses, &played) != 0,
+                   let namePtr, let ccPtr {
+                    let name = String(cString: namePtr)
+                    let cc = String(cString: ccPtr)
+                    let ratio = played > 0 ? (wins * 100) / played : 0
+                    text(&ui, hx, y + 6 * u, 22 * u, "#\(arg - 429)", sel ? B4 : soft)
+                    text(&ui, hx + 90 * u, y + 6 * u, 22 * u, name, sel ? SIMD4<Float>(1, 1, 1, 1) : soft)
+                    text(&ui, hx + pw * 0.48, y + 6 * u, 22 * u, "\(score)", sel ? B4 : soft)
+                    panel(&ui, hx + pw * 0.62, y + 8 * u, 22 * u, 16 * u, SIMD4<Float>(flagColor(cc), 1))
+                    text(&ui, hx + pw * 0.62 + 28 * u, y + 6 * u, 20 * u, canonicalFlagLabel(cc), sel ? B4 : dim)
+                    text(&ui, hx + pw * 0.78, y + 6 * u, 20 * u, "\(wins)-\(losses)", dim)
+                    textR(&ui, px + pw - 28 * u, y + 6 * u, 20 * u, "\(ratio) %", dim)
+                }
+            } else {
+                let label = cstr(pg_menu_label(game, Int32(i)))
+                let value = cstr(pg_menu_value(game, Int32(i)))
+                text(&ui, hx, y + 6 * u, 20 * u, label, sel ? SIMD4<Float>(1, 1, 1, 1) : soft)
+                if !value.isEmpty {
+                    textR(&ui, px + pw - 28 * u, y + 6 * u, 18 * u, value, sel ? B4 : dim)
+                }
+            }
+            _ = kind
+        }
+        navHint(&ui, W: W, H: H, u: u, "↑↓ Choisir · Entrée sur Retour · Échap Retour")
     }
 }
 

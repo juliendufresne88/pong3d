@@ -160,6 +160,7 @@ typedef struct PgView {
     const char *name_l;     /* "Vous", "Ordinateur", "Joueur 1"... */
     const char *name_r;
     int serve_ms;           /* > 0 : balle au centre, service dans serve_ms ms */
+    int serve_toward;       /* PG_SIDE_LEFT (-Z) ou PG_SIDE_RIGHT (+Z) */
     float ball_roll;        /* angle de coque (rad) pendant le ralenti */
 } PgView;
 
@@ -369,7 +370,9 @@ void pg_physics_tick(PgGame *g, int dt_ms);
 const char *pg_ui(int id);
 int pg_menu_handle(PgGame *g, uint32_t edges);
 
-/* Glyphes 5x7 dans 8 rangées (bit 0 = gauche, rangée 0 = haut). */
+/* Glyphes 5x7 dans 8 rangées (bit 0 = gauche, rangée 0 = haut).
+ * Lettres ASCII en capitales. Accents français (é è ê ë à â ç ô û ù î ï
+ * et capitales) : glyphe dédié. Les autres diacritiques restent repliés. */
 uint32_t pg_utf8_next(const char **ps);
 int pg_glyph_rows(uint32_t cp, uint8_t rows[8]);
 /* Replie un point de code vers un caractère ASCII affichable (32..126) :
@@ -482,10 +485,71 @@ int pg_prefs_dirty(const PgGame *g);
 void pg_prefs_clear_dirty(PgGame *g);
 
 /* Menus à pages (écran titre) */
-enum { PG_PAGE_MAIN = 0, PG_PAGE_MODE, PG_PAGE_RULES, PG_PAGE_WORLD, PG_PAGE_CONTROLS, PG_PAGE_OPTIONS, PG_PAGE_STATS, PG_PAGE_NET, PG_PAGE_PADDLE, PG_PAGE_CAMEOS, PG_PAGE_RANKING, PG_PAGE_ARENA, PG_PAGE_COUNT };
+enum { PG_PAGE_MAIN = 0, PG_PAGE_MODE, PG_PAGE_RULES, PG_PAGE_WORLD, PG_PAGE_CONTROLS, PG_PAGE_OPTIONS, PG_PAGE_STATS, PG_PAGE_NET, PG_PAGE_PADDLE, PG_PAGE_CAMEOS, PG_PAGE_RANKING, PG_PAGE_ARENA, PG_PAGE_BOARD, PG_PAGE_IDENTITY, PG_PAGE_COUNT };
 enum { PG_ITEM_PLAY = 0, PG_ITEM_PAGE, PG_ITEM_OPTION, PG_ITEM_BIND, PG_ITEM_RESET_BINDS, PG_ITEM_RESET_STATS, PG_ITEM_STAT, PG_ITEM_WORLD, PG_ITEM_BACK, PG_ITEM_NET, PG_ITEM_PADDLE, PG_ITEM_INFO, PG_ITEM_QUIT /* « Quitter » : lève pg_pause_take_quit_request */,
        PG_ITEM_TOURNAMENT /* « Tournoi des nations » : lève pg_menu_take_tournament_request */,
-       PG_ITEM_REPLAY /* « Revoir l'intro » : relance la cinématique */ };
+       PG_ITEM_REPLAY /* conservé : la cinématique se relance encore par pg_intro_start, plus depuis le menu */,
+       PG_ITEM_IDENT /* nom et pays : 0 nom, 1 lettre, 2 ajouter, 3 effacer, 4 pays, 5 confirmer */ };
+
+/* Classement des joueurs (top 10 local + cache du classement mondial).
+ * score = (points du joueur × difficulté) + manches gagnées × 50
+ *   solo Facile ×1, Normal ×3/2, Difficile ×2, Expert ×5/2 ; deux joueurs ×1.
+ * Division entière. Joueur nommé = camp humain en solo, joueur 1 à deux.
+ * Fichier JSON version 1. Un texte corrompu est refusé : la mémoire ne bouge pas. */
+#define PG_LB_CAP 10
+typedef struct PgLbSlot {
+    char name[40];
+    char country[8];
+    int score;
+    int wins, losses, played, sets;
+} PgLbSlot;
+typedef struct PgLbSubmit {
+    char name[40];
+    char country[8];
+    int score, won, sets_won, sets_lost, points_for, points_against, duration_ms;
+    long long ts;
+} PgLbSubmit;
+int pg_lb_name_ok(const char *name);
+int pg_lb_country_ok(const char *code);
+int pg_lb_country_count(void);
+const char *pg_lb_country_code(int i);
+const char *pg_lb_country_label(int i);
+const char *pg_lb_name(const PgGame *g);
+const char *pg_lb_country(const PgGame *g);
+const char *pg_lb_country_name(const PgGame *g);
+const char *pg_lb_glyph(const PgGame *g);
+const char *pg_lb_hint(const PgGame *g);
+const char *pg_lb_formula(void);
+int pg_lb_score(int points_for, int players, int ai_level, int sets_won);
+int pg_lb_offer(PgGame *g, const char *name, const char *country,
+                int score, int won, int sets_won, int sets_lost,
+                int points_for, int points_against, int duration_ms);
+int pg_lb_local_count(const PgGame *g);
+int pg_lb_remote_count(const PgGame *g);
+int pg_lb_local_at(const PgGame *g, int i, PgLbSlot *out);
+int pg_lb_view_is_remote(const PgGame *g);
+int pg_lb_view_count(const PgGame *g);
+int pg_lb_view_at(const PgGame *g, int i, PgLbSlot *out);
+int pg_lb_view_fields(const PgGame *g, int i, const char **name, const char **country,
+                      int *score, int *wins, int *losses, int *played);
+void pg_lb_remote_begin(PgGame *g);
+int pg_lb_remote_add(PgGame *g, const char *name, const char *country,
+                     int score, int wins, int losses, int played, int sets);
+void pg_lb_remote_end(PgGame *g);
+int pg_lb_pending(const PgGame *g);
+int pg_lb_take_pending(PgGame *g, PgLbSubmit *out);
+int pg_lb_dirty(const PgGame *g);
+void pg_lb_clear_dirty(PgGame *g);
+int pg_lb_ident_step(PgGame *g, int what, int dir);
+int pg_lb_name_row(const PgGame *g);
+int pg_lb_name_edit(PgGame *g, int ch);
+int pg_lb_ident_activate(PgGame *g, int what);
+int pg_lb_canonical(const PgLbSubmit *s, char *buf, int cap);
+int pg_lb_hmac_hex(const char *key, const char *msg, char *hex, int cap);
+int pg_lb_pack(const PgLbSubmit *s, const char *key, char *json, int jcap, char *hex, int hcap);
+int pg_lb_export(const PgGame *g, char *buf, int cap);
+int pg_lb_import(PgGame *g, const char *text);
+int pg_lb_sha256_selftest(void);
 int pg_menu_page(const PgGame *g);
 const char *pg_menu_page_title(int page);
 int pg_menu_count(const PgGame *g);
@@ -798,6 +862,10 @@ void pg_tour_sim_round(PgTour *t);  /* simule les séries IA contre IA de la ron
 int pg_tour_round_done(const PgTour *t);
 int pg_tour_advance(PgTour *t);
 void pg_tour_sim_all(PgTour *t);
+/* Sérialisation texte du tableau (PGT1). save : octets écrits, -1 si trop petit.
+ * load : 1 si le tampon décrit un tournoi cohérent. */
+int pg_tour_save(const PgTour *t, char *buf, int cap);
+int pg_tour_load(PgTour *t, const char *text);
 
 /* ---------- CNO du tennis de table olympique (1988-2024), pour le pongiste du menu Échap ---------- */
 int pg_noc_count(void);
@@ -841,6 +909,208 @@ void pg_crowd_local_mix(int host, int arena_l, int arena_r, float share_l, float
 /* Le client (tournoi compris) dit quel camp est à la maison pour le lit audio. */
 void pg_audio_set_crowd_sides(PgGame *g, int host, int arena_l, int arena_r);
 int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
+
+/* ---------- Gradins ----------
+ * Même grille pour Léger, Moyen et Hard as Fuck.
+ * Chaque rang est une marche plane. Les rangs reculent de PG_STAND_ROW_DEPTH
+ * et montent de pg_stand_riser() = profondeur × tan(25°), donc le râteau
+ * de la tribune est 25°. Le rang 0 est le plus près du terrain et le plus bas.
+ * Deux files tiennent sur le giron (retrait du nez et de la contremarche).
+ * La file 1 est décalée d'un demi-pas le long du rang pour regarder entre les têtes.
+ *
+ * Identifiant dense, inchangé :
+ *   index = (rang * PG_STAND_FILES + file) * PG_STAND_SLOTS + slot
+ *   rang 0..23, file 0..1, slot 0..42. 24×2×43 = 2064.
+ * Plafond des visages uniques : 2 064 / salle, 55 728 / 27 salles.
+ */
+#define PG_STAND_ROWS              24
+#define PG_STAND_FILES             2
+#define PG_STAND_SLOTS             43
+#define PG_STAND_ROW_DEPTH         0.800f
+#define PG_STAND_RAKE_DEG          25.0f
+#define PG_STAND_FILE_INSET        0.300f
+#define PG_STAND_FILE_GAP          0.280f
+#define PG_STAND_SEAT_PITCH        0.520f
+#define PG_STAND_STAGGER           0.260f
+#define PG_STAND_AISLE_W           1.200f
+#define PG_STAND_SEC_PAD           0.300f
+#define PG_STAND_SECTIONS          4
+#define PG_STAND_FLOOR_TOP         0.400f
+#define PG_STAND_FRONT             (-38.00f)
+#define PG_STAND_REAR_GAP          0.550f
+#define PG_STAND_WALL_T            0.40f
+#define PG_STAND_HALL_HALF_X       16.0f
+#define PG_STAND_ARENAS            27
+#define PG_STAND_EYE_H             1.60f
+#define PG_STAND_HEAD_H            1.74f
+#define PG_STAND_CLEAR_MIN         0.060f
+/* Alias historiques. */
+#define PG_STAND_FRONT_NOSING      PG_STAND_FRONT
+#define PG_STAND_FLOOR_Y           PG_STAND_FLOOR_TOP
+
+#define PG_STAND_BOX_STEP      0
+#define PG_STAND_BOX_AISLE     1
+#define PG_STAND_BOX_RISER     2
+#define PG_STAND_BOX_NOSING    3
+#define PG_STAND_BOX_SHADOW    4
+#define PG_STAND_BOX_LIGHT     5
+#define PG_STAND_BOX_RAIL      6
+#define PG_STAND_BOX_CONCOURSE 7
+#define PG_STAND_BOX_PARAPET   8
+#define PG_STAND_BOX_BAND      9
+
+typedef struct PgStandRow {
+    int index;
+    int tier;
+    int row;
+    float nosing_x;
+    float back_x;
+    float top_y;
+    float foot_x;
+    float riser;
+    float tread;
+} PgStandRow;
+
+typedef struct PgStandSeat {
+    int index;
+    int tier;
+    int row;
+    int global_row;
+    int section;
+    int slot;
+    float foot_x;
+    float foot_y;
+    float foot_z;
+    int lod;
+} PgStandSeat;
+
+typedef struct PgStandBox {
+    float x, y, z;
+    float sx, sy, sz;
+    int kind;
+    int section;
+} PgStandBox;
+
+int pg_stand_row_count(void);
+int pg_stand_row(int index, PgStandRow *out);
+float pg_stand_riser(void);
+float pg_stand_rake_deg(int tier);
+/* Plus petit dégagement vertical (m) entre la ligne de vue d'un œil
+ * (PG_STAND_EYE_H au-dessus du giron) vers le bord proche du terrain
+ * et la tête du même file, un rang devant. */
+float pg_stand_min_clearance(void);
+int pg_stand_seat_count(void);
+int pg_stand_seat(int index, PgStandSeat *out);
+int pg_stand_foot_on_tread(float x, float y, float z);
+int pg_stand_box_count(void);
+int pg_stand_box(int index, PgStandBox *out);
+float pg_stand_wall_x(void);
+float pg_stand_inner_x(void);
+float pg_stand_front_nosing(void);
+void pg_stand_roof(float *cx, float *sx, float *sz);
+void pg_stand_floor_extra(float *cx, float *sx);
+
+/* ---------- Boissons dans les gradins (Hard as Fuck) ----------
+ * Répartition déterministe par siège. L'identifiant est celui des gradins plats :
+ *   index = (rang * PG_STAND_FILES + file) * PG_STAND_SLOTS + slot
+ * Environ un spectateur sur cinq a un verre (toujours entre 15 % et 25 %).
+ * Parmi eux, Gatorade et jus à parts à peu près égales.
+ * Le client pose le verre avec pg_crowd_drink_rest (plancher ou garde-corps
+ * du bloc) ou, s'il est tenu, sur la main animée. Les rangs lointains
+ * (lod 4) ont visible = 0 : on ne les dessine pas.
+ * PG_SPEC_CHILD et PG_SPEC_SLEEPER sont les mêmes codes que FouleKind :
+ * ces deux-là ne tiennent pas le verre, il descend au plancher. */
+enum {
+    PG_DRINK_NONE = 0,
+    PG_DRINK_BOTTLE = 1,
+    PG_DRINK_CUP = 2,
+    PG_DRINK_CARTON = 3
+};
+enum { PG_DRINK_GATORADE = 0, PG_DRINK_JUICE = 1 };
+enum {
+    PG_LIQ_G_ORANGE = 0,
+    PG_LIQ_G_LEMON = 1,
+    PG_LIQ_G_PUNCH = 2,
+    PG_LIQ_J_ORANGE = 3,
+    PG_LIQ_J_APPLE = 4,
+    PG_LIQ_J_GRAPE = 5,
+    PG_LIQ_COUNT = 6
+};
+enum { PG_DRINK_HELD = 0, PG_DRINK_FLOOR = 1, PG_DRINK_RAIL = 2 };
+#define PG_SPEC_CHILD 4
+#define PG_SPEC_SLEEPER 5
+
+typedef struct PgCrowdDrink {
+    int kind;    /* PG_DRINK_* */
+    int brand;   /* PG_DRINK_GATORADE ou PG_DRINK_JUICE */
+    int liquid;  /* PG_LIQ_* */
+    int place;   /* PG_DRINK_HELD / FLOOR / RAIL */
+    int sip;     /* 1 : ce spectateur porte le verre à la bouche pendant une clameur */
+} PgCrowdDrink;
+
+typedef struct PgDrinkRest {
+    float x, y, z; /* centre du récipient, au repos */
+    float height;  /* hauteur totale : le bas est à y - height/2 */
+    int surface;   /* PG_DRINK_FLOOR ou PG_DRINK_RAIL (HELD : point de repli près du buste) */
+    int visible;   /* 0 si le rang est trop loin pour un accessoire */
+} PgDrinkRest;
+
+int pg_crowd_seat_index(int row, int file, int slot);
+void pg_crowd_drink(unsigned seed, int row, int file, int slot, int spec_kind, PgCrowdDrink *out);
+float pg_crowd_drink_height(int kind);
+int pg_crowd_drink_rest(const PgCrowdDrink *d, int row, int file, int slot, PgDrinkRest *out);
+int pg_crowd_cooler_count(void);
+/* y est le plancher (PG_STAND_FLOOR_TOP). x est côté terrain du garde-corps avant du bloc. */
+int pg_crowd_cooler(int i, float *x, float *y, float *z);
+
+/* Visages de foule : un paramétrage par spectateur (salle × siège), unique sur
+ * les 27 salles. Le tampon GPU est PgFaceGPU (160 octets, que des flottants).
+ * Le client l'envoie une fois par salle ; l'animation d'expression est dans le nuanceur. */
+typedef struct PgFaceGPU {
+    float skin_r, skin_g, skin_b, age;
+    float hair_r, hair_g, hair_b, hair_style;
+    float face_w, jaw, cheek, ear;
+    float nose_w, nose_h, nose_bridge, nostril;
+    float eye_size, eye_gap, eye_tilt, pupil;
+    float brow_shape, brow_thick, brow_dense, brow_shift;
+    float mouth_w, lip_full, lip_gloss, expression;
+    float lip_r, lip_g, lip_b, beard;
+    float iris_r, iris_g, iris_b, glasses;
+    float hair_len, accessory, phase, seed;
+} PgFaceGPU;
+
+typedef struct PgFace {
+    PgFaceGPU gpu;
+    uint64_t key;
+    uint32_t code;
+    uint8_t q[6]; /* forme, mâchoire, joues, nez, yeux, sourcil — pas pair, distance L1 */
+    uint8_t salt;
+    uint8_t skin_bin;
+} PgFace;
+
+typedef struct PgFaceStats {
+    int seats;          /* sièges d'une salle */
+    int simultaneous;   /* spectateurs en même temps (une salle) */
+    int spectators;     /* toutes les salles / pays */
+    int unique_faces;
+    int collisions;     /* clés refusées */
+    int salts;          /* spectateurs régénérés (sel > 0) */
+    int min_distance;   /* L1 des 6 quanta structurels */
+    double milliseconds;
+} PgFaceStats;
+
+int pg_face_slots_per_file(void);
+int pg_face_seats_per_arena(void);
+int pg_face_max_simultaneous(void);
+int pg_face_spectator_count(void);
+void pg_face_make(int arena, int seat, PgFace *out);
+uint64_t pg_face_key(const PgFace *f);
+int pg_face_distance(const PgFace *a, const PgFace *b);
+int pg_face_audit(PgFaceStats *st);      /* 1 si 0 collision et distance min ≥ 4 */
+int pg_face_rejection_probe(void);       /* 1 si une collision forcée change la clé */
+float pg_face_mean_skin_luma(int arena);
+/* variant 0 : grille (arena, siège) variés. variant 1 : gros plans. PPM binaire. */
+int pg_face_write_sheet(const char *path, int cols, int rows, int cell, int variant);
 
 #ifdef __cplusplus
 }

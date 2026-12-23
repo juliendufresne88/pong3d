@@ -1,0 +1,8 @@
+{
+  "name": "pong3d-classement",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
