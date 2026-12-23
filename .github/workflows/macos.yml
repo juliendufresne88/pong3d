@@ -2,6 +2,8 @@ name: macOS client
 
 on:
   push:
+    branches:
+      - main
     paths:
       - "macos/**"
       - "core/**"
@@ -9,19 +11,38 @@ on:
       - "Package.swift"
       - ".github/workflows/macos.yml"
   pull_request:
+  workflow_dispatch:
 
 jobs:
   core-and-mac:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Tests du cœur
-        run: make -C core test CC=cc
+
+      - name: Versions
+        run: |
+          sw_vers
+          swift --version
+          xcodebuild -version
+          xcrun clang --version
+
+      - name: Tests du cœur C (Pong 3D et Nibbles 3D)
+        run: |
+          make -C core test CC=cc
+          make -C core test-nibbles
+
+      - name: Compilation Swift Pong 3D et Nibbles 3D
+        run: |
+          swift build -c release --product Pong3D
+          test -x .build/release/Pong3D
+
       - name: Client Mac (signature ad hoc)
         run: bash macos/build.sh
+
       - name: Vérifier le paquet
         run: |
           test -x "macos/Pong 3D.app/Contents/MacOS/Pong-3D"
           codesign --verify --deep --strict "macos/Pong 3D.app"
           /usr/libexec/PlistBuddy -c 'Print :PongLeaderboardURL' "macos/Pong 3D.app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleName' "macos/Pong 3D.app/Contents/Info.plist"
+
