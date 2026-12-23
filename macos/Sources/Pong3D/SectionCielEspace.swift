@@ -193,8 +193,7 @@ fragment float4 cielPS(CielVOut i [[stage_in]], constant CielFrame &u [[buffer(0
     float clouds = saturate(n1 * 0.55 + n2 * 0.30 + n3 * 0.15);
     float lanes = smoothstep(0.28, 0.78, clouds);
     /* Voie lactée, fond, nébuleuses, accents et étoiles : affichage.
-       Hard as Fuck linéarise chaque teinte une fois. Le bloc planète
-       plus bas reste pour le lot suivant. Léger et Moyen gardent le sRGB. */
+       Hard as Fuck linéarise chaque teinte une fois. Léger et Moyen gardent le sRGB. */
     float3 acc1 = cielLin(u.accent.rgb);
     float3 acc2 = cielLin(u.accent2.rgb);
     float3 milky = mix(cielLin(float3(0.40, 0.48, 0.78)), cielLin(float3(1.00, 0.86, 0.68)), n2);
@@ -257,30 +256,34 @@ fragment float4 cielPS(CielVOut i [[stage_in]], constant CielFrame &u [[buffer(0
                 float land = smoothstep(0.52, 0.56, cielFbm(ns * 2.2));
                 alb = mix(float3(0.02, 0.10, 0.28), mix(float3(0.18, 0.35, 0.12), float3(0.55, 0.48, 0.32), cielFbm(ns * 9.0)), land);
             }
+            /* JPEG terre et constantes planète : affichage. L'océan se lit
+               encore sur l'échantillon d'affichage. Hard as Fuck linéarise
+               ensuite une fois. Léger et Moyen gardent le sRGB. */
             float ocean = smoothstep(0.02, 0.10, alb.b - max(alb.r, alb.g));
+            alb = cielLin(alb);
             float3 sun = normalize(u.sun.xyz);
             float dif = max(dot(n, sun), 0.0);
             float3 h = normalize(sun - rd);
             float spec = pow(max(dot(n, h), 0.0), 60.0) * ocean * 0.6;
-            float3 lit = alb * (0.10 + 1.05 * dif) + spec * float3(1.0, 0.95, 0.85);
+            float3 lit = alb * (0.10 + 1.05 * dif) + spec * cielLin(float3(1.0, 0.95, 0.85));
             float night = smoothstep(0.05, -0.15, dot(n, sun));
             if (!is_null_texture(nuits)) {
-                float3 city = nuits.sample(sm, cielEqui(ns)).rgb;
-                lit += city * float3(1.0, 0.82, 0.55) * night * 1.6;
+                float3 city = cielLin(nuits.sample(sm, cielEqui(ns)).rgb);
+                lit += city * cielLin(float3(1.0, 0.82, 0.55)) * night * 1.6;
             } else {
                 float city = step(0.86, cielN3(ns * 160.0)) * (1.0 - ocean) * night;
-                lit += city * float3(1.0, 0.75, 0.4) * 0.6;
+                lit += city * cielLin(float3(1.0, 0.75, 0.4)) * 0.6;
             }
             /* Nuages procéduraux (même style que le globe de transition). */
             float cl = smoothstep(0.55, 0.85, cielFbm(ns * 5.0 + float3(t * 0.012, 0.0, t * 0.008)));
             lit = mix(lit, float3(1.0) * (0.15 + 0.95 * dif), cl * 0.75);
             float fr = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
-            lit += float3(0.30, 0.55, 1.0) * fr * (0.35 + 0.9 * max(dot(n, sun) + 0.3, 0.0));
+            lit += cielLin(float3(0.30, 0.55, 1.0)) * fr * (0.35 + 0.9 * max(dot(n, sun) + 0.3, 0.0));
             col = mix(col, lit, horiz);
         }
         if (closest > 1.0 && dot(-oc, rd) > 0.0) {
             float g = exp(-(closest - 1.0) * 22.0);
-            col += float3(0.25, 0.50, 1.0) * g * 0.9 * horiz;
+            col += cielLin(float3(0.25, 0.50, 1.0)) * g * 0.9 * horiz;
         }
     }
 
