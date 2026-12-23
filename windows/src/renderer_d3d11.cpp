@@ -20,11 +20,30 @@
 #include "version.gen.h"
 #include "win_render_internal.h"
 #include "win_parity.h"
+#include "win_tour.h"
 
 namespace {
 
 constexpr int kUiMax = 65536;
 constexpr int kHitMax = 96;
+constexpr int kAtlasW = 1024;
+constexpr int kAtlasH = 512;
+constexpr int kAtlasCols = 16;
+constexpr int kAtlasCell = 64;
+/* ASCII 32..126 puis les 24 accents français (minuscules puis capitales). */
+constexpr uint32_t kFrAtlas[] = {
+    0x00E9, 0x00E8, 0x00EA, 0x00E0, 0x00E2, 0x00E7, 0x00F4, 0x00FB,
+    0x00EE, 0x00EF, 0x00EB, 0x00F9, 0x00C9, 0x00C8, 0x00CA, 0x00C0,
+    0x00C2, 0x00C7, 0x00D4, 0x00DB, 0x00CE, 0x00CF, 0x00CB, 0x00D9,
+};
+constexpr int kFrAtlasN = (int)(sizeof(kFrAtlas) / sizeof(kFrAtlas[0]));
+
+int atlas_index(uint32_t cp) {
+    if (cp >= 32 && cp <= 126) return (int)cp - 32;
+    for (int i = 0; i < kFrAtlasN; i++)
+        if (kFrAtlas[i] == cp) return 95 + i;
+    return -1;
+}
 
 struct UiVert {
     float x, y, u, v, r, g, b, a;
@@ -418,8 +437,8 @@ void quad(PgWinRenderer *r, float x, float y, float w, float h,
 }
 
 void solid(PgWinRenderer *r, float x, float y, float w, float h, Rgba c) {
-    float u = 1023.5f / 1024.f;
-    float v = 383.5f / 384.f;
+    float u = ((float)kAtlasW - 0.5f) / (float)kAtlasW;
+    float v = ((float)kAtlasH - 0.5f) / (float)kAtlasH;
     quad(r, x, y, w, h, u, v, u, v, c);
 }
 
@@ -458,16 +477,20 @@ void text_at(PgWinRenderer *r, float x, float y, float size, const char *s, Rgba
     uint32_t cp;
     while ((cp = pg_utf8_next(&p)) != 0) {
         if (cp == '\n') { y += size * 1.15f; x = x0; continue; }
-        uint32_t f = pg_glyph_fold(cp);
-        if (f < 32 || f > 126) f = '?';
-        if (f != ' ') {
-            int idx = (int)f - 32;
-            int col = idx % 16;
-            int row = idx / 16;
-            float u0 = (col * 64 + 6) / 1024.f;
-            float v0 = (row * 64 + 4) / 384.f;
-            float u1 = (col * 64 + 54) / 1024.f;
-            float v1 = (row * 64 + 60) / 384.f;
+        uint32_t draw = cp;
+        int idx = atlas_index(cp);
+        if (idx < 0) {
+            draw = pg_glyph_fold(cp);
+            if (draw < 32 || draw > 126) draw = '?';
+            idx = (int)draw - 32;
+        }
+        if (draw != ' ') {
+            int col = idx % kAtlasCols;
+            int row = idx / kAtlasCols;
+            float u0 = (col * kAtlasCell + 6) / (float)kAtlasW;
+            float v0 = (row * kAtlasCell + 4) / (float)kAtlasH;
+            float u1 = (col * kAtlasCell + 54) / (float)kAtlasW;
+            float v1 = (row * kAtlasCell + 60) / (float)kAtlasH;
             quad(r, x, y, size * 0.78f, size * 1.02f, u0, v0, u1, v1, c);
         }
         x += size * 0.75f;
@@ -1160,16 +1183,43 @@ void draw_quit(PgWinRenderer *r, float W, float H, float u, const PgPalette *pal
     }
 }
 
+static void tour_ui_solid(void *rp, float x, float y, float w, float h,
+                          float cr, float cg, float cb, float ca) {
+    solid((PgWinRenderer *)rp, x, y, w, h, Rgba{cr, cg, cb, ca});
+}
+static void tour_ui_frame(void *rp, float x, float y, float w, float h,
+                          float fr, float fg, float fb, float fa,
+                          float br, float bg, float bb, float ba, float t) {
+    frame_box((PgWinRenderer *)rp, x, y, w, h, Rgba{fr, fg, fb, fa}, Rgba{br, bg, bb, ba}, t);
+}
+static void tour_ui_text_c(void *rp, float cx, float y, float size, const char *s,
+                           float cr, float cg, float cb, float ca) {
+    text_c((PgWinRenderer *)rp, cx, y, size, s, Rgba{cr, cg, cb, ca});
+}
+static void tour_ui_text_at(void *rp, float x, float y, float size, const char *s,
+                            float cr, float cg, float cb, float ca) {
+    text_at((PgWinRenderer *)rp, x, y, size, s, Rgba{cr, cg, cb, ca});
+}
+static void tour_ui_text_r(void *rp, float rx, float y, float size, const char *s,
+                           float cr, float cg, float cb, float ca) {
+    text_r((PgWinRenderer *)rp, rx, y, size, s, Rgba{cr, cg, cb, ca});
+}
+static void tour_ui_hit(void *rp, int kind, int id, float x, float y, float w, float h) {
+    add_hit((PgWinRenderer *)rp, kind, id, x, y, w, h);
+}
+
 void draw_tour(PgWinRenderer *r, float W, float H, float u, const PgPalette *pal) {
-    Rgba panel = {0.05f, 0.04f, 0.09f, 0.94f};
-    float pw = 720.f * u, ph = 220.f * u;
-    solid(r, 0, 0, W, H, Rgba{0, 0, 0, 0.55f});
-    frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph, panel, rgb3(pal->accent, 1), 2.f * u);
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 24.f * u, 26.f * u, "Tournoi des nations", rgb3(pal->accent, 1));
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 80.f * u, 16.f * u, "Entree : lancer un match", Rgba{0.95f, 0.96f, 0.98f, 1});
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 112.f * u, 16.f * u, "Echap : retour au menu", Rgba{0.75f, 0.78f, 0.84f, 1});
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 150.f * u, 14.f * u,
-           "Le tableau complet des series reste celui du client Mac.", Rgba{0.65f, 0.68f, 0.76f, 1});
+    WinTourUi api;
+    std::memset(&api, 0, sizeof(api));
+    api.r = r;
+    api.solid = tour_ui_solid;
+    api.frame = tour_ui_frame;
+    api.text_c = tour_ui_text_c;
+    api.text_at = tour_ui_text_at;
+    api.text_r = tour_ui_text_r;
+    api.hit = tour_ui_hit;
+    win_tour_draw(&api, W, H, u, pal->accent[0], pal->accent[1], pal->accent[2],
+                  pal->accent2[0], pal->accent2[1], pal->accent2[2]);
 }
 
 void bind_mesh(PgWinRenderer *r) {
@@ -1436,14 +1486,14 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
         return nullptr;
     }
 
-    atlas = new uint8_t[1024 * 384];
-    std::memset(atlas, 0, 1024 * 384);
+    atlas = new uint8_t[kAtlasW * kAtlasH];
+    std::memset(atlas, 0, kAtlasW * kAtlasH);
     {
         HDC hdc = CreateCompatibleDC(nullptr);
         BITMAPINFO bmi = {};
         bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bmi.bmiHeader.biWidth = 1024;
-        bmi.bmiHeader.biHeight = -384;
+        bmi.bmiHeader.biWidth = kAtlasW;
+        bmi.bmiHeader.biHeight = -kAtlasH;
         bmi.bmiHeader.biPlanes = 1;
         bmi.bmiHeader.biBitCount = 32;
         bmi.bmiHeader.biCompression = BI_RGB;
@@ -1455,18 +1505,20 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
         if (hdc && dib && bits && fnt) {
             HGDIOBJ oldB = SelectObject(hdc, dib);
             HGDIOBJ oldF = SelectObject(hdc, fnt);
-            std::memset(bits, 0, 1024 * 384 * 4);
+            std::memset(bits, 0, kAtlasW * kAtlasH * 4);
             SetBkMode(hdc, TRANSPARENT);
             SetTextColor(hdc, RGB(255, 255, 255));
-            for (int cp = 32; cp <= 126; cp++) {
-                int idx = cp - 32;
-                int col = idx % 16;
-                int row = idx / 16;
-                wchar_t ch[2] = {(wchar_t)cp, 0};
-                RECT rcCell = {col * 64 + 2, row * 64 + 2, col * 64 + 62, row * 64 + 62};
-                DrawTextW(hdc, ch, 1, &rcCell, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            }
-            for (int p = 0; p < 1024 * 384; p++) {
+            auto paint = [&](int idx, wchar_t ch) {
+                int col = idx % kAtlasCols;
+                int row = idx / kAtlasCols;
+                wchar_t buf[2] = {ch, 0};
+                RECT rcCell = {col * kAtlasCell + 2, row * kAtlasCell + 2,
+                               col * kAtlasCell + 62, row * kAtlasCell + 62};
+                DrawTextW(hdc, buf, 1, &rcCell, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            };
+            for (int cp = 32; cp <= 126; cp++) paint(cp - 32, (wchar_t)cp);
+            for (int i = 0; i < kFrAtlasN; i++) paint(95 + i, (wchar_t)kFrAtlas[i]);
+            for (int p = 0; p < kAtlasW * kAtlasH; p++) {
                 uint32_t px = bits[p];
                 uint8_t v = (uint8_t)(px & 0xFFu);
                 atlas[p] = v;
@@ -1478,17 +1530,17 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
         if (dib) DeleteObject(dib);
         if (hdc) DeleteDC(hdc);
     }
-    atlas[383 * 1024 + 1023] = 255;
+    atlas[(kAtlasH - 1) * kAtlasW + (kAtlasW - 1)] = 255;
     {
         D3D11_TEXTURE2D_DESC td = {};
         D3D11_SUBRESOURCE_DATA init = {};
-        td.Width = 1024; td.Height = 384; td.MipLevels = 1; td.ArraySize = 1;
+        td.Width = kAtlasW; td.Height = kAtlasH; td.MipLevels = 1; td.ArraySize = 1;
         td.Format = DXGI_FORMAT_R8_UNORM;
         td.SampleDesc.Count = 1;
         td.Usage = D3D11_USAGE_IMMUTABLE;
         td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         init.pSysMem = atlas;
-        init.SysMemPitch = 1024;
+        init.SysMemPitch = kAtlasW;
         hr = r->dev->CreateTexture2D(&td, &init, &r->font);
         if (SUCCEEDED(hr)) hr = r->dev->CreateShaderResourceView(r->font, nullptr, &r->fontSRV);
     }

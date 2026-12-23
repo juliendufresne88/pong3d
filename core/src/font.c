@@ -3,7 +3,10 @@
  * Contrat (pong3d.h) : 8 rangées, rangée 0 = haut, bit 0 = colonne de gauche,
  * 5 colonnes utiles (bits 0..4), rangée 7 toujours vide. La table source
  * ci-dessous est dessinée « lisible » (bit 4 = gauche) ; pg_glyph_rows
- * inverse les 5 bits à la sortie pour respecter le contrat. */
+ * inverse les 5 bits à la sortie pour respecter le contrat.
+ * Les accents français (é è ê ë à â ç ô û ù î ï et leurs capitales) ont
+ * leur propre glyphe : accent en rangée 0, lettre compressée en dessous ;
+ * la cédille occupe la rangée 6. Minuscule et capitale partagent le dessin. */
 #include "pong3d.h"
 
 #include <string.h>
@@ -134,8 +137,49 @@ static uint8_t pg_flip5(uint8_t b) {
     return r;
 }
 
-/* Repli vers un caractère ASCII : accents français (le HUD n'a pas de
- * diacritiques en 5x7), ponctuation typographique, espace insécable. */
+/* Accents français 5x7. Bit 4 = gauche, comme kGlyph. Rangée 7 absente (vide). */
+enum {
+    PG_FR_E_ACUTE = 0, PG_FR_E_GRAVE, PG_FR_E_CIRC, PG_FR_E_DIA,
+    PG_FR_A_GRAVE, PG_FR_A_CIRC, PG_FR_C_CEDILLA, PG_FR_O_CIRC,
+    PG_FR_U_GRAVE, PG_FR_U_CIRC, PG_FR_I_CIRC, PG_FR_I_DIA,
+    PG_FR_COUNT
+};
+
+static const uint8_t kGlyphFr[PG_FR_COUNT][7] = {
+    /* É */ {0x02,0x1F,0x10,0x1E,0x10,0x10,0x1F},
+    /* È */ {0x08,0x1F,0x10,0x1E,0x10,0x10,0x1F},
+    /* Ê */ {0x0A,0x1F,0x10,0x1E,0x10,0x10,0x1F},
+    /* Ë */ {0x11,0x1F,0x10,0x1E,0x10,0x10,0x1F},
+    /* À */ {0x08,0x0E,0x11,0x1F,0x11,0x11,0x11},
+    /* Â */ {0x0A,0x0E,0x11,0x1F,0x11,0x11,0x11},
+    /* Ç */ {0x0E,0x11,0x10,0x10,0x11,0x0E,0x04},
+    /* Ô */ {0x0A,0x0E,0x11,0x11,0x11,0x11,0x0E},
+    /* Ù */ {0x08,0x11,0x11,0x11,0x11,0x11,0x0E},
+    /* Û */ {0x0A,0x11,0x11,0x11,0x11,0x11,0x0E},
+    /* Î */ {0x0A,0x0E,0x04,0x04,0x04,0x04,0x0E},
+    /* Ï */ {0x11,0x0E,0x04,0x04,0x04,0x04,0x0E},
+};
+
+static int pg_fr_index(uint32_t cp) {
+    switch (cp) {
+    case 0x00E9: case 0x00C9: return PG_FR_E_ACUTE;
+    case 0x00E8: case 0x00C8: return PG_FR_E_GRAVE;
+    case 0x00EA: case 0x00CA: return PG_FR_E_CIRC;
+    case 0x00EB: case 0x00CB: return PG_FR_E_DIA;
+    case 0x00E0: case 0x00C0: return PG_FR_A_GRAVE;
+    case 0x00E2: case 0x00C2: return PG_FR_A_CIRC;
+    case 0x00E7: case 0x00C7: return PG_FR_C_CEDILLA;
+    case 0x00F4: case 0x00D4: return PG_FR_O_CIRC;
+    case 0x00F9: case 0x00D9: return PG_FR_U_GRAVE;
+    case 0x00FB: case 0x00DB: return PG_FR_U_CIRC;
+    case 0x00EE: case 0x00CE: return PG_FR_I_CIRC;
+    case 0x00EF: case 0x00CF: return PG_FR_I_DIA;
+    default: return -1;
+    }
+}
+
+/* Repli vers un caractère ASCII : diacritiques hors français 5x7,
+ * ponctuation typographique, espace insécable. */
 static uint32_t pg_fold(uint32_t g) {
     switch (g) {
     case 0x00A0: return ' ';
@@ -176,9 +220,15 @@ static uint32_t pg_fold(uint32_t g) {
  * sans glyphe donne le bloc de substitution (contour de 5x7). */
 int pg_glyph_rows(uint32_t cp, uint8_t rows[8]) {
     int i;
+    int fr;
     uint32_t g;
     if (!rows) return 0;
     memset(rows, 0, 8);
+    fr = pg_fr_index(cp);
+    if (fr >= 0) {
+        for (i = 0; i < 7; i++) rows[i] = pg_flip5(kGlyphFr[fr][i]);
+        return 1;
+    }
     g = pg_fold(cp);
     if (g >= 'a' && g <= 'z') g -= 32;
     if (g >= 0x7B && g <= 0x7E) {
