@@ -927,9 +927,7 @@ final class KrackheadLogo {
         kHit = built.kHit
         pHit = built.pHit
         do {
-            let opt = MTLCompileOptions()
-            opt.languageVersion = .version3_0
-            let lib = try device.makeLibrary(source: krackheadShaderSrc, options: opt)
+            let lib = try device.makeLibrary(source: krackheadShaderSrc, options: KrackheadM5Ceiling.compileOptions())
             let vd = MTLVertexDescriptor()
             vd.attributes[0].format = .float3
             vd.attributes[0].offset = 0
