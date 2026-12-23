@@ -740,7 +740,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                     win_nibbles_pause_activate();
                 }
             }
+            /* Bits Nibbles pour le LAN : le tick réseau les envoie si ce poste est client. */
             keys = 0;
+            if (g_down[VK_UP] || g_down['W']) keys |= 1u << 0;
+            if (g_down[VK_DOWN] || g_down['S']) keys |= 1u << 1;
+            if (g_down[VK_LEFT] || g_down['A']) keys |= 1u << 2;
+            if (g_down[VK_RIGHT] || g_down['D']) keys |= 1u << 3;
+            if (edge == (int)VK_SPACE || edge == (int)VK_RETURN) keys |= 1u << 4;
         } else {
             uint16_t held[32];
             int nh = 0, vk;
@@ -839,8 +845,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
 
         pg_win_renderer_set_quit(g_rend, g_quit_open, g_quit_sel);
         pg_win_renderer_set_tour(g_rend, 1);
-        if (win_nibbles_active() || win_nibbles_options_open()) keys = 0;
-        pg_game_tick(g_game, keys, dt);
+        {
+            uint32_t net_keys = keys;
+            if (win_nibbles_active() || win_nibbles_options_open()) keys = 0;
+            pg_game_tick(g_game, keys, dt);
+            keys = net_keys;
+        }
 
         if (pg_pause_take_quit_request(g_game)) {
             g_quit_open = 1;
