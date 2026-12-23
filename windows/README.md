@@ -108,6 +108,27 @@ Tests du parseur d'arguments (Linux, sans Wine) :
 bash windows/test-cli.sh
 ```
 
+## Multijoueur LAN
+
+Le protocole UDP est celui du coeur C (version 1, port **47474**, types HELLO /
+WELCOME / INPUT / SNAP / PING / PONG / BYE). Un PC peut jouer contre un autre PC
+ou contre le client Mac.
+
+1. Menu Multijoueur → **Héberger une partie**. Le jeu ouvre UDP 47474 (ou le
+   suivant libre jusqu'à 47480) et affiche l'adresse, le port et le code de salon.
+2. L'autre joueur rejoint par **code**, par **IP** ou **IP:port**, ou par
+   **Rejoindre (réseau local)** (balise Windows sur UDP 47473).
+3. Une fois connectés, l'hôte lance la partie (Retour, puis Jouer). L'hôte est
+   autoritaire : le client envoie ses touches, l'hôte renvoie l'état.
+
+Pare-feu Windows : autoriser `Pong3D.exe` en UDP. Même Wi-Fi pour le code de
+salon (il encode l'IPv4 locale). Ctrl+V colle un code ou une IP dans le champ.
+
+Vérification sans fenêtre :
+
+```bash
+wine windows/build/bin/Pong3D.exe --net-selftest
+```
 
 Verification sans ecran, sous Wine :
 
@@ -121,7 +142,6 @@ bash windows/smoke.sh
 ## Limites de cette version
 
 - Police 5x7 du coeur : les lettres sortent en capitales. Les accents francais demandes (minuscules et capitales) ont un glyphe dedie dans le coeur ; le HUD Windows les dessine aussi avec Arial. Les autres diacritiques restent ramenes a la lettre de base.
-- Le menu reseau s'affiche. Les sockets UDP ne sont pas branches.
 - « Tournoi des nations » affiche le choix de nation, le tableau des series, l'enchainement des matchs jusqu'a la finale et le vainqueur. La progression est conservee entre les matchs et relue depuis `%APPDATA%\Pong3D\tournoi.txt`. Le voyage planete cinematographique entre deux salles reste propre au client Mac.
 - Les six modeles de raquette, Nibbles 3D, le logo Krackhead Productions, le classement local/en ligne et les paliers Hard as Fuck sont portes. Certains decors Mac (voyage planete, feu d'artifice HDR) restent simplifies.
 - Pas de plein ecran exclusif : le plein ecran est une fenetre sans bord sur l'ecran.

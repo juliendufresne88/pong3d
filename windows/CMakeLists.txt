@@ -59,6 +59,7 @@ add_executable(Pong3D WIN32
     src/lb_win.cpp
     src/win_tour.cpp
     src/audio_xaudio.cpp
+    src/net_win.cpp
     ${PG_CORE})
 
 target_include_directories(Pong3D PRIVATE
@@ -69,9 +70,10 @@ target_include_directories(Pong3D PRIVATE
 
 if (MSVC)
     target_compile_options(Pong3D PRIVATE /W3 /utf-8 /DUNICODE /D_UNICODE /DNOMINMAX)
-    target_compile_definitions(Pong3D PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_definitions(Pong3D PRIVATE _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0601)
 else()
     target_compile_options(Pong3D PRIVATE -Wall -Wextra -Wno-unused-parameter -DUNICODE -D_UNICODE -DNOMINMAX)
+    target_compile_definitions(Pong3D PRIVATE _WIN32_WINNT=0x0601)
     # Le CRT MinGW cherche WinMain sauf avec -municode, qui branche wWinMain.
     target_link_options(Pong3D PRIVATE -municode)
 endif()
@@ -104,4 +106,4 @@ set_target_properties(Pong3D PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/bin"
     RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/bin")
 
-message(STATUS "Pong 3D Windows : client D3D11 + XAudio2 + XInput + Nibbles + classement")
+message(STATUS "Pong 3D Windows : client D3D11 + XAudio2 + XInput + Nibbles + classement + LAN")

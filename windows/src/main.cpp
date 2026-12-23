@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "net_win.h"
 #include "platform.h"
 #include "pong3d.h"
 #include "version.gen.h"
@@ -36,234 +37,7 @@ static WINDOWPLACEMENT g_place;
 static LONG g_style = 0;
 static wchar_t g_prefs[MAX_PATH];
 
-/* ---------- Réseau UDP Winsock2 (hôte + rejoindre par code/IP) ---------- */
-struct WinNet {
-    SOCKET sock = INVALID_SOCKET;
-    sockaddr_in peer = {};
-    int has_peer = 0;
-    int is_host = 0;
-    int connected = 0;
-    int wsa_ok = 0;
-    uint16_t port = 47474;
-    uint32_t seq = 1;
-    double last_rx = 0, last_send = 0, last_snap = 0, last_ping = 0, hello_due = 0;
-    int hello_tries = 0;
-
-    void init() {
-        WSADATA wsa;
-        wsa_ok = (WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
-    }
-    void close_sock() {
-        if (sock != INVALID_SOCKET) { closesocket(sock); sock = INVALID_SOCKET; }
-        has_peer = 0; is_host = 0; connected = 0; hello_tries = 0;
-    }
-    void send_pkt(const uint8_t *buf, int n) {
-        if (sock == INVALID_SOCKET || !has_peer || n <= 0) return;
-        sendto(sock, (const char *)buf, n, 0, (const sockaddr *)&peer, sizeof(peer));
-    }
-    void send_bye() {
-        uint8_t b[16];
-        int n = pg_net_pack_bye(b, sizeof(b));
-        if (n > 0) send_pkt(b, n);
-    }
-    void disconnect(PgGame *g, const char *why) {
-        if (connected) send_bye();
-        close_sock();
-        pg_net_set_role(g, PG_NET_OFF);
-        pg_net_set_peer(g, 0);
-        pg_net_set_status(g, why);
-        pg_win_renderer_set_note(g_rend, why);
-    }
-    static void lan_ip(char *out, int cap) {
-        char host[128] = {};
-        std::snprintf(out, (size_t)cap, "127.0.0.1");
-        if (gethostname(host, sizeof(host)) != 0) return;
-        addrinfo hints = {}, *res = nullptr;
-        hints.ai_family = AF_INET;
-        if (getaddrinfo(host, nullptr, &hints, &res) != 0) return;
-        for (addrinfo *p = res; p; p = p->ai_next) {
-            auto *sa = (sockaddr_in *)p->ai_addr;
-            uint32_t ip = ntohl(sa->sin_addr.s_addr);
-            if ((ip >> 24) == 127) continue;
-            inet_ntop(AF_INET, &sa->sin_addr, out, (socklen_t)cap);
-            break;
-        }
-        freeaddrinfo(res);
-    }
-    int open_udp(uint16_t bind_port) {
-        close_sock();
-        if (!wsa_ok) return 0;
-        sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        if (sock == INVALID_SOCKET) return 0;
-        u_long nb = 1;
-        ioctlsocket(sock, FIONBIO, &nb);
-        sockaddr_in addr = {};
-        addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = INADDR_ANY;
-        addr.sin_port = htons(bind_port);
-        if (bind(sock, (const sockaddr *)&addr, sizeof(addr)) != 0) {
-            close_sock();
-            return 0;
-        }
-        return 1;
-    }
-    void start_host(PgGame *g, double now) {
-        for (uint16_t p = 47474; p <= 47480; p++) {
-            if (open_udp(p)) {
-                is_host = 1; port = p; last_rx = now;
-                pg_net_set_role(g, PG_NET_HOST);
-                pg_net_set_peer(g, 0);
-                char ip[48], code[16] = {};
-                lan_ip(ip, sizeof(ip));
-                pg_net_room_encode(ip, (int)p, code, sizeof(code));
-                pg_net_menu_set_host_info(g, ip, (int)p, code);
-                char msg[128];
-                std::snprintf(msg, sizeof(msg), "En écoute UDP %u (%s) — code %s", (unsigned)p, ip, code);
-                pg_net_set_status(g, msg);
-                pg_win_renderer_set_note(g_rend, msg);
-                return;
-            }
-        }
-        pg_net_set_role(g, PG_NET_OFF);
-        pg_net_set_status(g, "Échec ouverture port UDP 47474-47480.");
-        pg_win_renderer_set_note(g_rend, "Échec ouverture port UDP.");
-    }
-    void join_text(PgGame *g, double now) {
-        const char *txt = pg_net_join_text(g);
-        char ip[48] = {}, err[160] = {};
-        int p = 0;
-        if (!pg_net_join_target(txt, ip, sizeof(ip), &p, err, sizeof(err))) {
-            pg_net_set_status(g, err[0] ? err : "Code ou adresse illisible.");
-            pg_win_renderer_set_note(g_rend, err[0] ? err : "Code ou adresse illisible.");
-            return;
-        }
-        if (!open_udp(0)) {
-            pg_net_set_status(g, "Socket UDP impossible.");
-            return;
-        }
-        peer = {};
-        peer.sin_family = AF_INET;
-        peer.sin_port = htons((uint16_t)p);
-        if (inet_pton(AF_INET, ip, &peer.sin_addr) != 1) {
-            close_sock();
-            pg_net_set_status(g, "Adresse IPv4 invalide.");
-            return;
-        }
-        has_peer = 1; is_host = 0; connected = 0; port = (uint16_t)p;
-        hello_tries = 0; hello_due = now; last_rx = now;
-        pg_net_set_role(g, PG_NET_CLIENT);
-        pg_net_set_peer(g, 0);
-        char msg[128];
-        std::snprintf(msg, sizeof(msg), "Connexion à %s:%d…", ip, p);
-        pg_net_set_status(g, msg);
-        pg_win_renderer_set_note(g_rend, msg);
-    }
-    void tick(PgGame *g, uint32_t keys, double now) {
-        int act = pg_net_menu_action(g);
-        if (act >= 0) {
-            if (act == PG_NET_ACT_HOST) start_host(g, now);
-            else if (act == PG_NET_ACT_CODE) join_text(g, now);
-            else if (act == PG_NET_ACT_CANCEL) disconnect(g, "Hébergement annulé.");
-            else if (act == PG_NET_ACT_LAN) pg_net_set_status(g, "Sur Windows, utilisez le code ou l'IP:port.");
-            pg_net_menu_ack(g);
-        }
-        int role = pg_net_role(g);
-        if (role == PG_NET_OFF || sock == INVALID_SOCKET) return;
-        uint8_t buf[512];
-        for (;;) {
-            sockaddr_in from = {};
-            int flen = sizeof(from);
-            int n = recvfrom(sock, (char *)buf, sizeof(buf), 0, (sockaddr *)&from, &flen);
-            if (n <= 0) break;
-            if (pg_net_header_problem(buf, n) != 0) continue;
-            last_rx = now;
-            if (is_host && !has_peer) { peer = from; has_peer = 1; }
-            int typ = pg_net_pkt_type(buf, n);
-            if (typ == 1 && is_host) {
-                peer = from; has_peer = 1;
-                PgNetWelcome w = {}; w.ok = 1; w.side = PG_SIDE_RIGHT;
-                uint8_t out[128];
-                int k = pg_net_pack_welcome(out, sizeof(out), &w);
-                if (k > 0) send_pkt(out, k);
-                connected = 1; pg_net_set_peer(g, 1);
-                pg_net_set_status(g, "Adversaire connecté. Retour, puis Jouer.");
-                pg_win_renderer_set_note(g_rend, "Adversaire connecté. Retour, puis Jouer.");
-            } else if (typ == 2 && !is_host) {
-                PgNetWelcome w = {};
-                if (pg_net_unpack_welcome(buf, n, &w) && w.ok) {
-                    pg_net_apply_welcome(g, &w);
-                    connected = 1; pg_net_set_peer(g, 1);
-                    pg_net_set_status(g, "Connecté. L'hôte lance la partie (Retour, puis Jouer).");
-                    pg_win_renderer_set_note(g_rend, "Connecté. L'hôte lance la partie.");
-                }
-            } else if (typ == 3 && is_host) {
-                PgNetInput inp = {};
-                if (pg_net_unpack_input(buf, n, &inp)) {
-                    pg_net_set_remote_input(g, &inp);
-                    if (!connected) { connected = 1; pg_net_set_peer(g, 1); }
-                }
-            } else if (typ == 4 && !is_host) {
-                PgNetSnap s = {};
-                if (pg_net_unpack_snap(buf, n, &s)) {
-                    pg_net_apply_snap(g, &s);
-                    if (!connected) { connected = 1; pg_net_set_peer(g, 1); }
-                }
-            } else if (typ == 5) {
-                uint32_t tms = 0; int pong = 0;
-                if (pg_net_unpack_ping(buf, n, &tms, &pong) && pong == 0) {
-                    uint8_t out[16]; int k = pg_net_pack_ping(out, sizeof(out), tms, 1);
-                    if (k > 0) send_pkt(out, k);
-                }
-            } else if (typ == 6) {
-                uint32_t tms = 0; int pong = 0;
-                if (pg_net_unpack_ping(buf, n, &tms, &pong)) {
-                    uint32_t cur = (uint32_t)(now * 1000.0);
-                    pg_net_set_ping(g, (int)(cur - tms));
-                }
-            } else if (typ == 7) {
-                disconnect(g, "L'adversaire a quitté.");
-                return;
-            }
-        }
-        if (connected && now - last_rx > 8.0) {
-            disconnect(g, "Plus de nouvelles de l'adversaire.");
-            return;
-        }
-        if (role == PG_NET_CLIENT && !connected) {
-            if (hello_tries >= 16) {
-                disconnect(g, "Pas de réponse de l'hôte.");
-                return;
-            }
-            if (now >= hello_due) {
-                uint8_t out[32]; int k = pg_net_pack_hello(out, sizeof(out), 1);
-                if (k > 0) send_pkt(out, k);
-                hello_tries++;
-                hello_due = now + 0.5;
-            }
-        }
-        if (connected && now - last_ping > 1.0) {
-            uint8_t out[16]; int k = pg_net_pack_ping(out, sizeof(out), (uint32_t)(now * 1000.0), 0);
-            if (k > 0) send_pkt(out, k);
-            last_ping = now;
-        }
-        if (role == PG_NET_CLIENT && now - last_send > 1.0 / 60.0) {
-            PgNetInput inp = {};
-            pg_net_local_input(g, keys, &inp);
-            inp.seq = seq++;
-            uint8_t out[64]; int k = pg_net_pack_input(out, sizeof(out), &inp);
-            if (k > 0) send_pkt(out, k);
-            last_send = now;
-        }
-        if (role == PG_NET_HOST && connected && now - last_snap > 1.0 / 45.0) {
-            PgNetSnap s = {};
-            pg_net_capture_snap(g, &s);
-            uint8_t out[512]; int k = pg_net_pack_snap(out, sizeof(out), &s);
-            if (k > 0) send_pkt(out, k);
-            last_snap = now;
-        }
-    }
-};
-static WinNet g_net;
+/* Multijoueur LAN : sockets dans net_win.cpp, protocole du cœur inchangé. */
 
 static int vk_to_mac(unsigned vk) {
     if (vk >= 'A' && vk <= 'Z') {
@@ -558,6 +332,28 @@ static uint32_t demo_keys(PgGame *g, int frame, int *playFrames) {
     return 0;
 }
 
+static int arg_is(const wchar_t *cmd, const wchar_t *flag) {
+    return cmd && wcsstr(cmd, flag) != nullptr;
+}
+
+static void arg_value(const wchar_t *cmd, const wchar_t *flag, wchar_t *out, int cap) {
+    const wchar_t *p;
+    int i = 0;
+    if (!cmd || !out || cap < 2) return;
+    p = wcsstr(cmd, flag);
+    if (!p) return;
+    p += wcslen(flag);
+    while (*p == L' ' || *p == L'=') p++;
+    if (*p == 0 || *p == L'-') return;
+    if (*p == L'"') {
+        p++;
+        while (*p && *p != L'"' && i < cap - 1) out[i++] = *p++;
+    } else {
+        while (*p && *p != L' ' && i < cap - 1) out[i++] = *p++;
+    }
+    out[i] = 0;
+}
+
 static void enable_dpi(void) {
     HMODULE user = GetModuleHandleW(L"user32.dll");
     if (user) {
@@ -590,6 +386,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
 
     win_cli_parse_w(cmd, &cli);
     attach_parent_console();
+    if (arg_is(cmd, L"--net-selftest"))
+        return pg_win_net_selftest() ? 0 : 1;
+    if (arg_is(cmd, L"--net-peer-host"))
+        return pg_win_net_peer_host();
+    if (arg_is(cmd, L"--net-peer-join")) {
+        wchar_t targetW[96] = {};
+        char target[96] = {};
+        arg_value(cmd, L"--net-peer-join", targetW, 96);
+        WideCharToMultiByte(CP_UTF8, 0, targetW, -1, target, (int)sizeof(target), nullptr, nullptr);
+        return pg_win_net_peer_join(target);
+    }
     /* Sur Wine sans bureau, SetProcessDpiAwarenessContext peut faire echouer
      * CreateWindow. Le test de capture n'a pas besoin du DPI physique. */
     if (!cli.screenshot) enable_dpi();
@@ -704,12 +511,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         log_msg("Nibbles 3D (--game nibbles)");
     }
     pg_win_renderer_set_version(g_rend, PG_WIN_VERSION_FULL);
+    pg_win_net_init();
     if (noaudio) {
         log_msg("audio: saute (--noaudio)");
         audio_ok = 0;
     } else {
         audio_ok = pg_win_audio_start(g_game);
-        g_net.init();
         log_msg(audio_ok ? "audio: XAudio2" : "audio: silence (aucun peripherique, jeu muet)");
     }
     xinput_load();
@@ -741,7 +548,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             } else if (msg.message == WM_CHAR && g_game) {
                 unsigned ch = (unsigned)msg.wParam;
                 if (pg_net_code_row(g_game)) {
-                    if (ch == 8 || (ch >= 32 && ch < 127)) (void)pg_net_join_edit(g_game, (int)ch);
+                    if (ch == 22) (void)pg_win_net_paste(g_game); /* Ctrl+V */
+                    else if (ch == 8 || (ch >= 32 && ch < 127)) (void)pg_net_join_edit(g_game, (int)ch);
                 } else if (pg_lb_name_row(g_game)) {
                     if (ch == 8 || (ch >= 32 && ch < 127)) (void)pg_lb_name_edit(g_game, (int)ch);
                 }
@@ -994,7 +802,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             std::memset(g_down, 0, sizeof(g_down));
         }
         win_tour_after_tick(g_game);
-        g_net.tick(g_game, keys, (double)now.QuadPart / (double)freq.QuadPart);
+        pg_win_net_tick(g_game, keys);
+        pg_win_renderer_set_note(g_rend, pg_net_status(g_game));
         win_lb_service(g_game);
 
         pg_view(g_game, &view);
@@ -1081,8 +890,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     win_nibbles_options_save();
     win_tour_save();
     win_lb_shutdown(g_game);
-    g_net.close_sock();
-    if (g_net.wsa_ok) WSACleanup();
+    pg_win_net_shutdown(g_game);
     pg_win_audio_stop();
     if (g_xinput_dll) { FreeLibrary(g_xinput_dll); g_xinput_dll = nullptr; g_xinput = nullptr; }
     pg_win_renderer_destroy(g_rend);
