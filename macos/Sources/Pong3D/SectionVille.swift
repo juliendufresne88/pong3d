@@ -484,6 +484,12 @@ enum VilleTowerPass {
         o.size = it.size; o.face = it.face; o.win = it.win;
         return o;
     }
+    vertex float4 villeTowerShadowVS(VIn in [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                                     const device VTInst *inst [[buffer(2)]], uint iid [[instance_id]]) {
+        VTInst it = inst[iid];
+        float4 w = it.model * float4(in.pos, 1.0);
+        return u.lightViewProj * w;
+    }
     static float vh(float2 p, float s) { return fract(sin(dot(p, float2(127.1, 311.7)) + s * 74.7) * 43758.5453); }
 
     static float villeShadow(float3 world, constant Uniforms &u,
@@ -589,7 +595,7 @@ enum VilleTowerPass {
     """
 
     static func makePipeline(device: MTLDevice, color: MTLPixelFormat, depth: MTLPixelFormat) throws -> MTLRenderPipelineState {
-        let lib = try MetalPack.library(device: device, source: shaderSrc, needs: ["villeTowerVS", "villeTowerPS"], options: KrackheadM5Ceiling.compileOptions())
+        let lib = try MetalPack.library(device: device, source: shaderSrc, needs: ["villeTowerVS", "villeTowerPS", "villeTowerShadowVS"], options: KrackheadM5Ceiling.compileOptions())
         guard let vs = lib.makeFunction(name: "villeTowerVS"), let fs = lib.makeFunction(name: "villeTowerPS") else {
             throw NSError(domain: "Ville", code: 1, userInfo: [NSLocalizedDescriptionKey: "fonction Metal manquante"])
         }
@@ -605,6 +611,23 @@ enum VilleTowerPass {
         d.colorAttachments[0].pixelFormat = color
         d.depthAttachmentPixelFormat = depth
         d.rasterSampleCount = RenderTarget.sampleCount
+        return try device.makeRenderPipelineState(descriptor: d)
+    }
+
+    static func makeShadowPipeline(device: MTLDevice) throws -> MTLRenderPipelineState {
+        let lib = try MetalPack.library(device: device, source: shaderSrc, needs: ["villeTowerVS", "villeTowerPS", "villeTowerShadowVS"], options: KrackheadM5Ceiling.compileOptions())
+        guard let vs = lib.makeFunction(name: "villeTowerShadowVS") else {
+            throw NSError(domain: "Ville", code: 2, userInfo: [NSLocalizedDescriptionKey: "fonction Metal manquante"])
+        }
+        let vd = MTLVertexDescriptor()
+        vd.attributes[0].format = .float3; vd.attributes[0].offset = 0; vd.attributes[0].bufferIndex = 0
+        vd.attributes[1].format = .float3; vd.attributes[1].offset = 12; vd.attributes[1].bufferIndex = 0
+        vd.layouts[0].stride = 24
+        let d = MTLRenderPipelineDescriptor()
+        d.label = "VilleToursOmbre"
+        d.vertexFunction = vs
+        d.vertexDescriptor = vd
+        d.depthAttachmentPixelFormat = .depth32Float
         return try device.makeRenderPipelineState(descriptor: d)
     }
 }
@@ -630,6 +653,7 @@ final class SectionVille: PongSection {
      * dans un tampon que lors d'une reconstruction (thème changé), en
      * tournant, pour ne jamais écrire dans celui que le GPU lit encore. */
     private var pipeline: MTLRenderPipelineState?
+    private var shadowPipeline: MTLRenderPipelineState?
     private var cube: MTLBuffer?
     private var cubeCount = 0
     private var towerBufs: [MTLBuffer] = []
@@ -642,6 +666,9 @@ final class SectionVille: PongSection {
         } catch {
             fputs("Section 05-ville : passe des tours indisponible (\(error)) ; repli sur le lot commun\n", stderr)
             pipeline = nil
+        }
+        if GfxProfile.current.level == Int(PG_GFX_HARD) {
+            shadowPipeline = try? VilleTowerPass.makeShadowPipeline(device: k.device)
         }
         let len = VilleGen.maxBoxes * MemoryLayout<VilleTowerGPU>.stride
         for _ in 0..<3 {
@@ -704,6 +731,15 @@ final class SectionVille: PongSection {
         dyn.removeAll(keepingCapacity: true)
         g.emitDynamic(c.time, beat: c.beat, into: &dyn)
         for v in dyn { add(gpu(v), v.layer) }
+    }
+
+    func castShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer) {
+        guard let shadowPipeline, let cube, towerCount > 0, towerBufIndex < towerBufs.count else { return }
+        enc.setRenderPipelineState(shadowPipeline)
+        enc.setVertexBuffer(cube, offset: 0, index: 0)
+        enc.setVertexBuffer(uniforms, offset: 0, index: 1)
+        enc.setVertexBuffer(towerBufs[towerBufIndex], offset: 0, index: 2)
+        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: towerCount)
     }
 
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {

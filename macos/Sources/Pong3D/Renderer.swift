@@ -3270,6 +3270,7 @@ final class MetalRenderer {
                 shadowEnc.setDepthStencilState(depth)
                 shadowEnc.setCullMode(.none)
                 for sec in sections where !debugMuted.contains(sec.id) && !introHides(sec.id) {
+                    shadowEnc.setRenderPipelineState(pipe)
                     sec.castShadow(shadowEnc, uniforms: uniforms)
                 }
                 shadowEnc.endEncoding()
