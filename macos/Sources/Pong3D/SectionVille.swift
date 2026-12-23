@@ -515,10 +515,19 @@ enum VilleTowerPass {
                                  texture2d<float> envMap [[texture(5)]],
                                  depth2d<float> shadowMap [[texture(6)]],
                                  sampler shadowSamp [[sampler(1)]]) {
-        const float3 SIDE = float3(11.0, 15.0, 24.0) / 255.0;   // #0b0f18
-        const float3 LIT  = float3(16.0, 20.0, 28.0) / 255.0;   // #10141c
-        const float3 RIM  = float3(42.0, 58.0, 92.0) / 255.0;   // #2a3a5c
-        const float3 DARKW = float3(14.0, 18.0, 27.0) / 255.0;  // #0e121b
+        float3 SIDE = float3(11.0, 15.0, 24.0) / 255.0;   // #0b0f18
+        float3 LIT  = float3(16.0, 20.0, 28.0) / 255.0;   // #10141c
+        float3 RIM  = float3(42.0, 58.0, 92.0) / 255.0;   // #2a3a5c
+        float3 DARKW = float3(14.0, 18.0, 27.0) / 255.0;  // #0e121b
+        /* Hard as Fuck (cc0.z) : ces octets sont sRGB. La cible rgba16Float
+           est lue comme du linéaire par gradePS. Léger et Moyen gardent
+           les teintes d'affichage pour bgra8Unorm. */
+        if (u.cc0.z > 0.5) {
+            SIDE = pow(max(SIDE, float3(0.0)), float3(2.2));
+            LIT = pow(max(LIT, float3(0.0)), float3(2.2));
+            RIM = pow(max(RIM, float3(0.0)), float3(2.2));
+            DARKW = pow(max(DARKW, float3(0.0)), float3(2.2));
+        }
         float3 an = abs(i.lnrm);
         float3 sz = i.size.xyz;
         bool vert = an.y < 0.5;
