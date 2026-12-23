@@ -2319,13 +2319,6 @@ final class MetalRenderer {
             tgt[2] = 0
             fov = 52
         }
-        if Nibbles3D.shared.isActive {
-            let cam = Nibbles3D.shared.camera(courtWid: bv.court_wid, courtLen: bv.court_len, courtHt: bv.court_ht)
-            eye = [cam.eye.x, cam.eye.y, cam.eye.z]
-            tgt = [cam.target.x, cam.target.y, cam.target.z]
-            upv = [0, 1, 0]
-            fov = 48
-        }
         ldir.withUnsafeMutableBufferPointer { d in
             lcol.withUnsafeMutableBufferPointer { c in
                 pg_scene_light(game, d.baseAddress, c.baseAddress, &amb)
@@ -2501,8 +2494,6 @@ final class MetalRenderer {
             if rinkOn && RinkScene.hidesBox(k) { continue }
             if i.color.w >= 0.999 { priorityOpaque.append(i) } else { priorityTrans.append(i) }
         }
-        appendNibbles3D(opaque: &priorityOpaque, glow: &priorityGlow,
-                        courtWid: bv.court_wid, courtLen: bv.court_len, courtHt: bv.court_ht)
 
         /* Raquettes : matériau lumineux + halo additif. */
         func whiten(_ c: SIMD3<Float>, _ k: Float) -> SIMD3<Float> { c + (SIMD3<Float>(1, 1, 1) - c) * min(max(k, 0), 1) * 0.8 }
