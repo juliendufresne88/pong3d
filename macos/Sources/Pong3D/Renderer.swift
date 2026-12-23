@@ -581,8 +581,11 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float3 axisW = abs(nGeom);
     axisW = axisW / max(axisW.x + axisW.y + axisW.z, 1e-4);
     Tp tp = makeTp(i.world, axisW, sc);
-    /* Albédo sRGB : filtré et mipmappé en linéaire, puis ramené en espace d'affichage (le nuanceur travaille en sRGB). */
-    float3 alb = pow(max(tpSample(albedoT, cc0Repeat, tp), float3(1e-4)), float3(1.0 / 2.2));
+    /* Albédo sRGB : le GPU le décode en linéaire. Léger et Moyen le ramènent en affichage
+       (le nuanceur y travaille en sRGB). Hard as Fuck (cc0.z) garde le linéaire :
+       la cible rgba16Float est lue comme telle par gradePS. */
+    float3 albLin = max(tpSample(albedoT, cc0Repeat, tp), float3(1e-4));
+    float3 alb = u.cc0.z > 0.5 ? albLin : pow(albLin, float3(1.0 / 2.2));
     float3 n = tpNormal(normalT, cc0Repeat, tp, nGeom, 0.35);
     float roughS = dot(tpSample(roughT, cc0Repeat, tp), float3(0.3333));
     float ao = clamp(dot(tpSample(aoT, cc0Repeat, tp), float3(0.3333)), 0.0, 1.0);
