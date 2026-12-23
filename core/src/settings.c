@@ -136,6 +136,7 @@ int pg_series_over(const PgGame *g) { return g ? g->series_done : 0; }
 void pg_series_game_over(PgGame *g, int winner) {
     int need;
     if (!g) return;
+    pg_lb_note_game(g, winner);
     if (winner == PG_SIDE_LEFT) g->games_l++;
     else g->games_r++;
     need = pg_series_needed(g);
@@ -155,6 +156,7 @@ void pg_series_game_over(PgGame *g, int winner) {
             g->stats[won ? PG_STAT_SERIES_WON : PG_STAT_SERIES_LOST]++;
         }
     }
+    if (g->series_done) pg_lb_close_series(g);
     g->prefs_dirty = 1;
 }
 

@@ -10,9 +10,9 @@ Deux clients partagent le même cœur :
 
 | | macOS | Windows |
 |---|---|---|
-| Langage | Swift | C++ (ébauche) |
-| Image | Metal, MetalKit, `MTKView` | Direct3D 11 (ébauche) |
-| Son | `AudioQueue` + anneau C (silence pour l’instant) | XAudio (ébauche) |
+| Langage | Swift | C++ |
+| Image | Metal, MetalKit, `MTKView` | Direct3D 11 |
+| Son | `AudioQueue` + anneau C | XAudio2 (anneau du cœur) |
 
 ## Dépôt
 
@@ -26,7 +26,9 @@ macos/                client Swift + Metal
   build.sh
   Info.plist
   Sources/Pong3D/
-windows/              client C++ / D3D11 (squelette seulement)
+windows/              client C++ / D3D11 jouable (MinGW-w64 ou MSVC)
+  README.md           commande de build, paquet zip, contrôles
+  build.sh            cross-compilation Linux → exe x64
   CMakeLists.txt
   src/
 assets/placeholders/  références, pas de gros fichiers média
@@ -45,14 +47,14 @@ PLAN-EQUIPE.md        propriétaire de chaque module
 | P ou Échap | pause |
 | Q (en pause) | retour au menu |
 
-La logique de jeu (rebonds, pointage, IA) n’est **pas** implantée : voir les `TODO` dans chaque module.
+La logique de jeu (rebonds, pointage, IA, menus) est dans `core/`. Le client Windows la rend et la joue : `windows/README.md`.
 
 ## Compiler et lancer sur Mac
 
 Outils : macOS 13 ou plus, Apple Silicon, Xcode Command Line Tools, Swift 6.
 
 ```bash
-# tests du cœur
+# tests du cœur (inclut Nibbles 3D)
 make -C core test
 
 # binaire Swift (sans lancer le jeu)
@@ -61,6 +63,12 @@ swift build -c release --product Pong3D
 # paquet .app (sans l’ouvrir)
 bash macos/build.sh
 ```
+
+La CI macOS (`.github/workflows/macos.yml`) relance `make -C core test` et
+`bash macos/build.sh` (signature ad hoc, sans certificat Apple payant).
+
+Classement en ligne : tant que `PongLeaderboardURL` est vide, le Mac reste sur
+le classement local. Pour brancher Cloudflare D1, voir `server/README.md`.
 
 Ne pas lancer le jeu tant que les modules n’ont pas été remplis par l’équipe.
 

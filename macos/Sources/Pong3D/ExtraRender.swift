@@ -197,38 +197,60 @@ extension MetalRenderer {
         /* Salle flottante : mur gauche plein, droite ouverte sur le vide. */
         let L: Float = 32, H: Float = 14, D: Float = 36
         cubes.append(inst(trs(0, -0.4, 0, L, 0.3, D), floor, 1, glow: 0.05, role: 1, env: 0.06))
-        /* Mur gauche + gradins */
-        cubes.append(inst(trs(-L * 0.5, H * 0.4, 0, 0.4, H, D * 0.9), wall, 1, glow: 0.05))
+        var floorX: Float = 0, floorW: Float = 0
+        pg_stand_floor_extra(&floorX, &floorW)
+        if floorW > 0.2 {
+            cubes.append(inst(trs(floorX, -0.4, 0, floorW, 0.3, D), floor, 1, glow: 0.05, role: 1, env: 0.06))
+        }
+        /* Mur du fond des gradins : la baie s'ouvre vers la gauche pour loger
+           18 rangs (giron 0,80 m) qui montent en s'éloignant du terrain. */
+        cubes.append(inst(trs(pg_stand_wall_x(), H * 0.4, 0, PG_STAND_WALL_T, H, D * 0.92), wall, 1, glow: 0.05))
         let builtinCrowd = !sectionsReplace.contains("crowd")
-        for r in 0..<5 {
-            let y = Float(r) * 0.7 + 0.4
-            let x = -L * 0.5 + 1.2 + Float(r) * 0.35
-            cubes.append(inst(trs(x, y, 0, 0.8, 0.2, D * 0.7), wall * 0.8, 1))
-            /* Foule instanciée, LOD simple (moins de détail au fond). */
-            var s: Float = -D * 0.3
-            while builtinCrowd && s < D * 0.3 {
-                let fanatic = ((Int(seed) &+ Int(s * 10) &+ r) % 3) != 0
-                let bob = fanatic ? abs(sin(t * 6 + s)) * 0.25 : sin(t * 0.7 + s) * 0.05
-                let col = fanatic ? acc : wall * 1.2
-                cubes.append(inst(trs(x, y + 0.6 + bob, s, 0.25, 0.6, 0.25), col, 1, glow: fanatic ? 0.2 : 0))
-                if fanatic && r < 3 {
-                    glow.append(inst(trs(x + 0.2, y + 1.1 + bob, s, 0.3, 0.2, 0.05), flagColor(String(cString: pg_arena_flag(Int32(ai)))), 0.8, glow: 0.4))
+        let nBox = Int(pg_stand_box_count())
+        var bi = 0
+        while bi < nBox {
+            var b = PgStandBox()
+            if pg_stand_box(Int32(bi), &b) != 0 {
+                var col = wall * 0.88
+                var g: Float = 0
+                switch Int(b.kind) {
+                case Int(PG_STAND_BOX_AISLE): col = wall * 0.62
+                case Int(PG_STAND_BOX_RISER): col = wall * 0.42
+                case Int(PG_STAND_BOX_NOSING): col = simd_min(wall * 1.22 + SIMD3<Float>(repeating: 0.04), SIMD3<Float>(repeating: 1))
+                case Int(PG_STAND_BOX_SHADOW): col = wall * 0.25
+                case Int(PG_STAND_BOX_LIGHT): col = SIMD3<Float>(1, 0.93, 0.78); g = 0.9
+                case Int(PG_STAND_BOX_RAIL): col = SIMD3<Float>(0.72, 0.76, 0.80)
+                case Int(PG_STAND_BOX_CONCOURSE): col = wall * 0.78
+                case Int(PG_STAND_BOX_PARAPET): col = wall * 0.50
+                case Int(PG_STAND_BOX_BAND):
+                    col = (b.section % 2 == 0) ? acc : accent
+                    g = 0.18
+                default: break
                 }
-                s += (r < 2) ? 0.7 : 1.3
+                cubes.append(inst(trs(b.x, b.y, b.z, b.sx, b.sy, b.sz), col, 1, glow: g))
+            }
+            bi += 1
+        }
+        if builtinCrowd {
+            let ns = Int(pg_stand_seat_count())
+            let stride = max(1, ns / 280)
+            var si = 0
+            while si < ns {
+                var s = PgStandSeat()
+                if pg_stand_seat(Int32(si), &s) != 0 {
+                    let up = max(0, sin(t * 1.3 + s.foot_z)) * 0.02
+                    cubes.append(inst(trs(s.foot_x, s.foot_y + 0.80 + up, s.foot_z, 0.28, 1.60, 0.22), acc, 1, glow: 0.05))
+                }
+                si += stride
             }
         }
-        /* Plafond partiel, uniquement au-dessus des gradins de gauche.
-           L'ancienne dalle (centre x = -6, largeur 18) couvrait x de -15 à 3,
-           donc presque toute la table (|x| < 6, |z| < 10). La vue de dessus
-           place l'œil en y ≈ 31 : ce toit, à y = 14, s'interposait et cachait
-           le terrain. Les vues de côté et trois-quarts passent sous la dalle,
-           d'où l'impression qu'elles seules fonctionnent. Bord droit figé à
-           x = -7,5, même limite que la rampe d'éclairage. */
-        let roofRight: Float = -7.5
-        let roofLeft: Float = -L * 0.5 + 0.8
-        let roofW = roofRight - roofLeft
-        let roofX = (roofLeft + roofRight) * 0.5
-        cubes.append(inst(trs(roofX, H, 0, roofW, 0.2, D * 0.75), wall * 0.7, 1, role: 2, env: 0.20))
+        /* Toit seulement au-dessus des gradins. Le bord côté terrain reste
+           à gauche de la promenade (x ≈ -12,5) : la table (|x| < 6) n'est pas couverte,
+           y compris pour la vue du dessus (œil en y ≈ 31). */
+        var roofX: Float = 0, roofW: Float = 0, roofD: Float = 0
+        pg_stand_roof(&roofX, &roofW, &roofD)
+        cubes.append(inst(trs(roofX, H, 0, roofW, 0.2, roofD), wall * 0.7, 1, role: 2, env: 0.20))
+        cubes.append(inst(trs(pg_stand_front_nosing() + 0.40, H - 0.22, 0, 0.16, 0.46, roofD), wall * 0.55, 1))
         let hx = bv.court_wid * 0.5 + 1.2, hz = bv.court_len * 0.5 + 1.2
         for (x, z) in [(-hx, -hz), (hx, -hz), (-hx, hz), (hx, hz)] as [(Float, Float)] {
             cubes.append(inst(trs(x, 0.5, z, 0.12, 1.0, 0.12), acc, 1, glow: 0.3, role: 2, env: 0.32))
@@ -273,18 +295,24 @@ extension MetalRenderer {
             glow.append(inst(trs(x, y + 1.35 + bob, z, 0.35, 0.35, 0.35), SIMD3<Float>(0.9, 0.7, 0.4), 0.45, glow: 0.7))
             glow.append(inst(trs(x, y + 1.5 + bob, z, 0.4, 0.08, 0.4), SIMD3<Float>(0.85, 0.1, 0.1), 0.5, glow: 0.9)) /* bandana */
         }
-        if forceOzzy || pg_opt_get(game, Int32(PG_OPT_CAMEO_OZZY)) != 0 {
+        let servingNow = bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0
+        if forceOzzy || servingNow || pg_opt_get(game, Int32(PG_OPT_CAMEO_OZZY)) != 0 {
             let x: Float = bv.court_wid * 0.5 + 2.0
-            let tossing = tossU != nil || (bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0)
+            Nibbles3D.shared.registerOzzy(worldPos: SIMD3<Float>(x, y, z))
+            let tossing = tossU != nil || servingNow
             let u = tossU ?? (tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0)
             if detailed {
-                /* Veste cuir PBR + cheveux 3D sur le bloc. Nez local +Z vers la table (−X). */
+                /* Veste cuir PBR + cheveux 3D + pipe sur le bloc. Nez local +Z vers la table (−X). */
                 let body = CharacterDetail.place(CharacterDetail.ozzy(time: t, tossing: tossing, tossU: u),
                                                  at: SIMD3<Float>(x, y, z), yaw: -.pi / 2)
                 emitCast(body, into: &cast)
             } else {
                 cubes.append(inst(trs(x, y + 0.7, z, 0.6, 0.85, 0.3), SIMD3<Float>(0.08, 0.08, 0.1), 1))
                 cubes.append(inst(trs(x, y + 1.4, z, 0.32, 0.35, 0.32), SIMD3<Float>(0.25, 0.2, 0.18), 1))
+                /* Pipe simple en mode non détaillé (vers -X). */
+                cubes.append(inst(trs(x - 0.25, y + 1.31, z - 0.05, 0.18, 0.03, 0.03), SIMD3<Float>(0.10, 0.07, 0.05), 1))
+                cubes.append(inst(trs(x - 0.35, y + 1.34, z - 0.05, 0.07, 0.09, 0.07), SIMD3<Float>(0.28, 0.13, 0.06), 1))
+                glow.append(inst(trs(x - 0.35, y + 1.39, z - 0.05, 0.045, 0.02, 0.045), SIMD3<Float>(0.95, 0.35, 0.05), 0.9, glow: 0.9))
                 let raise = tossing ? min(1, u / 0.38) : 0
                 let shoulder = SIMD3<Float>(x - 0.32, y + 1.05, z)
                 let dir = simd_normalize(SIMD3<Float>(-0.2 - 0.45 * raise, -0.62 + 1.45 * raise, 0.06))
@@ -293,26 +321,68 @@ extension MetalRenderer {
                     cubes.append(inst(trs(p.x, p.y, p.z, 0.08, 0.15, 0.08), SIMD3<Float>(0.22, 0.17, 0.15), 1))
                 }
             }
-            glow.append(inst(trs(x, y + 1.4, z + 0.18, 0.28, 0.08, 0.08), SIMD3<Float>(0.3, 0.15, 0.05), 0.6, glow: 0.4)) /* lunettes */
-            glow.append(inst(trs(x, y + 0.95, z + 0.2, 0.08, 0.28, 0.04), SIMD3<Float>(0.8, 0.8, 0.85), 0.9, glow: 0.6))
-            let sway = sin(t * 1.2) * 0.15
-            glow.append(inst(trs(x + sway, y + 1.15, z + 0.22, 0.35, 0.08, 0.08), SIMD3<Float>(0.2, 0.45, 0.2), 0.8, glow: 0.3))
+            glow.append(inst(trs(x - 0.18, y + 1.44, z, 0.06, 0.06, 0.24), SIMD3<Float>(0.3, 0.15, 0.05), 0.6, glow: 0.4)) /* lunettes */
+            glow.append(inst(trs(x - 0.18, y + 0.95, z, 0.04, 0.28, 0.08), SIMD3<Float>(0.8, 0.8, 0.85), 0.9, glow: 0.6))
+            /* Boucane qui sort du fourneau de la pipe (-X). */
+            if tossing || pg_opt_get(game, Int32(PG_OPT_OZZY_SMOKE)) != 0 {
+                for k in 0..<6 {
+                    let phase = (t * 0.85 + Float(k) * 0.167).truncatingRemainder(dividingBy: 1)
+                    let sx = x - 0.35 - phase * 0.22 + sin(t * 2.1 + Float(k)) * 0.06
+                    let sy = y + 1.42 + phase * 0.85
+                    let sz = z - 0.05 + cos(t * 1.7 + Float(k)) * 0.06
+                    let r = 0.07 + phase * 0.15
+                    sph.append(inst(trs(sx, sy, sz, r, r, r), SIMD3<Float>(0.78, 0.80, 0.84), (1 - phase) * 0.38, glow: 0.15))
+                }
+            }
             if tossing {
-                let raise = min(1, u / 0.38)
+                /* Phase 1 (u: 0.10 -> 0.52) : Ozzy lance la balle de sa main jusqu'au centre du terrain. */
+                let raise = min(1, u / 0.28)
                 let shoulder = SIMD3<Float>(x - 0.32, y + 1.05, z)
                 let dir = simd_normalize(SIMD3<Float>(-0.2 - 0.45 * raise, -0.62 + 1.45 * raise, 0.06))
-                let flight = min(1, max(0, (u - 0.2) / 0.72))
+                let flight = min(1, max(0, (u - 0.12) / 0.40))
                 let hand = shoulder + dir * 0.72
-                let arc = SIMD3<Float>(-flight * 0.95, sin(flight * .pi) * 1.6, flight * 0.15)
-                let bp = hand + arc
-                let vis: Float = flight < 0.88 ? 1 : max(0, (1 - flight) / 0.12)
-                sph.append(inst(trs(bp.x, bp.y, bp.z, 0.18, 0.18, 0.18), SIMD3<Float>(0.75, 0.68, 0.55), vis, glow: 0.3))
-            }
-            if pg_opt_get(game, Int32(PG_OPT_OZZY_SMOKE)) != 0 {
-                for k in 0..<5 {
-                    let p = Float(k) * 0.15
-                    glow.append(inst(trs(x + 0.25, y + 1.35 + p + sin(t + p), z + 0.2, 0.1 + p * 0.1, 0.1, 0.1),
-                                     SIMD3<Float>(1, 1, 1), 0.25, glow: 0.5))
+                let target = SIMD3<Float>(0, bv.ball.1, 0)
+                if flight < 1 {
+                    let bp = hand + (target - hand) * flight + SIMD3<Float>(0, sin(flight * .pi) * 1.35, 0)
+                    sph.append(inst(trs(bp.x, bp.y, bp.z, 0.16, 0.16, 0.16), SIMD3<Float>(0.85, 0.75, 0.58), 1, glow: 0.0))
+                }
+                /* Phase 2 (u: 0.40 -> 1.0) : un ventilateur 3D descend du haut de l'arène et souffle la balle vers le receveur. */
+                if u >= 0.40 {
+                    let dropU = min(1, max(0, (u - 0.40) / 0.28))
+                    let ease = 1 - (1 - dropU) * (1 - dropU)
+                    let zDir: Float = bv.serve_toward == Int32(PG_SIDE_LEFT) ? -1 : 1
+                    let fanY = 9.0 + (bv.ball.1 + 0.38 - 9.0) * ease
+                    let fanZ = -zDir * 0.85
+                    /* Tige télescopique depuis le plafond jusqu'au ventilateur. */
+                    let rodH = max(0.2, 9.6 - fanY)
+                    cubes.append(inst(trs(0, fanY + rodH * 0.5, fanZ, 0.10, rodH, 0.10), SIMD3<Float>(0.24, 0.26, 0.30), 1))
+                    /* Bloc moteur + anneau protecteur. */
+                    cubes.append(inst(trs(0, fanY, fanZ - zDir * 0.16, 0.28, 0.28, 0.34), SIMD3<Float>(0.18, 0.20, 0.24), 1))
+                    cubes.append(inst(trs(0, fanY, fanZ + zDir * 0.04, 0.74, 0.74, 0.12), SIMD3<Float>(0.36, 0.39, 0.44), 0.88))
+                    /* Pales qui accélèrent jusqu'à la poussée finale. */
+                    let blowU = min(1, max(0, (u - 0.65) / 0.35))
+                    let spinAngle = t * (8.0 + 28.0 * blowU)
+                    for b in 0..<2 {
+                        let a = spinAngle + Float(b) * (.pi * 0.5)
+                        let ca = cos(a), sa = sin(a)
+                        let m = float4x4(
+                            SIMD4<Float>(0.62 * ca, 0.62 * sa, 0, 0),
+                            SIMD4<Float>(-0.11 * sa, 0.11 * ca, 0, 0),
+                            SIMD4<Float>(0, 0, 0.03, 0),
+                            SIMD4<Float>(0, fanY, fanZ + zDir * 0.06, 1)
+                        )
+                        cubes.append(inst(m, SIMD3<Float>(0.85, 0.52, 0.14), 1))
+                    }
+                    /* Souffle d'air vers le receveur au rythme du service. */
+                    if blowU > 0.05 {
+                        for w in 0..<6 {
+                            let wp = (u * 5.0 + Float(w) * 0.167).truncatingRemainder(dividingBy: 1)
+                            let wx = sin(Float(w) * 2.1 + t * 9) * 0.18
+                            let wy = fanY - 0.12 + cos(Float(w) * 1.7) * 0.12
+                            let wz = fanZ + zDir * (0.25 + wp * 2.4)
+                            glow.append(inst(trs(wx, wy, wz, 0.06, 0.06, 0.38), SIMD3<Float>(0.72, 0.90, 1.0), (1 - wp) * 0.55 * blowU, glow: 0.4))
+                        }
+                    }
                 }
             }
         }
@@ -342,7 +412,7 @@ extension MetalRenderer {
 
     func appendCharFigure(_ glow: inout [GPUInstance], _ cubes: inout [GPUInstance],
                           id: Int, at o: SIMD3<Float>, scale: Float, yaw: Float, time t: Float, hit: Float,
-                          detailed: Bool = false, cast: inout [GPUInstance], faceYaw: Float? = nil) {
+                          detailed: Bool = false, cast: inout [GPUInstance], faceYaw: Float? = nil, moveX: Float = 0) {
         guard let c = pg_char_get(Int32(id)) else { return }
         let neon = rgbHex(UInt32(c.pointee.neon))
         let acc = rgbHex(UInt32(c.pointee.accent))
@@ -355,7 +425,7 @@ extension MetalRenderer {
         if detailed {
             /* Tranche = identifiant. Nez vers le centre en jeu, rotation libre à la sélection (z ≈ 0). */
             let spin: Float = faceYaw ?? (o.z > 0.5 ? .pi : (o.z < -0.5 ? 0 : yaw))
-            emitCast(CharacterDetail.place(CharacterDetail.figure(id: id, time: t, scale: scale, bob: walk + smash),
+            emitCast(CharacterDetail.place(CharacterDetail.figure(id: id, time: t, scale: scale, bob: walk + smash, hit: hit, moveX: moveX),
                                            at: o, yaw: spin), into: &cast)
         } else {
         /* Corps fil de fer : boîtes minces bicolores (look des aperçus). */
@@ -449,18 +519,24 @@ extension MetalRenderer {
                 atL = SIMD3(bv.paddle_l.0 - clear, 0.15, bv.paddle_l.2 + sL * behind)
                 atR = SIMD3(bv.paddle_r.0 - clear, 0.15, bv.paddle_r.2 + sR * behind)
             }
-            /* En vue derrière la raquette, l'avatar du joueur (côté caméra) sort du couloir,
-               vers les gradins, pour ne plus masquer la table. L'adversaire reste en place. */
+            /* En vue derrière la raquette, on décale légèrement le joueur côté caméra sur le côté de sa raquette
+               pour qu'il reste bien visible en 3D sans masquer la balle ni le filet. */
             if pg_replay_active(game) == 0 && pg_opt_get(game, Int32(PG_OPT_CAMERA)) == Int32(PG_CAM_DERRIERE) {
-                atL = CameraCorridor.offsetCharacter(atL, eyeZ: eyeZ)
-                atR = CameraCorridor.offsetCharacter(atR, eyeZ: eyeZ)
+                let sideOffset: Float = 1.25
+                if eyeZ > 0 {
+                    atL.x += (atL.x >= 0 ? -sideOffset : sideOffset)
+                } else {
+                    atR.x += (atR.x >= 0 ? -sideOffset : sideOffset)
+                }
             }
+            let moveL = sin(t * 2.4) * 1.5 + (atL.x * 0.25)
+            let moveR = cos(t * 2.4) * 1.5 + (atR.x * 0.25)
             appendCharFigure(&glow, &cubes, id: idL, at: atL, scale: 1.0,
                              yaw: 0, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_LEFT)),
-                             detailed: detailed, cast: &cast)
+                             detailed: detailed, cast: &cast, moveX: moveL)
             appendCharFigure(&glow, &cubes, id: idR, at: atR, scale: 1.0,
                              yaw: 3.14, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_RIGHT)),
-                             detailed: detailed, cast: &cast)
+                             detailed: detailed, cast: &cast, moveX: moveR)
         }
     }
 

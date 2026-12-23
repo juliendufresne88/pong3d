@@ -93,6 +93,7 @@ PgGame *pg_game_create(uint32_t seed) {
     g->char_id[0] = g->char_id[1] = 0;
     g->arena_sel = -1;
     pg_rank_init(g);
+    pg_lb_init(g);
     pg_scene_init(g);
     pg_glass_init(g);
     pg_paddles_init(g);
@@ -100,8 +101,11 @@ PgGame *pg_game_create(uint32_t seed) {
     pg_physics_init(g);
     g->mus_world = -1;
     g->deck_world[0] = g->deck_world[1] = -1;
-    /* Intro au lancement, même mécanisme de phases que Bloc-Fugeur 3D. */
-    pg_intro_start(g);
+    /* Le menu s'ouvre directement. La cinématique reste disponible via pg_intro_start. */
+    g->phase = PG_PHASE_TITLE;
+    g->intro_done = 1;
+    g->menu_page = PG_PAGE_MAIN;
+    g->menu_cursor = 0;
     return g;
 }
 
@@ -117,6 +121,7 @@ void pg_match_start(PgGame *g, int new_series) {
     if (new_series) {
         g->games_l = g->games_r = 0;
         g->series_done = 0;
+        pg_lb_series_reset(g);
     }
     sc = pg_rules_paddle_scale(g);
     g->paddle_size[0] = PG_PADDLE_W * sc;
@@ -198,6 +203,24 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
     if (dt_ms < 0) dt_ms = 0;
     if (dt_ms > 5000) dt_ms = 5000;
     uint32_t edges = keys & ~g->keys_prev;
+    if (g->phase != PG_PHASE_PLAY && g->phase != PG_PHASE_INTRO && !g->replay_on) {
+        const uint32_t nav_mask = PG_KEY_P1_UP | PG_KEY_P1_DOWN | PG_KEY_P1_LEFT | PG_KEY_P1_RIGHT |
+                                  PG_KEY_P2_UP | PG_KEY_P2_DOWN | PG_KEY_P2_LEFT | PG_KEY_P2_RIGHT;
+        uint32_t nav = keys & nav_mask;
+        if (nav == 0 || nav != g->menu_rep_mask) {
+            g->menu_rep_mask = nav;
+            g->menu_rep_ms = 0;
+        } else if ((edges & nav) == 0) {
+            g->menu_rep_ms += dt_ms;
+            if (g->menu_rep_ms >= 260) {
+                edges |= nav;
+                g->menu_rep_ms -= 65;
+            }
+        }
+    } else {
+        g->menu_rep_mask = 0;
+        g->menu_rep_ms = 0;
+    }
     if (g->replay_on) {
         pg_replay_service(g, edges, dt_ms);
         g->keys_prev = keys;
@@ -343,6 +366,7 @@ void pg_view(const PgGame *g, PgView *out) {
     out->name_l = pg_side_name(g, PG_SIDE_LEFT);
     out->name_r = pg_side_name(g, PG_SIDE_RIGHT);
     out->serve_ms = g->serve_ms;
+    out->serve_toward = g->serve_toward;
     if (g->phase == PG_PHASE_OVER) {
         out->winner = (g->score_l > g->score_r) ? PG_SIDE_LEFT : PG_SIDE_RIGHT;
         out->result_text = pg_result_text(g, out->winner);
