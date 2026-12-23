@@ -375,27 +375,56 @@ static void test_font_shapes(void) {
 }
 
 static void test_font_accents(void) {
-    static const struct { uint32_t cp; char base; } map[] = {
-        {0x00C0, 'A'}, {0x00C2, 'A'}, {0x00E0, 'A'}, {0x00E2, 'A'}, {0x00E4, 'A'},
-        {0x00C7, 'C'}, {0x00E7, 'C'},
-        {0x00C8, 'E'}, {0x00C9, 'E'}, {0x00CA, 'E'}, {0x00CB, 'E'},
-        {0x00E8, 'E'}, {0x00E9, 'E'}, {0x00EA, 'E'}, {0x00EB, 'E'},
-        {0x00CE, 'I'}, {0x00CF, 'I'}, {0x00EE, 'I'}, {0x00EF, 'I'},
-        {0x00D4, 'O'}, {0x00F4, 'O'}, {0x00F6, 'O'}, {0x0153, 'O'},
-        {0x00D9, 'U'}, {0x00DB, 'U'}, {0x00DC, 'U'}, {0x00F9, 'U'}, {0x00FB, 'U'}, {0x00FC, 'U'},
-        {0x00FF, 'Y'},
+    /* Diacritiques hors jeu français 5x7, ponctuation : toujours repliés. */
+    static const struct { uint32_t cp; char base; } folded[] = {
+        {0x00E4, 'A'}, {0x00C4, 'A'}, {0x00E3, 'A'}, {0x00C1, 'A'},
+        {0x00F6, 'O'}, {0x00D6, 'O'}, {0x0153, 'O'}, {0x0152, 'O'},
+        {0x00FC, 'U'}, {0x00DC, 'U'}, {0x00FA, 'U'}, {0x00DA, 'U'},
+        {0x00FF, 'Y'}, {0x00F1, 'N'}, {0x00D1, 'N'},
         {0x2019, '\''}, {0x2018, '\''},
         {0x00AB, '"'}, {0x00BB, '"'},
         {0x2013, '-'}, {0x2014, '-'},
         {0x00A0, ' '},
     };
-    uint8_t r[8], b[8];
-    size_t i;
-    for (i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
-        pg_glyph_rows(map[i].cp, r);
-        pg_glyph_rows((uint32_t)(unsigned char)map[i].base, b);
+    /* Accents français : glyphe dédié, distinct de la lettre de base. */
+    static const struct { uint32_t lo; uint32_t hi; char base; } fr[] = {
+        {0x00E9, 0x00C9, 'E'}, {0x00E8, 0x00C8, 'E'}, {0x00EA, 0x00CA, 'E'}, {0x00EB, 0x00CB, 'E'},
+        {0x00E0, 0x00C0, 'A'}, {0x00E2, 0x00C2, 'A'},
+        {0x00E7, 0x00C7, 'C'},
+        {0x00F4, 0x00D4, 'O'},
+        {0x00F9, 0x00D9, 'U'}, {0x00FB, 0x00DB, 'U'},
+        {0x00EE, 0x00CE, 'I'}, {0x00EF, 0x00CF, 'I'},
+    };
+    uint8_t r[8], b[8], lo[8], hi[8];
+    size_t i, j;
+    for (i = 0; i < sizeof(folded) / sizeof(folded[0]); i++) {
+        pg_glyph_rows(folded[i].cp, r);
+        pg_glyph_rows((uint32_t)(unsigned char)folded[i].base, b);
         CHECK(memcmp(r, b, 8) == 0);
     }
+    for (i = 0; i < sizeof(fr) / sizeof(fr[0]); i++) {
+        CHECK(pg_glyph_rows(fr[i].lo, lo) == 1);
+        CHECK(pg_glyph_rows(fr[i].hi, hi) == 1);
+        pg_glyph_rows((uint32_t)(unsigned char)fr[i].base, b);
+        CHECK(memcmp(lo, hi, 8) == 0);
+        CHECK(memcmp(lo, b, 8) != 0);
+        CHECK(!blank(lo));
+        CHECK(!is_box(lo));
+        CHECK(lo[7] == 0);
+        /* Accent haut, sauf cédille en rangée 6. */
+        if (fr[i].lo == 0x00E7 || fr[i].lo == 0x00C7)
+            CHECK(lo[6] != 0);
+        else
+            CHECK(lo[0] != 0);
+        for (j = i + 1; j < sizeof(fr) / sizeof(fr[0]); j++) {
+            pg_glyph_rows(fr[j].hi, r);
+            CHECK(memcmp(hi, r, 8) != 0);
+        }
+    }
+    /* É et È se distinguent par le sens de l'accent. */
+    pg_glyph_rows(0x00C9, lo);
+    pg_glyph_rows(0x00C8, hi);
+    CHECK(lo[0] != hi[0]);
     /* Tout le texte d'interface s'affiche sans bloc de substitution. */
     {
         int id;
@@ -2475,6 +2504,15 @@ static void test_v2_options(void) {
     CHECK(pg_opt_default(PG_OPT_PADDLE_MODEL) == 1 && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 1);
     CHECK(strcmp(pg_paddle_model_name(0), "Raquette stylo") == 0);
     CHECK(strcmp(pg_paddle_model_name(1), "Ping-pong classique") == 0);
+    CHECK(strcmp(pg_paddle_model_name(2), "Tennis") == 0);
+    CHECK(strcmp(pg_paddle_model_name(3), "Padel") == 0);
+    CHECK(strcmp(pg_paddle_model_name(4), "Plage (bois)") == 0);
+    CHECK(strcmp(pg_paddle_model_name(5), "Badminton") == 0);
+    CHECK(pg_paddle_model_name(-1)[0] == 0 && pg_paddle_model_name(6)[0] == 0);
+    CHECK(pg_opt_set(g, PG_OPT_PADDLE_MODEL, 0) && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 0);
+    CHECK(pg_opt_set(g, PG_OPT_PADDLE_MODEL, 5) && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 5);
+    CHECK(pg_opt_set(g, PG_OPT_PADDLE_MODEL, 6) == 0 && pg_opt_get(g, PG_OPT_PADDLE_MODEL) == 5);
+    CHECK(pg_opt_set(g, PG_OPT_PADDLE_MODEL, 1));
     CHECK(pg_ai_side(g) == PG_SIDE_LEFT);
     pg_opt_set(g, PG_OPT_SIDE, PG_SIDE_LEFT);
     CHECK(pg_opt_get(g, PG_OPT_PLAYERS) == 1 && pg_opt_get(g, PG_OPT_POINTS) == 7);
@@ -4551,6 +4589,130 @@ static void test_tournament_e2e_20261202(void) {
     }
 }
 
+/* Déroulement client : choix de nation, matchs jusqu'à la coupe, sauvegarde / reprise. */
+static void test_tournament_client_flow_20261223(void) {
+    static const int teams8[8] = {18, 20, 3, 0, 14, 10, 2, 15};
+    static const int teams16[16] = {18, 20, 3, 0, 14, 10, 2, 15, 19, 21, 4, 5, 9, 13, 16, 23};
+    char buf[4096], bad[64];
+    PgTour t, u, v;
+    int n, k, games, guard, pick, size, wn;
+
+    /* Choix de nation : chaque tête de série peut lancer le tableau. */
+    for (pick = 0; pick < 8; pick++) {
+        pg_tour_init(&t, 8, 3, teams8, pick, 100u + (unsigned)pick);
+        CHECK(t.player == pick);
+        CHECK(t.team[pick] == teams8[pick]);
+        CHECK(pg_tour_player_alive(&t));
+        CHECK(pg_tour_player_series(&t) >= 0);
+        CHECK(pg_arena_name(t.team[pick])[0] != 0);
+    }
+
+    /* Victoire jusqu'à la finale : le joueur (Québec, tête 0) gagne, le tableau avance, la coupe a un vainqueur. */
+    pg_tour_init(&t, 8, 2, teams8, 0, 4242u);
+    CHECK(strcmp(pg_arena_name(t.team[0]), "Québec") == 0);
+    guard = 0;
+    while (t.champion < 0 && guard++ < 8) {
+        k = pg_tour_player_series(&t);
+        CHECK(k >= 0);
+        games = 0;
+        while (!t.s[t.round][k].done && games++ < 8) {
+            int hi_is_p = t.s[t.round][k].hi == t.player;
+            int host = pg_tour_next_host(&t, t.round, k);
+            int j, nser;
+            CHECK(host == t.s[t.round][k].hi || host == t.s[t.round][k].lo);
+            CHECK(t.team[host] >= 0 && t.team[host] < PG_ARENA_COUNT);
+            pg_tour_record(&t, t.round, k, hi_is_p ? 1 : 0);
+            nser = pg_tour_series_count(&t, t.round);
+            for (j = 0; j < nser; j++)
+                if (j != k && !t.s[t.round][j].done)
+                    pg_tour_record(&t, t.round, j, pg_tour_sim_game(&t, t.round, j));
+        }
+        CHECK(t.s[t.round][k].winner == 0);
+        pg_tour_sim_round(&t);
+        CHECK(pg_tour_advance(&t) == 1);
+        /* Reprise au milieu du tournoi : sauver, recharger, continuer. */
+        n = pg_tour_save(&t, buf, (int)sizeof buf);
+        CHECK(n > 32);
+        memset(&u, 0, sizeof u);
+        CHECK(pg_tour_load(&u, buf) == 1);
+        CHECK(u.player == t.player && u.round == t.round && u.champion == t.champion);
+        CHECK(u.seed == t.seed && u.wins_needed == t.wins_needed);
+        CHECK(memcmp(u.team, t.team, sizeof t.team) == 0);
+        CHECK(memcmp(u.s, t.s, sizeof t.s) == 0);
+        t = u;
+    }
+    CHECK(t.champion == 0);
+    CHECK(t.round == t.rounds - 1);
+    CHECK(pg_tour_player_alive(&t));
+    CHECK(pg_tour_player_series(&t) < 0);
+    CHECK(strcmp(pg_arena_name(t.team[t.champion]), "Québec") == 0);
+
+    /* Défaite en première série : éliminé, on simule la suite, un champion est couronné. */
+    pg_tour_init(&t, 8, 1, teams8, 7, 77u);
+    k = pg_tour_player_series(&t);
+    CHECK(k >= 0);
+    {
+        int hi_is_p = t.s[0][k].hi == 7;
+        CHECK(pg_tour_record(&t, 0, k, hi_is_p ? 0 : 1) == 1);
+    }
+    CHECK(!pg_tour_player_alive(&t));
+    CHECK(pg_tour_player_series(&t) < 0);
+    pg_tour_sim_round(&t);
+    CHECK(pg_tour_advance(&t) == 1);
+    while (t.champion < 0) {
+        pg_tour_sim_round(&t);
+        CHECK(pg_tour_advance(&t) == 1);
+    }
+    CHECK(t.champion >= 0 && t.champion != 7);
+    CHECK(pg_arena_name(t.team[t.champion])[0] != 0);
+
+    /* 16 nations, premier à 3 : même déroulement jusqu'à la coupe. */
+    pg_tour_init(&t, 16, 3, teams16, 4, 2026u);
+    CHECK(t.rounds == 4 && t.team[4] == teams16[4]);
+    guard = 0;
+    while (t.champion < 0 && guard++ < 10) {
+        k = pg_tour_player_series(&t);
+        CHECK(k >= 0);
+        games = 0;
+        while (!t.s[t.round][k].done && games++ < 8) {
+            int hi_is_p = t.s[t.round][k].hi == t.player;
+            pg_tour_record(&t, t.round, k, hi_is_p ? 1 : 0);
+        }
+        pg_tour_sim_round(&t);
+        CHECK(pg_tour_advance(&t) == 1);
+    }
+    CHECK(t.champion == 4 && t.round == 3);
+
+    /* Sauvegarde : aller-retour, tampon trop petit, texte corrompu. */
+    pg_tour_init(&t, 8, 3, teams8, 2, 9u);
+    pg_tour_record(&t, 0, pg_tour_player_series(&t), t.s[0][pg_tour_player_series(&t)].hi == 2 ? 1 : 0);
+    n = pg_tour_save(&t, buf, (int)sizeof buf);
+    CHECK(n > 0 && buf[0] == 'P');
+    CHECK(pg_tour_load(&v, buf) == 1);
+    CHECK(v.s[0][pg_tour_player_series(&t)].w_hi + v.s[0][pg_tour_player_series(&t)].w_lo == 1 ||
+          v.champion < 0);
+    CHECK(pg_tour_save(&t, bad, 8) == -1);
+    CHECK(pg_tour_save(NULL, buf, (int)sizeof buf) == -1);
+    CHECK(pg_tour_load(&v, "PGT1 8") == 0);
+    CHECK(pg_tour_load(&v, "XXXX") == 0);
+    CHECK(pg_tour_load(NULL, buf) == 0);
+    CHECK(pg_tour_load(&v, NULL) == 0);
+    /* Taille hors 8/16 refusée, l'état précédent reste. */
+    memcpy(&u, &v, sizeof u);
+    CHECK(pg_tour_load(&v, "PGT1 7 3 3 0 1 0 -1") == 0);
+    CHECK(v.size == u.size && v.player == u.player);
+
+    /* Toutes les combinaisons taille / longueur de série restent jouables après une reprise. */
+    for (size = 8; size <= 16; size *= 2)
+    for (wn = 1; wn <= 4; wn++) {
+        pg_tour_init(&t, size, wn, teams16, size - 1, 3000u + (unsigned)(size + wn));
+        n = pg_tour_save(&t, buf, (int)sizeof buf);
+        CHECK(n > 0 && pg_tour_load(&u, buf) == 1);
+        CHECK(u.size == size && u.wins_needed == wn && u.player == size - 1);
+        CHECK(pg_tour_player_series(&u) >= 0);
+    }
+}
+
 /* Menus 30 nov. : pause à options, bouton Quitter, retour hiérarchique, flèches lisibles. */
 static void test_menus_nav_20261130(void) {
     PgGame *g = new_game(77);
@@ -5786,6 +5948,7 @@ int main(void) {
     test_menus_nav_20261130();
     test_tournament_menu_full_20261201();
     test_tournament_e2e_20261202();
+    test_tournament_client_flow_20261223();
     test_v2_music();
     test_audio_pause_exit();
     test_v2_sphere();

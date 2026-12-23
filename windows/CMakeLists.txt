@@ -47,6 +47,7 @@ endif()
 
 add_executable(Pong3D WIN32
     src/main.cpp
+    src/win_cli.c
     src/renderer_d3d11.cpp
     src/win_scene_arenas.cpp
     src/win_scene_chars.cpp
@@ -56,6 +57,7 @@ add_executable(Pong3D WIN32
     src/win_logo.cpp
     src/win_hard.cpp
     src/lb_win.cpp
+    src/win_tour.cpp
     src/audio_xaudio.cpp
     src/net_win.cpp
     ${PG_CORE})

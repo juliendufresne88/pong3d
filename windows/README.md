@@ -70,14 +70,43 @@ Memes actions que sur Mac. Les codes par defaut du coeur sont les codes clavier 
 | Echap | retour, pause, ou confirmation de sortie sur le menu principal |
 | P | pause |
 | Q | retour au menu depuis la pause |
+| T | Tournoi des nations (menu principal) |
 | F11 ou Alt+Entree | plein ecran |
 | Souris | survol et clic des menus ; en jeu, deplace la raquette |
 | Manette XInput | stick gauche et croix, A valider, B retour, Start pause |
+| Nibbles 3D | stick / croix dirigent le serpent, A action, Start ou B pause, Y au menu |
 
 Les preferences (options, touches, statistiques) sont dans `%APPDATA%\Pong3D\prefs.txt`.
 Le classement local est dans `%APPDATA%\Pong3D\classement.json`. Sans `PONG_LEADERBOARD_URL`,
-le client reste hors ligne et n'affiche que ce fichier. Cinq clics sur Ozzy lancent Nibbles 3D
-sur le plexiglas superieur (Echap pour revenir).
+le client reste hors ligne et n'affiche que ce fichier. Le record Nibbles 3D est dans
+`%APPDATA%\Pong3D\nibbles-record.txt` (fichier distinct du classement Pong).
+Les options Nibbles (vitesse de départ, volumes musique / effets) sont dans
+`%APPDATA%\Pong3D\nibbles-options.txt`. Touche O ou le bouton **Options Nibbles**
+du menu principal. Sans périphérique audio, le client reste jouable en silence.
+
+Nibbles 3D se lance de quatre facons : bouton **NIBBLES 3D** du menu principal,
+touche N ou bouton Y de la manette sur ce menu, cinq clics sur Ozzy, ou :
+
+```bat
+Pong3D.exe --game nibbles
+Pong3D.exe --game pong
+Pong3D.exe --from-launcher --fullscreen --no-intro
+```
+
+`--from-launcher` saute l'intro. `--fullscreen` active le plein ecran. `--no-intro`
+saute la cinematographique. `--game pong` reste le Pong 3D habituel.
+Cinq clics sur Ozzy lancent Nibbles 3D sur le plexiglas superieur (Echap pour revenir).
+Le Tournoi des nations se lance depuis le menu principal ou la touche T. Le tableau des series
+est sauvegarde dans `%APPDATA%\Pong3D\tournoi.txt`.
+
+En partie Nibbles : fleches / WASD / stick / croix, A ou Entree pour l'intro et
+le rejeu, P ou Start pour la pause (Reprendre, Recommencer, Retour a Pong 3D).
+
+Tests du parseur d'arguments (Linux, sans Wine) :
+
+```bash
+bash windows/test-cli.sh
+```
 
 ## Multijoueur LAN
 
@@ -112,8 +141,8 @@ bash windows/smoke.sh
 
 ## Limites de cette version
 
-- Police 5x7 du coeur : les lettres sortent en capitales, les accents sont ramenes a la lettre de base.
-- « Tournoi des nations » ouvre un panneau qui lance un match. Le tableau des series complet reste celui du client Mac.
+- Police 5x7 du coeur : les lettres sortent en capitales. Les accents francais demandes (minuscules et capitales) ont un glyphe dedie dans le coeur ; le HUD Windows les dessine aussi avec Arial. Les autres diacritiques restent ramenes a la lettre de base.
+- « Tournoi des nations » affiche le choix de nation, le tableau des series, l'enchainement des matchs jusqu'a la finale et le vainqueur. La progression est conservee entre les matchs et relue depuis `%APPDATA%\Pong3D\tournoi.txt`. Le voyage planete cinematographique entre deux salles reste propre au client Mac.
 - Les six modeles de raquette, Nibbles 3D, le logo Krackhead Productions, le classement local/en ligne et les paliers Hard as Fuck sont portes. Certains decors Mac (voyage planete, feu d'artifice HDR) restent simplifies.
 - Pas de plein ecran exclusif : le plein ecran est une fenetre sans bord sur l'ecran.
 - Sans peripherique audio, le jeu continue en silence au lieu d'ouvrir XAudio2.
