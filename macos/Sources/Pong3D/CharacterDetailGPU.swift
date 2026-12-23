@@ -63,6 +63,7 @@ vertex VOut castVS(VIn in [[stage_in]],
 }
 
 constexpr sampler castSmp(address::clamp_to_edge, filter::linear, mip_filter::linear);
+constexpr sampler castSmp16(address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(16));
 constexpr sampler castEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
 
 static float2 castEquirectUV(float3 d) {
@@ -145,7 +146,9 @@ fragment float4 castPS(VOut i [[stage_in]],
     } else if (ball) {
         float3 d = safeN(i.local);
         float2 uv = float2(atan2(d.z, d.x) * 0.15915494 + 0.5, d.y * 0.5 + 0.5);
-        float4 t = balls.sample(castSmp, uv, sliceOf(i.extra.z, \(Float(CharacterDetail.ballSliceCount - 1))));
+        float4 t = u.cc0.z > 0.5
+            ? balls.sample(castSmp16, uv, sliceOf(i.extra.z, \(Float(CharacterDetail.ballSliceCount - 1))))
+            : balls.sample(castSmp, uv, sliceOf(i.extra.z, \(Float(CharacterDetail.ballSliceCount - 1))));
         base = t.rgb;
         rough = clamp(t.a, 0.12, 0.92);
     } else if (i.extra.z < 0.0) {
@@ -173,7 +176,9 @@ fragment float4 castPS(VOut i [[stage_in]],
         } else {
             uv = float2(fract(i.local.x + 0.5), i.local.y * 0.10 + 0.48);
         }
-        float4 t = chars.sample(castSmp, uv, sliceOf(i.extra.z, \(Float(CharacterDetail.sliceCount - 1))));
+        float4 t = u.cc0.z > 0.5
+            ? chars.sample(castSmp16, uv, sliceOf(i.extra.z, \(Float(CharacterDetail.sliceCount - 1))))
+            : chars.sample(castSmp, uv, sliceOf(i.extra.z, \(Float(CharacterDetail.sliceCount - 1))));
         base = t.rgb * i.color.rgb;
         rough = clamp(i.extra.w > 0.001 ? i.extra.w : t.a, 0.08, 0.95);
     }
