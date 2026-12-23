@@ -158,6 +158,10 @@ final class FouleDrinkLabels {
         enc.setFragmentBuffer(c.uniforms, offset: 0, index: 1)
         enc.setFragmentTexture(texture, index: 0)
         enc.setFragmentTexture(c.envMap ?? TextureLibrary.neutralEnv, index: 5)
+        if let map = c.shadowMap, let samp = c.shadowSampler {
+            enc.setFragmentTexture(map, index: 6)
+            enc.setFragmentSamplerState(samp, index: 1)
+        }
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: n)
     }
 
@@ -193,7 +197,20 @@ final class FouleDrinkLabels {
             float4 screen;
             float4x4 invViewProj;
             float4 cc0;
+            float4 ballPos;
+            float4 ballRgb;
+            float4x4 lightViewProj;
         };
+        static float drinkShadow(float3 world, constant U &u,
+                                 depth2d<float> map, sampler shadowSamp) {
+            if (u.cc0.z < 0.5) return 1.0;
+            float4 lp = u.lightViewProj * float4(world, 1.0);
+            float3 p = lp.xyz / max(lp.w, 1e-5);
+            float2 uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+            if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || p.z < 0.0 || p.z > 1.0) return 1.0;
+            float d = map.sample(shadowSamp, uv);
+            return (p.z - 0.0015 > d) ? 0.38 : 1.0;
+        }
         struct Inst { float4x4 model; float4 color; float4 extra; };
         struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; };
         struct VOut { float4 pos [[position]]; float3 lpos; float3 lnrm; float3 world; float3 nrm; float4 color; };
@@ -220,7 +237,9 @@ final class FouleDrinkLabels {
         fragment float4 drinkLabelPS(VOut in [[stage_in]],
                                      constant U &u [[buffer(1)]],
                                      texture2d<float> tex [[texture(0)]],
-                                     texture2d<float> envMap [[texture(5)]]) {
+                                     texture2d<float> envMap [[texture(5)]],
+                                     depth2d<float> shadowMap [[texture(6)]],
+                                     sampler shadowSamp [[sampler(1)]]) {
             if (in.lnrm.z < 0.5) discard_fragment();
             constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
             float2 uv = float2(in.lpos.x + 0.5, 0.5 - in.lpos.y);
@@ -239,6 +258,7 @@ final class FouleDrinkLabels {
                 float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
                 col += env * fres * 0.22;
             }
+            col *= drinkShadow(in.world, u, shadowMap, shadowSamp);
             return float4(col, in.color.a);
         }
         """
