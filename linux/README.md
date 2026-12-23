@@ -32,8 +32,10 @@ Paquet local : `linux/dist/`.
 bash linux/install-cachyos.sh
 ```
 
-Le script copie les jeux dans `~/.local/share/krackhead/` et pose les icônes dans
-`/home/julien/Bureau` (ou `~/Bureau` / `~/Desktop`).
+Le script réutilise les chemins déjà présents sur CachyOS :
+`~/.local/share/krackhead-productions/bin/pong-3d` et `nibbles-3d`,
+et les icônes `/home/julien/Bureau/Pong 3D.desktop` et `Nibbles 3D.desktop`.
+Il ne crée pas de doublon et ne supprime aucun autre jeu.
 
 ## Contrôles Pong 3D
 

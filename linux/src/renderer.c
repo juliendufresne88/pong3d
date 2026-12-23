@@ -43,7 +43,7 @@ struct PgLinuxRenderer {
     int quit_open, quit_sel;
     char note[192];
     char err[256];
-    int menu_x, menu_y, menu_w, menu_h, menu_row_h, menu_count;
+    int menu_x, menu_y, menu_w, menu_h, menu_row_h, menu_count, menu_first, menu_rows_y;
 };
 
 static char g_err[256];
@@ -392,6 +392,73 @@ static float text_width(const char *s, float px) {
     return (float)n * px * 6.0f;
 }
 
+static void text_fit(char *dst, int cap, const char *src, float px, float max_w) {
+    const char *p = src ? src : "";
+    int n = 0, maxn;
+    if (cap <= 0) return;
+    dst[0] = 0;
+    if (max_w < px * 6.0f) return;
+    maxn = (int)(max_w / (px * 6.0f));
+    if (maxn > cap - 1) maxn = cap - 1;
+    {
+        int used = 0;
+        while (*p && n < maxn) {
+            const char *before = p;
+            uint32_t cp = pg_utf8_next(&p);
+            int bytes;
+            if (cp == 0) break;
+            bytes = (int)(p - before);
+            if (used + bytes >= cap) break;
+            memcpy(dst + used, before, (size_t)bytes);
+            used += bytes;
+            dst[used] = 0;
+            n++;
+        }
+    }
+}
+
+static void menu_layout(PgLinuxRenderer *r, int nitems, int cursor) {
+    float px = fmaxf(2.0f, r->h / 260.0f);
+    int top = (int)(r->h * 0.08f);
+    int bottom = r->h - (int)(px * 18.0f);
+    int title_h = (int)(px * 18.0f);
+    int row_h = (int)(px * 12.0f);
+    int min_row = (int)(px * 10.0f);
+    int avail, visible, first;
+    if (row_h < 18) row_h = 18;
+    if (min_row < 16) min_row = 16;
+    r->menu_w = (int)(r->w * 0.70f);
+    if (r->menu_w < 420) r->menu_w = r->w - 40;
+    r->menu_x = (r->w - r->menu_w) / 2;
+    r->menu_y = top;
+    avail = bottom - top - title_h - 12;
+    if (nitems < 1) nitems = 1;
+    visible = nitems;
+    if (visible * row_h > avail) {
+        row_h = avail / nitems;
+        if (row_h < min_row) {
+            row_h = min_row;
+            visible = avail / row_h;
+            if (visible < 1) visible = 1;
+        } else {
+            visible = nitems;
+        }
+    }
+    first = 0;
+    if (visible < nitems) {
+        first = cursor - visible / 2;
+        if (first < 0) first = 0;
+        if (first + visible > nitems) first = nitems - visible;
+        if (first < 0) first = 0;
+    }
+    r->menu_row_h = row_h;
+    r->menu_count = nitems;
+    r->menu_first = first;
+    r->menu_rows_y = r->menu_y + title_h;
+    r->menu_h = title_h + visible * row_h + 16;
+    if (r->menu_y + r->menu_h > bottom) r->menu_h = bottom - r->menu_y;
+}
+
 static void make_glyph_atlas(PgLinuxRenderer *r) {
     unsigned char pix[8 * 5];
     int i;
@@ -654,63 +721,125 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
 
     if (v.phase == PG_PHASE_TITLE || v.phase == PG_PHASE_SELECT || v.phase == PG_PHASE_ARENA ||
         v.phase == PG_PHASE_BRIEFING || v.phase == PG_PHASE_OVER) {
-        r->menu_w = (int)(r->w * 0.62f);
-        r->menu_x = (r->w - r->menu_w) / 2;
-        r->menu_y = (int)(r->h * 0.22f);
-        r->menu_row_h = (int)(px * 12);
-        hud_rect(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, r->h * 0.62f, 0.03f, 0.04f, 0.10f,
-                 0.78f);
-        hud_flush(r, 0);
         if (v.phase == PG_PHASE_TITLE) {
-            const char *pt = pg_menu_page_title(pg_menu_page(g));
-            hud_text(r, r->menu_x + 24, r->menu_y + 16, px * 1.5f, pt, 1, 0.86f, 0.35f, 1);
+            int page = pg_menu_page(g);
             n = pg_menu_count(g);
-            r->menu_count = n;
-            for (i = 0; i < n && i < 16; i++) {
-                const char *lab = pg_menu_label(g, i);
-                const char *val = pg_menu_value(g, i);
-                int sel = (i == pg_menu_cursor(g));
-                float y = (float)(r->menu_y + 56 + i * r->menu_row_h);
-                if (sel) {
-                    hud_rect(r, r->menu_x + 12, y - 4, r->menu_w - 24, (float)r->menu_row_h - 4, 0.15f, 0.45f,
-                             0.75f, 0.55f);
-                    hud_flush(r, 0);
+            if (page == PG_PAGE_ARENA) n = 4;
+            menu_layout(r, n > 0 ? n : 1, page == PG_PAGE_ARENA ? 0 : pg_menu_cursor(g));
+            hud_rect(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, (float)r->menu_h, 0.03f, 0.04f,
+                     0.10f, 0.82f);
+            hud_flush(r, 0);
+            hud_text(r, r->menu_x + 24, r->menu_y + 10, px * 1.4f, pg_menu_page_title(page), 1, 0.86f, 0.35f, 1);
+            if (page == PG_PAGE_ARENA) {
+                int ac = pg_arena_cursor(g);
+                const char *name = (ac <= 0) ? "Automatique (adversaire)" : pg_arena_name(ac - 1);
+                hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 10, px * 1.15f, name, 1, 1, 1, 1);
+                if (ac > 0)
+                    hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 10 + px * 16, px, pg_arena_region(ac - 1),
+                             0.75f, 0.85f, 0.95f, 1);
+                hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 10 + px * 34, px,
+                         "Gauche / Droite puis Entree    Echap : retour", 0.75f, 0.8f, 0.9f, 1);
+                r->menu_count = 0;
+            } else {
+                int visible = r->menu_row_h > 0 ? (r->menu_h - (r->menu_rows_y - r->menu_y) - 8) / r->menu_row_h : 0;
+                if (visible < 1) visible = 1;
+                for (i = 0; i < visible; i++) {
+                    int idx = r->menu_first + i;
+                    char labfit[96], valfit[96];
+                    const char *lab, *val;
+                    int sel;
+                    float y, lab_max, val_w, val_x;
+                    if (idx >= n) break;
+                    lab = pg_menu_label(g, idx);
+                    val = pg_menu_value(g, idx);
+                    if (pg_menu_kind(g, idx) == PG_ITEM_INFO) {
+                        int arg = pg_menu_arg(g, idx);
+                        if (arg == 210 || arg == 211) val = "";
+                    }
+                    sel = (idx == pg_menu_cursor(g));
+                    y = (float)(r->menu_rows_y + i * r->menu_row_h + (r->menu_row_h - (int)(px * 8)) / 2);
+                    if (sel) {
+                        hud_rect(r, r->menu_x + 12, (float)(r->menu_rows_y + i * r->menu_row_h + 2),
+                                 r->menu_w - 24, (float)r->menu_row_h - 4, 0.15f, 0.45f, 0.75f, 0.55f);
+                        hud_flush(r, 0);
+                    }
+                    val_w = (val && val[0]) ? text_width(val, px) : 0;
+                    lab_max = (float)r->menu_w - 56.0f - (val_w > 0 ? val_w + px * 8.0f : 0);
+                    if (lab_max < px * 12) lab_max = (float)r->menu_w * 0.48f;
+                    text_fit(labfit, (int)sizeof(labfit), lab, px, lab_max);
+                    hud_text(r, r->menu_x + 28, y, px, labfit, sel ? 1 : 0.85f, sel ? 1 : 0.88f, 1, 1);
+                    if (val && val[0]) {
+                        float remain = (float)(r->menu_x + r->menu_w - 28) - (r->menu_x + 28 + text_width(labfit, px) + px * 8);
+                        text_fit(valfit, (int)sizeof(valfit), val, px, remain);
+                        val_x = (float)(r->menu_x + r->menu_w - 28) - text_width(valfit, px);
+                        if (val_x < r->menu_x + 28 + text_width(labfit, px) + px * 6)
+                            val_x = r->menu_x + 28 + text_width(labfit, px) + px * 6;
+                        hud_text(r, val_x, y, px, valfit, 0.7f, 0.95f, 0.8f, 1);
+                    }
                 }
-                hud_text(r, r->menu_x + 28, y, px, lab, sel ? 1 : 0.85f, sel ? 1 : 0.88f, 1, 1);
-                if (val && val[0])
-                    hud_text(r, r->menu_x + r->menu_w - 28 - text_width(val, px), y, px, val, 0.7f, 0.95f, 0.8f,
-                             1);
+                if (r->menu_first > 0)
+                    hud_text(r, r->menu_x + r->menu_w - 48, r->menu_y + 12, px, "^", 0.8f, 0.85f, 1, 1);
+                if (r->menu_first + visible < n)
+                    hud_text(r, r->menu_x + r->menu_w - 48, r->menu_y + r->menu_h - px * 12, px, "v", 0.8f, 0.85f,
+                             1, 1);
             }
         } else if (v.phase == PG_PHASE_SELECT) {
-            hud_text(r, r->menu_x + 24, r->menu_y + 16, px * 1.5f, "Choix du personnage", 1, 0.86f, 0.35f, 1);
             n = pg_char_count();
-            r->menu_count = n;
-            r->menu_row_h = (int)(px * 10);
-            for (i = 0; i < n && i < 15; i++) {
-                int sel = (i == pg_char_cursor(g));
-                float y = (float)(r->menu_y + 52 + i * r->menu_row_h);
-                hud_text(r, r->menu_x + 28, y, px, pg_char_name(i), sel ? 1 : 0.8f, sel ? 0.95f : 0.85f, 1, 1);
+            menu_layout(r, n, pg_char_cursor(g));
+            hud_rect(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, (float)r->menu_h, 0.03f, 0.04f,
+                     0.10f, 0.82f);
+            hud_flush(r, 0);
+            hud_text(r, r->menu_x + 24, r->menu_y + 10, px * 1.4f, "Choix du personnage", 1, 0.86f, 0.35f, 1);
+            {
+                int visible = r->menu_row_h > 0 ? (r->menu_h - (r->menu_rows_y - r->menu_y) - 8) / r->menu_row_h : 0;
+                if (visible < 1) visible = 1;
+                for (i = 0; i < visible; i++) {
+                    int idx = r->menu_first + i;
+                    int sel;
+                    float y;
+                    if (idx >= n) break;
+                    sel = (idx == pg_char_cursor(g));
+                    y = (float)(r->menu_rows_y + i * r->menu_row_h + (r->menu_row_h - (int)(px * 8)) / 2);
+                    hud_text(r, r->menu_x + 28, y, px, pg_char_name(idx), sel ? 1 : 0.8f, sel ? 0.95f : 0.85f, 1,
+                             1);
+                }
             }
         } else if (v.phase == PG_PHASE_ARENA) {
-            hud_text(r, r->menu_x + 24, r->menu_y + 16, px * 1.5f, "Choix de l'arene", 1, 0.86f, 0.35f, 1);
-            hud_text(r, r->menu_x + 28, r->menu_y + 64, px, pg_arena_name(pg_arena_cursor(g) > 0 ? pg_arena_cursor(g) - 1 : pg_arena_current(g)),
-                     1, 1, 1, 1);
-            hud_text(r, r->menu_x + 28, r->menu_y + 96, px, "Gauche / Droite puis Entree", 0.75f, 0.8f, 0.9f, 1);
+            menu_layout(r, 3, 0);
+            hud_rect(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, (float)r->menu_h, 0.03f, 0.04f,
+                     0.10f, 0.82f);
+            hud_flush(r, 0);
+            hud_text(r, r->menu_x + 24, r->menu_y + 10, px * 1.4f, "Choix de l'arene", 1, 0.86f, 0.35f, 1);
+            hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 8, px,
+                     pg_arena_name(pg_arena_cursor(g) > 0 ? pg_arena_cursor(g) - 1 : pg_arena_current(g)), 1, 1, 1,
+                     1);
+            hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 8 + px * 14, px, "Gauche / Droite puis Entree",
+                     0.75f, 0.8f, 0.9f, 1);
             r->menu_count = 0;
         } else if (v.phase == PG_PHASE_BRIEFING) {
             int pg = pg_briefing_page_index(g);
-            hud_text(r, r->menu_x + 24, r->menu_y + 16, px * 1.4f, pg_briefing_title(pg), 1, 0.86f, 0.35f, 1);
-            hud_text(r, r->menu_x + 28, r->menu_y + 64, px, pg_briefing_page(pg), 0.9f, 0.92f, 1, 1);
-            hud_text(r, r->menu_x + 28, r->menu_y + 120, px, pg_briefing_match_text(g), 0.8f, 0.9f, 0.8f, 1);
+            menu_layout(r, 4, 0);
+            hud_rect(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, (float)r->menu_h, 0.03f, 0.04f,
+                     0.10f, 0.82f);
+            hud_flush(r, 0);
+            hud_text(r, r->menu_x + 24, r->menu_y + 10, px * 1.3f, pg_briefing_title(pg), 1, 0.86f, 0.35f, 1);
+            hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 8, px, pg_briefing_page(pg), 0.9f, 0.92f, 1, 1);
+            hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 8 + px * 16, px, pg_briefing_match_text(g), 0.8f,
+                     0.9f, 0.8f, 1);
             r->menu_count = 0;
         } else if (v.phase == PG_PHASE_OVER) {
-            hud_text(r, r->menu_x + 24, r->menu_y + 24, px * 1.6f, v.result_text, 1, 0.85f, 0.4f, 1);
-            hud_text(r, r->menu_x + 28, r->menu_y + 80, px, "Entree : continuer    Echap : menu", 0.85f, 0.9f, 1,
-                     1);
+            menu_layout(r, 3, 0);
+            hud_rect(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, (float)r->menu_h, 0.03f, 0.04f,
+                     0.10f, 0.82f);
+            hud_flush(r, 0);
+            hud_text(r, r->menu_x + 24, r->menu_y + 16, px * 1.5f, v.result_text, 1, 0.85f, 0.4f, 1);
+            hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 12, px, "Entree : continuer    Echap : menu", 0.85f,
+                     0.9f, 1, 1);
             r->menu_count = 0;
         }
-        if (r->note[0]) hud_text(r, r->menu_x + 24, r->menu_y + r->h * 0.55f, px, r->note, 0.7f, 0.9f, 0.7f, 1);
-        hud_text(r, r->menu_x + 24, r->h * 0.80f, px, "Krackhead Productions", 1, 0.82f, 0.28f, 1);
+        if (r->note[0])
+            hud_text(r, r->menu_x + 24, (float)(r->menu_y + r->menu_h + 8), px, r->note, 0.7f, 0.9f, 0.7f, 1);
+        hud_text(r, 24, r->h - px * 12.0f, px, "Krackhead Productions", 1, 0.82f, 0.28f, 1);
     }
 
     if (v.phase == PG_PHASE_PAUSE) {
@@ -936,13 +1065,15 @@ int pg_linux_renderer_frame(PgLinuxRenderer *r, PgGame *game, float dt_sec, cons
 }
 
 int pg_linux_renderer_hit(const PgLinuxRenderer *r, int x, int y, int *kind, int *id) {
-    int row;
+    int row, idx;
     if (!r || r->menu_count <= 0 || r->menu_row_h <= 0) return 0;
     if (x < r->menu_x || x > r->menu_x + r->menu_w) return 0;
-    row = (y - r->menu_y - 52) / r->menu_row_h;
-    if (row < 0 || row >= r->menu_count) return 0;
+    row = (y - r->menu_rows_y) / r->menu_row_h;
+    idx = r->menu_first + row;
+    if (row < 0 || idx < 0 || idx >= r->menu_count) return 0;
+    if (y < r->menu_rows_y || y > r->menu_y + r->menu_h) return 0;
     if (kind) *kind = 1;
-    if (id) *id = row;
+    if (id) *id = idx;
     return 1;
 }
 

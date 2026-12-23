@@ -227,75 +227,72 @@ static void cell_pos(int gx, int gy, float yoff, float *x, float *y, float *z) {
 
 static void draw_hud_text_fallback(int w, int h, const PgNibbles *n, int paused) {
     char line[128];
-    float px = fmaxf(2.0f, h / 240.0f);
-    hud_rect(0, 0, (float)w, 42, 0.02f, 0.03f, 0.07f, 0.72f, w, h);
-    snprintf(line, sizeof(line), "SCORE %d   VIES %d   NIVEAU %d   RECORD %d", n->score, n->lives, n->level, g_record);
-    hud_text(18, 12, px, line, 0.85f, 1.0f, 0.55f, w, h);
+    float px = fmaxf(2.0f, h / 260.0f);
+    hud_text(22, 16, px * 1.15f, "NIBBLES 3D", 0.35f, 0.95f, 0.45f, w, h);
+    snprintf(line, sizeof(line), "NIVEAU %d   VIES %d   SCORE %d   RECORD %d", n->level, n->lives, n->score,
+             g_record);
+    hud_text(22, 16 + px * 12.0f, px, line, 0.92f, 0.94f, 0.96f, w, h);
     if (n->phase == PG_NIB_INTRO)
-        hud_text(18, h - 36, px, "KRACKHEAD PRODUCTIONS  ENTREE POUR PASSER", 1.0f, 0.84f, 0.30f, w, h);
+        hud_text(22, 16 + px * 24.0f, px, "OZZY PREND LE SERPENT - ENTREE", 0.95f, 0.82f, 0.28f, w, h);
     else if (paused)
-        hud_text(18, h - 36, px, "PAUSE  P POUR REPRENDRE  ECHAP POUR QUITTER", 1, 0.9f, 0.4f, w, h);
+        hud_text(22, h - 36, px, "PAUSE  P POUR REPRENDRE  ECHAP POUR QUITTER", 1, 0.9f, 0.4f, w, h);
     else if (n->phase == PG_NIB_GAME_OVER)
-        hud_text(18, h - 36, px, "PARTIE TERMINEE  ENTREE REJOUER  ECHAP QUITTER", 1, 0.7f, 0.4f, w, h);
+        hud_text(22, h - 36, px, "PARTIE TERMINEE  ENTREE REJOUER  ECHAP QUITTER", 1, 0.7f, 0.4f, w, h);
     else
-        hud_text(18, h - 36, px, "FLECHES OU WASD  P PAUSE  F11 PLEIN ECRAN", 0.75f, 0.85f, 0.9f, w, h);
+        hud_text(22, h - 36, px, "FLECHES OU WASD  P PAUSE  F11 PLEIN ECRAN", 0.70f, 0.78f, 0.82f, w, h);
 }
 
 static void render_nibbles(const PgNibbles *n, int w, int h) {
     float view[16], proj[16], eye[3], tgt[3], up[3] = {0, 1, 0};
     float topY = PG_COURT_HT;
-    float glass[4] = {0.45f, 0.70f, 0.90f, 1};
-    float table[4] = {0.08f, 0.10f, 0.18f, 1};
-    float wall[4] = {0.75f, 0.14f, 0.22f, 1};
-    float body[4] = {0.10f, 0.52f, 0.20f, 1};
-    float head[4] = {0.12f, 0.62f, 0.24f, 1};
-    float bat[4] = {0.16f, 0.10f, 0.20f, 1};
-    float wing[4] = {0.28f, 0.12f, 0.34f, 1};
+    float board[4] = {0.05f, 0.09f, 0.08f, 1};
+    float grid[4] = {0.08f, 0.13f, 0.11f, 1};
+    float wall[4] = {0.28f, 0.62f, 0.88f, 1};
+    float wall_hi[4] = {0.42f, 0.78f, 0.98f, 1};
+    float body[4] = {0.18f, 0.82f, 0.28f, 1};
+    float head[4] = {0.28f, 0.95f, 0.34f, 1};
+    float bat[4] = {0.42f, 0.16f, 0.62f, 1};
+    float wing[4] = {0.62f, 0.22f, 0.82f, 1};
     float x, y, z;
     int gx, gy, i;
-    float cellS = fminf(PG_COURT_WID / (float)PG_NIBBLES_W, PG_COURT_LEN / (float)PG_NIBBLES_H);
+    float cellW = PG_COURT_WID / (float)PG_NIBBLES_W;
+    float cellL = PG_COURT_LEN / (float)PG_NIBBLES_H;
+    float cellS = fminf(cellW, cellL);
+    float cube = cellS * 0.92f;
 
     if (n->phase == PG_NIB_INTRO) {
-        eye[0] = 0.4f;
-        eye[1] = topY + 3.2f;
-        eye[2] = PG_COURT_LEN * 0.22f + 4.5f;
+        eye[0] = 0.2f;
+        eye[1] = topY + 4.4f;
+        eye[2] = 7.2f;
         tgt[0] = 0;
-        tgt[1] = topY + 0.5f;
-        tgt[2] = PG_COURT_LEN * 0.18f;
+        tgt[1] = topY + 0.4f;
+        tgt[2] = 1.2f;
     } else {
         eye[0] = 0.0f;
-        eye[1] = topY + 16.5f;
-        eye[2] = 11.5f;
+        eye[1] = topY + 20.5f;
+        eye[2] = 7.6f;
         tgt[0] = 0;
-        tgt[1] = topY;
-        tgt[2] = 0;
-        up[0] = 0;
-        up[1] = 0;
-        up[2] = -1;
+        tgt[1] = topY + 0.10f;
+        tgt[2] = -0.4f;
     }
     pg_mat4_look_at(view, eye, tgt, up);
-    persp(proj, 50.0f, (float)w / (float)h, 0.12f, 180.0f);
+    persp(proj, 38.0f, (float)w / (float)h, 0.20f, 120.0f);
     pg_mat4_mul(g_vp, proj, view);
 
     glViewport(0, 0, w, h);
-    glClearColor(0.03f, 0.04f, 0.08f, 1);
+    glClearColor(0.02f, 0.03f, 0.04f, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
 
-    draw_box(0, -0.1f, 0, 40, 0.2f, 40, table, 0);
-    draw_box(0, topY - 0.08f, 0, PG_COURT_WID + 0.4f, 0.12f, PG_COURT_LEN + 0.4f, table, 0.05f);
-    draw_box(0, topY + 0.01f, 0, PG_COURT_WID, 0.03f, PG_COURT_LEN, glass, 0.18f);
-    for (gy = 0; gy < PG_NIBBLES_H; gy++) {
-        for (gx = 0; gx < PG_NIBBLES_W; gx++) {
-            float tile[4] = {0.18f, 0.42f, 0.62f, 1};
-            if (((gx + gy) & 1) == 0) {
-                tile[0] = 0.22f;
-                tile[1] = 0.50f;
-                tile[2] = 0.70f;
-            }
-            cell_pos(gx, gy, 0.02f, &x, &y, &z);
-            draw_box(x, y, z, PG_COURT_WID / PG_NIBBLES_W * 0.96f, 0.02f, PG_COURT_LEN / PG_NIBBLES_H * 0.96f, tile,
-                     0.04f);
-        }
+    /* Un seul plateau sombre, sans dalles coplanaires (évite rayures / z-fight). */
+    draw_box(0, topY - 0.18f, 0, PG_COURT_WID + 1.1f, 0.28f, PG_COURT_LEN + 1.1f, board, 0.02f);
+    for (gx = 0; gx <= PG_NIBBLES_W; gx++) {
+        float lx = ((float)gx - (float)PG_NIBBLES_W * 0.5f) * cellW;
+        draw_box(lx, topY + 0.012f, 0, 0.018f, 0.012f, PG_COURT_LEN, grid, 0.0f);
+    }
+    for (gy = 0; gy <= PG_NIBBLES_H; gy++) {
+        float lz = ((float)gy - (float)PG_NIBBLES_H * 0.5f) * cellL;
+        draw_box(0, topY + 0.012f, lz, PG_COURT_WID, 0.012f, 0.018f, grid, 0.0f);
     }
 
     if (n->phase == PG_NIB_INTRO) {
@@ -303,51 +300,51 @@ static void render_nibbles(const PgNibbles *n, int w, int h) {
         float oz[4] = {0.08f, 0.08f, 0.10f, 1};
         float skin[4] = {0.86f, 0.70f, 0.58f, 1};
         float bone[4] = {0.92f, 0.88f, 0.78f, 1};
-        draw_box(0, topY + 0.35f, PG_COURT_LEN * 0.22f, 0.55f, 0.65f, 0.34f, oz, 0.1f);
-        draw_box(0, topY + 0.85f + sinf(u * 3.14f) * 1.6f, PG_COURT_LEN * 0.22f - u * 2.0f, 0.34f, 0.30f, 0.38f,
-                 u < 0.45f ? skin : body, 0.2f);
+        draw_box(0, topY + 0.45f, 1.6f, 0.55f, 0.70f, 0.34f, oz, 0.1f);
+        draw_box(0, topY + 1.05f + sinf(u * 3.14f) * 1.4f, 1.6f - u * 1.4f, 0.36f, 0.32f, 0.40f,
+                 u < 0.45f ? skin : head, 0.25f);
         for (i = 1; i <= 7; i++) {
             float frac = (float)i / 7.0f;
-            draw_box(sinf(n->time_sec * 8 + frac) * 0.1f, topY + 0.7f + (1.0f - frac) * u, PG_COURT_LEN * 0.22f - frac,
-                     0.16f, 0.16f, 0.16f, u > 0.6f ? body : bone, 0.1f);
+            draw_box(sinf(n->time_sec * 8 + frac) * 0.1f, topY + 0.85f + (1.0f - frac) * u, 1.6f - frac * 0.7f,
+                     0.18f, 0.18f, 0.18f, u > 0.6f ? body : bone, 0.12f);
         }
         return;
     }
 
     for (gy = 0; gy < PG_NIBBLES_H; gy++) {
         for (gx = 0; gx < PG_NIBBLES_W; gx++) {
+            int border = (gx == 0 || gy == 0 || gx == PG_NIBBLES_W - 1 || gy == PG_NIBBLES_H - 1);
             if (pg_nibbles_wall_at(n->level, gx, gy)) {
-                cell_pos(gx, gy, cellS * 0.42f, &x, &y, &z);
-                draw_box(x, y, z, PG_COURT_WID / PG_NIBBLES_W * 0.94f, cellS * 0.85f,
-                         PG_COURT_LEN / PG_NIBBLES_H * 0.94f, wall, 0.25f);
+                cell_pos(gx, gy, cube * 0.50f, &x, &y, &z);
+                draw_box(x, y, z, cube, cube, cube, border ? wall_hi : wall, border ? 0.22f : 0.12f);
             }
         }
     }
-    for (i = 0; i < n->len; i++) {
-        cell_pos(n->sx[i], n->sy[i], cellS * 0.48f, &x, &y, &z);
+    for (i = n->len - 1; i >= 0; i--) {
+        cell_pos(n->sx[i], n->sy[i], cube * 0.58f, &x, &y, &z);
         if (i == 0) {
-            float eye[4] = {1.0f, 0.15f, 0.12f, 1};
-            draw_box(x, y, z, cellS * 1.05f, cellS * 0.9f, cellS * 1.05f, head, 0.35f);
-            draw_box(x - cellS * 0.22f, y + cellS * 0.28f, z + cellS * 0.2f, cellS * 0.18f, cellS * 0.16f,
-                     cellS * 0.18f, eye, 0.9f);
-            draw_box(x + cellS * 0.22f, y + cellS * 0.28f, z + cellS * 0.2f, cellS * 0.18f, cellS * 0.16f,
-                     cellS * 0.18f, eye, 0.9f);
+            float eye_c[4] = {0.95f, 0.95f, 0.20f, 1};
+            draw_box(x, y, z, cube * 1.08f, cube * 0.95f, cube * 1.08f, head, 0.45f);
+            draw_box(x - cube * 0.22f, y + cube * 0.28f, z + cube * 0.28f, cube * 0.18f, cube * 0.16f, cube * 0.18f,
+                     eye_c, 0.8f);
+            draw_box(x + cube * 0.22f, y + cube * 0.28f, z + cube * 0.28f, cube * 0.18f, cube * 0.16f, cube * 0.18f,
+                     eye_c, 0.8f);
         } else {
             float t = (float)i / (float)(n->len > 1 ? n->len : 1);
-            float sc = fmaxf(0.55f, 1.0f - t * 0.38f);
-            draw_box(x, y, z, cellS * 0.88f * sc, cellS * 0.78f * sc, cellS * 0.88f * sc, body, 0.12f);
+            float sc = fmaxf(0.72f, 1.0f - t * 0.22f);
+            draw_box(x, y, z, cube * sc, cube * 0.82f * sc, cube * sc, body, 0.28f);
         }
     }
-    cell_pos(n->bat_x, n->bat_y, cellS * 0.85f, &x, &y, &z);
+    cell_pos(n->bat_x, n->bat_y, cube * 0.95f, &x, &y, &z);
     {
-        float flap = sinf(n->bat_wing_phase) * 0.25f;
-        draw_box(x, y, z, cellS * 0.52f, cellS * 0.45f, cellS * 0.72f, bat, 0.1f);
-        draw_box(x - cellS * 0.68f, y + flap, z, cellS * 1.05f, cellS * 0.08f, cellS * 0.58f, wing, 0.15f);
-        draw_box(x + cellS * 0.68f, y - flap, z, cellS * 1.05f, cellS * 0.08f, cellS * 0.58f, wing, 0.15f);
+        float flap = sinf(n->bat_wing_phase) * cube * 0.35f;
+        draw_box(x, y, z, cube * 0.55f, cube * 0.42f, cube * 0.70f, bat, 0.18f);
+        draw_box(x - cube * 0.70f, y + flap, z, cube * 1.05f, cube * 0.10f, cube * 0.55f, wing, 0.22f);
+        draw_box(x + cube * 0.70f, y - flap, z, cube * 1.05f, cube * 0.10f, cube * 0.55f, wing, 0.22f);
     }
     if (n->phase == PG_NIB_DEAD) {
-        float flash[4] = {0.8f, 0.1f, 0.1f, 1};
-        draw_box(0, topY + 0.2f, 0, PG_COURT_WID, 0.05f, PG_COURT_LEN, flash, 0.6f);
+        float flash[4] = {0.55f, 0.08f, 0.08f, 1};
+        draw_box(0, topY + 0.04f, 0, PG_COURT_WID, 0.03f, PG_COURT_LEN, flash, 0.35f);
     }
 }
 

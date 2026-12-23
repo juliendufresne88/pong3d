@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
-# Installe Pong 3D (et Nibbles 3D s'il est compilé) pour l'utilisateur courant.
-# Cible : CachyOS / Arch, bureau /home/julien/Bureau, session Wayland.
+# Installe Pong 3D et Nibbles 3D pour l'utilisateur courant.
+# Réutilise les chemins déjà présents sur CachyOS :
+#   ~/.local/share/krackhead-productions/bin/pong-3d
+#   ~/.local/share/krackhead-productions/bin/nibbles-3d
+#   /home/julien/Bureau/Pong 3D.desktop
+#   /home/julien/Bureau/Nibbles 3D.desktop
+# Ne crée pas de doublon et ne supprime aucun autre jeu.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LINUX="$ROOT/linux"
-PREFIX="${PONG3D_PREFIX:-$HOME/.local/share/krackhead}"
+PREFIX="${PONG3D_PREFIX:-$HOME/.local/share/krackhead-productions}"
+BIN_DIR="${PONG3D_BIN:-$PREFIX/bin}"
+SHARE_DIR="${PONG3D_SHARE:-$PREFIX/share}"
 DESKTOP_DIR="${PONG3D_DESKTOP:-}"
 
 if [[ -z "$DESKTOP_DIR" ]]; then
@@ -24,19 +31,21 @@ if [[ ! -x "$LINUX/build/pong3d" ]]; then
   bash "$LINUX/build.sh"
 fi
 
+mkdir -p "$BIN_DIR" "$SHARE_DIR" "$HOME/.local/share/applications" \
+  "$HOME/.local/share/icons/hicolor/256x256/apps"
+
 install_game() {
-  local id="$1" title="$2" bin="$3" icon="$4"
-  local dest="$PREFIX/$id"
-  mkdir -p "$dest" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/256x256/apps"
-  install -m 0755 "$bin" "$dest/$id"
-  install -m 0644 "$icon" "$dest/$id.png"
-  install -m 0644 "$icon" "$HOME/.local/share/icons/hicolor/256x256/apps/$id.png"
-  if [[ -f "$LINUX/dist/$id/VERSION.txt" ]]; then
-    install -m 0644 "$LINUX/dist/$id/VERSION.txt" "$dest/VERSION.txt"
-  fi
-  local desk_app="$HOME/.local/share/applications/$id.desktop"
+  local bin_name="$1" title="$2" src_bin="$3" icon="$4" icon_name="$5"
+  local dest_bin="$BIN_DIR/$bin_name"
+  local dest_icon="$SHARE_DIR/$icon_name.png"
   local desk_home="$DESKTOP_DIR/$title.desktop"
-  cat > "$desk_app" <<EOF
+  local desk_app="$HOME/.local/share/applications/$title.desktop"
+
+  install -m 0755 "$src_bin" "$dest_bin"
+  install -m 0644 "$icon" "$dest_icon"
+  install -m 0644 "$icon" "$HOME/.local/share/icons/hicolor/256x256/apps/$icon_name.png"
+
+  cat > "$desk_home" <<EOF
 [Desktop Entry]
 Type=Application
 Version=1.0
@@ -44,26 +53,27 @@ Name=$title
 Name[fr]=$title
 Comment=$title — Krackhead Productions
 Comment[fr]=$title — Krackhead Productions
-Exec=$dest/$id
-Icon=$dest/$id.png
-Path=$dest
+Exec=$dest_bin
+Icon=$dest_icon
+Path=$BIN_DIR
 Terminal=false
 Categories=Game;ArcadeGame;
 StartupNotify=true
 EOF
-  cp "$desk_app" "$desk_home"
-  chmod +x "$desk_app" "$desk_home"
+  chmod +x "$desk_home"
+  cp "$desk_home" "$desk_app"
+  chmod +x "$desk_app"
   if command -v gio >/dev/null 2>&1; then
     gio set "$desk_home" metadata::trusted true 2>/dev/null || true
   fi
-  echo "Installé : $dest/$id"
+  echo "Installé : $dest_bin"
   echo "Icône bureau : $desk_home"
 }
 
-install_game pong3d "Pong 3D" "$LINUX/build/pong3d" "$LINUX/icons/pong3d.png"
+install_game pong-3d "Pong 3D" "$LINUX/build/pong3d" "$LINUX/icons/pong3d.png" pong-3d
 
 if [[ -x "$LINUX/build/nibbles3d" ]]; then
-  install_game nibbles3d "Nibbles 3D" "$LINUX/build/nibbles3d" "$LINUX/icons/nibbles3d.png"
+  install_game nibbles-3d "Nibbles 3D" "$LINUX/build/nibbles3d" "$LINUX/icons/nibbles3d.png" nibbles-3d
 fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -72,4 +82,5 @@ fi
 
 echo
 echo "Double-cliquez l'icône sur $DESKTOP_DIR pour lancer le jeu."
+echo "Les autres jeux du Bureau ne sont pas modifiés."
 echo "Session Wayland : SDL2 choisit Wayland, puis X11 en repli."

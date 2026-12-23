@@ -1,7 +1,7 @@
 /* Client Linux Pong 3D — SDL2 (Wayland/X11), OpenGL, audio du cœur. */
 #define _POSIX_C_SOURCE 200809L
 #include "keys.h"
-#include "pong3d.h"
+#include "internal.h"
 #include "renderer.h"
 
 #include <SDL2/SDL.h>
@@ -19,6 +19,8 @@ typedef struct {
     int demo;
     int frames;
     int play;
+    int menu_page;
+    int win_w, win_h;
     const char *shot;
 } Cli;
 
@@ -136,12 +138,23 @@ static int audio_start(PgGame *g) {
 static void parse_cli(int argc, char **argv, Cli *c) {
     int i;
     memset(c, 0, sizeof(*c));
+    c->menu_page = -1;
+    c->win_w = 1280;
+    c->win_h = 720;
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--no-intro")) c->no_intro = 1;
         else if (!strcmp(argv[i], "--fullscreen")) c->fullscreen = 1;
         else if (!strcmp(argv[i], "--noaudio")) c->noaudio = 1;
         else if (!strcmp(argv[i], "--demo")) c->demo = 1;
         else if (!strcmp(argv[i], "--play")) c->play = 1;
+        else if (!strcmp(argv[i], "--menu-page") && i + 1 < argc) c->menu_page = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--size") && i + 1 < argc) {
+            int ww = 0, hh = 0;
+            if (sscanf(argv[++i], "%dx%d", &ww, &hh) == 2 && ww > 320 && hh > 240) {
+                c->win_w = ww;
+                c->win_h = hh;
+            }
+        }
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) c->frames = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--screenshot") && i + 1 < argc) c->shot = argv[++i];
         else if (!strcmp(argv[i], "--help")) {
@@ -167,6 +180,8 @@ int main(int argc, char **argv) {
     Uint8 mouse_down = 0;
 
     parse_cli(argc, argv, &cli);
+    w = cli.win_w;
+    h = cli.win_h;
     SDL_SetHint(SDL_HINT_VIDEODRIVER, "wayland,x11");
     SDL_SetHint(SDL_HINT_APP_NAME, "Pong 3D");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER | SDL_INIT_TIMER) != 0) {
@@ -215,6 +230,14 @@ int main(int argc, char **argv) {
     lb_load(g_game);
     if (cli.play) pg_debug_begin_play(g_game);
     else if (!cli.no_intro) pg_intro_start(g_game);
+    if (cli.menu_page >= 0 && cli.menu_page < PG_PAGE_COUNT) {
+        g_game->phase = PG_PHASE_TITLE;
+        g_game->intro_done = 1;
+        g_game->menu_page = cli.menu_page;
+        g_game->menu_cursor = 0;
+        if (cli.menu_page == PG_PAGE_ARENA)
+            g_game->arena_cursor = (g_game->arena_sel < 0) ? 0 : (g_game->arena_sel + 1);
+    }
     if (cli.fullscreen) {
         pg_opt_set(g_game, PG_OPT_FULLSCREEN, 1);
         fs = 1;
