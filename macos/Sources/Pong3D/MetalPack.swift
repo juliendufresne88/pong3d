@@ -12,7 +12,7 @@ enum MetalPack {
         if let lib = precompiled(device), needs.allSatisfy({ lib.makeFunction(name: $0) != nil }) {
             return lib
         }
-        return try device.makeLibrary(source: source, options: options)
+        return try device.makeLibrary(source: source, options: options ?? KrackheadM5Ceiling.compileOptions())
     }
 
     private static func precompiled(_ device: MTLDevice) -> MTLLibrary? {

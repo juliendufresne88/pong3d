@@ -36,6 +36,7 @@ struct Uniforms {
     float4 cc0;        // x = 1 si un HDRI de reflet est lié
     float4 ballPos;    // xyz monde, w intensité (0 = éteint, Léger / Moyen)
     float4 ballRgb;    // rgb HDR, w = 1 seulement en Hard as Fuck
+    float4x4 lightViewProj;
 };
 float3 satLift(float3 c, float k) {
     float y = dot(c, float3(0.2126, 0.7152, 0.0722));
@@ -87,12 +88,35 @@ vertex VOut meshVS(VIn in [[stage_in]],
     return o;
 }
 
+vertex float4 shadowVS(VIn in [[stage_in]],
+                       constant Uniforms &u [[buffer(1)]],
+                       const device Instance *inst [[buffer(2)]],
+                       uint iid [[instance_id]]) {
+    Instance it = inst[iid];
+    float4 w = it.model * float4(in.pos, 1.0);
+    return u.lightViewProj * w;
+}
+
+float krackheadShadow(float3 world, constant Uniforms &u,
+                      depth2d<float> map,
+                      sampler shadowSamp) {
+    if (u.cc0.z < 0.5) return 1.0;
+    float4 lp = u.lightViewProj * float4(world, 1.0);
+    float3 p = lp.xyz / max(lp.w, 1e-5);
+    float2 uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || p.z < 0.0 || p.z > 1.0) return 1.0;
+    float d = map.sample(shadowSamp, uv);
+    return (p.z - 0.0015 > d) ? 0.38 : 1.0;
+}
+
 float3 safeN(float3 n) {
     float l2 = dot(n, n);
     return l2 > 1e-8 ? n * rsqrt(l2) : float3(0.0, 1.0, 0.0);
 }
 
-fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
+fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                      depth2d<float> shadowMap [[texture(6)]],
+                      sampler shadowSamp [[sampler(1)]]) {
     float3 n = safeN(i.nrm);
     float3 v = safeN(u.camera.xyz - i.world);
     float3 l = safeN(u.light.xyz);
@@ -132,6 +156,7 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
     float shade = mix(mix(0.86, 1.0, contact), 1.0, glow);
     shade *= mix(1.0, mix(0.84, 1.0, glow), edge * edge);
     col *= shade;
+    col *= krackheadShadow(i.world, u, shadowMap, shadowSamp);
     float d = length(u.camera.xyz - i.world);
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, f * (1.0 - saturate(glow * 0.85)));
@@ -198,7 +223,9 @@ float crowdRough(float kind, float mat) {
 \(FouleFaceShader.metal)
 fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
                         const device FouleFaceGPU *faces [[buffer(3)]],
-                        constant float4 *faceFrame [[buffer(4)]]) {
+                        constant float4 *faceFrame [[buffer(4)]],
+                        depth2d<float> shadowMap [[texture(6)]],
+                        sampler shadowSamp [[sampler(1)]]) {
     float z = max(i.extra.z, 0.0);
     float kind = floor(z * (1.0 / 32.0));
     if (kind > 1.5 && kind < 2.5 && i.extra.w >= 1.0) {
@@ -273,6 +300,7 @@ fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float shade = mix(mix(0.86, 1.0, contact), 1.0, glow);
     shade *= mix(1.0, mix(0.84, 1.0, glow), edge * edge);
     col *= shade;
+    col *= krackheadShadow(i.world, u, shadowMap, shadowSamp);
     float d = length(u.camera.xyz - i.world);
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, f * (1.0 - saturate(glow * 0.85)));
@@ -524,7 +552,9 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
                       texture2d<float> aoT [[texture(3)]],
                       texture2d<float> metalT [[texture(4)]],
                       texture2d<float> envMap [[texture(5)]],
-                      sampler cc0Repeat [[sampler(0)]]) {
+                      depth2d<float> shadowMap [[texture(6)]],
+                      sampler cc0Repeat [[sampler(0)]],
+                      sampler shadowSamp [[sampler(1)]]) {
     float role = i.extra.y;
     float glow = saturate(i.extra.x);
     float sc = (role > 2.5) ? 0.12 : ((role > 1.5) ? 3.5 : 0.20);
@@ -586,13 +616,15 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
                + rim * 0.08 * u.accent2.rgb
                + base * glow * 0.62 * pulse;
     float3 refl = reflect(-v, n);
-    float3 env = envMap.sample(equirectSampler, equirectUV(refl)).rgb;
+    float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+    float3 env = envMap.sample(equirectSampler, equirectUV(refl), level(lod)).rgb;
     col += env * f0 * (1.0 - rough) * i.extra.w * u.cc0.x;
     float contact = saturate(i.world.y / 1.35);
     float edge = saturate(length(i.world.xz) / 24.0);
     float shade = mix(mix(0.86, 1.0, contact), 1.0, glow);
     shade *= mix(1.0, mix(0.84, 1.0, glow), edge * edge);
     col *= shade;
+    col *= krackheadShadow(i.world, u, shadowMap, shadowSamp);
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * (1.0 - saturate(glow * 0.85)));
@@ -720,6 +752,7 @@ struct GPUUniforms {
     var cc0: SIMD4<Float>
     var ballPos: SIMD4<Float>
     var ballRgb: SIMD4<Float>
+    var lightViewProj: float4x4
 }
 
 struct GPUInstance {
@@ -939,6 +972,9 @@ final class MetalRenderer {
     private var droppedFrames = 0
     private var memorylessDepth: MTLTexture?
     private var loggedDepthFallback = false
+    private var shadowMap: MTLTexture?
+    private var shadowSampler: MTLSamplerState?
+    private var shadowPipeline: MTLRenderPipelineState?
     /// Instances GPU de la dernière image. Renseigné seulement si PONG3D_BENCH=1.
     var lastInstanceCount = 0
     var sections: [PongSection] = []
@@ -1181,6 +1217,15 @@ final class MetalRenderer {
         aw.isDepthWriteEnabled = true
         self.depthAlwaysWrite = device.makeDepthStencilState(descriptor: aw)
         self.depthResetPipeline = drPipe
+        if profile.level == Int(PG_GFX_HARD) {
+            shadowMap = KrackheadM5Ceiling.shadowMap(device)
+            shadowSampler = KrackheadM5Ceiling.shadowSampler(device)
+            let sd = MTLRenderPipelineDescriptor()
+            sd.vertexFunction = lib.makeFunction(name: "shadowVS")
+            sd.vertexDescriptor = vd
+            sd.depthAttachmentPixelFormat = .depth32Float
+            shadowPipeline = try? device.makeRenderPipelineState(descriptor: sd)
+        }
 
         var cv = [PgVert](repeating: PgVert(), count: 64)
         let cn = Int(cv.withUnsafeMutableBufferPointer { pg_mesh_cube($0.baseAddress, 64) })
@@ -2166,6 +2211,36 @@ final class MetalRenderer {
         krackhead.advance(fx.dt)
     }
 
+    /// Vue orthographique depuis la lumière, pour la carte d'ombre 4096.
+    private func shadowMatrix(_ light: SIMD3<Float>) -> float4x4 {
+        var dir = light
+        let len = simd_length(dir)
+        dir = len > 1e-4 ? dir / len : SIMD3<Float>(0, 1, 0)
+        let eye = dir * 48
+        let target = SIMD3<Float>(0, 1.2, 0)
+        var up = SIMD3<Float>(0, 1, 0)
+        if abs(simd_dot(dir, up)) > 0.94 { up = SIMD3<Float>(0, 0, 1) }
+        let f = simd_normalize(target - eye)
+        let s = simd_normalize(simd_cross(f, up))
+        let u = simd_cross(s, f)
+        let view = float4x4(columns: (
+            SIMD4<Float>(s.x, u.x, -f.x, 0),
+            SIMD4<Float>(s.y, u.y, -f.y, 0),
+            SIMD4<Float>(s.z, u.z, -f.z, 0),
+            SIMD4<Float>(-simd_dot(s, eye), -simd_dot(u, eye), simd_dot(f, eye), 1)
+        ))
+        let extent: Float = 28
+        let nearZ: Float = 1
+        let farZ: Float = 96
+        let ortho = float4x4(columns: (
+            SIMD4<Float>(1 / extent, 0, 0, 0),
+            SIMD4<Float>(0, 1 / extent, 0, 0),
+            SIMD4<Float>(0, 0, 1 / (nearZ - farZ), 0),
+            SIMD4<Float>(0, 0, nearZ / (nearZ - farZ), 1)
+        ))
+        return ortho * view
+    }
+
     func draw(view: MTKView, game: UnsafeMutablePointer<PgGame>, fx: FeedbackFX = FeedbackFX()) {
         /* Triple tampon : si les N images sont encore sur le GPU, on saute sans attendre.
            Le drawable est demandé avec un délai nul (réglage de la vue) pour ne pas bloquer non plus. */
@@ -2413,9 +2488,10 @@ final class MetalRenderer {
             accent2: SIMD4<Float>(gradeOn ? gAcc2 : accent2, 1),
             screen: SIMD4<Float>(W, H, aspect, sectionsReplace.contains("stars") ? 1 : 0),
             invViewProj: vpMat.inverse,
-            cc0: SIMD4<Float>(envTex == nil ? 0 : 1, introOn ? 1 : 0, 0, 0),
+            cc0: SIMD4<Float>(envTex == nil ? 0 : 1, introOn ? 1 : 0, shadowMap == nil ? 0 : 1, 0),
             ballPos: .zero,
-            ballRgb: .zero
+            ballRgb: .zero,
+            lightViewProj: shadowMatrix(SIMD3<Float>(ldir[0], ldir[1], ldir[2]))
         )
         uniforms.contents().copyMemory(from: &uni, byteCount: MemoryLayout<GPUUniforms>.stride)
 
@@ -3088,6 +3164,34 @@ final class MetalRenderer {
         }
 
 
+        if let map = shadowMap, let pipe = shadowPipeline, let samp = shadowSampler {
+            enc.endEncoding()
+            if let shadowEnc = cmd.makeRenderCommandEncoder(descriptor: KrackheadM5Ceiling.shadowPass(map)) {
+                shadowEnc.setRenderPipelineState(pipe)
+                shadowEnc.setDepthStencilState(depth)
+                shadowEnc.setCullMode(.none)
+                let shadowStride = MemoryLayout<GPUInstance>.stride
+                func cast(_ r: (Int, Int), _ mesh: MTLBuffer, _ count: Int) {
+                    guard r.1 > 0 else { return }
+                    shadowEnc.setVertexBuffer(mesh, offset: 0, index: 0)
+                    shadowEnc.setVertexBuffer(uniforms, offset: 0, index: 1)
+                    shadowEnc.setVertexBuffer(instances, offset: r.0 * shadowStride, index: 2)
+                    shadowEnc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: count, instanceCount: r.1)
+                }
+                cast(rPlayOpaque, cube, cubeCount)
+                cast(rCrowdC, cube, cubeCount)
+                cast(rCourt, cube, cubeCount)
+                cast(rMetal, cube, cubeCount)
+                cast(rPlaySph, sphere, sphereCount)
+                cast(rCrowdS, sphere, sphereCount)
+                shadowEnc.endEncoding()
+            }
+            guard let next = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
+            enc = next
+            enc.setFragmentTexture(map, index: 6)
+            enc.setFragmentSamplerState(samp, index: 1)
+        }
+
         let showIntroHdri = introOn && introHdriTex != nil
         /* Monde Espace : cielPS opaque recouvre tout l'écran. Dessiner bgPS avant serait un fragment plein écran jeté. */
         let espaceOpaqueSky = bv.world == Int32(PG_WORLD_ESPACE) && sections.contains { $0 is SectionCielEspace }
@@ -3136,6 +3240,10 @@ final class MetalRenderer {
             enc.setFragmentTexture(mat.metal, index: 4)
             enc.setFragmentTexture(envBound, index: 5)
             enc.setFragmentSamplerState(TextureLibrary.sampler, index: 0)
+            if let map = shadowMap, let samp = shadowSampler {
+                enc.setFragmentTexture(map, index: 6)
+                enc.setFragmentSamplerState(samp, index: 1)
+            }
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: r.1)
         }
         func drawGlow(_ r: (Int, Int)) {
@@ -3149,6 +3257,10 @@ final class MetalRenderer {
         enc.setCullMode(.none)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
+        if let map = shadowMap, let samp = shadowSampler {
+            enc.setFragmentTexture(map, index: 6)
+            enc.setFragmentSamplerState(samp, index: 1)
+        }
         FouleFaceBank.bind(enc, ball: ball)
         drawRange(rPlayOpaque, cube, cubeCount)
         drawTexturedRackets(enc, game: game, bv: bv, ps: ps, padL: padL, padR: padR,

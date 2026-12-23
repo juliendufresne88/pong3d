@@ -33,7 +33,7 @@ enum MetalShaderLibrary {
             }
         }
         do {
-            let lib = try device.makeLibrary(source: source, options: MTLCompileOptions())
+            let lib = try device.makeLibrary(source: source, options: KrackheadM5Ceiling.compileOptions())
             fputs("Nuanceurs \(resourceName) : source (pas de .metallib)\n", stderr)
             return Loaded(library: lib, origin: "source")
         } catch {

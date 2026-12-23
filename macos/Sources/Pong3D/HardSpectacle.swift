@@ -128,7 +128,7 @@ final class HardSpectacle {
     init?(device: MTLDevice) {
         guard Self.allowed else { return nil }
         self.device = device
-        guard let lib = try? device.makeLibrary(source: Self.shader, options: MTLCompileOptions()) else {
+        guard let lib = try? device.makeLibrary(source: Self.shader, options: KrackheadM5Ceiling.compileOptions()) else {
             fputs("Spectacle : compilation des nuanceurs refusée.\n", stderr)
             return nil
         }

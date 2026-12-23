@@ -213,7 +213,7 @@ compile_metallib() {
         exit 1
     fi
     for f in "${files[@]}"; do
-        xcrun metal -c "$f" -o "${f%.metal}.air"
+        xcrun metal -std=metal4.0 -c "$f" -o "${f%.metal}.air"
         airs+=("${f%.metal}.air")
     done
     xcrun metallib "${airs[@]}" -o "$res/default.metallib"
