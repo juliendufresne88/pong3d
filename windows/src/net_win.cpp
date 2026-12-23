@@ -17,7 +17,9 @@
 #include <cstring>
 
 #include "net_win.h"
+#include "pg_nibbles.h"
 #include "pong3d.h"
+#include "win_parity.h"
 
 namespace {
 
@@ -52,6 +54,8 @@ struct WinNetState {
     uint64_t browseEndMs = 0;
     uint64_t browseProbeMs = 0;
     int browsing = 0;
+    int nibblesMode = 0;
+    uint64_t lastNibSnapMs = 0;
     LanEntry lan[8];
     int lanN = 0;
 };
@@ -112,6 +116,8 @@ void teardown(int sendBye) {
     g_net.isHost = 0;
     g_net.connected = 0;
     g_net.hasPeer = 0;
+    g_net.nibblesMode = 0;
+    g_net.lastNibSnapMs = 0;
     g_net.helloTries = 0;
     g_net.helloDueMs = 0;
     g_net.lastRxMs = 0;
@@ -493,6 +499,108 @@ void join_from_text(PgGame *g) {
     join_addr(g, ip, port);
 }
 
+constexpr uint32_t kNibMagic = 0x3142494Eu; /* 'NIB1' little-endian */
+constexpr uint32_t kNetMagic = 0x54334750u; /* 'PG3T', même en-tête que le cœur */
+
+void wr_u32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+void wr_u16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+uint32_t rd_u32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+uint16_t rd_u16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+
+int nibbles_payload_max_len(void) {
+    /* 8 octets d'en-tête + magie + 12 champs + longueur envoyée + 4 octets/segment. */
+    return (512 - 8 - 4 - 48 - 4) / 4;
+}
+
+int pack_nibbles_snap(uint8_t *out, int cap, const PgNibbles *n) {
+    int len, send, payload, total, i;
+    uint8_t *q;
+    if (!out || !n || cap < 64) return -1;
+    len = n->len;
+    if (len < 0) len = 0;
+    if (len > PG_NIBBLES_MAX_LEN) len = PG_NIBBLES_MAX_LEN;
+    send = len;
+    if (send > nibbles_payload_max_len()) send = nibbles_payload_max_len();
+    payload = 4 + 48 + 4 + send * 4;
+    total = 8 + payload;
+    if (total > cap || total > 512) return -1;
+    wr_u32(out, kNetMagic);
+    out[4] = (uint8_t)PG_NET_VERSION;
+    out[5] = 4; /* PG_NET_SNAP : même type de paquet, charge Nibbles Windows. */
+    wr_u16(out + 6, (uint16_t)total);
+    q = out + 8;
+    wr_u32(q, kNibMagic); q += 4;
+    wr_u32(q, n->rng); q += 4;
+    wr_u32(q, (uint32_t)n->phase); q += 4;
+    wr_u32(q, (uint32_t)n->level); q += 4;
+    wr_u32(q, (uint32_t)n->lives); q += 4;
+    wr_u32(q, (uint32_t)n->score); q += 4;
+    wr_u32(q, (uint32_t)n->bats_eaten); q += 4;
+    wr_u32(q, (uint32_t)n->dir); q += 4;
+    wr_u32(q, (uint32_t)n->next_dir); q += 4;
+    wr_u32(q, (uint32_t)len); q += 4;
+    wr_u32(q, (uint32_t)n->grow); q += 4;
+    wr_u32(q, (uint32_t)n->bat_x); q += 4;
+    wr_u32(q, (uint32_t)n->bat_y); q += 4;
+    wr_u32(q, (uint32_t)send); q += 4;
+    for (i = 0; i < send; i++) {
+        wr_u16(q, (uint16_t)n->sx[i]); q += 2;
+        wr_u16(q, (uint16_t)n->sy[i]); q += 2;
+    }
+    return total;
+}
+
+int is_nibbles_snap(const uint8_t *p, int n) {
+    if (!p || n < 12) return 0;
+    if (pg_net_pkt_type(p, n) != 4) return 0;
+    return rd_u32(p + 8) == kNibMagic;
+}
+
+int apply_nibbles_snap(const uint8_t *p, int n) {
+    PgNibbles *dst;
+    const uint8_t *q;
+    int send, i, len;
+    if (!is_nibbles_snap(p, n) || n < 8 + 4 + 48 + 4) return 0;
+    win_nibbles_boot();
+    dst = const_cast<PgNibbles *>(win_nibbles_state());
+    if (!dst) return 0;
+    q = p + 12;
+    dst->rng = rd_u32(q); q += 4;
+    dst->phase = (int)rd_u32(q); q += 4;
+    dst->level = (int)rd_u32(q); q += 4;
+    dst->lives = (int)rd_u32(q); q += 4;
+    dst->score = (int)rd_u32(q); q += 4;
+    dst->bats_eaten = (int)rd_u32(q); q += 4;
+    dst->dir = (int)rd_u32(q); q += 4;
+    dst->next_dir = (int)rd_u32(q); q += 4;
+    len = (int)rd_u32(q); q += 4;
+    dst->grow = (int)rd_u32(q); q += 4;
+    dst->bat_x = (int)rd_u32(q); q += 4;
+    dst->bat_y = (int)rd_u32(q); q += 4;
+    send = (int)rd_u32(q); q += 4;
+    if (len < 0) len = 0;
+    if (len > PG_NIBBLES_MAX_LEN) len = PG_NIBBLES_MAX_LEN;
+    if (send < 0) send = 0;
+    if (send > len) send = len;
+    if (8 + 4 + 48 + 4 + send * 4 > n) return 0;
+    dst->len = len;
+    for (i = 0; i < send; i++) {
+        dst->sx[i] = (int16_t)rd_u16(q); q += 2;
+        dst->sy[i] = (int16_t)rd_u16(q); q += 2;
+    }
+    g_net.nibblesMode = 1;
+    return 1;
+}
+
+int env_nibbles_peer(void) {
+    const char *v = std::getenv("PONG3D_NET_NIBBLES");
+    return v && v[0] && v[0] != '0';
+}
+
 void mark_connected(PgGame *g, const char *msg, uint64_t now) {
     if (!g_net.connected) {
         g_net.connected = 1;
@@ -520,10 +628,15 @@ void handle_packet(PgGame *g, const uint8_t *p, int n, const sockaddr_in &from, 
         }
     }
     if (typ == 4 && !g_net.isHost) {
-        PgNetSnap s;
-        if (pg_net_unpack_snap(p, n, &s)) {
-            pg_net_apply_snap(g, &s);
-            mark_connected(g, "Connecté. L'hôte lance la partie (Retour, puis Jouer).", now);
+        if (is_nibbles_snap(p, n)) {
+            if (apply_nibbles_snap(p, n))
+                mark_connected(g, "Nibbles 3D LAN : plateau synchronisé.", now);
+        } else {
+            PgNetSnap s;
+            if (pg_net_unpack_snap(p, n, &s)) {
+                pg_net_apply_snap(g, &s);
+                mark_connected(g, "Connecté. L'hôte lance la partie (Retour, puis Jouer).", now);
+            }
         }
     } else if (typ == 3 && g_net.isHost) {
         PgNetInput inp;
@@ -851,13 +964,24 @@ extern "C" void pg_win_net_tick(struct PgGame *g, uint32_t keys) {
         if (n > 0) send_to_peer(g_net.sock, g_net.peer, buf, n);
         g_net.lastSendMs = now;
     }
-    if (role == PG_NET_HOST && g_net.connected && g_net.hasPeer && now - g_net.lastSnapMs >= 22) {
+    if (role == PG_NET_HOST && g_net.connected && g_net.hasPeer && win_nibbles_active()) {
+        g_net.nibblesMode = 1;
+        if (now - g_net.lastNibSnapMs >= 33) {
+            uint8_t buf[512];
+            int n = pack_nibbles_snap(buf, (int)sizeof(buf), win_nibbles_state());
+            if (n > 0) send_to_peer(g_net.sock, g_net.peer, buf, n);
+            g_net.lastNibSnapMs = now;
+        }
+    } else if (role == PG_NET_HOST && g_net.connected && g_net.hasPeer && now - g_net.lastSnapMs >= 22) {
         PgNetSnap snap = {};
         pg_net_capture_snap(g, &snap);
         uint8_t buf[512];
         int n = pg_net_pack_snap(buf, (int)sizeof(buf), &snap);
         if (n > 0) send_to_peer(g_net.sock, g_net.peer, buf, n);
         g_net.lastSnapMs = now;
+    }
+    if (role == PG_NET_CLIENT && g_net.nibblesMode && win_nibbles_active()) {
+        /* Le client affiche l'état hôte ; le tick local est recalé au prochain SNAP. */
     }
 }
 
@@ -903,6 +1027,27 @@ extern "C" int pg_win_net_selftest(void) {
         std::fprintf(stderr, "net_win selftest: boucle locale ECHEC (%s)\n", err);
         return 0;
     }
+    {
+        PgNibbles hostNib, cliNib;
+        uint8_t pkt[512];
+        int n;
+        pg_nibbles_start(&hostNib, 0xC0FFEEu);
+        for (int i = 0; i < 40; i++) pg_nibbles_tick(&hostNib, 0.05f);
+        n = pack_nibbles_snap(pkt, (int)sizeof(pkt), &hostNib);
+        if (n <= 0 || !apply_nibbles_snap(pkt, n)) {
+            std::fprintf(stderr, "net_win selftest: snap Nibbles ECHEC\n");
+            return 0;
+        }
+        cliNib = *win_nibbles_state();
+        if (cliNib.score != hostNib.score || cliNib.len != hostNib.len ||
+            cliNib.sx[0] != hostNib.sx[0] || cliNib.sy[0] != hostNib.sy[0] ||
+            cliNib.bat_x != hostNib.bat_x || cliNib.bat_y != hostNib.bat_y) {
+            std::fprintf(stderr, "net_win selftest: état Nibbles divergent\n");
+            return 0;
+        }
+        pg_nibbles_stop(const_cast<PgNibbles *>(win_nibbles_state()));
+        g_net.nibblesMode = 0;
+    }
     std::fprintf(stderr, "net_win selftest ok (protocole v%d, port %u)\n",
                  PG_NET_VERSION, (unsigned)kDefaultPort);
     return 1;
@@ -926,19 +1071,45 @@ extern "C" int pg_win_net_peer_host(void) {
         pg_game_tick(g, 0, 16);
         pg_win_net_tick(g, 0);
         if (!started && pg_net_peer_ok(g)) {
-            pg_match_start(g, 1);
+            if (env_nibbles_peer()) {
+                win_nibbles_boot();
+                pg_nibbles_start(const_cast<PgNibbles *>(win_nibbles_state()), 0x51A7E001u);
+                pg_nibbles_action(const_cast<PgNibbles *>(win_nibbles_state()));
+                std::fprintf(stderr, "peer-host: adversaire connecté, Nibbles 3D lancé\n");
+            } else {
+                pg_match_start(g, 1);
+                std::fprintf(stderr, "peer-host: adversaire connecté, manche lancée\n");
+            }
             started = 1;
             match0 = now_ms();
-            std::fprintf(stderr, "peer-host: adversaire connecté, manche lancée\n");
+        }
+        if (started && env_nibbles_peer()) {
+            win_nibbles_tick(0.016f);
+            if (((int)(now_ms() / 400) % 2) == 0)
+                pg_nibbles_set_dir(const_cast<PgNibbles *>(win_nibbles_state()), PG_NIB_DIR_UP);
+            else
+                pg_nibbles_set_dir(const_cast<PgNibbles *>(win_nibbles_state()), PG_NIB_DIR_RIGHT);
         }
         if (started && !mid && now_ms() - match0 >= 2000) {
-            print_state("peer-host-mid", g);
+            if (env_nibbles_peer()) {
+                const PgNibbles *nb = win_nibbles_state();
+                std::fprintf(stderr, "peer-host-mid nib phase=%d score=%d len=%d head=%d,%d bat=%d,%d\n",
+                             nb->phase, nb->score, nb->len, (int)nb->sx[0], (int)nb->sy[0], nb->bat_x, nb->bat_y);
+            } else {
+                print_state("peer-host-mid", g);
+            }
             mid = 1;
         }
         if (started && now_ms() - match0 >= 3500) break;
         Sleep(16);
     }
-    print_state("peer-host", g);
+    if (env_nibbles_peer()) {
+        const PgNibbles *nb = win_nibbles_state();
+        std::fprintf(stderr, "peer-host nib phase=%d score=%d len=%d head=%d,%d bat=%d,%d\n",
+                     nb->phase, nb->score, nb->len, (int)nb->sx[0], (int)nb->sy[0], nb->bat_x, nb->bat_y);
+    } else {
+        print_state("peer-host", g);
+    }
     int ok = started;
     pg_win_net_shutdown(g);
     pg_game_destroy(g);
@@ -966,19 +1137,37 @@ extern "C" int pg_win_net_peer_join(const char *target) {
         pg_win_net_tick(g, keys);
         PgView v;
         pg_view(g, &v);
-        if (!started && pg_net_peer_ok(g) && v.phase == PG_PHASE_PLAY) {
+        if (!started && env_nibbles_peer() && win_nibbles_active()) {
+            started = 1;
+            match0 = now_ms();
+            std::fprintf(stderr, "peer-join: Nibbles 3D reçu de l'hôte\n");
+        } else if (!started && !env_nibbles_peer() && pg_net_peer_ok(g) && v.phase == PG_PHASE_PLAY) {
             started = 1;
             match0 = now_ms();
             std::fprintf(stderr, "peer-join: manche reçue de l'hôte\n");
         }
+        if (started && env_nibbles_peer())
+            win_nibbles_tick(0.016f);
         if (started && !mid && now_ms() - match0 >= 2000) {
-            print_state("peer-join-mid", g);
+            if (env_nibbles_peer()) {
+                const PgNibbles *nb = win_nibbles_state();
+                std::fprintf(stderr, "peer-join-mid nib phase=%d score=%d len=%d head=%d,%d bat=%d,%d\n",
+                             nb->phase, nb->score, nb->len, (int)nb->sx[0], (int)nb->sy[0], nb->bat_x, nb->bat_y);
+            } else {
+                print_state("peer-join-mid", g);
+            }
             mid = 1;
         }
         if (started && now_ms() - match0 >= 3500) break;
         Sleep(16);
     }
-    print_state("peer-join", g);
+    if (env_nibbles_peer()) {
+        const PgNibbles *nb = win_nibbles_state();
+        std::fprintf(stderr, "peer-join nib phase=%d score=%d len=%d head=%d,%d bat=%d,%d\n",
+                     nb->phase, nb->score, nb->len, (int)nb->sx[0], (int)nb->sy[0], nb->bat_x, nb->bat_y);
+    } else {
+        print_state("peer-join", g);
+    }
     int ok = started;
     pg_win_net_shutdown(g);
     pg_game_destroy(g);
