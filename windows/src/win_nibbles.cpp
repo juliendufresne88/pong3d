@@ -1,9 +1,12 @@
-/* Nibbles 3D Windows : même contrat que macos/Sources/Pong3D/Nibbles3D.swift.
+/* Nibbles 3D Windows : même contrat que macos/Sources/Pong3D/Nibbles3D.swift,
+ * plus lancement menu / CLI, pause, manette, record local et retours visuels.
  * Déclenché par 5 clics sur Ozzy. Plateau sur le plexiglas supérieur. */
 #include "win_parity.h"
+#include "platform.h"
 
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -11,15 +14,50 @@
 #endif
 #include <windows.h>
 
+#ifdef PG_AUD_NIB_EAT
+#define WIN_NIB_CORE_SFX 1
+#else
+enum {
+    PG_AUD_NIB_EAT = 0,
+    PG_AUD_NIB_DIE = 1,
+    PG_AUD_NIB_LEVEL = 2,
+    PG_AUD_NIB_INTRO = 3
+};
+#endif
+
+enum {
+    WIN_NIB_PAUSE_RESUME = 0,
+    WIN_NIB_PAUSE_RESTART = 1,
+    WIN_NIB_PAUSE_QUIT = 2,
+    WIN_NIB_PAUSE_COUNT = 3
+};
+
 namespace {
 
 PgNibbles g_nib;
 int g_ready = 0;
+int g_persist = 1;
+int g_paused = 0;
+int g_pause_sel = 0;
+int g_record = 0;
+int g_menu_hot = 0;
 float g_ozzy[3] = {};
 int g_ozzy_vis = 0;
 int g_ozzy_close = 0;
 int g_clicks = 0;
 DWORD g_last_click = 0;
+PgGame *g_game = nullptr;
+wchar_t g_record_path[MAX_PATH] = {};
+
+int g_prev_phase = PG_NIB_OFF;
+int g_prev_bats = 0;
+int g_prev_score = 0;
+float g_flash = 0.f;
+int g_flash_kind = 0;
+
+unsigned g_pad_prev = 0;
+int g_stick_dir = -1;
+DWORD g_stick_cool = 0;
 
 void ensure(void) {
     if (g_ready) return;
@@ -27,11 +65,85 @@ void ensure(void) {
     g_ready = 1;
 }
 
+void record_path(void) {
+    wchar_t app[MAX_PATH];
+    DWORD n;
+    g_record_path[0] = 0;
+    if (!g_persist) return;
+    n = GetEnvironmentVariableW(L"APPDATA", app, MAX_PATH);
+    if (!n || n >= MAX_PATH) return;
+    wchar_t dir[MAX_PATH];
+    if (swprintf(dir, MAX_PATH, L"%s\\Pong3D", app) < 0) return;
+    CreateDirectoryW(dir, nullptr);
+    swprintf(g_record_path, MAX_PATH, L"%s\\nibbles-record.txt", dir);
+}
+
+void load_record(void) {
+    HANDLE f;
+    char buf[256];
+    DWORD n = 0;
+    int rec = 0;
+    g_record = 0;
+    record_path();
+    if (!g_record_path[0]) return;
+    f = CreateFileW(g_record_path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    if (ReadFile(f, buf, sizeof(buf) - 1, &n, nullptr)) {
+        buf[n] = 0;
+        if (std::sscanf(buf, "record=%d", &rec) == 1 && rec > 0) g_record = rec;
+        else if (std::sscanf(buf, "%d", &rec) == 1 && rec > 0) g_record = rec;
+    }
+    CloseHandle(f);
+}
+
+void save_record(void) {
+    HANDLE f;
+    char buf[64];
+    DWORD wrote = 0;
+    int n;
+    if (!g_persist) return;
+    if (!g_record_path[0]) record_path();
+    if (!g_record_path[0]) return;
+    n = std::snprintf(buf, sizeof(buf), "record=%d\n", g_record);
+    if (n < 0) return;
+    f = CreateFileW(g_record_path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    WriteFile(f, buf, (DWORD)n, &wrote, nullptr);
+    CloseHandle(f);
+}
+
+void note_score(void) {
+    if (g_nib.score > g_record) {
+        g_record = g_nib.score;
+        save_record();
+    }
+}
+
+void flash(int kind, float dur) {
+    g_flash_kind = kind;
+    g_flash = dur;
+}
+
+void play(int kind) {
+    win_nibbles_sfx(kind);
+}
+
 void start_game(void) {
     DWORD t = GetTickCount();
     uint32_t seed = (uint32_t)t ^ 0x02270227u;
     if (seed == 0) seed = 1;
+    ensure();
     pg_nibbles_start(&g_nib, seed);
+    g_paused = 0;
+    g_pause_sel = 0;
+    g_prev_phase = g_nib.phase;
+    g_prev_bats = g_nib.bats_eaten;
+    g_prev_score = g_nib.score;
+    g_pad_prev = 0;
+    g_stick_dir = -1;
+    play(PG_AUD_NIB_INTRO);
+    flash(3, 0.35f);
 }
 
 int project_ozzy(int px, int py, int vw, int vh, const float vp[16], int close_up) {
@@ -58,9 +170,59 @@ int project_ozzy(int px, int py, int vw, int vh, const float vp[16], int close_u
     return dTop <= radius || dBot <= radius;
 }
 
+void apply_dir_vk(int vk) {
+    if (vk == VK_UP || vk == 'W') pg_nibbles_set_dir(&g_nib, PG_NIB_DIR_UP);
+    else if (vk == VK_DOWN || vk == 'S') pg_nibbles_set_dir(&g_nib, PG_NIB_DIR_DOWN);
+    else if (vk == VK_LEFT || vk == 'A') pg_nibbles_set_dir(&g_nib, PG_NIB_DIR_LEFT);
+    else if (vk == VK_RIGHT || vk == 'D') pg_nibbles_set_dir(&g_nib, PG_NIB_DIR_RIGHT);
+}
+
+void toggle_pause(void) {
+    if (g_nib.phase == PG_NIB_OFF) return;
+    if (g_nib.phase == PG_NIB_GAME_OVER) return;
+    g_paused = !g_paused;
+    if (g_paused) g_pause_sel = WIN_NIB_PAUSE_RESUME;
+}
+
+void observe_events(void) {
+    if (g_nib.bats_eaten > g_prev_bats || g_nib.score > g_prev_score) {
+        play(PG_AUD_NIB_EAT);
+        flash(1, 0.28f);
+    }
+    if (g_nib.phase != g_prev_phase) {
+        if (g_nib.phase == PG_NIB_DEAD || g_nib.phase == PG_NIB_GAME_OVER) {
+            play(PG_AUD_NIB_DIE);
+            flash(2, 0.55f);
+            note_score();
+        } else if (g_nib.phase == PG_NIB_LEVEL_CLEAR) {
+            play(PG_AUD_NIB_LEVEL);
+            flash(3, 0.70f);
+            note_score();
+        }
+    }
+    g_prev_phase = g_nib.phase;
+    g_prev_bats = g_nib.bats_eaten;
+    g_prev_score = g_nib.score;
+}
+
 }  // namespace
 
-extern "C" void win_nibbles_boot(void) { ensure(); }
+extern "C" void win_nibbles_sfx(int kind) {
+    if (!g_game) return;
+#ifdef WIN_NIB_CORE_SFX
+    pg_audio_nibbles(g_game, kind);
+#else
+    pg_win_audio_nibbles(kind);
+#endif
+}
+
+extern "C" void win_nibbles_boot(int persist) {
+    g_persist = persist ? 1 : 0;
+    ensure();
+    load_record();
+}
+
+extern "C" void win_nibbles_bind_game(PgGame *game) { g_game = game; }
 
 extern "C" void win_nibbles_begin_frame(void) {
     ensure();
@@ -82,15 +244,36 @@ extern "C" int win_nibbles_active(void) {
     return g_nib.phase != PG_NIB_OFF;
 }
 
+extern "C" int win_nibbles_paused(void) {
+    return win_nibbles_active() && g_paused;
+}
+
 extern "C" const PgNibbles *win_nibbles_state(void) {
     ensure();
     return &g_nib;
 }
 
+extern "C" void win_nibbles_start(void) { start_game(); }
+
+extern "C" void win_nibbles_stop(void) {
+    ensure();
+    note_score();
+    pg_nibbles_stop(&g_nib);
+    g_paused = 0;
+    g_flash = 0.f;
+}
+
 extern "C" void win_nibbles_tick(float dt) {
     ensure();
     if (g_nib.phase == PG_NIB_OFF) return;
+    if (g_flash > 0.f) {
+        g_flash -= dt;
+        if (g_flash < 0.f) g_flash = 0.f;
+    }
+    if (g_paused) return;
     pg_nibbles_tick(&g_nib, dt);
+    observe_events();
+    if (g_nib.phase == PG_NIB_GAME_OVER) note_score();
 }
 
 extern "C" int win_nibbles_mouse(int px, int py, int vw, int vh, const float view_proj[16]) {
@@ -117,29 +300,97 @@ extern "C" int win_nibbles_key(int vk, int edge) {
     ensure();
     if (g_nib.phase == PG_NIB_OFF) return 0;
     if (!edge) return 1;
-    if (vk == VK_ESCAPE) {
-        pg_nibbles_stop(&g_nib);
+
+    if (g_paused) {
+        if (vk == VK_ESCAPE || vk == 'P' || vk == VK_RETURN || vk == VK_SPACE) {
+            if (vk == VK_RETURN || vk == VK_SPACE) win_nibbles_pause_activate();
+            else g_paused = 0;
+            return 1;
+        }
+        if (vk == VK_UP || vk == 'W') {
+            g_pause_sel = (g_pause_sel + WIN_NIB_PAUSE_COUNT - 1) % WIN_NIB_PAUSE_COUNT;
+            return 1;
+        }
+        if (vk == VK_DOWN || vk == 'S') {
+            g_pause_sel = (g_pause_sel + 1) % WIN_NIB_PAUSE_COUNT;
+            return 1;
+        }
+        if (vk == 'Q') {
+            win_nibbles_stop();
+            return 1;
+        }
         return 1;
     }
-    if (vk == VK_UP || vk == 'W') {
-        pg_nibbles_set_dir(&g_nib, PG_NIB_DIR_UP);
+
+    if (vk == VK_ESCAPE || vk == 'P') {
+        if (g_nib.phase == PG_NIB_GAME_OVER) win_nibbles_stop();
+        else toggle_pause();
         return 1;
     }
-    if (vk == VK_DOWN || vk == 'S') {
-        pg_nibbles_set_dir(&g_nib, PG_NIB_DIR_DOWN);
-        return 1;
-    }
-    if (vk == VK_LEFT || vk == 'A') {
-        pg_nibbles_set_dir(&g_nib, PG_NIB_DIR_LEFT);
-        return 1;
-    }
-    if (vk == VK_RIGHT || vk == 'D') {
-        pg_nibbles_set_dir(&g_nib, PG_NIB_DIR_RIGHT);
-        return 1;
-    }
+    if (g_nib.phase == PG_NIB_PLAY || g_nib.phase == PG_NIB_INTRO) apply_dir_vk(vk);
     if (vk == VK_SPACE || vk == VK_RETURN) {
         pg_nibbles_action(&g_nib);
         return 1;
+    }
+    return 1;
+}
+
+extern "C" int win_nibbles_pad(float sx, float sy, unsigned buttons) {
+    unsigned edge;
+    int dir = -1;
+    DWORD now;
+    ensure();
+    if (g_nib.phase == PG_NIB_OFF) {
+        g_pad_prev = buttons;
+        return 0;
+    }
+    edge = buttons & ~g_pad_prev;
+    g_pad_prev = buttons;
+    now = GetTickCount();
+
+    if (g_paused) {
+        if (edge & (PG_PAD_MENU | PG_PAD_B)) g_paused = 0;
+        else if (edge & PG_PAD_A) win_nibbles_pause_activate();
+        else if (edge & PG_PAD_UP)
+            g_pause_sel = (g_pause_sel + WIN_NIB_PAUSE_COUNT - 1) % WIN_NIB_PAUSE_COUNT;
+        else if (edge & PG_PAD_DOWN)
+            g_pause_sel = (g_pause_sel + 1) % WIN_NIB_PAUSE_COUNT;
+        return 1;
+    }
+
+    if (edge & PG_PAD_MENU) {
+        if (g_nib.phase == PG_NIB_GAME_OVER) win_nibbles_stop();
+        else toggle_pause();
+        return 1;
+    }
+    if (edge & PG_PAD_B) {
+        if (g_nib.phase == PG_NIB_GAME_OVER) win_nibbles_stop();
+        else toggle_pause();
+        return 1;
+    }
+    if (edge & PG_PAD_A) pg_nibbles_action(&g_nib);
+
+    if (buttons & PG_PAD_UP) dir = PG_NIB_DIR_UP;
+    else if (buttons & PG_PAD_DOWN) dir = PG_NIB_DIR_DOWN;
+    else if (buttons & PG_PAD_LEFT) dir = PG_NIB_DIR_LEFT;
+    else if (buttons & PG_PAD_RIGHT) dir = PG_NIB_DIR_RIGHT;
+    else {
+        float ax = sx < 0.f ? -sx : sx;
+        float ay = sy < 0.f ? -sy : sy;
+        const float dz = 0.38f;
+        if (ax > dz || ay > dz) {
+            if (ax >= ay) dir = (sx < 0.f) ? PG_NIB_DIR_LEFT : PG_NIB_DIR_RIGHT;
+            else dir = (sy > 0.f) ? PG_NIB_DIR_UP : PG_NIB_DIR_DOWN;
+        }
+    }
+    if (dir >= 0 && (g_nib.phase == PG_NIB_PLAY || g_nib.phase == PG_NIB_INTRO)) {
+        if (dir != g_stick_dir || now - g_stick_cool > 90) {
+            pg_nibbles_set_dir(&g_nib, dir);
+            g_stick_dir = dir;
+            g_stick_cool = now;
+        }
+    } else if (dir < 0) {
+        g_stick_dir = -1;
     }
     return 1;
 }
@@ -198,6 +449,25 @@ extern "C" void win_nibbles_camera(float court_wid, float court_len, float court
         tgt[2] = 0.f;
     }
 }
+
+extern "C" int win_nibbles_record(void) { return g_record; }
+extern "C" int win_nibbles_pause_sel(void) { return g_pause_sel; }
+extern "C" void win_nibbles_pause_set_sel(int sel) {
+    if (sel < 0) sel = 0;
+    if (sel >= WIN_NIB_PAUSE_COUNT) sel = WIN_NIB_PAUSE_COUNT - 1;
+    g_pause_sel = sel;
+}
+extern "C" void win_nibbles_pause_activate(void) {
+    if (!g_paused) return;
+    if (g_pause_sel == WIN_NIB_PAUSE_RESUME) g_paused = 0;
+    else if (g_pause_sel == WIN_NIB_PAUSE_RESTART) start_game();
+    else win_nibbles_stop();
+}
+extern "C" int win_nibbles_menu_hot(void) { return g_menu_hot; }
+extern "C" void win_nibbles_set_menu_hot(int on) { g_menu_hot = on ? 1 : 0; }
+extern "C" float win_nibbles_flash(void) { return g_flash; }
+extern "C" int win_nibbles_flash_kind(void) { return g_flash_kind; }
+extern "C" void win_nibbles_save_record(void) { note_score(); save_record(); }
 
 extern "C" void win_draw_nibbles(const WinSceneApi *api, const PgView *view) {
     ensure();
@@ -263,6 +533,20 @@ extern "C" void win_draw_nibbles(const WinSceneApi *api, const PgView *view) {
         return;
     }
 
+    /* Damier discret pour lire les cases du plateau. */
+    for (int y = 1; y < PG_NIBBLES_H - 1; y++) {
+        for (int x = 1; x < PG_NIBBLES_W - 1; x++) {
+            float px, py, pz;
+            int dark;
+            if (pg_nibbles_wall_at(g_nib.level, x, y)) continue;
+            dark = ((x + y) & 1);
+            cell(x, y, 0.012f, &px, &py, &pz);
+            w_box(api, px, py, pz, cellW * 0.96f, 0.018f, cellL * 0.96f,
+                  dark ? 0.10f : 0.16f, dark ? 0.16f : 0.22f, dark ? 0.14f : 0.18f,
+                  0.55f, 0.f, 1);
+        }
+    }
+
     for (int y = 0; y < PG_NIBBLES_H; y++) {
         for (int x = 0; x < PG_NIBBLES_W; x++) {
             if (!pg_nibbles_wall_at(g_nib.level, x, y)) continue;
@@ -276,6 +560,7 @@ extern "C" void win_draw_nibbles(const WinSceneApi *api, const PgView *view) {
     }
 
     float pulse = 0.5f + 0.5f * sinf(g_nib.time_sec * 12.f);
+    float eatBoost = (g_flash_kind == 1) ? g_flash * 1.6f : 0.f;
     int nLen = g_nib.len;
     if (nLen < 0) nLen = 0;
     if (nLen > PG_NIBBLES_MAX_LEN) nLen = PG_NIBBLES_MAX_LEN;
@@ -283,7 +568,8 @@ extern "C" void win_draw_nibbles(const WinSceneApi *api, const PgView *view) {
         float px, py, pz;
         cell((int)g_nib.sx[i], (int)g_nib.sy[i], cellS * 0.48f, &px, &py, &pz);
         if (i == 0) {
-            w_box(api, px, py, pz, cellW * 1.12f, cellS * 0.95f, cellL * 1.12f, 0.10f, 0.58f, 0.22f);
+            w_box(api, px, py, pz, cellW * (1.12f + eatBoost * 0.12f), cellS * 0.95f,
+                  cellL * (1.12f + eatBoost * 0.12f), 0.10f, 0.58f + 0.2f * eatBoost, 0.22f);
             w_sphere(api, px - cellW * 0.25f, py + cellS * 0.35f, pz, cellS * 0.12f,
                      1.f, 0.12f + 0.2f * pulse, 0.12f, 1.f, 0.95f);
             w_sphere(api, px + cellW * 0.25f, py + cellS * 0.35f, pz, cellS * 0.12f,
@@ -297,20 +583,23 @@ extern "C" void win_draw_nibbles(const WinSceneApi *api, const PgView *view) {
         }
     }
 
-    float batP[3];
-    cell((int)g_nib.bat_x, (int)g_nib.bat_y, cellS * 0.85f, &batP[0], &batP[1], &batP[2]);
-    float flap = sinf(g_nib.bat_wing_phase) * 0.65f;
-    w_box(api, batP[0], batP[1], batP[2], cellS * 0.52f, cellS * 0.45f, cellS * 0.72f, 0.14f, 0.10f, 0.18f);
-    w_box(api, batP[0] - cellS * 0.16f, batP[1] + cellS * 0.32f, batP[2] + cellS * 0.15f,
-          cellS * 0.12f, cellS * 0.26f, cellS * 0.10f, 0.14f, 0.10f, 0.18f);
-    w_box(api, batP[0] + cellS * 0.16f, batP[1] + cellS * 0.32f, batP[2] + cellS * 0.15f,
-          cellS * 0.12f, cellS * 0.26f, cellS * 0.10f, 0.14f, 0.10f, 0.18f);
-    w_box_trs(api, batP[0] - cellS * 0.68f, batP[1] + sinf(g_nib.bat_wing_phase) * cellS * 0.22f, batP[2],
-              0.f, 0.f, flap, cellS * 1.05f, cellS * 0.08f, cellS * 0.58f, 0.24f, 0.12f, 0.30f);
-    w_box_trs(api, batP[0] + cellS * 0.68f, batP[1] + sinf(g_nib.bat_wing_phase) * cellS * 0.22f, batP[2],
-              0.f, 0.f, -flap, cellS * 1.05f, cellS * 0.08f, cellS * 0.58f, 0.24f, 0.12f, 0.30f);
-    w_sphere(api, batP[0] - cellS * 0.12f, batP[1] + cellS * 0.12f, batP[2] + cellS * 0.36f,
-             cellS * 0.06f, 1.f, 0.2f, 0.9f, 1.f, 0.9f);
-    w_sphere(api, batP[0] + cellS * 0.12f, batP[1] + cellS * 0.12f, batP[2] + cellS * 0.36f,
-             cellS * 0.06f, 1.f, 0.2f, 0.9f, 1.f, 0.9f);
+    if (g_nib.phase != PG_NIB_LEVEL_CLEAR) {
+        float batP[3];
+        float flap = sinf(g_nib.bat_wing_phase) * 0.65f;
+        float glow = 0.9f + 0.4f * pulse + eatBoost;
+        cell((int)g_nib.bat_x, (int)g_nib.bat_y, cellS * 0.85f, &batP[0], &batP[1], &batP[2]);
+        w_box(api, batP[0], batP[1], batP[2], cellS * 0.52f, cellS * 0.45f, cellS * 0.72f, 0.14f, 0.10f, 0.18f);
+        w_box(api, batP[0] - cellS * 0.16f, batP[1] + cellS * 0.32f, batP[2] + cellS * 0.15f,
+              cellS * 0.12f, cellS * 0.26f, cellS * 0.10f, 0.14f, 0.10f, 0.18f);
+        w_box(api, batP[0] + cellS * 0.16f, batP[1] + cellS * 0.32f, batP[2] + cellS * 0.15f,
+              cellS * 0.12f, cellS * 0.26f, cellS * 0.10f, 0.14f, 0.10f, 0.18f);
+        w_box_trs(api, batP[0] - cellS * 0.68f, batP[1] + sinf(g_nib.bat_wing_phase) * cellS * 0.22f, batP[2],
+                  0.f, 0.f, flap, cellS * 1.05f, cellS * 0.08f, cellS * 0.58f, 0.24f, 0.12f, 0.30f);
+        w_box_trs(api, batP[0] + cellS * 0.68f, batP[1] + sinf(g_nib.bat_wing_phase) * cellS * 0.22f, batP[2],
+                  0.f, 0.f, -flap, cellS * 1.05f, cellS * 0.08f, cellS * 0.58f, 0.24f, 0.12f, 0.30f);
+        w_sphere(api, batP[0] - cellS * 0.12f, batP[1] + cellS * 0.12f, batP[2] + cellS * 0.36f,
+                 cellS * 0.06f, 1.f, 0.2f, 0.9f, 1.f, glow);
+        w_sphere(api, batP[0] + cellS * 0.12f, batP[1] + cellS * 0.12f, batP[2] + cellS * 0.36f,
+                 cellS * 0.06f, 1.f, 0.2f, 0.9f, 1.f, glow);
+    }
 }

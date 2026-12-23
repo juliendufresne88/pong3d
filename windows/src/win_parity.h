@@ -10,20 +10,38 @@
 extern "C" {
 #endif
 
-/* --- Nibbles 3D (5 clics sur Ozzy, comme le client Mac) --- */
-void win_nibbles_boot(void);
+/* --- Nibbles 3D (5 clics sur Ozzy, menu, --game nibbles) --- */
+void win_nibbles_boot(int persist);
+void win_nibbles_bind_game(PgGame *game);
 void win_nibbles_begin_frame(void);
 void win_nibbles_register_ozzy(float x, float y, float z, int close_up);
 int  win_nibbles_active(void);
+int  win_nibbles_paused(void);
 const PgNibbles *win_nibbles_state(void);
+void win_nibbles_start(void);
+void win_nibbles_stop(void);
 void win_nibbles_tick(float dt);
 /* 1 si le clic est absorbé (Ozzy ou partie Nibbles en cours). */
 int  win_nibbles_mouse(int px, int py, int vw, int vh, const float view_proj[16]);
 /* 1 si la touche Windows est consommée par Nibbles. edge = front montant. */
 int  win_nibbles_key(int vk, int edge);
+/* Manette : stick gauche + masque PG_PAD_*. 1 si Nibbles consomme l'etat. */
+int  win_nibbles_pad(float sx, float sy, unsigned buttons);
 void win_nibbles_camera(float court_wid, float court_len, float court_ht,
                         float eye[3], float tgt[3], float *fov);
 void win_draw_nibbles(const WinSceneApi *api, const PgView *view);
+int  win_nibbles_record(void);
+int  win_nibbles_pause_sel(void);
+void win_nibbles_pause_set_sel(int sel);
+void win_nibbles_pause_activate(void);
+int  win_nibbles_menu_hot(void);
+void win_nibbles_set_menu_hot(int on);
+float win_nibbles_flash(void);
+int  win_nibbles_flash_kind(void); /* 1 mange, 2 collision, 3 niveau */
+void win_nibbles_save_record(void);
+
+/* Sons Nibbles : pg_audio_nibbles si le coeur l'offre (PR #46), sinon repli Windows. */
+void win_nibbles_sfx(int kind);
 
 /* --- Classement local + WinHTTP --- */
 void win_lb_boot(PgGame *game);

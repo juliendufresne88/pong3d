@@ -16,6 +16,7 @@
 #include "platform.h"
 #include "pong3d.h"
 #include "version.gen.h"
+#include "win_cli.h"
 #include "win_parity.h"
 
 static PgGame *g_game = nullptr;
@@ -311,17 +312,20 @@ static void xinput_load(void) {
     g_xinput = (PFN_XInputGetState)(void *)GetProcAddress(g_xinput_dll, "XInputGetState");
 }
 
-static uint32_t xinput_mask(PgGame *g) {
+static int xinput_raw(float *sx, float *sy, unsigned *buttons, unsigned *extra) {
     XINPUT_STATE st;
-    float sx, sy;
-    unsigned b = 0;
+    unsigned b = 0, x = 0;
     DWORD i;
-    if (!g_xinput || !g) return 0;
+    if (sx) *sx = 0.f;
+    if (sy) *sy = 0.f;
+    if (buttons) *buttons = 0;
+    if (extra) *extra = 0;
+    if (!g_xinput) return 0;
     for (i = 0; i < 4; i++) {
         std::memset(&st, 0, sizeof(st));
         if (g_xinput(i, &st) != ERROR_SUCCESS) continue;
-        sx = st.Gamepad.sThumbLX / 32767.f;
-        sy = st.Gamepad.sThumbLY / 32767.f;
+        if (sx) *sx = st.Gamepad.sThumbLX / 32767.f;
+        if (sy) *sy = st.Gamepad.sThumbLY / 32767.f;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_UP) b |= PG_PAD_UP;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_DOWN) b |= PG_PAD_DOWN;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_LEFT) b |= PG_PAD_LEFT;
@@ -331,9 +335,20 @@ static uint32_t xinput_mask(PgGame *g) {
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_START) b |= PG_PAD_MENU;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) b |= PG_PAD_LEFT;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) b |= PG_PAD_RIGHT;
-        return pg_pad_mask(g, sx, sy, b);
+        if (st.Gamepad.wButtons & XINPUT_GAMEPAD_Y) x |= 1;
+        if (buttons) *buttons = b;
+        if (extra) *extra = x;
+        return 1;
     }
     return 0;
+}
+
+static uint32_t xinput_mask(PgGame *g) {
+    float sx, sy;
+    unsigned b = 0;
+    if (!g) return 0;
+    if (!xinput_raw(&sx, &sy, &b, nullptr)) return 0;
+    return pg_pad_mask(g, sx, sy, b);
 }
 
 static void prefs_path(void) {
@@ -465,28 +480,6 @@ static void attach_parent_console(void) {
     (void)err;
 }
 
-static int arg_is(const wchar_t *cmd, const wchar_t *flag) {
-    return cmd && wcsstr(cmd, flag) != nullptr;
-}
-
-static void arg_value(const wchar_t *cmd, const wchar_t *flag, wchar_t *out, int cap) {
-    const wchar_t *p;
-    int i = 0;
-    if (!cmd || !out || cap < 2) return;
-    p = wcsstr(cmd, flag);
-    if (!p) return;
-    p += wcslen(flag);
-    while (*p == L' ' || *p == L'=') p++;
-    if (*p == 0 || *p == L'-') return;
-    if (*p == L'"') {
-        p++;
-        while (*p && *p != L'"' && i < cap - 1) out[i++] = *p++;
-    } else {
-        while (*p && *p != L' ' && i < cap - 1) out[i++] = *p++;
-    }
-    out[i] = 0;
-}
-
 static void path_insert(const wchar_t *shot, const wchar_t *suf, wchar_t *out, int cap) {
     int n = 0, dot = -1, i, sl = 0, e = 0, p;
     wchar_t ext[16];
@@ -591,21 +584,23 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     wchar_t title[160];
     int quit_posted = 0;
     int exit_code = 0;
+    WinCli cli;
+    unsigned pad_menu_prev = 0;
     (void)prev;
 
+    win_cli_parse_w(cmd, &cli);
     attach_parent_console();
     /* Sur Wine sans bureau, SetProcessDpiAwarenessContext peut faire echouer
      * CreateWindow. Le test de capture n'a pas besoin du DPI physique. */
-    if (!arg_is(cmd, L"--screenshot")) enable_dpi();
-    demo = arg_is(cmd, L"--demo") || arg_is(cmd, L"--screenshot");
-    fresh = arg_is(cmd, L"--fresh") || arg_is(cmd, L"--screenshot");
-    novsync = arg_is(cmd, L"--novsync") || arg_is(cmd, L"--screenshot");
-    noaudio = arg_is(cmd, L"--noaudio");
+    if (!cli.screenshot) enable_dpi();
+    demo = cli.demo;
+    fresh = cli.fresh;
+    novsync = cli.novsync;
+    noaudio = cli.noaudio;
     shot[0] = 0;
     menuShot[0] = 0;
-    if (arg_is(cmd, L"--screenshot")) {
-        wcscpy(shot, L"pong3d-shot.bmp");
-        arg_value(cmd, L"--screenshot", shot, MAX_PATH);
+    if (cli.screenshot) {
+        MultiByteToWideChar(CP_UTF8, 0, cli.screenshot_path, -1, shot, MAX_PATH);
         if (!shot[0]) wcscpy(shot, L"pong3d-shot.bmp");
         path_insert(shot, L"-menu", menuShot, MAX_PATH);
         log_open_near(shot);
@@ -690,7 +685,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         if (SUCCEEDED(com)) CoUninitialize();
         return 1;
     }
-    win_nibbles_boot();
+    win_nibbles_boot(fresh ? 0 : 1);
+    win_nibbles_bind_game(g_game);
     if (!fresh) {
         prefs_path();
         prefs_load(g_game);
@@ -698,7 +694,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     } else {
         win_lb_boot(g_game);
     }
-    if (!arg_is(cmd, L"--screenshot")) pg_intro_start(g_game);
+    if (cli.fullscreen) pg_opt_set(g_game, PG_OPT_FULLSCREEN, 1);
+    if (!cli.screenshot && !cli.no_intro) pg_intro_start(g_game);
+    if (cli.game == WIN_CLI_GAME_NIBBLES && !demo) {
+        (void)pg_intro_skip(g_game);
+        win_nibbles_start();
+        log_msg("Nibbles 3D (--game nibbles)");
+    }
     pg_win_renderer_set_version(g_rend, PG_WIN_VERSION_FULL);
     if (noaudio) {
         log_msg("audio: saute (--noaudio)");
@@ -816,7 +818,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         } else if (demo) {
             keys = demo_keys(g_game, frame, &playFrames);
         } else if (win_nibbles_active()) {
+            float psx = 0.f, psy = 0.f;
+            unsigned pb = 0, pxb = 0;
             if (edge >= 0) (void)win_nibbles_key(edge, 1);
+            if (xinput_raw(&psx, &psy, &pb, &pxb)) (void)win_nibbles_pad(psx, psy, pb);
+            if (g_click) {
+                int kind = 0, id = 0;
+                if (win_nibbles_paused() && pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id) && kind == 6) {
+                    win_nibbles_pause_set_sel(id);
+                    win_nibbles_pause_activate();
+                }
+            }
             keys = 0;
         } else {
             uint16_t held[32];
@@ -837,9 +849,28 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             }
             keys = pg_bind_mask(g_game, held, nh);
             keys |= xinput_mask(g_game);
+            if (view.phase == PG_PHASE_TITLE && pg_menu_page(g_game) == PG_PAGE_MAIN &&
+                pg_bind_capturing(g_game) < 0) {
+                float psx = 0.f, psy = 0.f;
+                unsigned pb = 0, pxb = 0;
+                unsigned yedge;
+                (void)xinput_raw(&psx, &psy, &pb, &pxb);
+                yedge = pxb & ~pad_menu_prev;
+                pad_menu_prev = pxb;
+                if (edge == (int)'N' || (yedge & 1)) {
+                    win_nibbles_start();
+                    keys = 0;
+                    edge = -1;
+                }
+            } else {
+                pad_menu_prev = 0;
+            }
             if (g_mouse_moved && view.phase == PG_PHASE_TITLE && pg_bind_capturing(g_game) < 0) {
                 if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id)) {
                     if (kind == 1) (void)pg_menu_set_cursor(g_game, id);
+                    win_nibbles_set_menu_hot(kind == 5);
+                } else {
+                    win_nibbles_set_menu_hot(0);
                 }
             }
             if (g_mouse_moved && view.phase == PG_PHASE_PAUSE) {
@@ -855,7 +886,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                 if (win_nibbles_mouse(g_mx, g_my, vw, vh, vp)) {
                     /* Clic Ozzy (1..5) ou partie Nibbles : ne pas traverser le menu. */
                 } else if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id)) {
-                    if (kind == 1) {
+                    if (kind == 5) {
+                        win_nibbles_start();
+                        keys = 0;
+                    } else if (kind == 1) {
                         (void)pg_menu_set_cursor(g_game, id);
                         keys |= PG_KEY_OK | PG_KEY_ANY;
                     } else if (kind == 4) {
@@ -968,6 +1002,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         if (!fresh && frame % 60 == 0) {
             prefs_save(g_game);
             win_lb_save(g_game);
+            win_nibbles_save_record();
         }
         frame++;
         if (!novsync) {
@@ -979,6 +1014,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     }
 
     if (!fresh) prefs_save(g_game);
+    win_nibbles_save_record();
     win_lb_shutdown(g_game);
     g_net.close_sock();
     if (g_net.wsa_ok) WSACleanup();
