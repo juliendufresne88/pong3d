@@ -276,9 +276,14 @@ vertex BeamOut logoBeamVS(uint vid [[vertex_id]], constant LogoUniforms &u [[buf
     o.along = c == 0u ? 0.0 : 1.0;
     return o;
 }
-fragment float4 logoBeamPS(BeamOut i [[stage_in]]) {
+fragment float4 logoBeamPS(BeamOut i [[stage_in]], constant float &hard [[buffer(4)]]) {
     float g = 0.55 * (1.0 - 0.65 * i.along);
-    return float4(float3(0.55, 0.68, 1.0) * g, 0.0);
+    float3 col = float3(0.55, 0.68, 1.0) * g;
+    if (hard > 0.5) {
+        col = pow(max(col, float3(0.0)), float3(2.2));
+        return float4(col, 0.0);
+    }
+    return float4(col, 0.0);
 }
 
 struct ShardOut { float4 clip [[position]]; float2 uv; half4 col; float kind; float3 world; };
@@ -360,12 +365,18 @@ fragment half4 logoShardPS(ShardOut i [[stage_in]],
         a = smoothstep(1.0, 0.15, length(uv)) * float(i.col.a);
     }
     half3 rgb = i.col.rgb;
+    if (hard > 0.5) {
+        rgb = half3(pow(max(float3(rgb), float3(0.0)), float3(2.2)));
+    }
     if (hard > 0.5 && i.kind > 0.5) {
         float3 V = normalize(u.camera.xyz - i.world);
         float3 n = normalize(V + float3(uv.x * 0.55, uv.y * 0.40, 0.20));
         float3 R = reflect(-V, n);
         half3 env = ibl.sample(iblS16, R, level(2.0)).rgb;
         rgb += env * 0.28h;
+    }
+    if (hard > 0.5) {
+        return half4(rgb * half(a), half(a));
     }
     return half4(rgb * half(a), half(a));
 }
@@ -1059,6 +1070,8 @@ final class KrackheadLogo {
         enc.setRenderPipelineState(beam)
         enc.setDepthStencilState(depthOff)
         enc.setVertexBuffer(ub, offset: 0, index: 1)
+        var hardBeam: Float = GfxProfile.current.level == GfxProfile.hard.level ? 1 : 0
+        enc.setFragmentBytes(&hardBeam, length: MemoryLayout<Float>.stride, index: 4)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 24 * 3)
 
         enc.setCullMode(.none)
