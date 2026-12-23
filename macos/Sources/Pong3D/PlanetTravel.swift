@@ -240,6 +240,7 @@ final class PlanetTravel {
         u.sun = SIMD4(sun, veil)
         u.fx = SIMD4(streak, beat, earth == nil ? 0 : 1, Float(focusArena))
         u.pad0 = showNationLights ? 109 : 0
+        u.pad1 = GfxProfile.current.level == Int(PG_GFX_HARD) ? 1 : 0
         /* Marqueurs : 27 arènes ; la sélection pulse aux couleurs du drapeau (≤ 1,25 changement / s). */
         let pal = focusArena >= 0 ? PongFlagPalette.colors(focusArena) : [SIMD3<Float>(1, 0.8, 0.3)]
         let pc = pal.isEmpty ? SIMD3<Float>(1, 0.8, 0.3) : pal[Int(floor(time * 1.25)) % pal.count]
@@ -316,7 +317,9 @@ float fbm(float3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s +=
 float2 equi(float3 n) { return float2(atan2(-n.z, n.x) / 6.2831853 + 0.5, 0.5 - asin(clamp(n.y, -1.0, 1.0)) / 3.1415927); }
 
 fragment float4 plPS(VO in [[stage_in]], constant U& u [[buffer(0)]],
-                     texture2d<float> earth [[texture(0)]], sampler sm [[sampler(0)]]) {
+                     texture2d<float> earth [[texture(0)]],
+                     texture2d<float> envMap [[texture(5)]],
+                     sampler sm [[sampler(0)]]) {
     float alpha = u.up.w, veil = u.sun.w, streak = u.fx.x, t = u.right.w;
     float3 ro = u.cam.xyz;
     float3 rd = normalize(u.fwd.xyz + in.ndc.x * u.cam.w * u.fwd.w * u.right.xyz + in.ndc.y * u.cam.w * u.up.xyz);
@@ -363,6 +366,12 @@ fragment float4 plPS(VO in [[stage_in]], constant U& u [[buffer(0)]],
         /* Rim light atmosphérique */
         float fr = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
         lit += float3(0.30, 0.55, 1.0) * fr * (0.35 + 0.9 * max(dot(n, sun) + 0.3, 0.0));
+        if (u.p1 > 0) {
+            float3 R = reflect(rd, n);
+            float lod = mix(0.08, 0.55, 1.0 - ocean) * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+            float3 env = envMap.sample(sm, equi(R), level(lod)).rgb;
+            lit += env * (0.12 + 0.55 * ocean) * (0.35 + 0.65 * fr);
+        }
         col = lit;
     }
     /* Halo d'atmosphère autour du disque */
