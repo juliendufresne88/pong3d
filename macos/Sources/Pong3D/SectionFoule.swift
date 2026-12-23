@@ -44,6 +44,7 @@ final class SectionFoule: PongSection {
     func setup(_ k: SectionKit) -> Bool {
         drinkGPU.setup(k)
         FouleFaceBank.prepare(k.device)
+        if GfxProfile.current.crowdFullDetail { KrackheadFaceBank.prepare(k.device) }
         return true
     }
 
@@ -168,6 +169,7 @@ extension SectionFoule {
         if c.phase == PG_PHASE_INTRO { cheer = 1.25 }
         fouleUpdateSupport(c)
         FouleFaceBank.drive = max(cheer, ambient * 0.85)
+        if GfxProfile.current.crowdFullDetail { KrackheadFaceBank.drive = FouleFaceBank.drive }
     }
 
     fileprivate func fouleUpdateSupport(_ c: SectionContext) {
@@ -215,7 +217,7 @@ extension SectionFoule {
         signIndex = -1
         if GfxProfile.current.crowdFullDetail {
             fouleRebuildCeiling(c)
-            FouleFaceBank.commit()
+            KrackheadFaceBank.commit()
             return
         }
         let seatCount = Int(pg_stand_seat_count())
@@ -342,14 +344,14 @@ extension SectionFoule {
     fileprivate func fouleRebuildCeiling(_ c: SectionContext) {
         let grid = KrackheadCrowdCeiling.seats()
         people.reserveCapacity(grid.count)
-        let faceSeats = max(1, Int(pg_face_seats_per_arena()))
+        KrackheadFaceBank.resetCount()
         for (i, seat) in grid.enumerated() {
             let look = KrackheadCrowdCeiling.look(arena: c.arena, seat: i, seed: c.seed)
-            var face = PgFace()
-            pg_face_make(Int32(c.arena), Int32(i % faceSeats), &face)
-            FouleFaceBank.store(seat: i, face.gpu)
-            let skin = SIMD3<Float>(face.gpu.skin_r, face.gpu.skin_g, face.gpu.skin_b)
-            let hair = SIMD3<Float>(face.gpu.hair_r, face.gpu.hair_g, face.gpu.hair_b)
+            var face = KrackheadFaceGPU.zero
+            KrackheadCrowdFaces.make(arena: c.arena, seat: i, into: &face)
+            KrackheadFaceBank.store(seat: i, face)
+            let skin = SIMD3<Float>(face.skin_r, face.skin_g, face.skin_b)
+            let hair = SIMD3<Float>(face.hair_r, face.hair_g, face.hair_b)
             let person = FoulePerson(
                 x: seat.x, yBench: seat.yBench, z: seat.z, row: seat.row,
                 kind: FouleKind.stand, scale: 1,

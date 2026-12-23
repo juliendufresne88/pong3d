@@ -1288,6 +1288,7 @@ final class MetalRenderer {
             }
         }
         FouleFaceBank.prepare(device)
+        if profile.level == Int(PG_GFX_HARD) { KrackheadFaceBank.prepare(device) }
     }
 
     var fontNames: [String] { atlas.loadedNames }
@@ -3285,7 +3286,11 @@ final class MetalRenderer {
             enc.setFragmentTexture(map, index: 6)
             enc.setFragmentSamplerState(samp, index: 1)
         }
-        FouleFaceBank.bind(enc, ball: ball)
+        if profile.level == Int(PG_GFX_HARD) {
+            KrackheadFaceBank.bind(enc, ball: ball, slot: FrameRing.slot)
+        } else {
+            FouleFaceBank.bind(enc, ball: ball)
+        }
         drawRange(rPlayOpaque, cube, cubeCount)
         drawTexturedRackets(enc, game: game, bv: bv, ps: ps, padL: padL, padR: padR,
                             colL: colL, colR: colR, fx: fx)
