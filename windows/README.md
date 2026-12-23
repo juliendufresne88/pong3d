@@ -70,11 +70,17 @@ Memes actions que sur Mac. Les codes par defaut du coeur sont les codes clavier 
 | Echap | retour, pause, ou confirmation de sortie sur le menu principal |
 | P | pause |
 | Q | retour au menu depuis la pause |
+| T | Tournoi des nations (menu principal) |
 | F11 ou Alt+Entree | plein ecran |
 | Souris | survol et clic des menus ; en jeu, deplace la raquette |
 | Manette XInput | stick gauche et croix, A valider, B retour, Start pause |
 
 Les preferences (options, touches, statistiques) sont dans `%APPDATA%\Pong3D\prefs.txt`.
+Le classement local est dans `%APPDATA%\Pong3D\classement.json`. Sans `PONG_LEADERBOARD_URL`,
+le client reste hors ligne et n'affiche que ce fichier. Cinq clics sur Ozzy lancent Nibbles 3D
+sur le plexiglas superieur (Echap pour revenir).
+Le Tournoi des nations se lance depuis le menu principal ou la touche T. Le tableau des series
+est sauvegarde dans `%APPDATA%\Pong3D\tournoi.txt`.
 
 Verification sans ecran, sous Wine :
 
@@ -87,10 +93,11 @@ bash windows/smoke.sh
 
 ## Limites de cette version
 
+- Police 5x7 du coeur : les lettres sortent en capitales. Les accents francais demandes (minuscules et capitales) ont un glyphe dedie dans le coeur ; le HUD Windows les dessine aussi avec Arial. Les autres diacritiques restent ramenes a la lettre de base.
 - Le client Windows charge les 10 materiaux CC0 du pack PBR (parquet-gymnase, asphalte-piste, piste-bleue, caoutchouc-gym, acier-brosse, acier-brosse-argent, alu-brosse, verre-nuit, onyx, facade-verre) et les 4 HDRI (hdri-stade, hdri-cirque, hdri-lutte, hdri-orlando) depuis `assets/` a cote de l'executable. Un fichier absent fait retomber la surface sur les couleurs unies du coeur.
 - Le paquet zip embarque aussi les polices OFL Audiowide et Exo 2, les textures de la planete et les etiquettes `assets/drinks`. Le rendu Windows s'en sert des que le pipeline les charge ; sinon il garde le repli deja en place (atlas GDI, sphere de transit unie, boisson sans etiquette).
 - Le menu reseau s'affiche. Les sockets UDP ne sont pas branches.
-- « Tournoi des nations » ouvre un panneau qui lance un match. Le tableau des series complet reste celui du client Mac.
-- La foule en volume, le voyage planete cinematique et les feux d'artifice du client Mac ne sont pas portes a l'identique. L'arene Windows s'appuie sur les boites, la camera et les couleurs du coeur, plus les materiaux et HDRI ci-dessus.
+- « Tournoi des nations » affiche le choix de nation, le tableau des series, l'enchainement des matchs jusqu'a la finale et le vainqueur. La progression est conservee entre les matchs et relue depuis `%APPDATA%\Pong3D\tournoi.txt`. Le voyage planete cinematographique entre deux salles reste propre au client Mac.
+- Les six modeles de raquette, Nibbles 3D, le logo Krackhead Productions, le classement local/en ligne et les paliers Hard as Fuck sont portes. Certains decors Mac (voyage planete, feu d'artifice HDR) restent simplifies.
 - Pas de plein ecran exclusif : le plein ecran est une fenetre sans bord sur l'ecran.
 - Sans peripherique audio, le jeu continue en silence au lieu d'ouvrir XAudio2.

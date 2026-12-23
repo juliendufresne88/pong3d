@@ -115,27 +115,75 @@ package_resources() {
 extract_metal_sources() {
     local out="$1"
     python3 - "$ROOT" "$out" <<'PY'
-import pathlib, sys
-root = pathlib.Path(sys.argv[1]) / "macos" / "Sources" / "Pong3D"
+import pathlib, re, sys
+repo = pathlib.Path(sys.argv[1])
+root = repo / "macos" / "Sources" / "Pong3D"
 out = pathlib.Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
-n = 0
-for p in sorted(root.glob("*.swift")):
-    text = p.read_text(encoding="utf-8")
+
+def swift_blocks(text):
     start = 0
     while True:
         a = text.find('"""', start)
         if a < 0:
-            break
+            return
         b = text.find('"""', a + 3)
         if b < 0:
-            break
-        body = text[a + 3:b]
+            return
+        yield text[a + 3:b]
         start = b + 3
+
+def named_block(path, marker):
+    text = path.read_text(encoding="utf-8")
+    i = text.find(marker)
+    if i < 0:
+        sys.exit(f"bloc introuvable : {marker} dans {path.name}")
+    a = text.find('"""', i)
+    b = text.find('"""', a + 3)
+    if a < 0 or b < 0:
+        sys.exit(f"chaîne Metal incomplète dans {path.name}")
+    return text[a + 3:b]
+
+detail = (root / "CharacterDetail.swift").read_text(encoding="utf-8")
+
+def const_float(name):
+    m = re.search(rf"static let {name}: Float = ([0-9.]+)", detail)
+    if not m:
+        sys.exit(f"constante CharacterDetail.{name} introuvable")
+    return m.group(1)
+
+def const_int(name):
+    m = re.search(rf"static let {name} = ([0-9]+)", detail)
+    if not m:
+        sys.exit(f"constante CharacterDetail.{name} introuvable")
+    return int(m.group(1))
+
+# Même résolution que le compilateur Swift au lancement : le .metallib doit
+# contenir les valeurs déjà interpolées, pas le texte \(...).
+replacements = {
+    r"\(FouleFaceShader.metal)": named_block(root / "FouleFaces.swift", "static let metal"),
+    r"\(CharacterDetail.Leather.roughness)": const_float("roughness"),
+    r"\(CharacterDetail.Leather.creaseRoughness)": const_float("creaseRoughness"),
+    r"\(CharacterDetail.Leather.specularF0)": const_float("specularF0"),
+    r"\(CharacterDetail.Leather.metalness)": const_float("metalness"),
+    r"\(Float(CharacterDetail.ballSliceCount - 1))": str(float(const_int("ballSliceCount") - 1)),
+    r"\(Float(CharacterDetail.sliceCount - 1))": str(float(const_int("sliceCount") - 1)),
+}
+
+def expand(body, filename):
+    for needle, value in replacements.items():
+        body = body.replace(needle, value)
+    if "\\(" in body:
+        sys.exit(f"interpolation Swift non résolue dans {filename}")
+    return body
+
+n = 0
+for p in sorted(root.glob("*.swift")):
+    text = p.read_text(encoding="utf-8")
+    for body in swift_blocks(text):
         if "#include <metal_stdlib>" not in body:
             continue
-        if "\\(" in body:
-            sys.exit(f"interpolation Swift dans {p.name}")
+        body = expand(body, p.name)
         lines = body.split("\n")
         if lines and lines[0] == "":
             lines = lines[1:]

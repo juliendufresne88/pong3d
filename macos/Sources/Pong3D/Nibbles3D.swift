@@ -23,6 +23,14 @@ final class Nibbles3D {
 
     var isActive: Bool { state.phase != Int32(PG_NIB_OFF.rawValue) }
 
+    /// Toit plexiglas : plateau de Nibbles 3D, donc toujours dessiné pendant ce mini-jeu.
+    /// En Pong 3D vue du dessus, le masquer évite d'obstruer et d'éblouir la table.
+    static func plexiRoofVisible(camera: Int32, introOn: Bool, replay: Bool, planet: Bool) -> Bool {
+        if shared.isActive { return true }
+        if introOn || replay || planet { return true }
+        return camera != Int32(PG_CAM_DESSUS)
+    }
+
     private init() {
         pg_nibbles_init(&state, 0x02271948)
     }

@@ -190,7 +190,9 @@ extension MetalRenderer {
         r = simd_normalize(r)
         let up = simd_cross(r, f)
         /* Repère : x = droite écran, y = haut écran, z = vers la caméra. Figure à 4 unités. */
-        let base = eye + f * 3.9 - up * 1.55 + r * 0.0
+        let ahead = f * Float(3.9)
+        let lift = up * Float(1.55)
+        let base = eye + ahead - lift
         let B = float4x4(SIMD4<Float>(r, 0), SIMD4<Float>(up, 0), SIMD4<Float>(-f, 0), SIMD4<Float>(base, 1))
         let sob = sin(t * 9) * 0.5 + 0.5
         let breath = sin(t * 2.1)

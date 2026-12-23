@@ -183,6 +183,7 @@ final class GameView: MTKView {
         }
         if !Bench.enabled { pg_intro_start(game) }
         board.load(game)
+        tourCtl.restore()
         /* Benchmark : écrase le préréglage sauvé. Défaut C = Hard as Fuck (2). */
         Bench.applyQuality(game)
         audio = SpeakerAudio(game: game)
