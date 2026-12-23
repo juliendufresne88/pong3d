@@ -80,13 +80,13 @@ enum KrackheadCrowdCeiling {
         Nation(code: "BRA", cloth: SIMD3(0.05, 0.45, 0.18), trim: SIMD3(0.95, 0.82, 0.10), skinBias: 0.58, hairBias: 0.22),
         Nation(code: "FRA", cloth: SIMD3(0.05, 0.20, 0.55), trim: SIMD3(0.85, 0.10, 0.18), skinBias: 0.36, hairBias: 0.38),
         Nation(code: "SEN", cloth: SIMD3(0.05, 0.45, 0.22), trim: SIMD3(0.95, 0.78, 0.10), skinBias: 0.78, hairBias: 0.10),
-        Nation(code: "KOR", cloth: SIMD3(0.10, 0.28, 0.62), trim: SIMD3(0.90, 0.15, 0.18), skinBias: 0.36, hairBias: 0.14),
+        Nation(code: "KOR", cloth: SIMD3(0.10, 0.28, 0.62), trim: SIMD3(0.90, 0.15, 0.18), skinBias: 0.37, hairBias: 0.14),
         Nation(code: "SWE", cloth: SIMD3(0.15, 0.35, 0.70), trim: SIMD3(0.95, 0.82, 0.15), skinBias: 0.18, hairBias: 0.62),
         Nation(code: "NGA", cloth: SIMD3(0.10, 0.45, 0.18), trim: SIMD3(0.96, 0.96, 0.96), skinBias: 0.80, hairBias: 0.08),
         Nation(code: "ARG", cloth: SIMD3(0.45, 0.70, 0.90), trim: SIMD3(0.96, 0.96, 0.96), skinBias: 0.40, hairBias: 0.28),
         Nation(code: "GER", cloth: SIMD3(0.15, 0.15, 0.16), trim: SIMD3(0.90, 0.75, 0.10), skinBias: 0.24, hairBias: 0.50),
-        Nation(code: "ITA", cloth: SIMD3(0.10, 0.42, 0.22), trim: SIMD3(0.95, 0.95, 0.95), skinBias: 0.40, hairBias: 0.30),
-        Nation(code: "AUS", cloth: SIMD3(0.15, 0.32, 0.62), trim: SIMD3(0.95, 0.78, 0.12), skinBias: 0.38, hairBias: 0.46),
+        Nation(code: "ITA", cloth: SIMD3(0.10, 0.42, 0.22), trim: SIMD3(0.95, 0.95, 0.95), skinBias: 0.41, hairBias: 0.30),
+        Nation(code: "AUS", cloth: SIMD3(0.15, 0.32, 0.62), trim: SIMD3(0.95, 0.78, 0.12), skinBias: 0.39, hairBias: 0.46),
         Nation(code: "MAR", cloth: SIMD3(0.70, 0.08, 0.12), trim: SIMD3(0.10, 0.45, 0.22), skinBias: 0.55, hairBias: 0.16)
     ]
 
@@ -237,6 +237,8 @@ enum KrackheadCrowdCeiling {
         check(seen.count == nationCount, "les 16 nations apparaissent")
         check(localAgitation == 1.35 && awayAgitation == 1, "agitation 1,35 / 1")
         check(instanceCap == 163_840, "plafond 163840")
+        check(Set(nations.map(\.skinBias)).count == nationCount, "biais peau uniques")
+        check(Set(nations.map(\.hairBias)).count == nationCount, "biais cheveux uniques")
         return fail
     }
 

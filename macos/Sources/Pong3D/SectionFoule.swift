@@ -351,14 +351,28 @@ extension SectionFoule {
             let look = KrackheadCrowdCeiling.look(arena: c.arena, seat: i, seed: c.seed)
             var face = KrackheadFaceGPU.zero
             KrackheadCrowdFaces.make(arena: c.arena, seat: i, into: &face)
+            /* Peau et cheveux suivent le biais de la nation, pas les poids de salle. */
+            face.skin_r = look.skin.x
+            face.skin_g = look.skin.y
+            face.skin_b = look.skin.z
+            var hair = look.hair
+            if face.age > 0.62 {
+                let t = min(1, max(0, (face.age - 0.62) / 0.38))
+                hair += (SIMD3(0.75, 0.73, 0.70) - hair) * t
+            }
+            face.hair_r = hair.x
+            face.hair_g = hair.y
+            face.hair_b = hair.z
+            let lk: Float = 0.22 + 0.40 * face.seed
+            face.lip_r = min(1, max(0, face.skin_r * (1 - lk) + 0.55 * lk))
+            face.lip_g = min(1, max(0, face.skin_g * (1 - lk) + 0.16 * lk))
+            face.lip_b = min(1, max(0, face.skin_b * (1 - lk) + 0.18 * lk))
             KrackheadFaceBank.store(seat: i, face)
-            let skin = SIMD3<Float>(face.skin_r, face.skin_g, face.skin_b)
-            let hair = SIMD3<Float>(face.hair_r, face.hair_g, face.hair_b)
             let person = FoulePerson(
                 x: seat.x, yBench: seat.yBench, z: seat.z, row: seat.row,
                 kind: FouleKind.stand, scale: 1,
-                skin: skin.x + skin.y + skin.z > 0.01 ? skin : look.skin,
-                hair: hair.x + hair.y + hair.z > 0.01 ? hair : look.hair,
+                skin: look.skin,
+                hair: hair,
                 shirt: look.shirt, pants: look.pants, outer: look.outer,
                 hairTex: look.hairTex, material: look.material, pattern: look.pattern,
                 pantsMaterial: look.pantsMaterial, hat: look.hat == 0 ? 0 : look.nation + 1,
