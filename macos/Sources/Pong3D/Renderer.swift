@@ -3208,6 +3208,9 @@ final class MetalRenderer {
                 cast(rMetal, cube, cubeCount)
                 cast(rPlaySph, sphere, sphereCount)
                 cast(rCrowdS, sphere, sphereCount)
+                cast(rChar, cube, cubeCount)
+                cast(rCharW, cube, cubeCount)
+                cast(rBall, sphere, sphereCount)
                 castTexturedRackets(shadowEnc, game: game, bv: bv, ps: ps, padL: padL, padR: padR)
                 shadowEnc.endEncoding()
             }
@@ -3306,11 +3309,13 @@ final class MetalRenderer {
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rChar.0 * stride,
-                      count: rChar.1, mesh: cube, meshVerts: cubeCount)
+                      count: rChar.1, mesh: cube, meshVerts: cubeCount,
+                      shadowMap: shadowMap, shadowSampler: shadowSampler)
         if rCharW.1 > 0 {
             enc.setTriangleFillMode(.lines)
             castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rCharW.0 * stride,
-                          count: rCharW.1, mesh: cube, meshVerts: cubeCount)
+                          count: rCharW.1, mesh: cube, meshVerts: cubeCount,
+                          shadowMap: shadowMap, shadowSampler: shadowSampler)
             enc.setTriangleFillMode(.fill)
         }
         if !introRacketPoses.isEmpty {
@@ -3319,7 +3324,8 @@ final class MetalRenderer {
             drawIntroRackets(enc)
         }
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rBall.0 * stride,
-                      count: rBall.1, mesh: sphere, meshVerts: sphereCount)
+                      count: rBall.1, mesh: sphere, meshVerts: sphereCount,
+                      shadowMap: shadowMap, shadowSampler: shadowSampler)
         enc.setRenderPipelineState(litPipeline)
         if let c = sc0, !sections.isEmpty {
             for sec in sections where !debugMuted.contains(sec.id) && !introHides(sec.id) {
@@ -3344,7 +3350,8 @@ final class MetalRenderer {
         drawPbr(rGlass, glassMat)
         enc.setDepthStencilState(depthRead)
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rCharT.0 * stride,
-                      count: rCharT.1, mesh: cube, meshVerts: cubeCount)
+                      count: rCharT.1, mesh: cube, meshVerts: cubeCount,
+                      shadowMap: shadowMap, shadowSampler: shadowSampler)
         drawGlow(rPlayGlow)
         enc.setRenderPipelineState(glowPipeline)
         drawRange(rCrowdG, sphere, sphereCount)

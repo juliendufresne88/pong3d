@@ -24,6 +24,7 @@ struct Uniforms {
     float4 cc0;
     float4 ballPos;
     float4 ballRgb;
+    float4x4 lightViewProj;
 };
 struct Instance {
     float4x4 model;
@@ -72,10 +73,24 @@ static uint sliceOf(float s, float hi) {
     return uint(clamp(s + 0.5, 0.0, hi));
 }
 
+static float castShadow(float3 world, constant Uniforms &u,
+                        depth2d<float> map,
+                        sampler shadowSamp) {
+    if (u.cc0.z < 0.5) return 1.0;
+    float4 lp = u.lightViewProj * float4(world, 1.0);
+    float3 p = lp.xyz / max(lp.w, 1e-5);
+    float2 uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || p.z < 0.0 || p.z > 1.0) return 1.0;
+    float d = map.sample(shadowSamp, uv);
+    return (p.z - 0.0015 > d) ? 0.38 : 1.0;
+}
+
 fragment float4 castPS(VOut i [[stage_in]],
                        constant Uniforms &u [[buffer(1)]],
                        texture2d_array<float> chars [[texture(0)]],
-                       texture2d_array<float> balls [[texture(1)]]) {
+                       texture2d_array<float> balls [[texture(1)]],
+                       depth2d<float> shadowMap [[texture(6)]],
+                       sampler shadowSamp [[sampler(1)]]) {
     float region = i.extra.y;
     float3 n = safeN(i.nrm);
     float3 ln = safeN(i.localN);
@@ -169,6 +184,7 @@ fragment float4 castPS(VOut i [[stage_in]],
         col = mix(float3(y), col, 1.4);
         col += u.ballRgb.rgb * 2.4;
     }
+    col *= castShadow(i.world, u, shadowMap, shadowSamp);
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * (1.0 - glow));
@@ -264,7 +280,8 @@ final class CharacterKit {
     }
 
     func draw(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer, instances: MTLBuffer,
-              byteOffset: Int, count: Int, mesh: MTLBuffer, meshVerts: Int) {
+              byteOffset: Int, count: Int, mesh: MTLBuffer, meshVerts: Int,
+              shadowMap: MTLTexture? = nil, shadowSampler: MTLSamplerState? = nil) {
         guard count > 0 else { return }
         enc.setRenderPipelineState(pipeline)
         enc.setCullMode(.none)
@@ -274,6 +291,10 @@ final class CharacterKit {
         enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentTexture(characters, index: 0)
         enc.setFragmentTexture(balls, index: 1)
+        if let shadowMap, let shadowSampler {
+            enc.setFragmentTexture(shadowMap, index: 6)
+            enc.setFragmentSamplerState(shadowSampler, index: 1)
+        }
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: meshVerts, instanceCount: count)
     }
 }
