@@ -267,6 +267,7 @@ extension MetalRenderer {
                 yaw = -.pi / 2
                 scale = 1.28
             }
+            Nibbles3D.shared.registerOzzy(worldPos: at, closeUp: dramatic || showcase)
             if !dramatic {
                 var parts = CharacterDetail.ozzy(time: t, tossing: true, tossU: 0.55 + 0.45 * sin(t * 3.1))
                 if scale != 1 {

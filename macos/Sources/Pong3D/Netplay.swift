@@ -441,9 +441,17 @@ final class NetPlay {
 
     private func sendSnap(_ game: UnsafeMutablePointer<PgGame>) {
         guard let c = conn else { return }
+        var buf = [UInt8](repeating: 0, count: 512)
+        if Nibbles3D.shared.isActive {
+            var nib = Nibbles3D.shared.state
+            let n = withUnsafePointer(to: &nib) { p in
+                buf.withUnsafeMutableBytes { pg_nibbles_pack_snap($0.bindMemory(to: UInt8.self).baseAddress, 512, p) }
+            }
+            if n > 0 { send(c, buf, Int(n)) }
+            return
+        }
         var snap = PgNetSnap()
         pg_net_capture_snap(game, &snap)
-        var buf = [UInt8](repeating: 0, count: 512)
         let n = withUnsafePointer(to: &snap) { p in
             buf.withUnsafeMutableBytes { pg_net_pack_snap($0.bindMemory(to: UInt8.self).baseAddress, 512, p) }
         }
@@ -499,10 +507,18 @@ final class NetPlay {
             }
             let typ = Int(pg_net_pkt_type(p, n))
             if typ == 4 {
-                var s = PgNetSnap()
-                if pg_net_unpack_snap(p, n, &s) != 0 {
-                    pg_net_apply_snap(game, &s)
-                    markConnected(game, "Connecté. L'hôte lance la partie (Retour, puis Jouer).")
+                if pg_nibbles_is_snap(p, n) != 0 {
+                    /* Charge NIB1 : ne pas l'interpréter comme un SNAP Pong. */
+                    if !isHost, Nibbles3D.shared.applySnap(p, n) {
+                        markConnected(game, "Nibbles 3D LAN : plateau synchronisé.")
+                    }
+                } else {
+                    var s = PgNetSnap()
+                    if pg_net_unpack_snap(p, n, &s) != 0 {
+                        if !isHost { Nibbles3D.shared.leaveRemote() }
+                        pg_net_apply_snap(game, &s)
+                        markConnected(game, "Connecté. L'hôte lance la partie (Retour, puis Jouer).")
+                    }
                 }
             } else if typ == 3 {
                 var inp = PgNetInput()
@@ -585,6 +601,7 @@ final class NetPlay {
         stopBrowse()
         pg_net_set_role(game, Int32(PG_NET_OFF))
         pg_net_set_peer(game, 0)
+        Nibbles3D.shared.leaveRemote()
         if let reason, !reason.isEmpty { pg_net_set_status(game, reason) }
         if pg_phase_of(game) != Int32(PG_PHASE_TITLE) {
             pg_debug_set_phase(game, Int32(PG_PHASE_TITLE))

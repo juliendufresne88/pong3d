@@ -1907,12 +1907,13 @@ final class MetalRenderer {
 
         var bv = PgView()
         pg_view(game, &bv)
+        Nibbles3D.shared.beginFrame()
         var pal = PgPalette()
         pg_world_palette(bv.world, &pal)
         func v3(_ t: (Float, Float, Float)) -> SIMD3<Float> { SIMD3<Float>(t.0, t.1, t.2) }
         let accent = v3(pal.accent), accent2 = v3(pal.accent2)
         let beat = fx.beat
-        let introOn = bv.phase == PG_PHASE_INTRO
+        let introOn = !Nibbles3D.shared.isActive && bv.phase == PG_PHASE_INTRO
         let introLine = Int(bv.intro_line)
         let introUnit: Float = introOn ? pg_intro_shot_unit(game) : 0
         let liveArena = Int(pg_arena_current(game))
@@ -1963,6 +1964,13 @@ final class MetalRenderer {
             tgt[0] = 0
             tgt[1] = 1.3
             tgt[2] = 0
+            fov = 48
+        }
+        if Nibbles3D.shared.isActive {
+            let cam = Nibbles3D.shared.camera(courtWid: bv.court_wid, courtLen: bv.court_len, courtHt: bv.court_ht)
+            eye = [cam.eye.x, cam.eye.y, cam.eye.z]
+            tgt = [cam.target.x, cam.target.y, cam.target.z]
+            upv = [0, 1, 0]
             fov = 48
         }
         ldir.withUnsafeMutableBufferPointer { d in
@@ -2130,6 +2138,8 @@ final class MetalRenderer {
             if rinkOn && RinkScene.hidesBox(k) { continue }
             if i.color.w >= 0.999 { priorityOpaque.append(i) } else { priorityTrans.append(i) }
         }
+        appendNibbles3D(opaque: &priorityOpaque, glow: &priorityGlow,
+                        courtWid: bv.court_wid, courtLen: bv.court_len, courtHt: bv.court_ht)
 
         /* Raquettes : matériau lumineux + halo additif. */
         func whiten(_ c: SIMD3<Float>, _ k: Float) -> SIMD3<Float> { c + (SIMD3<Float>(1, 1, 1) - c) * min(max(k, 0), 1) * 0.8 }

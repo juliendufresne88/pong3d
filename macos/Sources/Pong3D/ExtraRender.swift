@@ -275,6 +275,7 @@ extension MetalRenderer {
         }
         if forceOzzy || pg_opt_get(game, Int32(PG_OPT_CAMEO_OZZY)) != 0 {
             let x: Float = bv.court_wid * 0.5 + 2.0
+            Nibbles3D.shared.registerOzzy(worldPos: SIMD3<Float>(x, y, z))
             let tossing = tossU != nil || (bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0)
             let u = tossU ?? (tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0)
             if detailed {

@@ -333,6 +333,9 @@ final class GameView: MTKView {
     override func mouseExited(with event: NSEvent) { mouseInside = false }
     override func mouseDown(with event: NSEvent) {
         trackMouse(event)
+        if Nibbles3D.shared.handleMouseDown(pix: mousePix, viewSize: drawableSize, viewProj: renderer.lastViewProj) {
+            return
+        }
         pendingClick = true
     }
 
@@ -573,6 +576,7 @@ final class GameView: MTKView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if Nibbles3D.shared.handleKeyDown(event) { return }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "q" {
             NSApp.terminate(nil)
             return
@@ -841,7 +845,8 @@ final class GameView: MTKView {
         inputFocused = focus.acceptsKeys && NSApp.isActive && (host?.isKeyWindow ?? false)
         if !NSApp.isActive, !held.isEmpty { held.removeAll() }
         let pad = pollPads()
-        let quitOwns = pumpQuit(pad: pad) || pumpTour(pad: pad) || renderer.planet.active
+        Nibbles3D.shared.tick(dt: dt)
+        let quitOwns = pumpQuit(pad: pad) || pumpTour(pad: pad) || renderer.planet.active || Nibbles3D.shared.isActive
         var kp = quitOwns ? 0 : (mask() | pad)
         /* Page précédente (116) / Page suivante (121) : une arène à la fois. */
         if !quitOwns && inputFocused && isArenaBrowse() {
