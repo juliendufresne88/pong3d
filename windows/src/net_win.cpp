@@ -130,18 +130,52 @@ void disconnect_game(PgGame *g, const char *reason) {
     if (v.phase != PG_PHASE_TITLE) pg_debug_set_phase(g, PG_PHASE_TITLE);
 }
 
-void best_lan_ipv4(char *out, size_t cap) {
+void best_lan_ipv4_fallback(char *out, size_t cap) {
+    char host[128] = {};
+    addrinfo hints = {}, *res = nullptr;
     std::snprintf(out, cap, "127.0.0.1");
+    if (gethostname(host, (int)sizeof(host)) != 0) return;
+    hints.ai_family = AF_INET;
+    if (getaddrinfo(host, nullptr, &hints, &res) != 0) return;
+    for (addrinfo *p = res; p; p = p->ai_next) {
+        sockaddr_in *sa = reinterpret_cast<sockaddr_in *>(p->ai_addr);
+        char ip[64] = {};
+        uint32_t addr;
+        if (!sa || !inet_ntop(AF_INET, &sa->sin_addr, ip, sizeof(ip))) continue;
+        addr = ntohl(sa->sin_addr.s_addr);
+        if ((addr >> 24) == 127 || (addr >> 16) == 0xA9FE) continue;
+        std::snprintf(out, cap, "%s", ip);
+        break;
+    }
+    freeaddrinfo(res);
+}
+
+void best_lan_ipv4(char *out, size_t cap) {
+    /* IPHLPAPI est une DLL système Windows : chargement dynamique pour que le
+     * paquet MinGW n'exige pas de la copier à côté de l'exe. */
+    typedef ULONG (WINAPI *PFN_GetAdaptersAddresses)(ULONG, ULONG, PVOID, IP_ADAPTER_ADDRESSES *, PULONG);
+    HMODULE iphlp;
+    PFN_GetAdaptersAddresses get_addrs;
+    std::snprintf(out, cap, "127.0.0.1");
+    iphlp = LoadLibraryW(L"iphlpapi.dll");
+    get_addrs = iphlp ? (PFN_GetAdaptersAddresses)(void *)GetProcAddress(iphlp, "GetAdaptersAddresses") : nullptr;
+    if (!get_addrs) {
+        if (iphlp) FreeLibrary(iphlp);
+        best_lan_ipv4_fallback(out, cap);
+        return;
+    }
     ULONG len = 16384;
     IP_ADAPTER_ADDRESSES *buf = nullptr;
     ULONG ret = ERROR_BUFFER_OVERFLOW;
     for (int tries = 0; tries < 3 && ret == ERROR_BUFFER_OVERFLOW; tries++) {
         delete[] reinterpret_cast<uint8_t *>(buf);
         buf = reinterpret_cast<IP_ADAPTER_ADDRESSES *>(new uint8_t[len]);
-        ret = GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS, nullptr, buf, &len);
+        ret = get_addrs(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS, nullptr, buf, &len);
     }
     if (ret != NO_ERROR || !buf) {
         delete[] reinterpret_cast<uint8_t *>(buf);
+        FreeLibrary(iphlp);
+        best_lan_ipv4_fallback(out, cap);
         return;
     }
     int bestScore = -1;
@@ -165,6 +199,8 @@ void best_lan_ipv4(char *out, size_t cap) {
         }
     }
     delete[] reinterpret_cast<uint8_t *>(buf);
+    FreeLibrary(iphlp);
+    if (bestScore < 0) best_lan_ipv4_fallback(out, cap);
 }
 
 int read_clipboard_ascii(char *out, size_t cap) {
