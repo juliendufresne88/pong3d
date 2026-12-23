@@ -1,6 +1,7 @@
 /* Client Linux OpenGL 3.3 — arène, raquettes, balle, foule, menus, intro. */
 #define _POSIX_C_SOURCE 200809L
 #include "renderer.h"
+#include "table_flags.h"
 
 #include <SDL2/SDL.h>
 #include <math.h>
@@ -307,6 +308,24 @@ static void draw_box(PgLinuxRenderer *r, float x, float y, float z, float sx, fl
     draw_mesh(r, g_cube, g_cube_n, m, rgba, glow);
 }
 
+static void draw_box_yaw(PgLinuxRenderer *r, float x, float y, float z, float sx, float sy, float sz,
+                         float yaw, const float rgba[4], float glow) {
+    float m[16];
+    pg_mat4_trs(m, x, y, z, 0, yaw, 0, sx, sy, sz);
+    draw_mesh(r, g_cube, g_cube_n, m, rgba, glow);
+}
+
+static int table_arena(PgGame *g, const PgView *v) {
+    int live = pg_arena_current(g);
+    if (v && v->phase == PG_PHASE_INTRO)
+        return pg_intro_arena_at(pg_intro_line(g), pg_intro_shot_unit(g), live);
+    if (v && v->phase == PG_PHASE_TITLE && pg_menu_page(g) == PG_PAGE_ARENA) {
+        int cur = pg_arena_cursor(g);
+        if (cur >= 1 && cur <= PG_ARENA_COUNT) return cur - 1;
+    }
+    return live;
+}
+
 static void draw_sphere(PgLinuxRenderer *r, float x, float y, float z, float rad, const float rgba[4],
                         float glow) {
     float m[16];
@@ -541,6 +560,7 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
     pg_scene_light(g, light_dir, light_col, &ambient);
     nbox = pg_scene_boxes(g, boxes, 24);
     gfx = pg_opt_get(g, PG_OPT_GFX);
+    pg_table_recolor(boxes, nbox, table_arena(g, &v));
 
     glUseProgram(r->prog);
     glUniform3f(r->u_light_dir, light_dir[0], light_dir[1], light_dir[2]);
@@ -557,6 +577,14 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
     for (i = 0; i < nbox; i++) {
         draw_box(r, boxes[i].pos[0], boxes[i].pos[1], boxes[i].pos[2], boxes[i].size[0], boxes[i].size[1],
                  boxes[i].size[2], boxes[i].rgba, boxes[i].glow);
+    }
+    {
+        PgTableFlagBox flags[PG_TABLE_FLAG_MAX];
+        int nf = pg_table_flag_boxes(table_arena(g, &v), cw, cl, flags, PG_TABLE_FLAG_MAX);
+        for (i = 0; i < nf; i++) {
+            draw_box_yaw(r, flags[i].pos[0], flags[i].pos[1], flags[i].pos[2], flags[i].size[0],
+                         flags[i].size[1], flags[i].size[2], flags[i].rot_y, flags[i].rgba, 0.04f);
+        }
     }
 
     /* bandes de patinoire + vitre */

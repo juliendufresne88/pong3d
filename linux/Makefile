@@ -63,7 +63,11 @@ $(BUILD)/core/%.o: $(ROOT)/core/src/%.c
 	@mkdir -p $(BUILD)/core
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/renderer.o: $(LINUX)/src/renderer.c $(LINUX)/src/renderer.h
+$(BUILD)/table_flags.o: $(LINUX)/src/table_flags.c $(LINUX)/src/table_flags.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/renderer.o: $(LINUX)/src/renderer.c $(LINUX)/src/renderer.h $(LINUX)/src/table_flags.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -71,7 +75,7 @@ $(BUILD)/main.o: $(LINUX)/src/main.c $(LINUX)/src/keys.h $(LINUX)/src/renderer.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/pong3d: $(CORE_OBJS) $(BUILD)/renderer.o $(BUILD)/main.o
+$(BUILD)/pong3d: $(CORE_OBJS) $(BUILD)/table_flags.o $(BUILD)/renderer.o $(BUILD)/main.o
 	$(CC) -o $@ $^ $(LDFLAGS)
 	@echo "Pong 3D Linux : $@"
 

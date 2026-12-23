@@ -57,7 +57,7 @@ Préférences : `~/.config/krackhead/pong3d/`.
 ## Vérification sans rester dans le jeu
 
 ```bash
-linux/build/pong3d --no-intro --frames 30 --screenshot /tmp/pong3d.bmp --noaudio
+linux/build/pong3d --no-intro --play --arena 18 --frames 30 --screenshot /tmp/pong3d.bmp --noaudio
 linux/build/nibbles3d --play --frames 40 --screenshot /tmp/nibbles3d.bmp --noaudio
 ```
 

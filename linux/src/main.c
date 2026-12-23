@@ -21,6 +21,7 @@ typedef struct {
     int play;
     int menu_page;
     int win_w, win_h;
+    int arena;
     const char *shot;
 } Cli;
 
@@ -139,6 +140,7 @@ static void parse_cli(int argc, char **argv, Cli *c) {
     int i;
     memset(c, 0, sizeof(*c));
     c->menu_page = -1;
+    c->arena = -1;
     c->win_w = 1280;
     c->win_h = 720;
     for (i = 1; i < argc; i++) {
@@ -157,10 +159,11 @@ static void parse_cli(int argc, char **argv, Cli *c) {
         }
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) c->frames = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--screenshot") && i + 1 < argc) c->shot = argv[++i];
+        else if (!strcmp(argv[i], "--arena") && i + 1 < argc) c->arena = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--help")) {
             printf("Pong 3D Linux — Krackhead Productions\n"
                    "  --no-intro  --fullscreen  --noaudio  --demo\n"
-                   "  --frames N  --screenshot fichier.bmp\n");
+                   "  --arena N  --frames N  --screenshot fichier.bmp\n");
             exit(0);
         }
     }
@@ -228,6 +231,7 @@ int main(int argc, char **argv) {
     snprintf(g_lb, sizeof(g_lb), "%s/classement.json", dir);
     prefs_load(g_game);
     lb_load(g_game);
+    if (cli.arena >= 0 && cli.arena < PG_ARENA_COUNT) pg_arena_set_choice(g_game, cli.arena);
     if (cli.play) pg_debug_begin_play(g_game);
     else if (!cli.no_intro) pg_intro_start(g_game);
     if (cli.menu_page >= 0 && cli.menu_page < PG_PAGE_COUNT) {
