@@ -1,4 +1,5 @@
 #include "win_render_internal.h"
+#include "win_nibbles.h"
 #include <cmath>
 
 void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, const PgPalette *pal) {
@@ -16,6 +17,20 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
                   0.38f, 2.0f, 0.28f, 0.30f, 0.35f, 1.f, 0.04f, 0, WIN_MAT_METAL);
         }
     }
+    /* Toit plexiglas au-dessus de la table, comme sur Mac.
+       Masqué en vue du dessus de Pong 3D ; conservé dès que Nibbles 3D est actif. */
+    {
+        int topDown = !win_nibbles_active()
+            && pg_opt_get(game, PG_OPT_CAMERA) == PG_CAM_DESSUS
+            && (view->phase == PG_PHASE_PLAY || view->phase == PG_PHASE_PAUSE);
+        if (!topDown && view->court_wid > 1.f && view->court_len > 1.f) {
+            float topY = view->court_ht > 2.8f ? view->court_ht : 2.8f;
+            float glassA = win_nibbles_active() ? 0.40f : 0.18f;
+            w_box(api, 0.f, topY, 0.f, view->court_wid + 0.3f, 0.04f, view->court_len + 0.3f,
+                  0.78f, 0.90f, 1.0f, glassA, 0.05f, 1, WIN_MAT_GLASS);
+        }
+    }
+
     /* Filet central détaillé avec poteaux cylindriques */
     for (int s = -1; s <= 1; s += 2) {
         w_cyl(api, s * (hw + 0.16f), 0.38f, 0.f, 0.11f, 0.76f,

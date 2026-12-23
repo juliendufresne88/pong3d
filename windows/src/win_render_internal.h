@@ -9,7 +9,8 @@ enum WinMatKind {
     WIN_MAT_COURT = 1,
     WIN_MAT_METAL = 2,
     WIN_MAT_GLASS = 3,
-    WIN_MAT_SKY   = 4
+    WIN_MAT_SKY   = 4,
+    WIN_MAT_SNAKE = 5
 };
 
 struct WinSceneApi {

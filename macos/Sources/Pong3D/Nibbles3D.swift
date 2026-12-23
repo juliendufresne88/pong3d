@@ -90,6 +90,8 @@ final class Nibbles3D {
 
     func handleKeyDown(_ event: NSEvent) -> Bool {
         guard isActive else { return false }
+        /* Cmd-Q, Cmd-Ctrl-F et les autres raccourcis système restent au client. */
+        if event.modifierFlags.contains(.command) { return false }
         switch event.keyCode {
         case 53: // Échap -> retour propre à Pong 3D
             stop()
@@ -110,8 +112,30 @@ final class Nibbles3D {
             pg_nibbles_action(&state)
             return true
         default:
+            /* Absorbe le reste pour ne pas piloter Pong 3D pendant Nibbles. */
             return true
         }
+    }
+
+    func hudLines() -> (title: String, status: String, hint: String, banner: String?) {
+        let s = state
+        let title = "NIBBLES 3D"
+        let status = "Score \(s.score)   Vies \(s.lives)   Niveau \(s.level)   Chauves-souris \(s.bats_eaten)/\(PG_NIBBLES_BATS_PER_LEVEL)"
+        let hint = "Flèches ou WASD    Échap : Pong 3D    Nord en haut, Sud en bas, Ouest à gauche, Est à droite"
+        let banner: String?
+        switch Int(s.phase) {
+        case Int(PG_NIB_INTRO.rawValue):
+            banner = "Ozzy devient le serpent — Entrée ou Espace pour jouer"
+        case Int(PG_NIB_LEVEL_CLEAR.rawValue):
+            banner = "Niveau \(s.level - 1) réussi"
+        case Int(PG_NIB_DEAD.rawValue):
+            banner = "Mur touché — vies restantes : \(s.lives)"
+        case Int(PG_NIB_GAME_OVER.rawValue):
+            banner = "Fin de partie — Entrée ou Espace pour rejouer, Échap pour Pong 3D"
+        default:
+            banner = nil
+        }
+        return (title, status, hint, banner)
     }
 
     /// Caméra 3D dédiée : plan rapproché sur Ozzy pendant l'arrachement, puis vue 3D sur le dessus du plexiglas.
@@ -148,6 +172,7 @@ extension MetalRenderer {
     /// Rendu 3D de la cinématique Ozzy (tête arrachée + colonne vertébrale + chair de serpent)
     /// et du plateau Nibbles 3D sur la face supérieure du plexiglas de la table de Pong 3D.
     func appendNibbles3D(opaque: inout [GPUInstance], glow: inout [GPUInstance],
+                         snake: inout [GPUInstance],
                          courtWid: Float, courtLen: Float, courtHt: Float) {
         let nib = Nibbles3D.shared
         guard nib.isActive else { return }
@@ -215,9 +240,51 @@ extension MetalRenderer {
             return
         }
 
-        /* 2. Murs 3D sur le dessus du plexiglas (bordure + obstacles du niveau) */
-        let wallCol = SIMD3<Float>(0.75, 0.14, 0.22)
-        let wallGlow = SIMD3<Float>(1.15, 0.20, 0.32)
+        /* 2. Vitre de jeu bien visible : dalle, cadre et reflets, sans toucher au plateau Pong. */
+        var glassDeck = inst(trs(0, topY - 0.02, 0, cw + 0.18, 0.035, cl + 0.18),
+                             SIMD3<Float>(0.62, 0.86, 1.0), 0.46)
+        glassDeck.extra.y = 3.0
+        opaque.append(glassDeck)
+        let rim = SIMD3<Float>(0.78, 0.94, 1.0)
+        opaque.append(inst(trs(0, topY + 0.04, -cl * 0.5 - 0.08, cw + 0.42, 0.07, 0.10), rim, 0.72))
+        opaque.append(inst(trs(0, topY + 0.04,  cl * 0.5 + 0.08, cw + 0.42, 0.07, 0.10), rim, 0.72))
+        opaque.append(inst(trs(-cw * 0.5 - 0.08, topY + 0.04, 0, 0.10, 0.07, cl + 0.42), rim, 0.72))
+        opaque.append(inst(trs( cw * 0.5 + 0.08, topY + 0.04, 0, 0.10, 0.07, cl + 0.42), rim, 0.72))
+        for ui in 0..<6 {
+            let ux = (Float(ui) - 2.5) * (cw * 0.16)
+            let uz = sin(Float(ui) * 1.3 + state.time_sec * 0.4) * (cl * 0.22)
+            glow.append(inst(trsMatrix(ux, topY + 0.03, uz, 0, 0.38, 0, 1.55, 0.01, 0.07),
+                             SIMD3<Float>(0.95, 0.98, 1.0), 0.38))
+        }
+
+        /* 3. Repères spatiaux : grille, poteaux cardinaux, dalle de départ. */
+        let gridCol = SIMD3<Float>(0.55, 0.78, 0.92)
+        for gx in stride(from: 0, through: Int(PG_NIBBLES_W), by: 5) {
+            let p = cellPos(min(gx, Int(PG_NIBBLES_W) - 1), Int(PG_NIBBLES_H) / 2, yOff: 0.012)
+            let x = (Float(gx) - Float(PG_NIBBLES_W) * 0.5) * cellW
+            opaque.append(inst(trs(x, topY + 0.012, 0, 0.018, 0.012, cl * 0.96), gridCol, 0.55))
+            _ = p
+        }
+        for gy in stride(from: 0, through: Int(PG_NIBBLES_H), by: 4) {
+            let z = (Float(gy) - Float(PG_NIBBLES_H) * 0.5) * cellL
+            opaque.append(inst(trs(0, topY + 0.012, z, cw * 0.96, 0.012, 0.018), gridCol, 0.55))
+        }
+        let startP = cellPos(8, 3, yOff: 0.02)
+        opaque.append(inst(trs(startP.x, startP.y, startP.z, cellW * 1.6, 0.02, cellL * 1.6),
+                           SIMD3<Float>(0.95, 0.82, 0.28), 0.70))
+        func post(_ gx: Int, _ gy: Int, _ col: SIMD3<Float>) {
+            let p = cellPos(gx, gy, yOff: cellS * 1.15)
+            opaque.append(inst(trs(p.x, p.y, p.z, cellS * 0.42, cellS * 2.1, cellS * 0.42), col, 1.0))
+            glow.append(inst(trs(p.x, p.y + cellS * 1.15, p.z, cellS * 0.55, cellS * 0.22, cellS * 0.55), col * 1.4, 0.85))
+        }
+        post(1, 1, SIMD3<Float>(0.20, 0.85, 1.00))                         /* nord-ouest */
+        post(Int(PG_NIBBLES_W) - 2, 1, SIMD3<Float>(1.00, 0.35, 0.85))     /* nord-est */
+        post(1, Int(PG_NIBBLES_H) - 2, SIMD3<Float>(1.00, 0.82, 0.18))     /* sud-ouest */
+        post(Int(PG_NIBBLES_W) - 2, Int(PG_NIBBLES_H) - 2, SIMD3<Float>(0.95, 0.95, 0.98)) /* sud-est */
+
+        /* 4. Murs 3D sur le dessus du plexiglas (bordure + obstacles du niveau) */
+        let wallCol = SIMD3<Float>(0.82, 0.18, 0.24)
+        let wallGlow = SIMD3<Float>(1.25, 0.28, 0.36)
         for y in 0..<Int(PG_NIBBLES_H) {
             for x in 0..<Int(PG_NIBBLES_W) {
                 if pg_nibbles_wall_at(state.level, Int32(x), Int32(y)) != 0 {
@@ -230,50 +297,58 @@ extension MetalRenderer {
             }
         }
 
-        /* 3. Serpent possédé d'Ozzy en 3D */
+        /* 5. Serpent voxel : chaque segment est un amas de cubes, texture cuir côté rendu. */
         let pulse = 0.5 + 0.5 * sin(state.time_sec * 12.0)
         let sxArr = withUnsafeBytes(of: state.sx) { Array($0.bindMemory(to: Int16.self)) }
         let syArr = withUnsafeBytes(of: state.sy) { Array($0.bindMemory(to: Int16.self)) }
         let nLen = max(0, min(Int(state.len), Int(PG_NIBBLES_MAX_LEN)))
+        let voxel = cellS * 0.30
         for i in 0..<nLen {
             let p = cellPos(Int(sxArr[i]), Int(syArr[i]), yOff: cellS * 0.48)
+            let t = Float(i) / Float(max(1, nLen))
+            let sc = i == 0 ? 1.08 : max(0.62, 1.0 - t * 0.32)
+            let bodyCol = i == 0
+                ? SIMD3<Float>(0.42, 0.78, 0.28)
+                : SIMD3<Float>(0.28 + 0.10 * pulse, 0.62 * (1 - 0.25 * t), 0.18 + 0.06 * t)
+            for vx in -1...1 {
+                for vz in -1...1 {
+                    if i != 0 && abs(vx) + abs(vz) == 2 { continue }
+                    let ox = Float(vx) * voxel * 0.92 * sc
+                    let oz = Float(vz) * voxel * 0.92 * sc
+                    let oy = (vx == 0 && vz == 0) ? voxel * 0.55 : 0
+                    snake.append(inst(trs(p.x + ox, p.y + oy, p.z + oz,
+                                          voxel * sc, voxel * 0.92 * sc, voxel * sc), bodyCol, 1.0))
+                }
+            }
             if i == 0 {
-                /* Tête de serpent possédé */
-                opaque.append(inst(trs(p.x, p.y, p.z, cellW * 1.12, cellS * 0.95, cellL * 1.12),
-                                   SIMD3<Float>(0.10, 0.58, 0.22), 1.0))
-                /* Yeux rouges possédés */
-                let eyeY = p.y + cellS * 0.35
+                let eyeY = p.y + cellS * 0.42
                 let eyeCol = SIMD3<Float>(1.9, 0.12 + 0.2 * pulse, 0.12)
-                glow.append(inst(trs(p.x - cellW * 0.25, eyeY, p.z, cellS * 0.24, cellS * 0.22, cellS * 0.24), eyeCol, 1.0))
-                glow.append(inst(trs(p.x + cellW * 0.25, eyeY, p.z, cellS * 0.24, cellS * 0.22, cellS * 0.24), eyeCol, 1.0))
-            } else {
-                let t = Float(i) / Float(max(1, nLen))
-                let sc = max(0.55, 1.0 - t * 0.38)
-                let bodyCol = SIMD3<Float>(0.08 + 0.12 * pulse, 0.45 * (1 - 0.35 * t), 0.16 + 0.08 * t)
-                opaque.append(inst(trs(p.x, p.y, p.z, cellW * 0.88 * sc, cellS * 0.78 * sc, cellL * 0.88 * sc), bodyCol, 1.0))
+                glow.append(inst(trs(p.x - cellW * 0.22, eyeY, p.z + cellL * 0.18, cellS * 0.22, cellS * 0.20, cellS * 0.22), eyeCol, 1.0))
+                glow.append(inst(trs(p.x + cellW * 0.22, eyeY, p.z + cellL * 0.18, cellS * 0.22, cellS * 0.20, cellS * 0.22), eyeCol, 1.0))
             }
         }
 
-        /* 4. Belle chauve-souris 3D fixe sur sa case qui agite ses ailes en continu */
-        let batP = cellPos(Int(state.bat_x), Int(state.bat_y), yOff: cellS * 0.85)
-        let flap = sin(state.bat_wing_phase) * 0.65
-        let batCol = SIMD3<Float>(0.14, 0.10, 0.18)
-        let wingCol = SIMD3<Float>(0.24, 0.12, 0.30)
-        /* Corps + tête + oreilles pointues */
-        opaque.append(inst(trs(batP.x, batP.y, batP.z, cellS * 0.52, cellS * 0.45, cellS * 0.72), batCol, 1.0))
-        opaque.append(inst(trs(batP.x - cellS * 0.16, batP.y + cellS * 0.32, batP.z + cellS * 0.15,
-                               cellS * 0.12, cellS * 0.26, cellS * 0.10), batCol, 1.0))
-        opaque.append(inst(trs(batP.x + cellS * 0.16, batP.y + cellS * 0.32, batP.z + cellS * 0.15,
-                               cellS * 0.12, cellS * 0.26, cellS * 0.10), batCol, 1.0))
-        /* Ailes gauche et droite qui battent */
-        opaque.append(inst(trsMatrix(batP.x - cellS * 0.68, batP.y + sin(state.bat_wing_phase) * cellS * 0.22, batP.z,
-                                     0, 0, flap, cellS * 1.05, cellS * 0.08, cellS * 0.58), wingCol, 1.0))
-        opaque.append(inst(trsMatrix(batP.x + cellS * 0.68, batP.y + sin(state.bat_wing_phase) * cellS * 0.22, batP.z,
-                                     0, 0, -flap, cellS * 1.05, cellS * 0.08, cellS * 0.58), wingCol, 1.0))
-        /* Yeux lumineux de la chauve-souris */
-        glow.append(inst(trs(batP.x - cellS * 0.12, batP.y + cellS * 0.12, batP.z + cellS * 0.36,
-                             cellS * 0.12, cellS * 0.12, cellS * 0.12), SIMD3<Float>(1.8, 0.2, 0.9), 1.0))
-        glow.append(inst(trs(batP.x + cellS * 0.12, batP.y + cellS * 0.12, batP.z + cellS * 0.36,
-                             cellS * 0.12, cellS * 0.12, cellS * 0.12), SIMD3<Float>(1.8, 0.2, 0.9), 1.0))
+        /* 6. Chauve-souris 3D claire, grande, avec halo pour rester lisible sur la vitre. */
+        let batP = cellPos(Int(state.bat_x), Int(state.bat_y), yOff: cellS * 1.05)
+        let flap = sin(state.bat_wing_phase) * 0.72
+        let batCol = SIMD3<Float>(0.42, 0.28, 0.16)
+        let bellyCol = SIMD3<Float>(0.86, 0.72, 0.48)
+        let wingCol = SIMD3<Float>(0.62, 0.38, 0.22)
+        glow.append(inst(trs(batP.x, batP.y - cellS * 0.15, batP.z, cellS * 2.4, cellS * 0.18, cellS * 2.4),
+                         SIMD3<Float>(1.6, 1.15, 0.35), 0.55))
+        opaque.append(inst(trs(batP.x, batP.y, batP.z, cellS * 0.78, cellS * 0.62, cellS * 0.98), batCol, 1.0))
+        opaque.append(inst(trs(batP.x, batP.y - cellS * 0.12, batP.z, cellS * 0.52, cellS * 0.28, cellS * 0.62), bellyCol, 1.0))
+        opaque.append(inst(trs(batP.x - cellS * 0.22, batP.y + cellS * 0.42, batP.z + cellS * 0.18,
+                               cellS * 0.16, cellS * 0.36, cellS * 0.12), batCol, 1.0))
+        opaque.append(inst(trs(batP.x + cellS * 0.22, batP.y + cellS * 0.42, batP.z + cellS * 0.18,
+                               cellS * 0.16, cellS * 0.36, cellS * 0.12), batCol, 1.0))
+        opaque.append(inst(trsMatrix(batP.x - cellS * 0.95, batP.y + sin(state.bat_wing_phase) * cellS * 0.28, batP.z,
+                                     0, 0, flap, cellS * 1.45, cellS * 0.10, cellS * 0.78), wingCol, 1.0))
+        opaque.append(inst(trsMatrix(batP.x + cellS * 0.95, batP.y + sin(state.bat_wing_phase) * cellS * 0.28, batP.z,
+                                     0, 0, -flap, cellS * 1.45, cellS * 0.10, cellS * 0.78), wingCol, 1.0))
+        glow.append(inst(trs(batP.x - cellS * 0.16, batP.y + cellS * 0.16, batP.z + cellS * 0.48,
+                             cellS * 0.16, cellS * 0.16, cellS * 0.16), SIMD3<Float>(2.0, 0.35, 1.1), 1.0))
+        glow.append(inst(trs(batP.x + cellS * 0.16, batP.y + cellS * 0.16, batP.z + cellS * 0.48,
+                             cellS * 0.16, cellS * 0.16, cellS * 0.16), SIMD3<Float>(2.0, 0.35, 1.1), 1.0))
     }
 }
