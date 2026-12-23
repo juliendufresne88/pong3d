@@ -14,8 +14,20 @@ final class Nibbles3D {
     private var ozzyCloseUp: Bool = false
     private var ozzyClicks: Int = 0
     private var lastOzzyClick: Double = 0
+    let comfort = NibblesComfort()
+    let fx = NibblesFx()
+    private(set) var poseFrom = NibblesPose.empty
+    private var poseLive = NibblesPose.empty
+    private var lastCourtWid: Float = 8
+    private var lastCourtLen: Float = 14
+    private var lastCourtHt: Float = 2.8
 
     var isActive: Bool { state.phase != Int32(PG_NIB_OFF.rawValue) }
+    var paused: Bool { comfort.paused }
+    var highScore: Int { comfort.highScore }
+    var hitFlash: Float { fx.hitFlash }
+    var eatFlash: Float { fx.eatFlash }
+    var clearFlash: Float { fx.clearFlash }
 
     private init() {
         pg_nibbles_init(&state, 0x02271948)
@@ -77,37 +89,115 @@ final class Nibbles3D {
     func start() {
         let seed = UInt32(truncatingIfNeeded: Int(CACurrentMediaTime() * 1000)) ^ 0x02270227
         pg_nibbles_start(&state, seed)
+        comfort.resetRun()
+        fx.reset()
+        poseLive = NibblesPose.capture(state)
+        poseFrom = poseLive
     }
 
     func stop() {
+        comfort.noteScore(Int(state.score))
         pg_nibbles_stop(&state)
+        comfort.resetRun()
+        fx.reset()
+        poseFrom = .empty
+        poseLive = .empty
+    }
+
+    func restart() {
+        start()
+    }
+
+    func rememberCourt(wid: Float, len: Float, ht: Float) {
+        lastCourtWid = wid
+        lastCourtLen = len
+        lastCourtHt = ht
     }
 
     func tick(dt: Float) {
         guard isActive else { return }
+        if comfort.paused {
+            fx.step(dt: dt, state: state, courtWid: lastCourtWid, courtLen: lastCourtLen,
+                    courtHt: lastCourtHt, paused: true)
+            return
+        }
+        comfort.applyTurns(to: &state)
+        let before = NibblesPose.capture(state)
         pg_nibbles_tick(&state, dt)
+        let after = NibblesPose.capture(state)
+        let jumped = before.len != after.len && after.len < before.len
+        let teleported = before.len > 0 && after.len > 0
+            && (abs(Int(after.sx[0]) - Int(before.sx[0])) + abs(Int(after.sy[0]) - Int(before.sy[0]))) > 2
+        if jumped || teleported || before.len == 0 {
+            poseFrom = after
+        } else if after.sx.indices.contains(0), before.sx.indices.contains(0),
+                  after.sx[0] != before.sx[0] || after.sy[0] != before.sy[0] || after.len != before.len {
+            poseFrom = before
+        }
+        poseLive = after
+        comfort.noteScore(Int(state.score))
+        fx.step(dt: dt, state: state, courtWid: lastCourtWid, courtLen: lastCourtLen,
+                courtHt: lastCourtHt, paused: false)
+    }
+
+    /// Interpolation 0..1 entre la case précédente et la case courante.
+    var moveAlpha: Float {
+        if comfort.paused { return 1 }
+        if state.phase != Int32(PG_NIB_PLAY.rawValue) { return 1 }
+        let period = max(state.step_period, 0.001)
+        return max(0, min(1, state.step_accum / period))
+    }
+
+    func handlePad(_ mask: UInt32) {
+        guard isActive else { return }
+        comfort.consumePad(mask, state: &state, onQuit: { [weak self] in self?.stop() },
+                           onRestart: { [weak self] in self?.restart() })
     }
 
     func handleKeyDown(_ event: NSEvent) -> Bool {
         guard isActive else { return false }
+        if event.isARepeat && event.keyCode != 126 && event.keyCode != 125
+            && event.keyCode != 123 && event.keyCode != 124
+            && event.keyCode != 13 && event.keyCode != 1
+            && event.keyCode != 0 && event.keyCode != 2 {
+            return true
+        }
         switch event.keyCode {
         case 53: // Échap -> retour propre à Pong 3D
             stop()
             return true
+        case 35: // P : pause
+            comfort.togglePause(phase: state.phase)
+            return true
+        case 15: // R : relancer
+            restart()
+            return true
         case 126, 13: // Haut / W
-            pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_UP.rawValue))
+            if comfort.paused { comfort.resume(); return true }
+            comfort.enqueueTurn(Int32(PG_NIB_DIR_UP.rawValue), currentDir: state.dir)
             return true
         case 125, 1: // Bas / S
-            pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_DOWN.rawValue))
+            if comfort.paused { comfort.resume(); return true }
+            comfort.enqueueTurn(Int32(PG_NIB_DIR_DOWN.rawValue), currentDir: state.dir)
             return true
         case 123, 0: // Gauche / A
-            pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_LEFT.rawValue))
+            if comfort.paused { comfort.resume(); return true }
+            comfort.enqueueTurn(Int32(PG_NIB_DIR_LEFT.rawValue), currentDir: state.dir)
             return true
         case 124, 2: // Droite / D
-            pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_RIGHT.rawValue))
+            if comfort.paused { comfort.resume(); return true }
+            comfort.enqueueTurn(Int32(PG_NIB_DIR_RIGHT.rawValue), currentDir: state.dir)
             return true
         case 49, 36: // Espace / Entrée
-            pg_nibbles_action(&state)
+            if comfort.paused {
+                comfort.resume()
+                return true
+            }
+            if state.phase == Int32(PG_NIB_GAME_OVER.rawValue) {
+                restart()
+            } else {
+                pg_nibbles_action(&state)
+            }
             return true
         default:
             return true
@@ -116,6 +206,7 @@ final class Nibbles3D {
 
     /// Caméra 3D dédiée : plan rapproché sur Ozzy pendant l'arrachement, puis vue 3D sur le dessus du plexiglas.
     func camera(courtWid: Float, courtLen: Float, courtHt: Float) -> (eye: SIMD3<Float>, target: SIMD3<Float>) {
+        rememberCourt(wid: courtWid, len: courtLen, ht: courtHt)
         let topY = max(courtHt, 2.8)
         let cw = max(courtWid, 8.0)
         let cl = max(courtLen, 14.0)
@@ -151,6 +242,7 @@ extension MetalRenderer {
                          courtWid: Float, courtLen: Float, courtHt: Float) {
         let nib = Nibbles3D.shared
         guard nib.isActive else { return }
+        nib.rememberCourt(wid: courtWid, len: courtLen, ht: courtHt)
         let state = nib.state
         let cw = max(courtWid, 8.0)
         let cl = max(courtLen, 14.0)
@@ -215,65 +307,25 @@ extension MetalRenderer {
             return
         }
 
-        /* 2. Murs 3D sur le dessus du plexiglas (bordure + obstacles du niveau) */
-        let wallCol = SIMD3<Float>(0.75, 0.14, 0.22)
-        let wallGlow = SIMD3<Float>(1.15, 0.20, 0.32)
-        for y in 0..<Int(PG_NIBBLES_H) {
-            for x in 0..<Int(PG_NIBBLES_W) {
-                if pg_nibbles_wall_at(state.level, Int32(x), Int32(y)) != 0 {
-                    let p = cellPos(x, y, yOff: cellS * 0.42)
-                    opaque.append(inst(trs(p.x, p.y, p.z, cellW * 0.94, cellS * 0.85, cellL * 0.94), wallCol, 1.0))
-                    if (x + y) % 4 == 0 {
-                        glow.append(inst(trs(p.x, p.y + cellS * 0.45, p.z, cellW * 0.5, 0.03, cellL * 0.5), wallGlow, 0.65))
-                    }
-                }
+        let theme = NibblesAssets.theme(level: Int(state.level))
+        appendNibblesDecor(opaque: &opaque, glow: &glow, state: state, theme: theme,
+                           courtWid: courtWid, courtLen: courtLen, courtHt: courtHt)
+        appendNibblesSnake(opaque: &opaque, glow: &glow, state: state, from: nib.poseFrom,
+                           alpha: nib.moveAlpha, courtWid: courtWid, courtLen: courtLen, courtHt: courtHt,
+                           hitFlash: nib.hitFlash, clearFlash: nib.clearFlash)
+        if state.phase != Int32(PG_NIB_LEVEL_CLEAR.rawValue) {
+            appendNibblesBat(opaque: &opaque, glow: &glow, state: state,
+                             courtWid: courtWid, courtLen: courtLen, courtHt: courtHt)
+        }
+        appendNibblesFx(glow: &glow, fx: nib.fx)
+        if nib.clearFlash > 0.08 {
+            for k in 0..<8 {
+                let a = Float(k) * 0.785398 + state.time_sec * 2.4
+                let rad = min(cw, cl) * (0.18 + 0.22 * (1 - nib.clearFlash))
+                glow.append(inst(trs(cos(a) * rad, topY + cellS * (0.6 + 0.8 * nib.clearFlash), sin(a) * rad,
+                                     cellS * 0.35, cellS * 0.35, cellS * 0.35),
+                                 SIMD3<Float>(1.4, 1.15, 0.35), nib.clearFlash))
             }
         }
-
-        /* 3. Serpent possédé d'Ozzy en 3D */
-        let pulse = 0.5 + 0.5 * sin(state.time_sec * 12.0)
-        let sxArr = withUnsafeBytes(of: state.sx) { Array($0.bindMemory(to: Int16.self)) }
-        let syArr = withUnsafeBytes(of: state.sy) { Array($0.bindMemory(to: Int16.self)) }
-        let nLen = max(0, min(Int(state.len), Int(PG_NIBBLES_MAX_LEN)))
-        for i in 0..<nLen {
-            let p = cellPos(Int(sxArr[i]), Int(syArr[i]), yOff: cellS * 0.48)
-            if i == 0 {
-                /* Tête de serpent possédé */
-                opaque.append(inst(trs(p.x, p.y, p.z, cellW * 1.12, cellS * 0.95, cellL * 1.12),
-                                   SIMD3<Float>(0.10, 0.58, 0.22), 1.0))
-                /* Yeux rouges possédés */
-                let eyeY = p.y + cellS * 0.35
-                let eyeCol = SIMD3<Float>(1.9, 0.12 + 0.2 * pulse, 0.12)
-                glow.append(inst(trs(p.x - cellW * 0.25, eyeY, p.z, cellS * 0.24, cellS * 0.22, cellS * 0.24), eyeCol, 1.0))
-                glow.append(inst(trs(p.x + cellW * 0.25, eyeY, p.z, cellS * 0.24, cellS * 0.22, cellS * 0.24), eyeCol, 1.0))
-            } else {
-                let t = Float(i) / Float(max(1, nLen))
-                let sc = max(0.55, 1.0 - t * 0.38)
-                let bodyCol = SIMD3<Float>(0.08 + 0.12 * pulse, 0.45 * (1 - 0.35 * t), 0.16 + 0.08 * t)
-                opaque.append(inst(trs(p.x, p.y, p.z, cellW * 0.88 * sc, cellS * 0.78 * sc, cellL * 0.88 * sc), bodyCol, 1.0))
-            }
-        }
-
-        /* 4. Belle chauve-souris 3D fixe sur sa case qui agite ses ailes en continu */
-        let batP = cellPos(Int(state.bat_x), Int(state.bat_y), yOff: cellS * 0.85)
-        let flap = sin(state.bat_wing_phase) * 0.65
-        let batCol = SIMD3<Float>(0.14, 0.10, 0.18)
-        let wingCol = SIMD3<Float>(0.24, 0.12, 0.30)
-        /* Corps + tête + oreilles pointues */
-        opaque.append(inst(trs(batP.x, batP.y, batP.z, cellS * 0.52, cellS * 0.45, cellS * 0.72), batCol, 1.0))
-        opaque.append(inst(trs(batP.x - cellS * 0.16, batP.y + cellS * 0.32, batP.z + cellS * 0.15,
-                               cellS * 0.12, cellS * 0.26, cellS * 0.10), batCol, 1.0))
-        opaque.append(inst(trs(batP.x + cellS * 0.16, batP.y + cellS * 0.32, batP.z + cellS * 0.15,
-                               cellS * 0.12, cellS * 0.26, cellS * 0.10), batCol, 1.0))
-        /* Ailes gauche et droite qui battent */
-        opaque.append(inst(trsMatrix(batP.x - cellS * 0.68, batP.y + sin(state.bat_wing_phase) * cellS * 0.22, batP.z,
-                                     0, 0, flap, cellS * 1.05, cellS * 0.08, cellS * 0.58), wingCol, 1.0))
-        opaque.append(inst(trsMatrix(batP.x + cellS * 0.68, batP.y + sin(state.bat_wing_phase) * cellS * 0.22, batP.z,
-                                     0, 0, -flap, cellS * 1.05, cellS * 0.08, cellS * 0.58), wingCol, 1.0))
-        /* Yeux lumineux de la chauve-souris */
-        glow.append(inst(trs(batP.x - cellS * 0.12, batP.y + cellS * 0.12, batP.z + cellS * 0.36,
-                             cellS * 0.12, cellS * 0.12, cellS * 0.12), SIMD3<Float>(1.8, 0.2, 0.9), 1.0))
-        glow.append(inst(trs(batP.x + cellS * 0.12, batP.y + cellS * 0.12, batP.z + cellS * 0.36,
-                             cellS * 0.12, cellS * 0.12, cellS * 0.12), SIMD3<Float>(1.8, 0.2, 0.9), 1.0))
     }
 }

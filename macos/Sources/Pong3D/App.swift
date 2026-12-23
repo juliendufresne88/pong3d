@@ -874,6 +874,7 @@ final class GameView: MTKView {
         inputFocused = focus.acceptsKeys && NSApp.isActive && (host?.isKeyWindow ?? false)
         if !NSApp.isActive, !held.isEmpty { held.removeAll() }
         let pad = pollPads()
+        Nibbles3D.shared.handlePad(pad)
         Nibbles3D.shared.tick(dt: dt)
         let quitOwns = pumpQuit(pad: pad) || pumpTour(pad: pad) || renderer.planet.active || Nibbles3D.shared.isActive
         var kp = quitOwns ? 0 : (mask() | pad)
