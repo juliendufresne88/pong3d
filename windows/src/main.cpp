@@ -332,6 +332,28 @@ static uint32_t demo_keys(PgGame *g, int frame, int *playFrames) {
     return 0;
 }
 
+static int arg_is(const wchar_t *cmd, const wchar_t *flag) {
+    return cmd && wcsstr(cmd, flag) != nullptr;
+}
+
+static void arg_value(const wchar_t *cmd, const wchar_t *flag, wchar_t *out, int cap) {
+    const wchar_t *p;
+    int i = 0;
+    if (!cmd || !out || cap < 2) return;
+    p = wcsstr(cmd, flag);
+    if (!p) return;
+    p += wcslen(flag);
+    while (*p == L' ' || *p == L'=') p++;
+    if (*p == 0 || *p == L'-') return;
+    if (*p == L'"') {
+        p++;
+        while (*p && *p != L'"' && i < cap - 1) out[i++] = *p++;
+    } else {
+        while (*p && *p != L' ' && i < cap - 1) out[i++] = *p++;
+    }
+    out[i] = 0;
+}
+
 static void enable_dpi(void) {
     HMODULE user = GetModuleHandleW(L"user32.dll");
     if (user) {
