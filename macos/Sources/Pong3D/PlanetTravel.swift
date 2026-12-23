@@ -184,7 +184,7 @@ final class PlanetTravel {
     func setup(device: MTLDevice) {
         guard pipe == nil else { return }
         do {
-            let lib = try MetalPack.library(device: device, source: planetShader, needs: ["plVS", "plPS"], options: MTLCompileOptions())
+            let lib = try MetalPack.library(device: device, source: planetShader, needs: ["plVS", "plPS"], options: KrackheadM5Ceiling.compileOptions())
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = lib.makeFunction(name: "plVS")
             d.fragmentFunction = lib.makeFunction(name: "plPS")
