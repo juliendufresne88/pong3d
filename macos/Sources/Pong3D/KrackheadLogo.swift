@@ -22,8 +22,8 @@ import simd
 // Matière : Worley 3D deux octaves (28 et 56), arêtes cassées, rugosité cireuse
 // 0,25–0,55, clearcoat, SSS blanc laiteux (wrap + transmittance en half),
 // micro-éclats en quads instanciés (4096 poussières + 8192 éclats).
-// Tonemap ACES dans ce passe tant que le
-// drawable du jeu est bgra8Unorm (le resolve HDR viendra avec le pipeline image).
+// Léger et Moyen : tonemap ACES, drawable bgra8Unorm.
+// Hard as Fuck : la cire sort en linéaire, le grade EDR passe ensuite.
 
 enum KrackheadPlan1 {
     static let studioName = "Krackhead Productions"
@@ -84,6 +84,7 @@ private let krackheadShaderSrc = """
 using namespace metal;
 
 constexpr sampler iblS(filter::linear, mip_filter::linear, address::clamp_to_edge);
+constexpr sampler iblS16(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(16));
 
 inline float hash13(float3 p) {
     p = fract(p * 0.1031);
@@ -157,7 +158,8 @@ vertex LogoOut logoVS(LogoIn in [[stage_in]], constant LogoUniforms &u [[buffer(
 
 fragment half4 logoWaxPS(LogoOut i [[stage_in]],
                          constant LogoUniforms &u [[buffer(1)]],
-                         texturecube<half> ibl [[texture(0)]]) {
+                         texturecube<half> ibl [[texture(0)]],
+                         constant float &hard [[buffer(4)]]) {
     float3 n0 = normalize(i.nrm);
     float3 V = normalize(u.camera.xyz - i.world);
     float3 wp = i.world * 28.0 + float3(0.0, u.params.x * 0.05, 0.0);
@@ -209,16 +211,33 @@ fragment half4 logoWaxPS(LogoOut i [[stage_in]],
               + half(rim) * half3(u.rimColor.rgb);
 
     float3 R = reflect(-V, n);
-    half3 env = half3(ibl.sample(iblS, float3(R), level(float(rough) * 5.0)).rgb);
+    half3 env = hard > 0.5
+        ? half3(ibl.sample(iblS16, float3(R), level(float(rough) * 5.0)).rgb)
+        : half3(ibl.sample(iblS, float3(R), level(float(rough) * 5.0)).rgb);
+    if (hard > 0.5) {
+        env = half3(pow(max(float3(env), float3(0.0)), float3(2.2)));
+    }
     col += env * half(F) * half(0.35 + 0.65 * coat);
 
-    // Resolve ACES (Narkowicz) : le drawable courant est bgra8, pas encore rgba16Float.
     float3 hdr = max(float3(col), float3(0.0));
+    if (hard > 0.5) {
+        return half4(half3(hdr), 1.0h);
+    }
+    // Léger et Moyen : ACES, drawable bgra8.
     float3 aces = (hdr * (2.51 * hdr + 0.03)) / (hdr * (2.43 * hdr + 0.59) + 0.14);
     return half4(half3(saturate(aces)), 1.0h);
 }
 
-fragment half4 logoTablePS(LogoOut i [[stage_in]], constant LogoUniforms &u [[buffer(1)]]) {
+constexpr sampler logoTableEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
+float2 logoTableEquirectUV(float3 d) {
+    float2 e;
+    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return e;
+}
+fragment half4 logoTablePS(LogoOut i [[stage_in]], constant LogoUniforms &u [[buffer(1)]],
+                           texture2d<float> envMap [[texture(5)]],
+                           constant float &hard [[buffer(4)]]) {
     float3 n = normalize(i.nrm);
     float3 L = normalize(u.keyDir.xyz);
     float ndl = saturate(dot(n, L));
@@ -229,7 +248,19 @@ fragment half4 logoTablePS(LogoOut i [[stage_in]], constant LogoUniforms &u [[bu
     base = mix(base, float3(0.08, 0.09, 0.085), line);
     base *= mix(1.0, 0.35, blob);
     float3 col = base * (0.22 + 0.55 * ndl) * float3(u.keyColor.rgb) * 0.35;
-    col += float3(0.25, 0.32, 0.42) * pow(1.0 - saturate(dot(n, normalize(u.camera.xyz - i.world))), 3.0) * 0.15;
+    float3 V = normalize(u.camera.xyz - i.world);
+    float ndv = saturate(dot(n, V));
+    col += float3(0.25, 0.32, 0.42) * pow(1.0 - ndv, 3.0) * 0.15;
+    if (hard > 0.5) {
+        float3 R = reflect(-V, n);
+        float lod = 0.55 * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        float3 env = envMap.sample(logoTableEnv, logoTableEquirectUV(R), level(lod)).rgb;
+        float fres = pow(1.0 - ndv, 5.0);
+        col += env * (0.04 + 0.18 * fres);
+    }
+    if (hard > 0.5) {
+        return half4(half3(max(col, float3(0.0))), 1.0h);
+    }
     return half4(half3(saturate(col)), 1.0h);
 }
 
@@ -248,12 +279,17 @@ vertex BeamOut logoBeamVS(uint vid [[vertex_id]], constant LogoUniforms &u [[buf
     o.along = c == 0u ? 0.0 : 1.0;
     return o;
 }
-fragment float4 logoBeamPS(BeamOut i [[stage_in]]) {
+fragment float4 logoBeamPS(BeamOut i [[stage_in]], constant float &hard [[buffer(4)]]) {
     float g = 0.55 * (1.0 - 0.65 * i.along);
-    return float4(float3(0.55, 0.68, 1.0) * g, 0.0);
+    float3 col = float3(0.55, 0.68, 1.0) * g;
+    if (hard > 0.5) {
+        col = pow(max(col, float3(0.0)), float3(2.2));
+        return float4(col, 0.0);
+    }
+    return float4(col, 0.0);
 }
 
-struct ShardOut { float4 clip [[position]]; float2 uv; half4 col; float kind; };
+struct ShardOut { float4 clip [[position]]; float2 uv; half4 col; float kind; float3 world; };
 vertex ShardOut logoShardVS(uint vid [[vertex_id]], uint iid [[instance_id]],
                             constant LogoUniforms &u [[buffer(1)]]) {
     const float2 C[6] = { float2(-1,-1), float2(1,-1), float2(1,1), float2(-1,-1), float2(1,1), float2(-1,1) };
@@ -309,15 +345,20 @@ vertex ShardOut logoShardVS(uint vid [[vertex_id]], uint iid [[instance_id]],
         o.uv = q;
         o.col = half4(0.0h);
         o.kind = kind;
+        o.world = wpos;
         return o;
     }
     o.clip = u.viewProj * float4(wpos, 1.0);
     o.uv = q;
     o.col = half4(tint, half(alpha));
     o.kind = kind;
+    o.world = wpos;
     return o;
 }
-fragment half4 logoShardPS(ShardOut i [[stage_in]]) {
+fragment half4 logoShardPS(ShardOut i [[stage_in]],
+                           constant LogoUniforms &u [[buffer(1)]],
+                           texturecube<half> ibl [[texture(0)]],
+                           constant float &hard [[buffer(4)]]) {
     float2 uv = i.uv;
     float a;
     if (i.kind > 0.5) {
@@ -326,7 +367,22 @@ fragment half4 logoShardPS(ShardOut i [[stage_in]]) {
     } else {
         a = smoothstep(1.0, 0.15, length(uv)) * float(i.col.a);
     }
-    return half4(i.col.rgb * half(a), half(a));
+    half3 rgb = i.col.rgb;
+    if (hard > 0.5) {
+        rgb = half3(pow(max(float3(rgb), float3(0.0)), float3(2.2)));
+    }
+    if (hard > 0.5 && i.kind > 0.5) {
+        float3 V = normalize(u.camera.xyz - i.world);
+        float3 n = normalize(V + float3(uv.x * 0.55, uv.y * 0.40, 0.20));
+        float3 R = reflect(-V, n);
+        half3 env = ibl.sample(iblS16, R, level(2.0)).rgb;
+        env = half3(pow(max(float3(env), float3(0.0)), float3(2.2)));
+        rgb += env * 0.28h;
+    }
+    if (hard > 0.5) {
+        return half4(rgb * half(a), half(a));
+    }
+    return half4(rgb * half(a), half(a));
 }
 
 struct BallOut { float4 clip [[position]]; float3 world; float3 nrm; };
@@ -349,7 +405,16 @@ vertex BallOut logoBallVS(LogoIn in [[stage_in]],
     o.nrm = n;
     return o;
 }
-fragment half4 logoBallPS(BallOut i [[stage_in]], constant LogoUniforms &u [[buffer(1)]]) {
+constexpr sampler logoBallEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
+float2 logoBallEquirectUV(float3 d) {
+    float2 e;
+    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return e;
+}
+fragment half4 logoBallPS(BallOut i [[stage_in]], constant LogoUniforms &u [[buffer(1)]],
+                          texture2d<float> envMap [[texture(5)]],
+                          constant float &hard [[buffer(4)]]) {
     float3 n = normalize(i.nrm);
     float3 V = normalize(u.camera.xyz - i.world);
     float3 L = normalize(u.keyDir.xyz);
@@ -362,7 +427,17 @@ fragment half4 logoBallPS(BallOut i [[stage_in]], constant LogoUniforms &u [[buf
     float spec = pow(saturate(dot(n, H)), 48.0) * 0.55;
     col += half3(spec);
     col += half3(0.25h, 0.32h, 0.45h) * half(pow(1.0 - ndv, 2.4));
+    if (hard > 0.5) {
+        float3 R = reflect(-V, n);
+        float lod = 0.18 * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        float3 env = envMap.sample(logoBallEnv, logoBallEquirectUV(R), level(lod)).rgb;
+        float fres = pow(1.0 - ndv, 5.0);
+        col += half3(env) * half(0.08 + 0.42 * fres);
+    }
     float3 hdr = max(float3(col), float3(0.0));
+    if (hard > 0.5) {
+        return half4(half3(hdr), 1.0h);
+    }
     float3 aces = (hdr * (2.51 * hdr + 0.03)) / (hdr * (2.43 * hdr + 0.59) + 0.14);
     return half4(half3(saturate(aces)), 1.0h);
 }
@@ -880,9 +955,7 @@ final class KrackheadLogo {
         kHit = built.kHit
         pHit = built.pHit
         do {
-            let opt = MTLCompileOptions()
-            opt.languageVersion = .version3_0
-            let lib = try device.makeLibrary(source: krackheadShaderSrc, options: opt)
+            let lib = try device.makeLibrary(source: krackheadShaderSrc, options: KrackheadM5Ceiling.compileOptions())
             let vd = MTLVertexDescriptor()
             vd.attributes[0].format = .float3
             vd.attributes[0].offset = 0
@@ -991,6 +1064,9 @@ final class KrackheadLogo {
             enc.setVertexBuffer(tableVB, offset: 0, index: 0)
             enc.setVertexBuffer(ub, offset: 0, index: 1)
             enc.setFragmentBuffer(ub, offset: 0, index: 1)
+            var hardTable: Float = GfxProfile.current.level == GfxProfile.hard.level ? 1 : 0
+            enc.setFragmentBytes(&hardTable, length: MemoryLayout<Float>.stride, index: 4)
+            enc.setFragmentTexture(TextureLibrary.hdri(Cc0Pack.introName(shot: 0)) ?? TextureLibrary.neutralEnv, index: 5)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: tableIndexCount, indexType: .uint16,
                                       indexBuffer: tableIB, indexBufferOffset: 0)
         }
@@ -998,6 +1074,8 @@ final class KrackheadLogo {
         enc.setRenderPipelineState(beam)
         enc.setDepthStencilState(depthOff)
         enc.setVertexBuffer(ub, offset: 0, index: 1)
+        var hardBeam: Float = GfxProfile.current.level == GfxProfile.hard.level ? 1 : 0
+        enc.setFragmentBytes(&hardBeam, length: MemoryLayout<Float>.stride, index: 4)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 24 * 3)
 
         enc.setCullMode(.none)
@@ -1006,6 +1084,8 @@ final class KrackheadLogo {
         enc.setVertexBuffer(logoVB, offset: 0, index: 0)
         enc.setVertexBuffer(ub, offset: 0, index: 1)
         enc.setFragmentBuffer(ub, offset: 0, index: 1)
+        var hardWax: Float = GfxProfile.current.level == GfxProfile.hard.level ? 1 : 0
+        enc.setFragmentBytes(&hardWax, length: MemoryLayout<Float>.stride, index: 4)
         enc.setFragmentTexture(ibl, index: 0)
         enc.drawIndexedPrimitives(type: .triangle, indexCount: logoIndexCount, indexType: .uint16,
                                   indexBuffer: logoIB, indexBufferOffset: 0)
@@ -1030,6 +1110,9 @@ final class KrackheadLogo {
             enc.setVertexBytes(&model, length: MemoryLayout<float4x4>.stride, index: 2)
             enc.setVertexBytes(&stretch, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
             enc.setFragmentBuffer(ub, offset: 0, index: 1)
+            var hard: Float = GfxProfile.current.level == GfxProfile.hard.level ? 1 : 0
+            enc.setFragmentBytes(&hard, length: MemoryLayout<Float>.stride, index: 4)
+            enc.setFragmentTexture(TextureLibrary.hdri(Cc0Pack.introName(shot: 0)) ?? TextureLibrary.neutralEnv, index: 5)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: ballCount)
         } else {
             havePrevBall = false
@@ -1039,6 +1122,10 @@ final class KrackheadLogo {
         enc.setRenderPipelineState(shards)
         enc.setDepthStencilState(depthRead)
         enc.setVertexBuffer(ub, offset: 0, index: 1)
+        enc.setFragmentBuffer(ub, offset: 0, index: 1)
+        var hardShards: Float = GfxProfile.current.level == GfxProfile.hard.level ? 1 : 0
+        enc.setFragmentBytes(&hardShards, length: MemoryLayout<Float>.stride, index: 4)
+        enc.setFragmentTexture(ibl, index: 0)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: 12288)
     }
 

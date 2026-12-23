@@ -184,7 +184,7 @@ final class PlanetTravel {
     func setup(device: MTLDevice) {
         guard pipe == nil else { return }
         do {
-            let lib = try MetalPack.library(device: device, source: planetShader, needs: ["plVS", "plPS"], options: MTLCompileOptions())
+            let lib = try MetalPack.library(device: device, source: planetShader, needs: ["plVS", "plPS"], options: KrackheadM5Ceiling.compileOptions())
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = lib.makeFunction(name: "plVS")
             d.fragmentFunction = lib.makeFunction(name: "plPS")
@@ -218,7 +218,7 @@ final class PlanetTravel {
         }
     }
 
-    func draw(_ enc: MTLRenderCommandEncoder, W: Float, H: Float, beat: Float) {
+    func draw(_ enc: MTLRenderCommandEncoder, W: Float, H: Float, beat: Float, envMap: MTLTexture? = nil) {
         guard active || introGlobe, planetAlpha > 0.001 || veil > 0.001 || streak > 0.001,
               let pipe, let ubuf, let sampler else { return }
         /* Caméra du globe : au-dessus de l'arène, légère inclinaison vers le nord quand on est bas. */
@@ -240,6 +240,7 @@ final class PlanetTravel {
         u.sun = SIMD4(sun, veil)
         u.fx = SIMD4(streak, beat, earth == nil ? 0 : 1, Float(focusArena))
         u.pad0 = showNationLights ? 109 : 0
+        u.pad1 = GfxProfile.current.level == Int(PG_GFX_HARD) ? 1 : 0
         /* Marqueurs : 27 arènes ; la sélection pulse aux couleurs du drapeau (≤ 1,25 changement / s). */
         let pal = focusArena >= 0 ? PongFlagPalette.colors(focusArena) : [SIMD3<Float>(1, 0.8, 0.3)]
         let pc = pal.isEmpty ? SIMD3<Float>(1, 0.8, 0.3) : pal[Int(floor(time * 1.25)) % pal.count]
@@ -258,6 +259,7 @@ final class PlanetTravel {
         enc.setCullMode(.none)
         enc.setFragmentBuffer(ubuf, offset: 0, index: 0)
         if let earth { enc.setFragmentTexture(earth, index: 0) }
+        enc.setFragmentTexture(envMap ?? TextureLibrary.neutralEnv, index: 5)
         enc.setFragmentSamplerState(sampler, index: 0)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
@@ -296,6 +298,12 @@ struct PlanetU {
 private let planetShader = """
 #include <metal_stdlib>
 using namespace metal;
+
+static float3 plLin(float3 c, int hard) {
+    if (hard > 0) return pow(max(c, float3(0.0)), float3(2.2));
+    return c;
+}
+
 struct U {
     float4 cam, fwd, right, up, sun, fx, pulse;
     float4 markers[32];
@@ -316,7 +324,9 @@ float fbm(float3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s +=
 float2 equi(float3 n) { return float2(atan2(-n.z, n.x) / 6.2831853 + 0.5, 0.5 - asin(clamp(n.y, -1.0, 1.0)) / 3.1415927); }
 
 fragment float4 plPS(VO in [[stage_in]], constant U& u [[buffer(0)]],
-                     texture2d<float> earth [[texture(0)]], sampler sm [[sampler(0)]]) {
+                     texture2d<float> earth [[texture(0)]],
+                     texture2d<float> envMap [[texture(5)]],
+                     sampler sm [[sampler(0)]]) {
     float alpha = u.up.w, veil = u.sun.w, streak = u.fx.x, t = u.right.w;
     float3 ro = u.cam.xyz;
     float3 rd = normalize(u.fwd.xyz + in.ndc.x * u.cam.w * u.fwd.w * u.right.xyz + in.ndc.y * u.cam.w * u.up.xyz);
@@ -324,7 +334,11 @@ fragment float4 plPS(VO in [[stage_in]], constant U& u [[buffer(0)]],
     /* Étoiles */
     float3 sd = rd * 260.0;
     float st = h31(floor(sd));
-    float3 col = float3(0.004, 0.008, 0.02) + float3(0.9, 0.95, 1.0) * step(0.9965, st) * (0.5 + 0.5 * sin(t * 2.0 + st * 80.0));
+    /* Fond, JPEG terre, constantes et marqueurs : affichage. Hard as Fuck
+       (p1) linéarise chaque teinte une fois. L'océan se lit encore sur
+       l'échantillon d'affichage. Léger et Moyen gardent le sRGB. */
+    int hard = u.p1;
+    float3 col = plLin(float3(0.004, 0.008, 0.02), hard) + plLin(float3(0.9, 0.95, 1.0), hard) * step(0.9965, st) * (0.5 + 0.5 * sin(t * 2.0 + st * 80.0));
     /* Sphère */
     float b = dot(ro, rd), c = dot(ro, ro) - 1.0, disc = b * b - c;
     float closest = length(ro - rd * b);
@@ -339,14 +353,15 @@ fragment float4 plPS(VO in [[stage_in]], constant U& u [[buffer(0)]],
             alb = mix(float3(0.02, 0.10, 0.28), mix(float3(0.18, 0.35, 0.12), float3(0.55, 0.48, 0.32), fbm(n * 9.0)), land);
         }
         float ocean = smoothstep(0.02, 0.10, alb.b - max(alb.r, alb.g));
+        alb = plLin(alb, hard);
         float dif = max(dot(n, sun), 0.0);
         float3 h = normalize(sun - rd);
         float spec = pow(max(dot(n, h), 0.0), 60.0) * ocean * 0.6;
-        float3 lit = alb * (0.10 + 1.05 * dif) + spec * float3(1.0, 0.95, 0.85);
+        float3 lit = alb * (0.10 + 1.05 * dif) + spec * plLin(float3(1.0, 0.95, 0.85), hard);
         /* Côté nuit : lumières de ville procédurales sur les terres */
         float night = smoothstep(0.05, -0.15, dot(n, sun));
         float city = step(0.86, n3(n * 160.0)) * (1.0 - ocean) * night;
-        lit += city * float3(1.0, 0.75, 0.4) * 0.6;
+        lit += city * plLin(float3(1.0, 0.75, 0.4), hard) * 0.6;
         /* 109 nations : une cellule, pas 109 boucles. Seulement pendant p04 (p0 == 109). */
         if (u.p0 == 109) {
             float3 g = n * 9.5;
@@ -354,7 +369,7 @@ fragment float4 plPS(VO in [[stage_in]], constant U& u [[buffer(0)]],
             if (slot < 109.0 && ocean < 0.45) {
                 float2 f = fract(g.xz) - 0.5;
                 float glow = exp(-dot(f, f) * 28.0) * max(night, 0.35);
-                lit += float3(0.65, 0.82, 1.0) * glow * 1.35;
+                lit += plLin(float3(0.65, 0.82, 1.0), hard) * glow * 1.35;
             }
         }
         /* Nuages légers (fbm qui dérive), ombre douce */
@@ -362,13 +377,19 @@ fragment float4 plPS(VO in [[stage_in]], constant U& u [[buffer(0)]],
         lit = mix(lit, float3(1.0) * (0.15 + 0.95 * dif), cl * 0.75);
         /* Rim light atmosphérique */
         float fr = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
-        lit += float3(0.30, 0.55, 1.0) * fr * (0.35 + 0.9 * max(dot(n, sun) + 0.3, 0.0));
+        lit += plLin(float3(0.30, 0.55, 1.0), hard) * fr * (0.35 + 0.9 * max(dot(n, sun) + 0.3, 0.0));
+        if (u.p1 > 0) {
+            float3 R = reflect(rd, n);
+            float lod = mix(0.08, 0.55, 1.0 - ocean) * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+            float3 env = envMap.sample(sm, equi(R), level(lod)).rgb;
+            lit += env * (0.12 + 0.55 * ocean) * (0.35 + 0.65 * fr);
+        }
         col = lit;
     }
     /* Halo d'atmosphère autour du disque */
     if (closest > 1.0 && dot(-ro, rd) > 0.0) {
         float g = exp(-(closest - 1.0) * 22.0);
-        col += float3(0.25, 0.5, 1.0) * g * 0.9;
+        col += plLin(float3(0.25, 0.5, 1.0), hard) * g * 0.9;
     }
     /* Marqueurs des arènes (vraies latitudes / longitudes) */
     for (int i = 0; i < u.count; i++) {
@@ -384,7 +405,7 @@ fragment float4 plPS(VO in [[stage_in]], constant U& u [[buffer(0)]],
         float k = sel > 0.5 ? (1.0 + 1.2 * u.pulse.w) : 1.0;
         float core = exp(-ang * dist * dist * 3.0e4 / (k * k));
         float halo = exp(-ang * dist * dist * 2.0e3 / (k * k)) * (sel > 0.5 ? 0.9 : 0.35);
-        float3 mc = sel > 0.5 ? u.pulse.rgb : float3(1.0, 0.82, 0.45);
+        float3 mc = plLin(sel > 0.5 ? u.pulse.rgb : float3(1.0, 0.82, 0.45), hard);
         col += mc * (core * 1.6 + halo);
         if (sel > 0.5) { float ring = exp(-pow((sqrt(ang) * dist * 120.0 - 2.5 - 3.0 * fract(t * 0.9)) , 2.0) * 1.5) * (1.0 - fract(t * 0.9)); col += mc * ring * 0.6; }
     }
@@ -392,12 +413,12 @@ fragment float4 plPS(VO in [[stage_in]], constant U& u [[buffer(0)]],
     float3 vp = float3(in.ndc * float2(u.fwd.w, 1.0) * 2.2, t * 0.9);
     float vn = fbm(vp + float3(0.0, t * 1.4, 0.0));
     float va = clamp(veil * (0.55 + 0.75 * vn), 0.0, 1.0);
-    float3 vc = mix(float3(0.80, 0.86, 0.95), float3(1.0), vn);
+    float3 vc = mix(plLin(float3(0.80, 0.86, 0.95), hard), float3(1.0), vn);
     /* Traînées radiales (flou de mouvement léger) */
     float r = length(in.ndc * float2(u.fwd.w, 1.0));
     float an = atan2(in.ndc.y, in.ndc.x);
     float lines = pow(n3(float3(an * 40.0, r * 3.0 - t * 18.0, 0.0)), 6.0) * smoothstep(0.25, 1.2, r);
-    float3 sk = float3(0.85, 0.92, 1.0) * lines * streak * 0.55;
+    float3 sk = plLin(float3(0.85, 0.92, 1.0), hard) * lines * streak * 0.55;
     float3 outc = col * alpha * (1.0 - va) + vc * va + sk;
     float outa = clamp(alpha + va * (1.0 - alpha), 0.0, 1.0);
     return float4(outc, outa);

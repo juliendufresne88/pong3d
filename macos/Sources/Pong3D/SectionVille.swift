@@ -465,6 +465,7 @@ enum VilleTowerPass {
     struct Uniforms {
         float4x4 viewProj; float4 camera; float4 light; float4 params; float4 lightColor;
         float4 fog; float4 bgTop; float4 bgBottom; float4 accent; float4 accent2; float4 screen;
+        float4x4 invViewProj; float4 cc0; float4 ballPos; float4 ballRgb; float4x4 lightViewProj;
     };
     struct VTInst { float4x4 model; float4 size; float4 face; float4 win; };
     struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; };
@@ -483,13 +484,50 @@ enum VilleTowerPass {
         o.size = it.size; o.face = it.face; o.win = it.win;
         return o;
     }
+    vertex float4 villeTowerShadowVS(VIn in [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                                     const device VTInst *inst [[buffer(2)]], uint iid [[instance_id]]) {
+        VTInst it = inst[iid];
+        float4 w = it.model * float4(in.pos, 1.0);
+        return u.lightViewProj * w;
+    }
     static float vh(float2 p, float s) { return fract(sin(dot(p, float2(127.1, 311.7)) + s * 74.7) * 43758.5453); }
 
-    fragment float4 villeTowerPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
-        const float3 SIDE = float3(11.0, 15.0, 24.0) / 255.0;   // #0b0f18
-        const float3 LIT  = float3(16.0, 20.0, 28.0) / 255.0;   // #10141c
-        const float3 RIM  = float3(42.0, 58.0, 92.0) / 255.0;   // #2a3a5c
-        const float3 DARKW = float3(14.0, 18.0, 27.0) / 255.0;  // #0e121b
+    static float villeShadow(float3 world, constant Uniforms &u,
+                             depth2d<float> map, sampler shadowSamp) {
+        if (u.cc0.z < 0.5) return 1.0;
+        float4 lp = u.lightViewProj * float4(world, 1.0);
+        float3 p = lp.xyz / max(lp.w, 1e-5);
+        float2 uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || p.z < 0.0 || p.z > 1.0) return 1.0;
+        float d = map.sample(shadowSamp, uv);
+        return (p.z - 0.0015 > d) ? 0.38 : 1.0;
+    }
+
+    constexpr sampler villeEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
+    static float2 villeEquirectUV(float3 d) {
+        float2 e;
+        e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+        e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+        return e;
+    }
+
+    fragment float4 villeTowerPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                                 texture2d<float> envMap [[texture(5)]],
+                                 depth2d<float> shadowMap [[texture(6)]],
+                                 sampler shadowSamp [[sampler(1)]]) {
+        float3 SIDE = float3(11.0, 15.0, 24.0) / 255.0;   // #0b0f18
+        float3 LIT  = float3(16.0, 20.0, 28.0) / 255.0;   // #10141c
+        float3 RIM  = float3(42.0, 58.0, 92.0) / 255.0;   // #2a3a5c
+        float3 DARKW = float3(14.0, 18.0, 27.0) / 255.0;  // #0e121b
+        /* Hard as Fuck (cc0.z) : ces octets sont sRGB. La cible rgba16Float
+           est lue comme du linéaire par gradePS. Léger et Moyen gardent
+           les teintes d'affichage pour bgra8Unorm. */
+        if (u.cc0.z > 0.5) {
+            SIDE = pow(max(SIDE, float3(0.0)), float3(2.2));
+            LIT = pow(max(LIT, float3(0.0)), float3(2.2));
+            RIM = pow(max(RIM, float3(0.0)), float3(2.2));
+            DARKW = pow(max(DARKW, float3(0.0)), float3(2.2));
+        }
         float3 an = abs(i.lnrm);
         float3 sz = i.size.xyz;
         bool vert = an.y < 0.5;
@@ -526,7 +564,15 @@ enum VilleTowerPass {
                 float2 a1 = 1.0 - smoothstep(float2(0.84, 0.80) - fw, float2(0.84, 0.80) + fw, f);
                 float mask = a0.x * a0.y * a1.x * a1.y;
                 float3 warm = float3(1.0, 0.80, 0.48), cool = float3(0.55, 0.78, 1.0);
-                float3 wc = (h2 < 0.62 ? warm : (h2 < 0.94 ? cool : u.accent.rgb)) * (0.55 + 0.45 * h);
+                float3 winAccent = u.accent.rgb;
+                /* Hard as Fuck : warm, cool et l'accent de palette sont encore
+                   des teintes d'affichage. DARKW est déjà linéaire. */
+                if (u.cc0.z > 0.5) {
+                    warm = pow(max(warm, float3(0.0)), float3(2.2));
+                    cool = pow(max(cool, float3(0.0)), float3(2.2));
+                    winAccent = pow(max(winAccent, float3(0.0)), float3(2.2));
+                }
+                float3 wc = (h2 < 0.62 ? warm : (h2 < 0.94 ? cool : winAccent)) * (0.55 + 0.45 * h);
                 float3 wcol = mix(DARKW, wc, on);
                 /* LOD : sous ~3 px par fenêtre, on passe à la teinte moyenne (pas de scintillement). */
                 float lod = smoothstep(0.30, 0.70, max(fw.x, fw.y));
@@ -549,17 +595,24 @@ enum VilleTowerPass {
         float3 rimC = mix(RIM, u.accent2.rgb * 0.45, 0.18);
         float rimK = line * i.face.w * (0.40 + 0.40 * fres) * (0.65 + 0.35 * high);
         col = mix(col, rimC, saturate(rimK));
+        if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+            float3 r = reflect(-v, n);
+            float lod = 0.42 * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+            float3 env = envMap.sample(villeEnv, villeEquirectUV(r), level(lod)).rgb;
+            col += env * fres * 0.18;
+        }
 
         /* Brouillard atténué : la silhouette reste lisible, les fenêtres percent. */
         float d = length(u.camera.xyz - i.world);
         float ff = saturate(1.0 - exp(-u.fog.w * 0.35 * max(d - 8.0, 0.0)));
         col = mix(col, u.fog.rgb, ff * 0.55 * (1.0 - 0.6 * saturate(emis + rimK)));
+        col *= villeShadow(i.world, u, shadowMap, shadowSamp);
         return float4(col, 1.0);
     }
     """
 
     static func makePipeline(device: MTLDevice, color: MTLPixelFormat, depth: MTLPixelFormat) throws -> MTLRenderPipelineState {
-        let lib = try MetalPack.library(device: device, source: shaderSrc, needs: ["villeTowerVS", "villeTowerPS"], options: MTLCompileOptions())
+        let lib = try MetalPack.library(device: device, source: shaderSrc, needs: ["villeTowerVS", "villeTowerPS", "villeTowerShadowVS"], options: KrackheadM5Ceiling.compileOptions())
         guard let vs = lib.makeFunction(name: "villeTowerVS"), let fs = lib.makeFunction(name: "villeTowerPS") else {
             throw NSError(domain: "Ville", code: 1, userInfo: [NSLocalizedDescriptionKey: "fonction Metal manquante"])
         }
@@ -575,6 +628,23 @@ enum VilleTowerPass {
         d.colorAttachments[0].pixelFormat = color
         d.depthAttachmentPixelFormat = depth
         d.rasterSampleCount = RenderTarget.sampleCount
+        return try device.makeRenderPipelineState(descriptor: d)
+    }
+
+    static func makeShadowPipeline(device: MTLDevice) throws -> MTLRenderPipelineState {
+        let lib = try MetalPack.library(device: device, source: shaderSrc, needs: ["villeTowerVS", "villeTowerPS", "villeTowerShadowVS"], options: KrackheadM5Ceiling.compileOptions())
+        guard let vs = lib.makeFunction(name: "villeTowerShadowVS") else {
+            throw NSError(domain: "Ville", code: 2, userInfo: [NSLocalizedDescriptionKey: "fonction Metal manquante"])
+        }
+        let vd = MTLVertexDescriptor()
+        vd.attributes[0].format = .float3; vd.attributes[0].offset = 0; vd.attributes[0].bufferIndex = 0
+        vd.attributes[1].format = .float3; vd.attributes[1].offset = 12; vd.attributes[1].bufferIndex = 0
+        vd.layouts[0].stride = 24
+        let d = MTLRenderPipelineDescriptor()
+        d.label = "VilleToursOmbre"
+        d.vertexFunction = vs
+        d.vertexDescriptor = vd
+        d.depthAttachmentPixelFormat = .depth32Float
         return try device.makeRenderPipelineState(descriptor: d)
     }
 }
@@ -600,6 +670,7 @@ final class SectionVille: PongSection {
      * dans un tampon que lors d'une reconstruction (thème changé), en
      * tournant, pour ne jamais écrire dans celui que le GPU lit encore. */
     private var pipeline: MTLRenderPipelineState?
+    private var shadowPipeline: MTLRenderPipelineState?
     private var cube: MTLBuffer?
     private var cubeCount = 0
     private var towerBufs: [MTLBuffer] = []
@@ -612,6 +683,9 @@ final class SectionVille: PongSection {
         } catch {
             fputs("Section 05-ville : passe des tours indisponible (\(error)) ; repli sur le lot commun\n", stderr)
             pipeline = nil
+        }
+        if GfxProfile.current.level == Int(PG_GFX_HARD) {
+            shadowPipeline = try? VilleTowerPass.makeShadowPipeline(device: k.device)
         }
         let len = VilleGen.maxBoxes * MemoryLayout<VilleTowerGPU>.stride
         for _ in 0..<3 {
@@ -676,6 +750,15 @@ final class SectionVille: PongSection {
         for v in dyn { add(gpu(v), v.layer) }
     }
 
+    func castShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer) {
+        guard let shadowPipeline, let cube, towerCount > 0, towerBufIndex < towerBufs.count else { return }
+        enc.setRenderPipelineState(shadowPipeline)
+        enc.setVertexBuffer(cube, offset: 0, index: 0)
+        enc.setVertexBuffer(uniforms, offset: 0, index: 1)
+        enc.setVertexBuffer(towerBufs[towerBufIndex], offset: 0, index: 2)
+        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: towerCount)
+    }
+
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
         guard let pipeline, let cube, towerCount > 0, towerBufIndex < towerBufs.count else { return }
         enc.setRenderPipelineState(pipeline)
@@ -683,6 +766,9 @@ final class SectionVille: PongSection {
         enc.setVertexBuffer(c.uniforms, offset: 0, index: 1)
         enc.setVertexBuffer(towerBufs[towerBufIndex], offset: 0, index: 2)
         enc.setFragmentBuffer(c.uniforms, offset: 0, index: 1)
+        enc.setFragmentTexture(c.envMap ?? TextureLibrary.neutralEnv, index: 5)
+        KrackheadTowerHdri.bind(enc, envMap: c.envMap ?? TextureLibrary.neutralEnv)
+        KrackheadShadowGapsLatest.bind(enc, map: c.shadowMap, sampler: c.shadowSampler)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: towerCount)
     }
 }

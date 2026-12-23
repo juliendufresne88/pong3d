@@ -59,7 +59,9 @@ extension MetalRenderer {
                               world: Int(bv.world), time: bv.time_sec, dt: dt, beat: beat,
                               eye: SIMD3<Float>(eye[0], eye[1], eye[2]), target: SIMD3<Float>(tgt[0], tgt[1], tgt[2]),
                               viewProj: vp, screen: SIMD2<Float>(W, H), accent: accent, accent2: accent2,
-                              uniforms: uniforms, frameSlot: FrameRing.slot)
+                              uniforms: uniforms, frameSlot: FrameRing.slot,
+                              shadowMap: shadowMap, shadowSampler: shadowSampler,
+                              envMap: frameEnv)
     }
 
     // MARK: section 7 — cadre en relief

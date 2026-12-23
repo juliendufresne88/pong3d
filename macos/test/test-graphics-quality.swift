@@ -46,11 +46,14 @@ expect(hard.p99BudgetMs <= 8.33 && hard.p99BudgetMs > 8.0, "budget p99")
 expect(abs(hard.frameBudgetMs - (1000.0 / 120.0)) < 0.001, "frame 8,333 ms")
 expect(GraphicsCeiling.shadowMap == 4096, "plafond ombre 4096")
 expect(GraphicsCeiling.msaaSamples == 4, "plafond MSAA 4")
-for tier in GraphicsTier.allCases {
+for tier in [GraphicsTier.light, GraphicsTier.medium] {
     let p = GraphicsQuality.preset(tier)
     expect(!p.heavyPassesEnabled && p.msaaSamples == 1 && p.shadowMapSize == 0 && !p.hdr && !p.bloom,
            "passes lourdes éteintes en \(p.title)")
 }
+expect(hard.heavyPassesEnabled && hard.msaaSamples == 4 && hard.shadowMapSize == 4096 && hard.hdr && hard.bloom,
+       "Hard as Fuck : ombre 4096, MSAA 4, HDR, bloom")
+expect(hard.nativeWidth == 3456 && hard.nativeHeight == 2234 && hard.targetFPS == 120, "Hard as Fuck 3456×2234 à 120 Hz")
 expect(GraphicsQuality.preset(.light).targetFPS == 60 && GraphicsQuality.preset(.light).inFlightFrames == 2, "Léger 60 Hz")
 expect(GraphicsQuality.preset(.medium).inFlightFrames == 2 && GraphicsQuality.preset(.medium).targetFPS == 120, "Moyen")
 

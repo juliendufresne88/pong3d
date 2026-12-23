@@ -41,6 +41,7 @@ final class PongMaterial {
 /// mot-clé (bois, beton, metal, tissu, brique, cuir, sable…) → texture procédurale neutre.
 enum TextureLibrary {
     nonisolated(unsafe) private static var device: MTLDevice?
+    nonisolated(unsafe) private static var hdriDecoding = false
     nonisolated(unsafe) private static var loader: MTKTextureLoader?
     nonisolated(unsafe) private static var cache: [String: PongMaterial] = [:]
     nonisolated(unsafe) private static var hdriCache: [String: MTLTexture] = [:]
@@ -148,7 +149,21 @@ enum TextureLibrary {
         lock.unlock()
         let path = hdriRoot + "/" + name + "/latlong.jpg"
         func work() -> MTLTexture? {
-            let t = FileManager.default.fileExists(atPath: path) ? loadAbsolute(path, srgb: true) : nil
+            let t: MTLTexture?
+            if !hdriDecoding, GfxProfile.current.anisotropy >= 16, let device {
+                hdriDecoding = true
+                let half = KrackheadHdriDecode.linearHalf(name)
+                hdriDecoding = false
+                if let half,
+                   let made = KrackheadM5Ceiling.hdriFloat(device, width: half.width, height: half.height, halfRGBA: half.rgba) {
+                    fillHdriMips(made, width: half.width, height: half.height, halfRGBA: half.rgba)
+                    t = made
+                } else {
+                    t = FileManager.default.fileExists(atPath: path) ? loadAbsolute(path, srgb: true) : nil
+                }
+            } else {
+                t = FileManager.default.fileExists(atPath: path) ? loadAbsolute(path, srgb: true) : nil
+            }
             lock.lock()
             if let t { hdriCache[name] = t } else { hdriMiss.insert(name) }
             hdriPending.remove(name)
@@ -270,6 +285,45 @@ enum TextureLibrary {
 
     private static func load(_ rel: String, srgb: Bool) -> MTLTexture? {
         loadAbsolute(root + "/" + rel, srgb: srgb)
+    }
+
+    /// Chaîne de mipmaps du HDRI rgba16Float. Le niveau 0 est déjà écrit par hdriFloat.
+    private static func fillHdriMips(_ tex: MTLTexture, width: Int, height: Int, halfRGBA: [UInt16]) {
+        var src = halfRGBA
+        var sw = width
+        var sh = height
+        var level = 1
+        while sw > 1 || sh > 1 {
+            let dw = max(1, sw / 2)
+            let dh = max(1, sh / 2)
+            var dst = [UInt16](repeating: 0, count: dw * dh * 4)
+            for y in 0..<dh {
+                for x in 0..<dw {
+                    for c in 0..<4 {
+                        var sum: Float = 0
+                        var n: Float = 0
+                        for oy in 0..<2 {
+                            for ox in 0..<2 {
+                                let sx = min(sw - 1, x * 2 + ox)
+                                let sy = min(sh - 1, y * 2 + oy)
+                                sum += Float(Float16(bitPattern: src[(sy * sw + sx) * 4 + c]))
+                                n += 1
+                            }
+                        }
+                        dst[(y * dw + x) * 4 + c] = Float16(sum / max(n, 1)).bitPattern
+                    }
+                }
+            }
+            dst.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return }
+                tex.replace(region: MTLRegionMake2D(0, 0, dw, dh), mipmapLevel: level,
+                            withBytes: base, bytesPerRow: dw * 8)
+            }
+            src = dst
+            sw = dw
+            sh = dh
+            level += 1
+        }
     }
 
     private static func loadAbsolute(_ path: String, srgb: Bool) -> MTLTexture? {

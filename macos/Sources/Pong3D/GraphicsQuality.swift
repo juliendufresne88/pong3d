@@ -97,13 +97,14 @@ enum GraphicsQuality {
                                   nativeWidth: 0, nativeHeight: 0, frameBudgetMs: 1000.0 / 120.0, p99BudgetMs: 8.33,
                                   heavyPassesEnabled: false, msaaSamples: 1, shadowMapSize: 0, hdr: false, bloom: false)
         case .hardAsFuck:
-            return GraphicsPreset(tier: .hardAsFuck, title: tier.title, targetFPS: GraphicsCeiling.refreshHz,
-                                  inFlightFrames: GraphicsCeiling.inFlightFrames,
-                                  nativeWidth: GraphicsCeiling.nativeWidth, nativeHeight: GraphicsCeiling.nativeHeight,
-                                  frameBudgetMs: 1000.0 / Double(GraphicsCeiling.refreshHz),
-                                  p99BudgetMs: GraphicsCeiling.p99Ms,
-                                  heavyPassesEnabled: GraphicsCeiling.heavyPassesEnabled,
-                                  msaaSamples: 1, shadowMapSize: 0, hdr: false, bloom: false)
+            return KrackheadM5Ceiling.hardPreset(
+                GraphicsPreset(tier: .hardAsFuck, title: tier.title, targetFPS: GraphicsCeiling.refreshHz,
+                               inFlightFrames: GraphicsCeiling.inFlightFrames,
+                               nativeWidth: GraphicsCeiling.nativeWidth, nativeHeight: GraphicsCeiling.nativeHeight,
+                               frameBudgetMs: 1000.0 / Double(GraphicsCeiling.refreshHz),
+                               p99BudgetMs: GraphicsCeiling.p99Ms,
+                               heavyPassesEnabled: GraphicsCeiling.heavyPassesEnabled,
+                               msaaSamples: 1, shadowMapSize: 0, hdr: false, bloom: false))
         }
     }
 

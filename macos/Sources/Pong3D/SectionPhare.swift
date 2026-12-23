@@ -56,6 +56,8 @@ private let phareShaderSrc = """
 #include <metal_stdlib>
 using namespace metal;
 
+const int PHARE_HARD = 0;
+
 struct PhareGPU {
     float4x4 viewProj;
     float4x4 model;
@@ -192,6 +194,11 @@ fragment float4 phareBeamPS(PhareVout in [[stage_in]],
     float dustAmt = u.params.w;
     float intensity = u.color.a;
     float3 beamCol = u.color.rgb;
+    /* Palette du faisceau : affichage. Hard as Fuck linéarise une fois
+       avant l'écriture dans rgba16Float. Léger et Moyen gardent le sRGB. */
+    if (PHARE_HARD > 0) {
+        beamCol = pow(max(beamCol, float3(0.0)), float3(2.2));
+    }
     float alphaArena = u.screen.z;
     float beat = u.screen.w;
 
@@ -260,6 +267,13 @@ vertex PhareBloomOut phareBloomVS(uint vid [[vertex_id]],
     float anam = u.bloom.z;
     float intens = u.bloom.x * (1.0 + 4.8 * glare) * u.screen.z;
     float3 base = u.color.rgb;
+    float3 coreTint = float3(1.0, 0.97, 0.88);
+    /* Teinte du faisceau et cœur du bloom : affichage. Hard as Fuck
+       linéarise une fois. Léger et Moyen gardent le sRGB. */
+    if (PHARE_HARD > 0) {
+        base = pow(max(base, float3(0.0)), float3(2.2));
+        coreTint = pow(max(coreTint, float3(0.0)), float3(2.2));
+    }
     float3 hot = mix(base, float3(1.0, 0.98, 0.92), 0.72);
 
     float2 scale = float2(radius);
@@ -267,7 +281,7 @@ vertex PhareBloomOut phareBloomVS(uint vid [[vertex_id]],
     float alpha = intens;
     if (iid == 0) {            /* Cœur très chaud, petit. */
         scale = float2(radius * 0.28);
-        tint = float3(1.0, 0.97, 0.88);
+        tint = coreTint;
         alpha *= 1.35;
     } else if (iid == 1) {     /* Couronne colorée. */
         scale = float2(radius * 1.05);
@@ -337,9 +351,13 @@ final class SectionPhare: PongSection {
         let lib: MTLLibrary
         do {
             /* Marche volumétrique du faisceau : 12 / 22 / 48 pas selon le palier Graphismes. */
-            let src = phareShaderSrc.replacingOccurrences(of: "const int STEPS = 22;",
-                                                          with: "const int STEPS = \(GfxProfile.current.phareSteps);")
-            lib = try k.device.makeLibrary(source: src, options: MTLCompileOptions())
+            let hard = GfxProfile.current.level == Int(PG_GFX_HARD) ? 1 : 0
+            let src = phareShaderSrc
+                .replacingOccurrences(of: "const int STEPS = 22;",
+                                      with: "const int STEPS = \(GfxProfile.current.phareSteps);")
+                .replacingOccurrences(of: "const int PHARE_HARD = 0;",
+                                      with: "const int PHARE_HARD = \(hard);")
+            lib = try k.device.makeLibrary(source: src, options: KrackheadM5Ceiling.compileOptions())
         } catch {
             fputs("Section 06-phare : nuanceurs Metal refusés : \(error)\n", stderr)
             return false

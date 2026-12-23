@@ -1095,6 +1095,10 @@ final class GameView: MTKView {
         if let r = renderer, r.profile == p { return true }
         let old = renderer
         p.apply(to: self, device: device)
+        if p.level == Int(PG_GFX_HARD) {
+            _ = KrackheadM5Ceiling.metal4(device)
+            KrackheadM5Ceiling.lockPanel(self, screen: window?.screen ?? NSScreen.main)
+        }
         guard let r = MetalRenderer(device: device, profile: p, queue: old?.queue) else {
             fputs("Graphismes : impossible de construire le palier \(p.name).\n", stderr)
             if let old { old.profile.apply(to: self, device: device); GfxProfile.current = old.profile; RenderTarget.configure(old.profile, device: device) }
@@ -1111,6 +1115,9 @@ final class GameView: MTKView {
             r.trailOn = old.trailOn
         }
         renderer = r
+        if p.level == Int(PG_GFX_HARD) {
+            r.applyQuality(KrackheadM5Ceiling.hardPreset(GraphicsQuality.preset(.hardAsFuck)))
+        }
         fputs("Graphismes : \(p.name) (\(colorPixelFormat == .rgba16Float ? "RGBA16F EDR" : "BGRA8"), MSAA \(sampleCount)×, \(preferredFramesPerSecond) i/s)\n", stderr)
         return true
     }
@@ -1119,6 +1126,9 @@ final class GameView: MTKView {
     func screenChanged() {
         guard let r = renderer else { return }
         preferredFramesPerSecond = r.profile.framesPerSecond(screen: window?.screen ?? NSScreen.main)
+        if r.profile.level == Int(PG_GFX_HARD) {
+            KrackheadM5Ceiling.lockPanel(self, screen: window?.screen ?? NSScreen.main)
+        }
     }
 
     /// Plein écran = option utilisateur uniquement (tous les états).

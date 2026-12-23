@@ -11,11 +11,11 @@ final class SectionFoule: PongSection {
     let id = "03-foule"
     let replaces: Set<String> = ["crowd"]
 
-    /// Hard as Fuck : plafond culturel (65 536 − 256). Les paliers plus légers restent sur leur budget.
+    /// Hard as Fuck : plafond culturel 163 840 − 256. Les paliers plus légers restent sur leur budget.
     private var budget: Int {
         let ceiling = max(0, GfxProfile.current.instanceCap - InstanceBudget.priorityReserve)
         if GfxProfile.current.crowdFullDetail {
-            return min(ceiling, max(GfxProfile.current.crowdBudget, InstanceBudget.crowdCeiling))
+            return min(ceiling, KrackheadCrowdDrawLatest.crowdBudget)
         }
         return min(ceiling, GfxProfile.current.crowdBudget)
     }
@@ -44,7 +44,12 @@ final class SectionFoule: PongSection {
     func setup(_ k: SectionKit) -> Bool {
         drinkGPU.setup(k)
         FouleFaceBank.prepare(k.device)
+        if GfxProfile.current.crowdFullDetail { KrackheadFaceBank.prepare(k.device) }
         return true
+    }
+
+    func castShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer) {
+        drinkGPU.castShadow(enc, uniforms: uniforms, drinkLabels)
     }
 
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
@@ -114,6 +119,8 @@ private struct FoulePerson {
     var faceIndex: Int = 0
     var nod: UInt8 = 0
     var flagId: UInt8 = 0
+    /// Nation du plafond Hard as Fuck. −1 : Léger et Moyen, drapeau et écharpe inchangés.
+    var nation: Int = -1
 }
 
 private enum FouleKind {
@@ -168,6 +175,7 @@ extension SectionFoule {
         if c.phase == PG_PHASE_INTRO { cheer = 1.25 }
         fouleUpdateSupport(c)
         FouleFaceBank.drive = max(cheer, ambient * 0.85)
+        if GfxProfile.current.crowdFullDetail { KrackheadFaceBank.drive = FouleFaceBank.drive }
     }
 
     fileprivate func fouleUpdateSupport(_ c: SectionContext) {
@@ -213,6 +221,11 @@ extension SectionFoule {
         FouleFaceBank.resetCount()
         passN = 0
         signIndex = -1
+        if GfxProfile.current.crowdFullDetail {
+            fouleRebuildCeiling(c)
+            KrackheadFaceBank.commit()
+            return
+        }
         let seatCount = Int(pg_stand_seat_count())
         people.reserveCapacity(seatCount)
         var si = 0
@@ -331,6 +344,73 @@ extension SectionFoule {
             si += 1
         }
         FouleFaceBank.commit()
+    }
+
+    /// Hard as Fuck : 12 288 places, 16 nations, lod 0 partout.
+    fileprivate func fouleRebuildCeiling(_ c: SectionContext) {
+        let grid = KrackheadCrowdCeiling.seats()
+        people.reserveCapacity(grid.count)
+        KrackheadFaceBank.resetCount()
+        for (i, seat) in grid.enumerated() {
+            let look = KrackheadCrowdCeiling.look(arena: c.arena, seat: i, seed: c.seed)
+            var face = KrackheadFaceGPU.zero
+            KrackheadCrowdFaces.make(arena: c.arena, seat: i, into: &face)
+            /* Peau et cheveux suivent le biais de la nation, pas les poids de salle. */
+            face.skin_r = look.skin.x
+            face.skin_g = look.skin.y
+            face.skin_b = look.skin.z
+            var hair = look.hair
+            if face.age > 0.62 {
+                let t = min(1, max(0, (face.age - 0.62) / 0.38))
+                hair += (SIMD3(0.75, 0.73, 0.70) - hair) * t
+            }
+            face.hair_r = hair.x
+            face.hair_g = hair.y
+            face.hair_b = hair.z
+            let lk: Float = 0.22 + 0.40 * face.seed
+            face.lip_r = min(1, max(0, face.skin_r * (1 - lk) + 0.55 * lk))
+            face.lip_g = min(1, max(0, face.skin_g * (1 - lk) + 0.16 * lk))
+            face.lip_b = min(1, max(0, face.skin_b * (1 - lk) + 0.18 * lk))
+            KrackheadFaceBank.store(seat: i, face)
+            var rawDrink = PgCrowdDrink()
+            /* Grille Hard 48×4×64 : l'index des gradins 24×2×43 collisionne. */
+            pg_crowd_drink_linear(c.seed, Int32(i), 0, &rawDrink)
+            var person = FoulePerson(
+                x: seat.x, yBench: seat.yBench, z: seat.z, row: seat.row,
+                kind: FouleKind.stand, scale: 1,
+                skin: look.skin,
+                hair: hair,
+                shirt: look.shirt, pants: look.pants, outer: look.outer,
+                hairTex: look.hairTex, material: look.material, pattern: look.pattern,
+                pantsMaterial: look.pantsMaterial, hat: look.hat == 0 ? 0 : look.nation + 1,
+                phase: Float(i % 97) * 0.17,
+                hasOuter: look.hasOuter, hasFlag: i % 5 == 0, hasSign: false, hasScarf: look.hasScarf,
+                lod: 0, faceIndex: i, nation: look.nation)
+            person.drinkKind = UInt8(rawDrink.kind)
+            person.drinkBrand = UInt8(rawDrink.brand)
+            person.drinkLiquid = UInt8(rawDrink.liquid)
+            person.drinkPlace = UInt8(rawDrink.place)
+            person.drinkSip = UInt8(rawDrink.sip)
+            if rawDrink.kind != Int32(PG_DRINK_NONE) {
+                let h = pg_crowd_drink_height(Int32(rawDrink.kind))
+                let side: Float = (seat.slot & 1) != 0 ? 1 : -1
+                person.drinkH = h
+                if rawDrink.place == Int32(PG_DRINK_HELD) {
+                    person.drinkX = seat.x
+                    person.drinkY = seat.yBench + 0.95
+                    person.drinkZ = seat.z - 0.10
+                } else if rawDrink.place == Int32(PG_DRINK_RAIL) {
+                    person.drinkX = seat.x
+                    person.drinkY = seat.yBench + h * 0.5
+                    person.drinkZ = seat.z
+                } else {
+                    person.drinkX = seat.x
+                    person.drinkY = seat.yBench + h * 0.5
+                    person.drinkZ = seat.z + side * 0.12
+                }
+            }
+            people.append(person)
+        }
     }
 
     fileprivate struct FoulePose {
@@ -467,7 +547,7 @@ extension SectionFoule {
                      kind: FouleShadeKind.cloth.rawValue, pattern: p.pattern, material: p.material)
         }
         if p.hasScarf && p.lod <= 2 {
-            let scarf = campColor[p.fan == 0 ? 0 : 1]
+            let scarf = p.nation >= 0 ? hardScarfColor(p.nation) : campColor[p.fan == 0 ? 0 : 1]
             addCrowd(&b, c, p.x, hipY + torsoH * 0.85, p.z + 0.02, torsoW * 1.15, 0.06 * s, torsoD * 1.25, scarf, glow: 0.05,
                      kind: FouleShadeKind.cloth.rawValue, pattern: FoulePattern.stripe.rawValue, material: FouleCloth.wool.rawValue)
         }
@@ -509,9 +589,15 @@ extension SectionFoule {
         emitHair(p, &b, c, headY: headY, headR: headR, s: s)
 
         if p.hat != 0 && p.lod <= 2 {
-            emitHat(p, &b, c, headY: headY, headR: headR, s: s)
+            if p.nation >= 0 {
+                emitHardNationHat(p, &b, c, headY: headY, headR: headR, s: s)
+            } else {
+                emitHat(p, &b, c, headY: headY, headR: headR, s: s)
+            }
         }
-        if GfxProfile.current.crowdFullDetail && p.flagId != 0 {
+        if p.nation >= 0 && p.hasFlag && p.lod <= 2 {
+            emitHardNationFlag(p.nation, p, &b, c, headY: headY, s: s)
+        } else if GfxProfile.current.crowdFullDetail && p.flagId != 0 {
             let big = p.nod == FouleNod.Nod.pocket.rawValue || p.nod == FouleNod.Nod.canada.rawValue
             emitNationFlag(p.flagId, p, &b, c, headY: headY, s: s, big: big)
         } else if p.hasFlag && p.lod <= 2 && GfxProfile.current.crowdFullDetail && FouleNod.isCanadaArena(c.arena) {
@@ -605,6 +691,77 @@ extension SectionFoule {
                      kind: FouleShadeKind.hair.rawValue, material: tex)
         }
         _ = s
+    }
+
+    /// Un chapeau par code Hard as Fuck. La forme et la couleur ne sont pas partagées.
+    fileprivate func emitHardNationHat(_ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext,
+                                       headY: Float, headR: Float, s: Float) {
+        let cloth = FouleShadeKind.cloth.rawValue
+        let col = hardHatColor(p.nation)
+        let trim = hardScarfColor(p.nation)
+        switch p.nation {
+        case 0: // USA : casquette à visière longue
+            addCrowd(&b, c, p.x, headY + headR * 0.92, p.z, headR * 1.7, 0.09 * s, headR * 1.7, col, kind: cloth, material: FouleCloth.cotton.rawValue)
+            addCrowd(&b, c, p.x + headR * 0.7, headY + headR * 0.62, p.z, headR * 0.95, 0.03 * s, headR * 1.6, trim, kind: cloth, material: FouleCloth.cotton.rawValue)
+        case 1: // MEX : sombrero
+            addCrowd(&b, c, p.x, headY + headR * 1.05, p.z, headR * 1.35, 0.16 * s, headR * 1.35, col, kind: cloth, material: FouleCloth.cotton.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.62, p.z, headR * 2.7, 0.03 * s, headR * 2.7, trim, kind: cloth, material: FouleCloth.cotton.rawValue)
+        case 2: // RUS : chapka
+            addCrowd(&b, c, p.x, headY + headR * 0.9, p.z, headR * 1.95, 0.18 * s, headR * 1.95, col, kind: cloth, material: FouleCloth.fur.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.12, p.z - headR * 0.75, 0.05 * s, headR * 1.15, 0.08 * s, trim, kind: cloth, material: FouleCloth.fur.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.12, p.z + headR * 0.75, 0.05 * s, headR * 1.15, 0.08 * s, trim, kind: cloth, material: FouleCloth.fur.rawValue)
+        case 3: // CAN : tuque à pompon
+            addCrowd(&b, c, p.x, headY + headR * 0.98, p.z, headR * 1.75, 0.20 * s, headR * 1.75, col, kind: cloth, pattern: FoulePattern.plaid.rawValue, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 1.42, p.z, 0.08 * s, 0.11 * s, 0.08 * s, trim, kind: cloth, material: FouleCloth.wool.rawValue, sphere: true)
+        case 4: // JPN : bandeau
+            addCrowd(&b, c, p.x, headY + headR * 0.18, p.z, headR * 2.2, 0.05 * s, headR * 2.2, col, kind: cloth, material: FouleCloth.cotton.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.18, p.z + headR * 1.05, 0.04 * s, 0.04 * s, headR * 0.35, trim, kind: cloth, material: FouleCloth.cotton.rawValue)
+        case 5: // BRA : chapeau de paille
+            addCrowd(&b, c, p.x, headY + headR * 0.95, p.z, headR * 1.45, 0.11 * s, headR * 1.45, col, kind: cloth, material: FouleCloth.linen.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.58, p.z, headR * 2.5, 0.025 * s, headR * 2.5, trim, kind: cloth, material: FouleCloth.linen.rawValue)
+        case 6: // FRA : béret
+            addCrowd(&b, c, p.x - headR * 0.12, headY + headR * 0.95, p.z, headR * 2.05, 0.07 * s, headR * 1.85, col, kind: cloth, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 1.12, p.z, 0.04 * s, 0.05 * s, 0.04 * s, trim, kind: cloth, material: FouleCloth.wool.rawValue, sphere: true)
+        case 7: // SEN : calot
+            addCrowd(&b, c, p.x, headY + headR * 0.85, p.z, headR * 1.8, 0.10 * s, headR * 1.55, col, kind: cloth, pattern: FoulePattern.geometric.rawValue, material: FouleCloth.cotton.rawValue)
+        case 8: // KOR : casquette basse
+            addCrowd(&b, c, p.x, headY + headR * 0.82, p.z, headR * 1.85, 0.06 * s, headR * 1.85, col, kind: cloth, material: FouleCloth.cotton.rawValue)
+            addCrowd(&b, c, p.x + headR * 0.45, headY + headR * 0.58, p.z, headR * 0.55, 0.025 * s, headR * 1.7, trim, kind: cloth, material: FouleCloth.cotton.rawValue)
+        case 9: // SWE : bonnet haut
+            addCrowd(&b, c, p.x, headY + headR * 1.15, p.z, headR * 1.55, 0.28 * s, headR * 1.55, col, kind: cloth, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.72, p.z, headR * 1.7, 0.05 * s, headR * 1.7, trim, kind: cloth, material: FouleCloth.wool.rawValue)
+        case 10: // NGA : fila
+            addCrowd(&b, c, p.x, headY + headR * 0.78, p.z, headR * 1.9, 0.08 * s, headR * 1.7, col, kind: cloth, pattern: FoulePattern.stripe.rawValue, material: FouleCloth.cotton.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.95, p.z, headR * 1.5, 0.04 * s, headR * 1.3, trim, kind: cloth, material: FouleCloth.cotton.rawValue)
+        case 11: // ARG : chapeau plat
+            addCrowd(&b, c, p.x, headY + headR * 0.88, p.z, headR * 1.6, 0.05 * s, headR * 1.6, col, kind: cloth, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.62, p.z, headR * 2.15, 0.02 * s, headR * 2.15, trim, kind: cloth, material: FouleCloth.wool.rawValue)
+        case 12: // GER : chasseur
+            addCrowd(&b, c, p.x, headY + headR * 0.95, p.z, headR * 1.6, 0.12 * s, headR * 1.7, col, kind: cloth, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x + headR * 0.2, headY + headR * 0.72, p.z, headR * 1.1, 0.03 * s, headR * 1.4, trim, kind: cloth, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x - headR * 0.55, headY + headR * 1.15, p.z, 0.03 * s, 0.12 * s, 0.03 * s, trim, kind: cloth, material: FouleCloth.wool.rawValue)
+        case 13: // ITA : coppola
+            addCrowd(&b, c, p.x, headY + headR * 0.9, p.z, headR * 1.7, 0.08 * s, headR * 1.85, col, kind: cloth, pattern: FoulePattern.houndstooth.rawValue, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x + headR * 0.35, headY + headR * 0.68, p.z, headR * 0.8, 0.03 * s, headR * 1.45, trim, kind: cloth, material: FouleCloth.wool.rawValue)
+        case 14: // AUS : chapeau à bord relevé
+            addCrowd(&b, c, p.x, headY + headR * 1.0, p.z, headR * 1.4, 0.14 * s, headR * 1.4, col, kind: cloth, material: FouleCloth.leather.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.58, p.z, headR * 2.35, 0.03 * s, headR * 2.1, trim, kind: cloth, material: FouleCloth.leather.rawValue)
+            addCrowd(&b, c, p.x - headR * 1.05, headY + headR * 0.78, p.z, headR * 0.35, 0.08 * s, headR * 0.7, trim, kind: cloth, material: FouleCloth.leather.rawValue)
+        default: // MAR : fez
+            addCrowd(&b, c, p.x, headY + headR * 1.05, p.z, headR * 1.35, 0.22 * s, headR * 1.35, col, kind: cloth, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 1.28, p.z, 0.025 * s, 0.10 * s, 0.025 * s, trim, kind: cloth, material: FouleCloth.silk.rawValue)
+        }
+    }
+
+    fileprivate func hardHatColor(_ nation: Int) -> SIMD3<Float> {
+        let colors: [SIMD3<Float>] = [
+            SIMD3(0.12, 0.20, 0.55), SIMD3(0.08, 0.38, 0.20), SIMD3(0.42, 0.28, 0.18), SIMD3(0.70, 0.08, 0.12),
+            SIMD3(0.92, 0.92, 0.90), SIMD3(0.86, 0.74, 0.42), SIMD3(0.10, 0.12, 0.28), SIMD3(0.18, 0.42, 0.28),
+            SIMD3(0.16, 0.16, 0.18), SIMD3(0.18, 0.34, 0.62), SIMD3(0.10, 0.36, 0.22), SIMD3(0.55, 0.72, 0.88),
+            SIMD3(0.22, 0.24, 0.16), SIMD3(0.28, 0.22, 0.16), SIMD3(0.36, 0.28, 0.16), SIMD3(0.62, 0.10, 0.12)
+        ]
+        let i = (nation >= 0 && nation < colors.count) ? nation : 0
+        return colors[i]
     }
 
     fileprivate func emitHat(_ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext,
@@ -894,6 +1051,69 @@ extension SectionFoule {
                                   ang, 0, 0, 0.015, len, 0.046)
             addMatrix(&b, c, model, i == 3 ? vein : leaf)
             i += 1
+        }
+    }
+
+    /// Écharpe propre à chaque code. Aucune nation ne reprend la couleur d'une autre.
+    fileprivate func hardScarfColor(_ nation: Int) -> SIMD3<Float> {
+        let colors: [SIMD3<Float>] = [
+            SIMD3(0.72, 0.10, 0.16), // USA
+            SIMD3(0.02, 0.46, 0.24), // MEX
+            SIMD3(0.94, 0.94, 0.96), // RUS
+            SIMD3(0.86, 0.05, 0.10), // CAN
+            SIMD3(0.62, 0.02, 0.08), // JPN
+            SIMD3(0.96, 0.82, 0.06), // BRA
+            SIMD3(0.06, 0.20, 0.58), // FRA
+            SIMD3(0.90, 0.70, 0.08), // SEN
+            SIMD3(0.42, 0.68, 0.88), // KOR
+            SIMD3(0.98, 0.78, 0.08), // SWE
+            SIMD3(0.08, 0.52, 0.28), // NGA
+            SIMD3(0.40, 0.70, 0.92), // ARG
+            SIMD3(0.88, 0.62, 0.08), // GER
+            SIMD3(0.12, 0.40, 0.18), // ITA
+            SIMD3(0.92, 0.74, 0.12), // AUS
+            SIMD3(0.04, 0.36, 0.18)  // MAR
+        ]
+        let i = (nation >= 0 && nation < colors.count) ? nation : 0
+        return colors[i]
+    }
+
+    /// Drapeau propre à chaque code du plafond Hard as Fuck.
+    fileprivate func emitHardNationFlag(_ nation: Int, _ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext,
+                                        headY: Float, s: Float) {
+        let wave = sin(c.time * (6 + 8 * cheer) + p.z + p.phase) * 0.035
+        let w: Float = 0.24
+        let h: Float = 0.18
+        let fx = p.x + 0.16 * s + wave
+        let fy = headY + 0.04
+        let fz = p.z + 0.08 * s
+        addPlain(&b, c, fx, fy - h * 0.15, fz - w * 0.55, 0.018, h + 0.22, 0.018, SIMD3(0.28, 0.20, 0.12))
+        let bands = hardFlagBands(nation)
+        let bh = h / Float(bands.count)
+        for (i, col) in bands.enumerated() {
+            let yy = fy + h * 0.5 - bh * (Float(i) + 0.5)
+            addPlain(&b, c, fx, yy, fz, 0.016, bh * 0.94, w, col)
+        }
+    }
+
+    fileprivate func hardFlagBands(_ nation: Int) -> [SIMD3<Float>] {
+        switch nation {
+        case 0: return [SIMD3(0.72, 0.10, 0.16), SIMD3(0.95, 0.95, 0.96), SIMD3(0.10, 0.22, 0.62)] // USA
+        case 1: return [SIMD3(0.02, 0.46, 0.24), SIMD3(0.95, 0.95, 0.94), SIMD3(0.78, 0.10, 0.14)] // MEX
+        case 2: return [SIMD3(0.95, 0.95, 0.96), SIMD3(0.12, 0.28, 0.68), SIMD3(0.75, 0.10, 0.16)] // RUS
+        case 3: return [SIMD3(0.86, 0.05, 0.10), SIMD3(0.96, 0.96, 0.95), SIMD3(0.86, 0.05, 0.10)] // CAN
+        case 4: return [SIMD3(0.96, 0.96, 0.95), SIMD3(0.72, 0.05, 0.12), SIMD3(0.96, 0.96, 0.95)] // JPN
+        case 5: return [SIMD3(0.02, 0.48, 0.22), SIMD3(0.96, 0.82, 0.08), SIMD3(0.08, 0.22, 0.58)] // BRA
+        case 6: return [SIMD3(0.06, 0.20, 0.58), SIMD3(0.96, 0.96, 0.95), SIMD3(0.80, 0.10, 0.16)] // FRA
+        case 7: return [SIMD3(0.04, 0.46, 0.24), SIMD3(0.94, 0.78, 0.10), SIMD3(0.78, 0.10, 0.14)] // SEN
+        case 8: return [SIMD3(0.96, 0.96, 0.95), SIMD3(0.78, 0.12, 0.18), SIMD3(0.10, 0.28, 0.62)] // KOR
+        case 9: return [SIMD3(0.10, 0.32, 0.68), SIMD3(0.96, 0.80, 0.10), SIMD3(0.10, 0.32, 0.68)] // SWE
+        case 10: return [SIMD3(0.06, 0.50, 0.26), SIMD3(0.96, 0.96, 0.95), SIMD3(0.06, 0.50, 0.26)] // NGA
+        case 11: return [SIMD3(0.42, 0.70, 0.92), SIMD3(0.96, 0.96, 0.95), SIMD3(0.42, 0.70, 0.92)] // ARG
+        case 12: return [SIMD3(0.08, 0.08, 0.09), SIMD3(0.78, 0.10, 0.14), SIMD3(0.90, 0.72, 0.12)] // GER
+        case 13: return [SIMD3(0.10, 0.42, 0.22), SIMD3(0.96, 0.96, 0.95), SIMD3(0.78, 0.10, 0.14)] // ITA
+        case 14: return [SIMD3(0.08, 0.18, 0.48), SIMD3(0.95, 0.95, 0.94), SIMD3(0.08, 0.18, 0.48)] // AUS
+        default: return [SIMD3(0.72, 0.08, 0.12), SIMD3(0.08, 0.42, 0.22), SIMD3(0.72, 0.08, 0.12)] // MAR
         }
     }
 

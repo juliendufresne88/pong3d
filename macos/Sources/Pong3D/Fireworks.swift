@@ -97,7 +97,7 @@ final class FireworksShow {
     func setup(device: MTLDevice) {
         guard pipe == nil else { return }
         do {
-            let lib = try MetalPack.library(device: device, source: fwShader, needs: ["fwVS", "fwPS"], options: MTLCompileOptions())
+            let lib = try MetalPack.library(device: device, source: fwShader, needs: ["fwVS", "fwPS"], options: KrackheadM5Ceiling.compileOptions())
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = lib.makeFunction(name: "fwVS")
             d.fragmentFunction = lib.makeFunction(name: "fwPS")
@@ -311,9 +311,15 @@ final class FireworksShow {
             var a = min(1, f * 1.6)
             if p.twinkle && f < 0.45 { a *= 0.35 + 0.65 * (sin(time * 38 + Float(k) * 1.7) * 0.5 + 0.5) }
             if p.shell >= 1000 { a = (1 - f) * 1.4 } /* étoile qui gonfle avant d'éclater */
+            /* Palette de drapeau : sRGB 0…1. Hard as Fuck linéarise une fois
+               avant l'écriture dans rgba16Float. Léger et Moyen gardent l'affichage. */
+            var rgb = p.col
+            if GfxProfile.current.level == Int(PG_GFX_HARD) {
+                rgb = SIMD3<Float>(pow(max(rgb.x, 0), 2.2), pow(max(rgb.y, 0), 2.2), pow(max(rgb.z, 0), 2.2))
+            }
             g[k] = FwGPU(pos: SIMD4<Float>(p.p, p.size * (0.6 + 0.4 * f)),
                          vel: SIMD4<Float>(p.v, p.trail),
-                         col: SIMD4<Float>(p.col, a))
+                         col: SIMD4<Float>(rgb, a))
         }
         var u = FwU(vp: viewProj, screen: SIMD4<Float>(W, H, 4.2, grand ? 1.0 : 0.85))
         ubuf.contents().copyMemory(from: &u, byteCount: MemoryLayout<FwU>.stride)

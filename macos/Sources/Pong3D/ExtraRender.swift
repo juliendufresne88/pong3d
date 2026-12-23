@@ -195,16 +195,25 @@ extension MetalRenderer {
         let (floor, wall, acc) = arenaPalette(kit)
         let seed = pg_arena_seed(Int32(ai))
         /* Salle flottante : mur gauche plein, droite ouverte sur le vide. */
-        let L: Float = 32, H: Float = 14, D: Float = 36
+        let hardHall = GfxProfile.current.level == Int(PG_GFX_HARD)
+        let L: Float = 32, H: Float = hardHall ? 20 : 14, D: Float = 36
+        let wallX = hardHall ? hardStandWallX() : pg_stand_wall_x()
         cubes.append(inst(trs(0, -0.4, 0, L, 0.3, D), floor, 1, glow: 0.05, role: 1, env: 0.06))
         var floorX: Float = 0, floorW: Float = 0
-        pg_stand_floor_extra(&floorX, &floorW)
+        if hardHall {
+            let outer = wallX - PG_STAND_WALL_T * 0.5 - 0.20
+            let join = -PG_STAND_HALL_HALF_X
+            floorX = (join + outer) * 0.5
+            floorW = join - outer
+        } else {
+            pg_stand_floor_extra(&floorX, &floorW)
+        }
         if floorW > 0.2 {
             cubes.append(inst(trs(floorX, -0.4, 0, floorW, 0.3, D), floor, 1, glow: 0.05, role: 1, env: 0.06))
         }
         /* Mur du fond des gradins : la baie s'ouvre vers la gauche pour loger
            18 rangs (giron 0,80 m) qui montent en s'éloignant du terrain. */
-        cubes.append(inst(trs(pg_stand_wall_x(), H * 0.4, 0, PG_STAND_WALL_T, H, D * 0.92), wall, 1, glow: 0.05))
+        cubes.append(inst(trs(wallX, H * 0.4, 0, PG_STAND_WALL_T, H, D * 0.92), wall, 1, glow: 0.05))
         let builtinCrowd = !sectionsReplace.contains("crowd")
         let nBox = Int(pg_stand_box_count())
         var bi = 0
@@ -231,6 +240,9 @@ extension MetalRenderer {
             }
             bi += 1
         }
+        if hardHall {
+            appendHardStandRows(&cubes, wall: wall)
+        }
         if builtinCrowd {
             let ns = Int(pg_stand_seat_count())
             let stride = max(1, ns / 280)
@@ -248,7 +260,15 @@ extension MetalRenderer {
            à gauche de la promenade (x ≈ -12,5) : la table (|x| < 6) n'est pas couverte,
            y compris pour la vue du dessus (œil en y ≈ 31). */
         var roofX: Float = 0, roofW: Float = 0, roofD: Float = 0
-        pg_stand_roof(&roofX, &roofW, &roofD)
+        if hardHall {
+            let right = PG_STAND_FRONT + 0.40
+            let left = hardStandInnerX()
+            roofX = (left + right) * 0.5
+            roofW = right - left
+            roofD = hardStandSpan() + 1.4
+        } else {
+            pg_stand_roof(&roofX, &roofW, &roofD)
+        }
         cubes.append(inst(trs(roofX, H, 0, roofW, 0.2, roofD), wall * 0.7, 1, role: 2, env: 0.20))
         cubes.append(inst(trs(pg_stand_front_nosing() + 0.40, H - 0.22, 0, 0.16, 0.46, roofD), wall * 0.55, 1))
         let hx = bv.court_wid * 0.5 + 1.2, hz = bv.court_len * 0.5 + 1.2
@@ -279,6 +299,71 @@ extension MetalRenderer {
         shiftInstances(&cubes, from: c0, ox: ox, alpha: alpha)
         shiftInstances(&glow, from: g0, ox: ox, alpha: alpha)
         shiftInstances(&trans, from: t0, ox: ox, alpha: alpha)
+    }
+
+    /// Hard as Fuck : 48 rangs. Les gradins du cœur s'arrêtent à 24.
+    private func hardStandInnerX() -> Float {
+        PG_STAND_FRONT - Float(KrackheadCrowdCeiling.rows) * PG_STAND_ROW_DEPTH - PG_STAND_REAR_GAP
+    }
+
+    private func hardStandWallX() -> Float {
+        hardStandInnerX() - PG_STAND_WALL_T * 0.5
+    }
+
+    private func hardStandSpan() -> Float {
+        let secN = [11, 11, 11, 10]
+        var span: Float = 0
+        for n in secN { span += Float(n) * PG_STAND_SEAT_PITCH + 2 * PG_STAND_SEC_PAD }
+        span += Float(secN.count - 1) * PG_STAND_AISLE_W
+        return span
+    }
+
+    private func appendHardStandRows(_ cubes: inout [GPUInstance], wall: SIMD3<Float>) {
+        let rise = pg_stand_riser()
+        let segs = hardStandSegs()
+        var row = Int(PG_STAND_ROWS)
+        while row < KrackheadCrowdCeiling.rows {
+            let nose = PG_STAND_FRONT - Float(row) * PG_STAND_ROW_DEPTH
+            let back = nose - PG_STAND_ROW_DEPTH
+            let top = PG_STAND_FLOOR_TOP + Float(row) * rise
+            let bot = top - rise
+            let sy = top - bot
+            let cy = (top + bot) * 0.5
+            for seg in segs {
+                let col = seg.aisle ? wall * 0.62 : wall * 0.88
+                cubes.append(inst(trs((nose + back) * 0.5, cy, (seg.z0 + seg.z1) * 0.5,
+                                      PG_STAND_ROW_DEPTH, sy, seg.z1 - seg.z0), col, 1))
+                cubes.append(inst(trs(nose + 0.015, cy, (seg.z0 + seg.z1) * 0.5,
+                                      0.03, sy, seg.z1 - seg.z0), wall * 0.42, 1))
+            }
+            row += 1
+        }
+        let depth = Float(KrackheadCrowdCeiling.rows) * PG_STAND_ROW_DEPTH
+        let xmid = PG_STAND_FRONT - depth * 0.5
+        let z0 = -hardStandSpan() * 0.5
+        let z1 = hardStandSpan() * 0.5
+        let parapetH = PG_STAND_FLOOR_TOP + Float(KrackheadCrowdCeiling.rows) * rise + 0.4
+        cubes.append(inst(trs(xmid, parapetH * 0.5, z0, depth, parapetH, 0.10), wall * 0.50, 1))
+        cubes.append(inst(trs(xmid, parapetH * 0.5, z1, depth, parapetH, 0.10), wall * 0.50, 1))
+    }
+
+    private func hardStandSegs() -> [(z0: Float, z1: Float, aisle: Bool)] {
+        let secN = [11, 11, 11, 10]
+        var span: Float = 0
+        for n in secN { span += Float(n) * PG_STAND_SEAT_PITCH + 2 * PG_STAND_SEC_PAD }
+        span += Float(secN.count - 1) * PG_STAND_AISLE_W
+        var zpos = -span * 0.5
+        var out: [(z0: Float, z1: Float, aisle: Bool)] = []
+        for (sec, n) in secN.enumerated() {
+            let len = Float(n) * PG_STAND_SEAT_PITCH + 2 * PG_STAND_SEC_PAD
+            out.append((zpos, zpos + len, false))
+            zpos += len
+            if sec < secN.count - 1 {
+                out.append((zpos, zpos + PG_STAND_AISLE_W, true))
+                zpos += PG_STAND_AISLE_W
+            }
+        }
+        return out
     }
 
     func appendCameos(_ cubes: inout [GPUInstance], _ glow: inout [GPUInstance], _ sph: inout [GPUInstance],

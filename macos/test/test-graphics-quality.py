@@ -37,6 +37,7 @@ expect("allowsNextDrawableTimeout = true" in src["app"], "drawable non bloquant"
 expect("preferredFramesPerSecond = preset.targetFPS" in src["app"], "cadence")
 expect("makeLibrary(URL:" in src["lib"] and "makeLibrary(source:" in src["lib"], "metallib puis source")
 expect("heavyPassesEnabled = false" in q, "passes lourdes éteintes")
+expect("KrackheadM5Ceiling.hardPreset" in q, "preset Hard as Fuck passe par le plafond M5")
 expect("shadowMap = 4096" in q and "nativeWidth = 3456" in q and "nativeHeight = 2234" in q, "plafond calibré")
 expect("p99Ms = 8.33" in q and "inFlightFrames = 3" in q, "budget 120 Hz")
 expect("case light = 0" in q and "case medium = 1" in q and "case hardAsFuck = 2" in q, "indices des modes")

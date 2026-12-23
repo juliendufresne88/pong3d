@@ -1011,8 +1011,9 @@ void pg_stand_roof(float *cx, float *sx, float *sz);
 void pg_stand_floor_extra(float *cx, float *sx);
 
 /* ---------- Boissons dans les gradins (Hard as Fuck) ----------
- * Répartition déterministe par siège. L'identifiant est celui des gradins plats :
+ * Répartition déterministe par siège. Gradins plats : pg_crowd_drink,
  *   index = (rang * PG_STAND_FILES + file) * PG_STAND_SLOTS + slot
+ * Grille Hard as Fuck : pg_crowd_drink_linear, un index par place.
  * Environ un spectateur sur cinq a un verre (toujours entre 15 % et 25 %).
  * Parmi eux, Gatorade et jus à parts à peu près égales.
  * Le client pose le verre avec pg_crowd_drink_rest (plancher ou garde-corps
@@ -1057,6 +1058,8 @@ typedef struct PgDrinkRest {
 
 int pg_crowd_seat_index(int row, int file, int slot);
 void pg_crowd_drink(unsigned seed, int row, int file, int slot, int spec_kind, PgCrowdDrink *out);
+/* Siège linéaire. Hard as Fuck : 0 ..< 12 288, un tirage par place. */
+void pg_crowd_drink_linear(unsigned seed, int seat, int spec_kind, PgCrowdDrink *out);
 float pg_crowd_drink_height(int kind);
 int pg_crowd_drink_rest(const PgCrowdDrink *d, int row, int file, int slot, PgDrinkRest *out);
 int pg_crowd_cooler_count(void);

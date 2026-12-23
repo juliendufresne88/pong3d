@@ -31,7 +31,11 @@ static float fouleBand(float e, float k) {
 }
 static float fouleSq(float x) { return x * x; }
 
-static float4 fouleLit(float3 base, float3 nrm, float rough, float glow, float lipGloss, VOut i, constant Uniforms &u) {
+static float4 fouleLit(float3 base, float3 nrm, float rough, float glow, float lipGloss, VOut i, constant Uniforms &u, texture2d<float> envMap) {
+    /* Peau, lèvres et iris arrivent en affichage. Hard as Fuck linéarise une fois. */
+    if (u.cc0.z > 0.5) {
+        base = pow(max(base, float3(0.0)), float3(2.2));
+    }
     float3 n = fouleN(nrm);
     float3 v = fouleN(u.camera.xyz - i.world);
     float3 l = fouleN(u.light.xyz);
@@ -62,16 +66,22 @@ static float4 fouleLit(float3 base, float3 nrm, float rough, float glow, float l
     float3 col = diff + scatter * back * 0.50 + spec
                + rim * 0.20 * mix(base, u.accent.rgb, 0.35)
                + base * glow * 0.30;
+    if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+        float3 refl = reflect(-v, n);
+        float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        float3 env = envMap.sample(equirectSampler16, equirectUV(refl), level(lod)).rgb;
+        col += env * f0 * (1.0 - rough) * (0.18 + fres * 0.28);
+    }
     float d = length(u.camera.xyz - i.world);
     float fog = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fog * (1.0 - saturate(glow * 0.85)));
     return float4(max(col, float3(0.0)), i.color.a);
 }
 
-static float4 fouleFaceShade(VOut i, constant Uniforms &u, const device FouleFaceGPU *faces, constant float4 *frame) {
+static float4 fouleFaceShade(VOut i, constant Uniforms &u, const device FouleFaceGPU *faces, constant float4 *frame, texture2d<float> envMap) {
     int count = int(frame[1].x + 0.5);
     int idx = int(i.extra.w) - 1;
-    if (idx < 0 || idx >= count) return fouleLit(i.color.rgb, i.nrm, 0.5, i.extra.x, 0.0, i, u);
+    if (idx < 0 || idx >= count) return fouleLit(i.color.rgb, i.nrm, 0.5, i.extra.x, 0.0, i, u, envMap);
     FouleFaceGPU f = faces[idx];
     float lodTag = i.extra.y;
     float child = step(10.0, lodTag);
@@ -253,15 +263,22 @@ static float4 fouleFaceShade(VOut i, constant Uniforms &u, const device FouleFac
                                   (py - p0) * poreAmp + lipM * f.lip_full * 0.12,
                                   (p0 - px) * poreAmp));
     }
-    float4 col = fouleLit(base, nFace, rough, i.extra.x, lipM * f.lip_gloss, i, u);
+    float4 col = fouleLit(base, nFace, rough, i.extra.x, lipM * f.lip_gloss, i, u, envMap);
     if (detail > 0.5) {
         float2 catchC = float2(-0.32, 0.38) * eyeR;
         float cL = exp(-dot(el - catchC, el - catchC) / max(eyeR * eyeR * 0.045, 1e-5));
         float cR = exp(-dot(er - catchC, er - catchC) / max(eyeR * eyeR * 0.045, 1e-5));
         float eyeCatch = saturate(cL + cR) * (0.55 + 0.45 * saturate(dot(fouleN(u.light.xyz), nFace)));
-        col.rgb += float3(1.42, 1.38, 1.32) * eyeCatch;
-        col.rgb += lip * lipM * f.lip_gloss * float3(0.22, 0.08, 0.06);
-        if (glasses > 0.5) col.rgb += float3(0.55, 0.62, 0.7) * gmask * 0.18 * u.lightColor.rgb;
+        float3 catchTint = float3(1.42, 1.38, 1.32);
+        float3 lipHi = lip;
+        float3 glassTint = float3(0.55, 0.62, 0.7);
+        if (u.cc0.z > 0.5) {
+            lipHi = pow(max(lipHi, float3(0.0)), float3(2.2));
+            glassTint = pow(max(glassTint, float3(0.0)), float3(2.2));
+        }
+        col.rgb += catchTint * eyeCatch;
+        col.rgb += lipHi * lipM * f.lip_gloss * float3(0.22, 0.08, 0.06);
+        if (glasses > 0.5) col.rgb += glassTint * gmask * 0.18 * u.lightColor.rgb;
     }
     return col;
 }
@@ -282,7 +299,8 @@ enum FouleFaceBank {
 
     static func prepare(_ device: MTLDevice) {
         if ready { return }
-        let n = max(1, Int(pg_face_seats_per_arena()))
+        let coreSeats = max(1, Int(pg_face_seats_per_arena()))
+        let n = GfxProfile.current.crowdFullDetail ? max(coreSeats, KrackheadCrowdCeiling.seatCount) : coreSeats
         let bytes = n * MemoryLayout<PgFaceGPU>.size
         var faces: [MTLBuffer] = []
         var frames: [MTLBuffer] = []

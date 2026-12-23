@@ -49,6 +49,11 @@ struct SectionContext {
     let uniforms: MTLBuffer
     /// Slot du ring-buffer ×3 de cette image (uniforms, instances, ciel, phare).
     let frameSlot: Int
+    /// Carte d'ombre 4096, liée seulement en Hard as Fuck. Léger et Moyen : nil.
+    var shadowMap: MTLTexture? = nil
+    var shadowSampler: MTLSamplerState? = nil
+    /// HDRI de reflet de l'image. rinkGlassPS ne le lit qu'en Hard as Fuck.
+    var envMap: MTLTexture? = nil
 
     func trs(_ x: Float, _ y: Float, _ z: Float, _ sx: Float, _ sy: Float, _ sz: Float, ry: Float = 0) -> float4x4 {
         pongTRS(x, y, z, sx, sy, sz, ry: ry)
@@ -93,6 +98,8 @@ protocol PongSection: AnyObject {
     func coversSkyOpaque(_ c: SectionContext) -> Bool
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext)
     func drawAdditive(_ enc: MTLRenderCommandEncoder, _ c: SectionContext)
+    /// Depth-only Hard as Fuck. Léger et Moyen n'ouvrent pas cette passe.
+    func castShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer)
     func drawUI(_ ui: inout [UIVert], _ c: SectionContext)
 }
 
@@ -105,6 +112,7 @@ extension PongSection {
     func coversSkyOpaque(_ c: SectionContext) -> Bool { false }
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {}
     func drawAdditive(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {}
+    func castShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer) {}
     func drawUI(_ ui: inout [UIVert], _ c: SectionContext) {}
 }
 

@@ -24,6 +24,7 @@ struct Uniforms {
     float4 cc0;
     float4 ballPos;
     float4 ballRgb;
+    float4x4 lightViewProj;
 };
 struct Instance {
     float4x4 model;
@@ -62,6 +63,15 @@ vertex VOut castVS(VIn in [[stage_in]],
 }
 
 constexpr sampler castSmp(address::clamp_to_edge, filter::linear, mip_filter::linear);
+constexpr sampler castSmp16(address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(16));
+constexpr sampler castEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
+
+static float2 castEquirectUV(float3 d) {
+    float2 e;
+    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return e;
+}
 
 static float3 safeN(float3 n) {
     float l2 = dot(n, n);
@@ -72,10 +82,40 @@ static uint sliceOf(float s, float hi) {
     return uint(clamp(s + 0.5, 0.0, hi));
 }
 
+static float castShadow(float3 world, constant Uniforms &u,
+                        depth2d<float> map,
+                        sampler shadowSamp) {
+    if (u.cc0.z < 0.5) return 1.0;
+    float4 lp = u.lightViewProj * float4(world, 1.0);
+    float3 p = lp.xyz / max(lp.w, 1e-5);
+    float2 uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || p.z < 0.0 || p.z > 1.0) return 1.0;
+    float d = map.sample(shadowSamp, uv);
+    return (p.z - 0.0015 > d) ? 0.38 : 1.0;
+}
+
+static float3 castBallPoint(float3 n, float3 world, float3 v, float3 base, float rough, float metal, constant Uniforms &u) {
+    float intens = u.ballPos.w;
+    if (intens <= 0.001) return float3(0.0);
+    float3 toL = u.ballPos.xyz - world;
+    float d2 = max(dot(toL, toL), 0.05);
+    float3 L = toL * rsqrt(d2);
+    float3 H = L + v;
+    float h2 = dot(H, H);
+    H = h2 > 1e-8 ? H * rsqrt(h2) : float3(0.0, 1.0, 0.0);
+    float shin = mix(28.0, 150.0, saturate(1.0 - rough));
+    float sp = pow(saturate(dot(n, H)), shin);
+    float ndl = saturate(dot(n, L));
+    return u.ballRgb.rgb * (intens / (1.0 + d2 * 0.10)) * (ndl * base + sp * mix(0.22, 2.6, metal));
+}
+
 fragment float4 castPS(VOut i [[stage_in]],
                        constant Uniforms &u [[buffer(1)]],
                        texture2d_array<float> chars [[texture(0)]],
-                       texture2d_array<float> balls [[texture(1)]]) {
+                       texture2d_array<float> balls [[texture(1)]],
+                       texture2d<float> envMap [[texture(5)]],
+                       depth2d<float> shadowMap [[texture(6)]],
+                       sampler shadowSamp [[sampler(1)]]) {
     float region = i.extra.y;
     float3 n = safeN(i.nrm);
     float3 ln = safeN(i.localN);
@@ -106,7 +146,9 @@ fragment float4 castPS(VOut i [[stage_in]],
     } else if (ball) {
         float3 d = safeN(i.local);
         float2 uv = float2(atan2(d.z, d.x) * 0.15915494 + 0.5, d.y * 0.5 + 0.5);
-        float4 t = balls.sample(castSmp, uv, sliceOf(i.extra.z, \(Float(CharacterDetail.ballSliceCount - 1))));
+        float4 t = u.cc0.z > 0.5
+            ? balls.sample(castSmp16, uv, sliceOf(i.extra.z, \(Float(CharacterDetail.ballSliceCount - 1))))
+            : balls.sample(castSmp, uv, sliceOf(i.extra.z, \(Float(CharacterDetail.ballSliceCount - 1))));
         base = t.rgb;
         rough = clamp(t.a, 0.12, 0.92);
     } else if (i.extra.z < 0.0) {
@@ -134,9 +176,18 @@ fragment float4 castPS(VOut i [[stage_in]],
         } else {
             uv = float2(fract(i.local.x + 0.5), i.local.y * 0.10 + 0.48);
         }
-        float4 t = chars.sample(castSmp, uv, sliceOf(i.extra.z, \(Float(CharacterDetail.sliceCount - 1))));
+        float4 t = u.cc0.z > 0.5
+            ? chars.sample(castSmp16, uv, sliceOf(i.extra.z, \(Float(CharacterDetail.sliceCount - 1))))
+            : chars.sample(castSmp, uv, sliceOf(i.extra.z, \(Float(CharacterDetail.sliceCount - 1))));
         base = t.rgb * i.color.rgb;
         rough = clamp(i.extra.w > 0.001 ? i.extra.w : t.a, 0.08, 0.95);
+    }
+
+    /* Atlas rgba8Unorm et teintes d'instance : affichage. Hard as Fuck
+       linéarise l'albédo une fois. La rugosité (alpha) reste. Léger et Moyen
+       gardent le sRGB. */
+    if (u.cc0.z > 0.5) {
+        base = pow(max(base, float3(0.0)), float3(2.2));
     }
 
     float3 v = safeN(u.camera.xyz - i.world);
@@ -162,6 +213,13 @@ fragment float4 castPS(VOut i [[stage_in]],
     float3 col = diff * (amb * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - amb * 0.45)) + spec * (leather ? 1.35 : (hair ? 0.85 : 0.55));
     if (leather) col += pow(saturate(1.0 - ndv), 4.0) * float3(0.22, 0.16, 0.12);
     col += rim * 0.18 * (hair ? base : mix(base, u.accent.rgb, 0.35));
+    if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+        float3 refl = reflect(-v, n);
+        float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        float3 env = envMap.sample(castEnv, castEquirectUV(refl), level(lod)).rgb;
+        float fres = pow(saturate(1.0 - ndv), 5.0);
+        col += env * f0 * (1.0 - rough) * (0.35 + 0.65 * metalness + fres * 0.25);
+    }
     float glow = saturate(i.extra.x);
     col += base * glow * 0.45;
     if (ball && u.ballRgb.w > 0.5) {
@@ -169,9 +227,13 @@ fragment float4 castPS(VOut i [[stage_in]],
         col = mix(float3(y), col, 1.4);
         col += u.ballRgb.rgb * 2.4;
     }
+    col *= castShadow(i.world, u, shadowMap, shadowSamp);
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * (1.0 - glow));
+    if (!ball && u.ballRgb.w > 0.5) {
+        col += castBallPoint(n, i.world, v, base, rough, metalness, u);
+    }
     return float4(max(col, float3(0.0)), i.color.a);
 }
 """
@@ -200,7 +262,7 @@ final class CharacterKit {
         texMs = Date().timeIntervalSince(t0) * 1000
 
         let lib: MTLLibrary
-        do { lib = try device.makeLibrary(source: castShaderSrc, options: nil) }
+        do { lib = try device.makeLibrary(source: castShaderSrc, options: KrackheadM5Ceiling.compileOptions()) }
         catch {
             fputs("Nuanceur personnages : \(error)\n", stderr)
             return nil
@@ -264,7 +326,9 @@ final class CharacterKit {
     }
 
     func draw(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer, instances: MTLBuffer,
-              byteOffset: Int, count: Int, mesh: MTLBuffer, meshVerts: Int) {
+              byteOffset: Int, count: Int, mesh: MTLBuffer, meshVerts: Int,
+              shadowMap: MTLTexture? = nil, shadowSampler: MTLSamplerState? = nil,
+              envMap: MTLTexture? = nil) {
         guard count > 0 else { return }
         enc.setRenderPipelineState(pipeline)
         enc.setCullMode(.none)
@@ -274,6 +338,11 @@ final class CharacterKit {
         enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentTexture(characters, index: 0)
         enc.setFragmentTexture(balls, index: 1)
+        enc.setFragmentTexture(envMap ?? TextureLibrary.neutralEnv, index: 5)
+        if let shadowMap, let shadowSampler {
+            enc.setFragmentTexture(shadowMap, index: 6)
+            enc.setFragmentSamplerState(shadowSampler, index: 1)
+        }
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: meshVerts, instanceCount: count)
     }
 }

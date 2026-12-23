@@ -28,7 +28,7 @@ float pg_crowd_drink_height(int kind) {
     return 0.0f;
 }
 
-void pg_crowd_drink(unsigned seed, int row, int file, int slot, int spec_kind, PgCrowdDrink *out) {
+void pg_crowd_drink_linear(unsigned seed, int seat, int spec_kind, PgCrowdDrink *out) {
     unsigned idx, h, h2, pick;
     PgCrowdDrink d;
     if (!out) return;
@@ -37,7 +37,11 @@ void pg_crowd_drink(unsigned seed, int row, int file, int slot, int spec_kind, P
     d.liquid = PG_LIQ_G_ORANGE;
     d.place = PG_DRINK_FLOOR;
     d.sip = 0;
-    idx = (unsigned)((row * PG_STAND_FILES + file) * PG_STAND_SLOTS + slot);
+    if (seat < 0) {
+        *out = d;
+        return;
+    }
+    idx = (unsigned)seat;
     h = drink_hash(seed, idx ^ 0xD81A4u);
     /* 51/256 ≈ 19,9 %. La bande demandée est 15 %…25 %. */
     if ((h >> 24) >= 51u) {
@@ -65,6 +69,11 @@ void pg_crowd_drink(unsigned seed, int row, int file, int slot, int spec_kind, P
         d.sip = 0;
     }
     *out = d;
+}
+
+void pg_crowd_drink(unsigned seed, int row, int file, int slot, int spec_kind, PgCrowdDrink *out) {
+    int idx = (row * PG_STAND_FILES + file) * PG_STAND_SLOTS + slot;
+    pg_crowd_drink_linear(seed, idx, spec_kind, out);
 }
 
 /* Garde-corps avant du bloc : la longue barre, pas les poteaux. */

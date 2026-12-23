@@ -14,8 +14,14 @@ import simd
 
 /// Face intérieure du mur des gradins. Même formule que `pg_stand_inner_x` :
 /// bord avant − 24 rangs de 0,80 m − dégagement de 0,55 m.
+/// Hard as Fuck : 48 rangs, le mur recule avec la foule.
 fileprivate enum StandBay {
-    static let inner: Float = -38.00 - 24 * 0.80 - 0.55
+    static var inner: Float {
+        if GfxProfile.current.crowdFullDetail {
+            return -38.00 - Float(KrackheadCrowdCeiling.rows) * 0.80 - 0.55
+        }
+        return -38.00 - 24 * 0.80 - 0.55
+    }
 }
 
 

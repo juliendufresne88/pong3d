@@ -35,7 +35,26 @@ struct RinkUniforms {
     float4 cc0;
     float4 ballPos;
     float4 ballRgb;
+    float4x4 lightViewProj;
 };
+
+static float rinkShadow(float3 world, constant RinkUniforms &u,
+                        depth2d<float> map, sampler shadowSamp) {
+    if (u.cc0.z < 0.5) return 1.0;
+    float4 lp = u.lightViewProj * float4(world, 1.0);
+    float3 p = lp.xyz / max(lp.w, 1e-5);
+    float2 uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || p.z < 0.0 || p.z > 1.0) return 1.0;
+    float d = map.sample(shadowSamp, uv);
+    return (p.z - 0.0015 > d) ? 0.38 : 1.0;
+}
+constexpr sampler rinkEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
+static float2 rinkEquirectUV(float3 d) {
+    float2 e;
+    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return e;
+}
 struct RinkIn {
     float3 pos [[attribute(0)]];
     float3 nrm [[attribute(1)]];
@@ -78,7 +97,10 @@ vertex RinkOut rinkGlassVS(RinkIn in [[stage_in]],
 
 fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
                             constant RinkUniforms &u [[buffer(1)]],
-                            texture2d<float> wear [[texture(0)]]) {
+                            texture2d<float> wear [[texture(0)]],
+                            texture2d<float> envMap [[texture(5)]],
+                            depth2d<float> shadowMap [[texture(6)]],
+                            sampler shadowSamp [[sampler(1)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     float3 n = i.nrm;
     float3 v = u.camera.xyz - i.world;
@@ -89,7 +111,19 @@ fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
     float thick = 0.016;
     float path = thick / max(ndv, 0.08);
     float absorb = exp(-2.4 * path);
-    float3 glass = mix(float3(0.50, 0.78, 0.70), i.color.rgb, absorb);
+    float3 glassTint = float3(0.50, 0.78, 0.70);
+    float3 wearTint = float3(0.90, 0.94, 0.97);
+    float3 edgeTint = float3(0.62, 0.86, 0.78);
+    float3 instTint = i.color.rgb;
+    /* Hard as Fuck (cc0.z) : ces teintes sont d'affichage. Une seule
+       linéarisation avant le mix. Léger et Moyen gardent le sRGB. */
+    if (u.cc0.z > 0.5) {
+        glassTint = pow(max(glassTint, float3(0.0)), float3(2.2));
+        wearTint = pow(max(wearTint, float3(0.0)), float3(2.2));
+        edgeTint = pow(max(edgeTint, float3(0.0)), float3(2.2));
+        instTint = pow(max(instTint, float3(0.0)), float3(2.2));
+    }
+    float3 glass = mix(glassTint, instTint, absorb);
     glass *= 0.94 + 0.06 * i.uv.y;
     float w = wear.sample(s, i.uv).r;
     float3 l = u.light.xyz;
@@ -101,12 +135,17 @@ fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
     float spec = pow(saturate(dot(n, h)), 48.0);
     float3 sky = mix(u.bgBottom.rgb, u.bgTop.rgb, saturate(v.y * 0.35 + 0.55));
     float3 refl = mix(sky, u.accent.rgb, 0.20) + u.accent2.rgb * 0.05;
+    if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+        float3 r = reflect(-v, n);
+        float lod = mix(0.06, 0.45, w) * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        refl = envMap.sample(rinkEnv, rinkEquirectUV(r), level(lod)).rgb;
+    }
     float3 col = glass * 0.10 + refl * fres + u.lightColor.rgb * spec * (0.55 - w * 0.25);
-    col += float3(0.90, 0.94, 0.97) * w * (0.28 + 0.72 * fres);
+    col += wearTint * w * (0.28 + 0.72 * fres);
     float alpha = mix(0.05, 0.62, fres);
     alpha = max(alpha, w * 0.48);
     if (i.face < 0.65) {
-        col = mix(col, float3(0.62, 0.86, 0.78), 0.55);
+        col = mix(col, edgeTint, 0.55);
         alpha = max(alpha, 0.58);
     }
     alpha = min(alpha, 0.84);
@@ -123,6 +162,7 @@ fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * 0.35);
+    col *= rinkShadow(i.world, u, shadowMap, shadowSamp);
     return float4(max(col, float3(0.0)), alpha);
 }
 """
@@ -155,7 +195,7 @@ final class SectionRinkBoards: PongSection {
         uniforms = k.uniforms
         let lib: MTLLibrary
         do {
-            lib = try k.device.makeLibrary(source: rinkGlassSrc, options: MTLCompileOptions())
+            lib = try k.device.makeLibrary(source: rinkGlassSrc, options: KrackheadM5Ceiling.compileOptions())
         } catch {
             fputs("Bandes LNH : nuanceur \(error)\n", stderr)
             return false
@@ -216,6 +256,14 @@ final class SectionRinkBoards: PongSection {
         }
     }
 
+    func castShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer) {
+        guard paneCount > 0, let buf = panes, let cube else { return }
+        enc.setVertexBuffer(cube, offset: 0, index: 0)
+        enc.setVertexBuffer(uniforms, offset: 0, index: 1)
+        enc.setVertexBuffer(buf, offset: 0, index: 2)
+        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: paneCount)
+    }
+
     func drawAdditive(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
         pullWear(c.game)
         guard paneCount > 0, let pipe = pipeline, let depth = depthRead, let buf = panes,
@@ -228,6 +276,8 @@ final class SectionRinkBoards: PongSection {
         enc.setVertexBuffer(buf, offset: 0, index: 2)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentTexture(wearTex, index: 0)
+        enc.setFragmentTexture(c.envMap ?? TextureLibrary.neutralEnv, index: 5)
+        KrackheadShadowGapsLatest.bind(enc, map: c.shadowMap, sampler: c.shadowSampler)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: paneCount)
     }
 

@@ -33,6 +33,7 @@ struct Uniforms {
     float4 cc0;        // x = 1 si un HDRI de reflet est lié
     float4 ballPos;    // xyz, w intensité (0 hors Hard as Fuck)
     float4 ballRgb;    // rgb HDR, w = 1 en Hard as Fuck
+    float4x4 lightViewProj;
 };
 struct Part {
     float4x4 model;
@@ -68,18 +69,49 @@ vertex TOut racketVS(TIn in [[stage_in]],
     return o;
 }
 
+vertex float4 racketShadowVS(TIn in [[stage_in]],
+                             constant Uniforms &u [[buffer(1)]],
+                             constant Part &p [[buffer(3)]]) {
+    float4 w = p.model * float4(in.pos, 1.0);
+    return u.lightViewProj * w;
+}
+
 constexpr sampler smp(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(8));
+constexpr sampler smp16(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(16));
+constexpr sampler racketEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
+
+static float2 racketEquirectUV(float3 d) {
+    float2 e;
+    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return e;
+}
+
+static float racketShadow(float3 world, constant Uniforms &u,
+                          depth2d<float> map,
+                          sampler shadowSamp) {
+    if (u.cc0.z < 0.5) return 1.0;
+    float4 lp = u.lightViewProj * float4(world, 1.0);
+    float3 p = lp.xyz / max(lp.w, 1e-5);
+    float2 uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || p.z < 0.0 || p.z > 1.0) return 1.0;
+    float d = map.sample(shadowSamp, uv);
+    return (p.z - 0.0015 > d) ? 0.38 : 1.0;
+}
 
 fragment float4 racketPS(TOut i [[stage_in]],
                          constant Uniforms &u [[buffer(1)]],
                          constant Part &p [[buffer(3)]],
                          texture2d_array<float> albT [[texture(0)]],
-                         texture2d_array<float> nrmT [[texture(1)]]) {
+                         texture2d_array<float> nrmT [[texture(1)]],
+                         texture2d<float> envMap [[texture(5)]],
+                         depth2d<float> shadowMap [[texture(6)]],
+                         sampler shadowSamp [[sampler(1)]]) {
     float2 uv = i.uv * p.mat.y;
     uint sl = uint(p.mat.x + 0.5);
-    float4 alb = albT.sample(smp, uv, sl);
+    float4 alb = u.cc0.z > 0.5 ? albT.sample(smp16, uv, sl) : albT.sample(smp, uv, sl);
     if (alb.a < p.fx.w) discard_fragment();
-    float4 nm = nrmT.sample(smp, uv, sl);
+    float4 nm = u.cc0.z > 0.5 ? nrmT.sample(smp16, uv, sl) : nrmT.sample(smp, uv, sl);
     float3 v = normalize(u.camera.xyz - i.world);
     float3 N = normalize(i.n);
     if (p.fx.z > 0.5 && dot(N, v) < 0.0) N = -N;
@@ -89,7 +121,16 @@ fragment float4 racketPS(TOut i [[stage_in]],
     tn.xy *= p.fx.y;
     float3 n = normalize(T * tn.x + B * tn.y + N * tn.z);
 
-    float3 base = alb.rgb * p.tint.rgb;
+    float3 albLin = alb.rgb;
+    float3 tintLin = p.tint.rgb;
+    /* Atlas rgba8Unorm et teinte de pièce : affichage. Hard as Fuck
+       linéarise albédo et teinte une fois avant l'éclairage. La rugosité
+       (alpha) reste. Léger et Moyen gardent le sRGB. */
+    if (u.cc0.z > 0.5) {
+        albLin = pow(max(albLin, float3(0.0)), float3(2.2));
+        tintLin = pow(max(tintLin, float3(0.0)), float3(2.2));
+    }
+    float3 base = albLin * tintLin;
     float metal = p.mat.w;
     float rough = clamp(nm.a * p.mat.z * 2.0, 0.06, 1.0);
     float3 F0 = mix(float3(0.04), base, metal);
@@ -119,6 +160,10 @@ fragment float4 racketPS(TOut i [[stage_in]],
 
     float3 r = reflect(-v, n);
     float3 env = mix(u.bgBottom.rgb, u.bgTop.rgb, r.y * 0.5 + 0.5) * 1.5 + 0.30;
+    if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+        float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        env = envMap.sample(racketEnv, racketEquirectUV(r), level(lod)).rgb;
+    }
     float soft = pow(saturate(dot(r, l)), 14.0) * 0.9;
     float3 Fe = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);
     col += (env + soft * lc) * Fe * (1.0 - rough * 0.85) * (0.35 + 0.65 * metal);
@@ -140,6 +185,7 @@ fragment float4 racketPS(TOut i [[stage_in]],
         col += u.ballRgb.rgb * (u.ballPos.w / (1.0 + d2 * 0.10)) * (saturate(dot(n, L)) * base + sp * (0.35 + 1.8 * metal));
     }
 
+    col *= racketShadow(i.world, u, shadowMap, shadowSamp);
     float d = length(u.camera.xyz - i.world);
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 8.0, 0.0)));
     col = mix(col, u.fog.rgb, f * 0.85);
@@ -173,6 +219,7 @@ final class RacketKit {
     }
 
     let pipeline: MTLRenderPipelineState
+    private var shadowPipeline: MTLRenderPipelineState?
     let vbuf: MTLBuffer
     let ibuf: MTLBuffer
     let albedo: MTLTexture
@@ -529,7 +576,7 @@ final class RacketKit {
     /// `Uniforms` du nuanceur (336 o, alignement 16) doit coller à `GPUUniforms`,
     /// et `Part` (128 o) à `PartConst`. Sinon les constantes glissent dans le tampon.
     static func uniformLayoutMatchesRenderer() -> Bool {
-        guard MemoryLayout<GPUUniforms>.stride == 336, MemoryLayout<GPUUniforms>.alignment == 16 else { return false }
+        guard MemoryLayout<GPUUniforms>.stride == 400, MemoryLayout<GPUUniforms>.alignment == 16 else { return false }
         guard MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.viewProj) == 0,
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.camera) == 64,
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.light) == 80,
@@ -544,7 +591,8 @@ final class RacketKit {
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.invViewProj) == 224,
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.cc0) == 288,
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballPos) == 304,
-              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballRgb) == 320
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballRgb) == 320,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.lightViewProj) == 336
         else { return false }
         guard MemoryLayout<PartConst>.stride == 128, MemoryLayout<PartConst>.alignment == 16 else { return false }
         guard MemoryLayout<PartConst>.offset(of: \PartConst.model) == 0,
@@ -577,7 +625,7 @@ final class RacketKit {
         ibuf = ib
 
         let lib: MTLLibrary
-        do { lib = try MetalPack.library(device: device, source: racketShaderSrc, needs: ["racketVS", "racketPS"], options: nil) } catch {
+        do { lib = try MetalPack.library(device: device, source: racketShaderSrc, needs: ["racketVS", "racketPS", "racketShadowVS"], options: nil) } catch {
             fputs("Shader raquettes : \(error)\n", stderr)
             return nil
         }
@@ -596,17 +644,51 @@ final class RacketKit {
             fputs("Pipeline raquettes : \(error)\n", stderr)
             return nil
         }
+        if GfxProfile.current.level == Int(PG_GFX_HARD), let shadowVS = lib.makeFunction(name: "racketShadowVS") {
+            let sd = MTLRenderPipelineDescriptor()
+            sd.vertexFunction = shadowVS
+            sd.vertexDescriptor = vd
+            sd.depthAttachmentPixelFormat = .depth32Float
+            shadowPipeline = try? device.makeRenderPipelineState(descriptor: sd)
+        }
+    }
+
+    /// Passe depth-only : la même géométrie, projetée par lightViewProj.
+    func drawShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer, parts: [Part], model: float4x4) {
+        guard let shadowPipeline else { return }
+        enc.setRenderPipelineState(shadowPipeline)
+        enc.setVertexBuffer(vbuf, offset: 0, index: 0)
+        enc.setVertexBuffer(uniforms, offset: 0, index: 1)
+        for p in parts {
+            var pc = PartConst(model: model,
+                               tint: SIMD4<Float>(1, 1, 1, 1),
+                               mat: SIMD4<Float>(p.slice, p.uvScale, p.rough, p.metal),
+                               fx: SIMD4<Float>(0, p.nstr, p.twoSided, p.alphaCut),
+                               rim: SIMD4<Float>(0, 0, 0, 0))
+            enc.setVertexBytes(&pc, length: MemoryLayout<PartConst>.stride, index: 3)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: p.count, indexType: .uint32,
+                                      indexBuffer: ibuf, indexBufferOffset: p.first * 4)
+        }
     }
 
     /* Dessine une liste de pièces avec la matrice modèle donnée. */
     func draw(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer, parts: [Part], model: float4x4,
-              side: SIMD3<Float>, flash: Float, glow: Float = 0) {
+              side: SIMD3<Float>, flash: Float, glow: Float = 0,
+              shadowMap: MTLTexture? = nil, shadowSampler: MTLSamplerState? = nil,
+              envMap: MTLTexture? = nil) {
         enc.setRenderPipelineState(pipeline)
         enc.setVertexBuffer(vbuf, offset: 0, index: 0)
         enc.setVertexBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentTexture(albedo, index: 0)
         enc.setFragmentTexture(normal, index: 1)
+        if let envMap {
+            enc.setFragmentTexture(envMap, index: 5)
+        }
+        if let shadowMap, let shadowSampler {
+            enc.setFragmentTexture(shadowMap, index: 6)
+            enc.setFragmentSamplerState(shadowSampler, index: 1)
+        }
         for p in parts {
             let tint = p.fixed + (side - p.fixed) * p.useSide
             var pc = PartConst(model: model,
