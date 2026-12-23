@@ -124,6 +124,7 @@ final class FouleDrinkLabels {
     private var cubeCount = 0
     private var texture: MTLTexture?
     private var bufs: [MTLBuffer] = []
+    private var shadowBuf: MTLBuffer?
     private let cap = 256
 
     func setup(_ k: SectionKit) {
@@ -134,12 +135,29 @@ final class FouleDrinkLabels {
             if let b = k.device.makeBuffer(length: len, options: .storageModeShared) { bufs.append(b) }
         }
         texture = load(k.device)
+        if GfxProfile.current.level == Int(PG_GFX_HARD) {
+            shadowBuf = k.device.makeBuffer(length: len, options: .storageModeShared)
+        }
         guard texture != nil, bufs.count == 3 else { pipeline = nil; return }
         do {
             pipeline = try makePipeline(k.device, color: k.colorFormat, depth: k.depthFormat, samples: k.sampleCount)
         } catch {
             pipeline = nil
         }
+    }
+
+    func castShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer, _ items: [GPUInstance]) {
+        guard let cube, let shadowBuf, !items.isEmpty else { return }
+        let n = min(items.count, cap)
+        items.withUnsafeBytes { raw in
+            if let p = raw.baseAddress {
+                shadowBuf.contents().copyMemory(from: p, byteCount: n * MemoryLayout<GPUInstance>.stride)
+            }
+        }
+        enc.setVertexBuffer(cube, offset: 0, index: 0)
+        enc.setVertexBuffer(uniforms, offset: 0, index: 1)
+        enc.setVertexBuffer(shadowBuf, offset: 0, index: 2)
+        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: n)
     }
 
     func draw(_ enc: MTLRenderCommandEncoder, _ c: SectionContext, _ items: [GPUInstance]) {

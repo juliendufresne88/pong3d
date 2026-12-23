@@ -48,6 +48,10 @@ final class SectionFoule: PongSection {
         return true
     }
 
+    func castShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer) {
+        drinkGPU.castShadow(enc, uniforms: uniforms, drinkLabels)
+    }
+
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
         drinkGPU.draw(enc, c, drinkLabels)
     }
