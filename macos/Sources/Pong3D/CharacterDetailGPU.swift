@@ -85,6 +85,21 @@ static float castShadow(float3 world, constant Uniforms &u,
     return (p.z - 0.0015 > d) ? 0.38 : 1.0;
 }
 
+static float3 castBallPoint(float3 n, float3 world, float3 v, float3 base, float rough, float metal, constant Uniforms &u) {
+    float intens = u.ballPos.w;
+    if (intens <= 0.001) return float3(0.0);
+    float3 toL = u.ballPos.xyz - world;
+    float d2 = max(dot(toL, toL), 0.05);
+    float3 L = toL * rsqrt(d2);
+    float3 H = L + v;
+    float h2 = dot(H, H);
+    H = h2 > 1e-8 ? H * rsqrt(h2) : float3(0.0, 1.0, 0.0);
+    float shin = mix(28.0, 150.0, saturate(1.0 - rough));
+    float sp = pow(saturate(dot(n, H)), shin);
+    float ndl = saturate(dot(n, L));
+    return u.ballRgb.rgb * (intens / (1.0 + d2 * 0.10)) * (ndl * base + sp * mix(0.22, 2.6, metal));
+}
+
 fragment float4 castPS(VOut i [[stage_in]],
                        constant Uniforms &u [[buffer(1)]],
                        texture2d_array<float> chars [[texture(0)]],
@@ -188,6 +203,9 @@ fragment float4 castPS(VOut i [[stage_in]],
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * (1.0 - glow));
+    if (!ball && u.ballRgb.w > 0.5) {
+        col += castBallPoint(n, i.world, v, base, rough, metalness, u);
+    }
     return float4(max(col, float3(0.0)), i.color.a);
 }
 """
