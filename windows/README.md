@@ -95,7 +95,8 @@ bash windows/smoke.sh
 
 - Police 5x7 du coeur : minuscules et capitales ont des glyphes distincts (hauteur d'x plus petite, hampes et jambages). Les accents francais minuscules et capitales ont chacun un glyphe dedie. Le HUD Windows les dessine avec Arial sans replier la casse. Les autres diacritiques restent ramenes a la lettre de base.
 - Le menu reseau s'affiche. Les sockets UDP ne sont pas branches.
-- « Tournoi des nations » affiche le choix de nation, le tableau des series, l'enchainement des matchs jusqu'a la finale et le vainqueur. La progression est conservee entre les matchs et relue depuis `%APPDATA%\Pong3D\tournoi.txt`. Le voyage planete cinematographique entre deux salles reste propre au client Mac.
-- Les six modeles de raquette, Nibbles 3D, le logo Krackhead Productions, le classement local/en ligne et les paliers Hard as Fuck sont portes. Certains decors Mac (voyage planete, feu d'artifice HDR) restent simplifies.
+- « Tournoi des nations » affiche le choix de nation, le tableau des series, l'enchainement des matchs jusqu'a la finale et le vainqueur. La progression est conservee entre les matchs et relue depuis `%APPDATA%\Pong3D\tournoi.txt`.
+- Les six modeles de raquette, Nibbles 3D, le logo Krackhead Productions, le classement local/en ligne et les paliers Hard as Fuck sont portes.
+- Decors Mac portes dans le budget d'une puce integree : foule en volume (visages du coeur, camps, boissons, drapeaux, pas selon le palier graphique), voyage planete (globe Terre 2048, marqueurs des 27 salles, camera qui monte puis plonge), feux d'artifice en fin de partie (fusees et gerbes, plafond 220 particules), textures CC0 / HDRI chargees a cote de l'exe. Le nuanceur culturel Mac, les 14 000 particules HDR et la texture Terre 3840 restent hors de ce client.
 - Pas de plein ecran exclusif : le plein ecran est une fenetre sans bord sur l'ecran.
 - Sans peripherique audio, le jeu continue en silence au lieu d'ouvrir XAudio2.
