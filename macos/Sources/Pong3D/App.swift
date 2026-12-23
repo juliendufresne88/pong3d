@@ -821,7 +821,10 @@ final class GameView: MTKView {
         mouseFresh = false
         return true
     }
-    override func keyUp(with event: NSEvent) { held.remove(event.keyCode) }
+    override func keyUp(with event: NSEvent) {
+        if Nibbles3D.shared.handleKeyUp(event) { return }
+        held.remove(event.keyCode)
+    }
     override func resignFirstResponder() -> Bool {
         held.removeAll()
         return super.resignFirstResponder()
@@ -994,7 +997,8 @@ final class GameView: MTKView {
         pg_audio_set_crowd(game, &crowd)
         audio.pump()
         fx.beat = pg_audio_beat(game)
-        net?.tick(game: game, dt: dt, keys: quitOwns ? 0 : kp)
+        let netKeys = Nibbles3D.shared.isActive ? Nibbles3D.shared.peekNetKeys() : (quitOwns ? 0 : kp)
+        net?.tick(game: game, dt: dt, keys: netKeys)
         fpsFrames += 1
         if now - fpsT0 >= 2.0 {
             let fps = Double(fpsFrames) / (now - fpsT0)

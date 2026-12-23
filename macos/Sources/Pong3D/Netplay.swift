@@ -52,6 +52,7 @@ final class NetPlay {
     private var lastRx: Double = 0
     private var sharePort: UInt16 = NetPlay.defaultPort
     private var gameRef: UnsafeMutablePointer<PgGame>?
+    private var nibRemoteKeys: UInt32 = 0
     private(set) var lastDisconnectReason: String?
 
     func tick(game: UnsafeMutablePointer<PgGame>, dt: Float, keys: UInt32 = 0) {
@@ -99,6 +100,9 @@ final class NetPlay {
         if role == Int(PG_NET_CLIENT), now - lastSend > 1.0 / 60.0 {
             sendInput(game, keys: keys)
             lastSend = now
+        }
+        if role == Int(PG_NET_HOST), connected, Nibbles3D.shared.isActive, nibRemoteKeys != 0 {
+            Nibbles3D.shared.applyRemoteKeys(nibRemoteKeys)
         }
         if role == Int(PG_NET_HOST), connected, now - lastSnap > 1.0 / 45.0 {
             sendSnap(game)
@@ -430,7 +434,12 @@ final class NetPlay {
     private func sendInput(_ game: UnsafeMutablePointer<PgGame>, keys: UInt32) {
         guard let c = conn else { return }
         var inp = PgNetInput()
-        pg_net_local_input(game, keys, &inp)
+        if Nibbles3D.shared.isActive {
+            inp.keys = keys
+            Nibbles3D.shared.consumeActionPulse()
+        } else {
+            pg_net_local_input(game, keys, &inp)
+        }
         inp.seq = seq; seq &+= 1
         var buf = [UInt8](repeating: 0, count: 64)
         let n = withUnsafePointer(to: &inp) { p in
@@ -448,6 +457,24 @@ final class NetPlay {
                 buf.withUnsafeMutableBytes { pg_nibbles_pack_snap($0.bindMemory(to: UInt8.self).baseAddress, 512, p) }
             }
             if n > 0 { send(c, buf, Int(n)) }
+            var sent = Int(nib.len)
+            if sent < 0 { sent = 0 }
+            let first = Int(pg_nibbles_payload_max_len())
+            if sent > first { sent = first }
+            let maxLen = Int(PG_NIBBLES_MAX_LEN)
+            while sent < Int(nib.len) && sent < maxLen {
+                var chunk = Int(nib.len) - sent
+                let cap = Int(pg_nibbles_ext_max_count())
+                if chunk > cap { chunk = cap }
+                let k = withUnsafePointer(to: &nib) { p in
+                    buf.withUnsafeMutableBytes {
+                        pg_nibbles_pack_ext($0.bindMemory(to: UInt8.self).baseAddress, 512, p, Int32(sent), Int32(chunk))
+                    }
+                }
+                if k <= 0 { break }
+                send(c, buf, Int(k))
+                sent += chunk
+            }
             return
         }
         var snap = PgNetSnap()
@@ -512,6 +539,11 @@ final class NetPlay {
                     if !isHost, Nibbles3D.shared.applySnap(p, n) {
                         markConnected(game, "Nibbles 3D LAN : plateau synchronisé.")
                     }
+                } else if pg_nibbles_is_ext(p, n) != 0 {
+                    /* NIB2 : suite du serpent. Avant NIB1, applyExt ne touche pas le plateau. */
+                    if !isHost, Nibbles3D.shared.applyExt(p, n) {
+                        markConnected(game, "Nibbles 3D LAN : plateau synchronisé.")
+                    }
                 } else {
                     var s = PgNetSnap()
                     if pg_net_unpack_snap(p, n, &s) != 0 {
@@ -523,7 +555,12 @@ final class NetPlay {
             } else if typ == 3 {
                 var inp = PgNetInput()
                 if pg_net_unpack_input(p, n, &inp) != 0 {
-                    pg_net_set_remote_input(game, &inp)
+                    if isHost, Nibbles3D.shared.isActive {
+                        nibRemoteKeys = inp.keys
+                        Nibbles3D.shared.applyRemoteKeys(inp.keys)
+                    } else {
+                        pg_net_set_remote_input(game, &inp)
+                    }
                     markConnected(game, "Adversaire connecté. Retour, puis Jouer.")
                 }
             } else if typ == 5 {
@@ -637,6 +674,7 @@ final class NetPlay {
         connected = false
         isHost = false
         helloTries = 0
+        nibRemoteKeys = 0
     }
 
     private struct LanIP { var ip: String; var iface: String }

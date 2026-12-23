@@ -14,8 +14,13 @@ final class Nibbles3D {
     private var ozzyCloseUp: Bool = false
     private var ozzyClicks: Int = 0
     private var lastOzzyClick: Double = 0
-    /// Client LAN : le plateau suit les SNAP NIB1 de l'hôte.
+    /// Client LAN : le plateau suit les SNAP NIB1/NIB2 de l'hôte.
     private(set) var followHost = false
+    private var haveNib1 = false
+    private var snapRng: UInt32 = 0
+    private var snapLen = 0
+    private var heldNet: UInt32 = 0
+    private var actionPulse = false
 
     var isActive: Bool { state.phase != Int32(PG_NIB_OFF.rawValue) }
 
@@ -78,13 +83,38 @@ final class Nibbles3D {
 
     func start() {
         followHost = false
+        haveNib1 = false
+        snapRng = 0
+        snapLen = 0
+        heldNet = 0
+        actionPulse = false
         let seed = UInt32(truncatingIfNeeded: Int(CACurrentMediaTime() * 1000)) ^ 0x02270227
         pg_nibbles_start(&state, seed)
     }
 
     func stop() {
         followHost = false
+        haveNib1 = false
+        snapRng = 0
+        snapLen = 0
+        heldNet = 0
+        actionPulse = false
         pg_nibbles_stop(&state)
+    }
+
+    /// Bits INPUT Nibbles (PR #62) : haut, bas, gauche, droite, action.
+    func peekNetKeys() -> UInt32 {
+        var k = heldNet
+        if actionPulse { k |= UInt32(PG_NIB_NET_ACTION) }
+        return k
+    }
+
+    func consumeActionPulse() {
+        actionPulse = false
+    }
+
+    func applyRemoteKeys(_ keys: UInt32) {
+        pg_nibbles_apply_net_keys(&state, keys)
     }
 
     func tick(dt: Float) {
@@ -107,6 +137,21 @@ final class Nibbles3D {
         guard pg_nibbles_unpack_snap(packet, n, &next) != 0 else { return false }
         state = next
         followHost = true
+        haveNib1 = true
+        snapRng = next.rng
+        snapLen = Int(next.len)
+        return true
+    }
+
+    /// Suite de segments NIB2. Sans NIB1 associé, le plateau n'est pas modifié.
+    @discardableResult
+    func applyExt(_ packet: UnsafePointer<UInt8>, _ n: Int32) -> Bool {
+        var next = state
+        let ok = pg_nibbles_unpack_ext(packet, n, &next, haveNib1 ? 1 : 0, snapRng, Int32(snapLen))
+        guard ok != 0 else { return false }
+        state = next
+        followHost = true
+        snapLen = Int(next.len)
         return true
     }
 
@@ -121,23 +166,40 @@ final class Nibbles3D {
             stop()
             return true
         case 126, 13: // Haut / W
-            pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_UP.rawValue))
+            heldNet |= UInt32(PG_NIB_NET_UP)
+            if !followHost { pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_UP.rawValue)) }
             return true
         case 125, 1: // Bas / S
-            pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_DOWN.rawValue))
+            heldNet |= UInt32(PG_NIB_NET_DOWN)
+            if !followHost { pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_DOWN.rawValue)) }
             return true
         case 123, 0: // Gauche / A
-            pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_LEFT.rawValue))
+            heldNet |= UInt32(PG_NIB_NET_LEFT)
+            if !followHost { pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_LEFT.rawValue)) }
             return true
         case 124, 2: // Droite / D
-            pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_RIGHT.rawValue))
+            heldNet |= UInt32(PG_NIB_NET_RIGHT)
+            if !followHost { pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_RIGHT.rawValue)) }
             return true
         case 49, 36: // Espace / Entrée
-            pg_nibbles_action(&state)
+            if !event.isARepeat { actionPulse = true }
+            if !followHost { pg_nibbles_action(&state) }
             return true
         default:
             return true
         }
+    }
+
+    func handleKeyUp(_ event: NSEvent) -> Bool {
+        guard isActive else { return false }
+        switch event.keyCode {
+        case 126, 13: heldNet &= ~UInt32(PG_NIB_NET_UP)
+        case 125, 1: heldNet &= ~UInt32(PG_NIB_NET_DOWN)
+        case 123, 0: heldNet &= ~UInt32(PG_NIB_NET_LEFT)
+        case 124, 2: heldNet &= ~UInt32(PG_NIB_NET_RIGHT)
+        default: break
+        }
+        return true
     }
 
     /// Caméra 3D dédiée : plan rapproché sur Ozzy pendant l'arrachement, puis vue 3D sur le dessus du plexiglas.
