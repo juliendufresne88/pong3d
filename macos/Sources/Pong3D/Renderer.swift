@@ -3251,6 +3251,8 @@ final class MetalRenderer {
                 cast(rCrowdC, cube, cubeCount)
                 cast(rCourt, cube, cubeCount)
                 cast(rMetal, cube, cubeCount)
+                cast(rCourtT, cube, cubeCount)
+                cast(rMetalT, cube, cubeCount)
                 cast(rPlaySph, sphere, sphereCount)
                 cast(rCrowdS, sphere, sphereCount)
                 cast(rChar, cube, cubeCount)
