@@ -74,13 +74,39 @@ Memes actions que sur Mac. Les codes par defaut du coeur sont les codes clavier 
 | F11 ou Alt+Entree | plein ecran |
 | Souris | survol et clic des menus ; en jeu, deplace la raquette |
 | Manette XInput | stick gauche et croix, A valider, B retour, Start pause |
+| Nibbles 3D | stick / croix dirigent le serpent, A action, Start ou B pause, Y au menu |
 
 Les preferences (options, touches, statistiques) sont dans `%APPDATA%\Pong3D\prefs.txt`.
 Le classement local est dans `%APPDATA%\Pong3D\classement.json`. Sans `PONG_LEADERBOARD_URL`,
-le client reste hors ligne et n'affiche que ce fichier. Cinq clics sur Ozzy lancent Nibbles 3D
-sur le plexiglas superieur (Echap pour revenir).
+le client reste hors ligne et n'affiche que ce fichier. Le record Nibbles 3D est dans
+`%APPDATA%\Pong3D\nibbles-record.txt` (fichier distinct du classement Pong).
+Les options Nibbles (vitesse de départ, volumes musique / effets) sont dans
+`%APPDATA%\Pong3D\nibbles-options.txt`. Touche O ou le bouton **Options Nibbles**
+du menu principal. Sans périphérique audio, le client reste jouable en silence.
+
+Nibbles 3D se lance de quatre facons : bouton **NIBBLES 3D** du menu principal,
+touche N ou bouton Y de la manette sur ce menu, cinq clics sur Ozzy, ou :
+
+```bat
+Pong3D.exe --game nibbles
+Pong3D.exe --game pong
+Pong3D.exe --from-launcher --fullscreen --no-intro
+```
+
+`--from-launcher` saute l'intro. `--fullscreen` active le plein ecran. `--no-intro`
+saute la cinematographique. `--game pong` reste le Pong 3D habituel.
+Cinq clics sur Ozzy lancent Nibbles 3D sur le plexiglas superieur (Echap pour revenir).
 Le Tournoi des nations se lance depuis le menu principal ou la touche T. Le tableau des series
 est sauvegarde dans `%APPDATA%\Pong3D\tournoi.txt`.
+
+En partie Nibbles : fleches / WASD / stick / croix, A ou Entree pour l'intro et
+le rejeu, P ou Start pour la pause (Reprendre, Recommencer, Retour a Pong 3D).
+
+Tests du parseur d'arguments (Linux, sans Wine) :
+
+```bash
+bash windows/test-cli.sh
+```
 
 ## Multijoueur LAN
 

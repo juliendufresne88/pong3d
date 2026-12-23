@@ -17,6 +17,7 @@
 #include "platform.h"
 #include "pong3d.h"
 #include "version.gen.h"
+#include "win_cli.h"
 #include "win_parity.h"
 #include "win_tour.h"
 
@@ -85,17 +86,20 @@ static void xinput_load(void) {
     g_xinput = (PFN_XInputGetState)(void *)GetProcAddress(g_xinput_dll, "XInputGetState");
 }
 
-static uint32_t xinput_mask(PgGame *g) {
+static int xinput_raw(float *sx, float *sy, unsigned *buttons, unsigned *extra) {
     XINPUT_STATE st;
-    float sx, sy;
-    unsigned b = 0;
+    unsigned b = 0, x = 0;
     DWORD i;
-    if (!g_xinput || !g) return 0;
+    if (sx) *sx = 0.f;
+    if (sy) *sy = 0.f;
+    if (buttons) *buttons = 0;
+    if (extra) *extra = 0;
+    if (!g_xinput) return 0;
     for (i = 0; i < 4; i++) {
         std::memset(&st, 0, sizeof(st));
         if (g_xinput(i, &st) != ERROR_SUCCESS) continue;
-        sx = st.Gamepad.sThumbLX / 32767.f;
-        sy = st.Gamepad.sThumbLY / 32767.f;
+        if (sx) *sx = st.Gamepad.sThumbLX / 32767.f;
+        if (sy) *sy = st.Gamepad.sThumbLY / 32767.f;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_UP) b |= PG_PAD_UP;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_DOWN) b |= PG_PAD_DOWN;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_LEFT) b |= PG_PAD_LEFT;
@@ -105,9 +109,20 @@ static uint32_t xinput_mask(PgGame *g) {
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_START) b |= PG_PAD_MENU;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) b |= PG_PAD_LEFT;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) b |= PG_PAD_RIGHT;
-        return pg_pad_mask(g, sx, sy, b);
+        if (st.Gamepad.wButtons & XINPUT_GAMEPAD_Y) x |= 1;
+        if (buttons) *buttons = b;
+        if (extra) *extra = x;
+        return 1;
     }
     return 0;
+}
+
+static uint32_t xinput_mask(PgGame *g) {
+    float sx, sy;
+    unsigned b = 0;
+    if (!g) return 0;
+    if (!xinput_raw(&sx, &sy, &b, nullptr)) return 0;
+    return pg_pad_mask(g, sx, sy, b);
 }
 
 static void prefs_path(void) {
@@ -239,28 +254,6 @@ static void attach_parent_console(void) {
     (void)err;
 }
 
-static int arg_is(const wchar_t *cmd, const wchar_t *flag) {
-    return cmd && wcsstr(cmd, flag) != nullptr;
-}
-
-static void arg_value(const wchar_t *cmd, const wchar_t *flag, wchar_t *out, int cap) {
-    const wchar_t *p;
-    int i = 0;
-    if (!cmd || !out || cap < 2) return;
-    p = wcsstr(cmd, flag);
-    if (!p) return;
-    p += wcslen(flag);
-    while (*p == L' ' || *p == L'=') p++;
-    if (*p == 0 || *p == L'-') return;
-    if (*p == L'"') {
-        p++;
-        while (*p && *p != L'"' && i < cap - 1) out[i++] = *p++;
-    } else {
-        while (*p && *p != L' ' && i < cap - 1) out[i++] = *p++;
-    }
-    out[i] = 0;
-}
-
 static void path_insert(const wchar_t *shot, const wchar_t *suf, wchar_t *out, int cap) {
     int n = 0, dot = -1, i, sl = 0, e = 0, p;
     wchar_t ext[16];
@@ -365,8 +358,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     wchar_t title[160];
     int quit_posted = 0;
     int exit_code = 0;
+    WinCli cli;
+    unsigned pad_menu_prev = 0;
     (void)prev;
 
+    win_cli_parse_w(cmd, &cli);
     attach_parent_console();
     if (arg_is(cmd, L"--net-selftest"))
         return pg_win_net_selftest() ? 0 : 1;
@@ -381,16 +377,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     }
     /* Sur Wine sans bureau, SetProcessDpiAwarenessContext peut faire echouer
      * CreateWindow. Le test de capture n'a pas besoin du DPI physique. */
-    if (!arg_is(cmd, L"--screenshot")) enable_dpi();
-    demo = arg_is(cmd, L"--demo") || arg_is(cmd, L"--screenshot");
-    fresh = arg_is(cmd, L"--fresh") || arg_is(cmd, L"--screenshot");
-    novsync = arg_is(cmd, L"--novsync") || arg_is(cmd, L"--screenshot");
-    noaudio = arg_is(cmd, L"--noaudio");
+    if (!cli.screenshot) enable_dpi();
+    demo = cli.demo;
+    fresh = cli.fresh;
+    novsync = cli.novsync;
+    noaudio = cli.noaudio;
     shot[0] = 0;
     menuShot[0] = 0;
-    if (arg_is(cmd, L"--screenshot")) {
-        wcscpy(shot, L"pong3d-shot.bmp");
-        arg_value(cmd, L"--screenshot", shot, MAX_PATH);
+    if (cli.screenshot) {
+        MultiByteToWideChar(CP_UTF8, 0, cli.screenshot_path, -1, shot, MAX_PATH);
         if (!shot[0]) wcscpy(shot, L"pong3d-shot.bmp");
         path_insert(shot, L"-menu", menuShot, MAX_PATH);
         log_open_near(shot);
@@ -475,7 +470,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         if (SUCCEEDED(com)) CoUninitialize();
         return 1;
     }
-    win_nibbles_boot();
+    win_nibbles_boot(fresh ? 0 : 1);
     win_tour_boot();
     if (!fresh) {
         prefs_path();
@@ -485,7 +480,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     } else {
         win_lb_boot(g_game);
     }
-    if (!arg_is(cmd, L"--screenshot")) pg_intro_start(g_game);
+    win_nibbles_bind_game(g_game);
+    if (cli.fullscreen) pg_opt_set(g_game, PG_OPT_FULLSCREEN, 1);
+    if (!cli.screenshot && !cli.no_intro) pg_intro_start(g_game);
+    if (cli.game == WIN_CLI_GAME_NIBBLES && !demo) {
+        (void)pg_intro_skip(g_game);
+        win_nibbles_start();
+        log_msg("Nibbles 3D (--game nibbles)");
+    }
     pg_win_renderer_set_version(g_rend, PG_WIN_VERSION_FULL);
     pg_win_net_init();
     if (noaudio) {
@@ -493,7 +495,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         audio_ok = 0;
     } else {
         audio_ok = pg_win_audio_start(g_game);
-        log_msg(audio_ok ? "audio: XAudio2" : "audio: silence");
+        log_msg(audio_ok ? "audio: XAudio2" : "audio: silence (aucun peripherique, jeu muet)");
     }
     xinput_load();
     std::memset(g_down, 0, sizeof(g_down));
@@ -559,13 +561,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             g_down[VK_RETURN] = false;
             g_down[VK_F11] = false;
         }
-        if (edge == 'B' && pg_bind_capturing(g_game) < 0 && !pg_net_code_row(g_game) && !pg_lb_name_row(g_game)) {
+        if (edge == 'B' && pg_bind_capturing(g_game) < 0 && !pg_net_code_row(g_game) && !pg_lb_name_row(g_game) &&
+            !win_nibbles_active() && !win_nibbles_options_open()) {
             pg_win_renderer_cycle_ball_stripe(g_rend);
         }
 
         if (!demo && !g_quit_open && !win_tour_open() && edge == (int)VK_ESCAPE &&
             view.phase == PG_PHASE_TITLE && pg_menu_page(g_game) == PG_PAGE_MAIN &&
-            pg_bind_capturing(g_game) < 0) {
+            pg_bind_capturing(g_game) < 0 && !win_nibbles_options_open()) {
             g_quit_open = 1;
             g_quit_sel = 1;
             g_down[VK_ESCAPE] = false;
@@ -608,8 +611,63 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             keys = 0;
         } else if (demo) {
             keys = demo_keys(g_game, frame, &playFrames);
+        } else if (win_nibbles_options_open()) {
+            float psx = 0.f, psy = 0.f;
+            unsigned pb = 0, pxb = 0;
+            unsigned pedge;
+            static unsigned opt_pad_prev = 0;
+            if (edge == (int)VK_ESCAPE || edge == (int)'O') {
+                win_nibbles_options_save();
+                win_nibbles_options_set_open(0);
+            } else if (edge == (int)VK_UP || edge == (int)'W') {
+                win_nibbles_options_move(-1);
+            } else if (edge == (int)VK_DOWN || edge == (int)'S') {
+                win_nibbles_options_move(1);
+            } else if (edge == (int)VK_LEFT || edge == (int)'A') {
+                win_nibbles_options_adjust(-1);
+            } else if (edge == (int)VK_RIGHT || edge == (int)'D') {
+                win_nibbles_options_adjust(1);
+            } else if (edge == (int)VK_RETURN || edge == (int)VK_SPACE) {
+                win_nibbles_options_activate();
+            }
+            if (xinput_raw(&psx, &psy, &pb, &pxb)) {
+                pedge = pb & ~opt_pad_prev;
+                opt_pad_prev = pb;
+                if (pedge & PG_PAD_UP) win_nibbles_options_move(-1);
+                if (pedge & PG_PAD_DOWN) win_nibbles_options_move(1);
+                if (pedge & PG_PAD_LEFT) win_nibbles_options_adjust(-1);
+                if (pedge & PG_PAD_RIGHT) win_nibbles_options_adjust(1);
+                if (pedge & PG_PAD_A) win_nibbles_options_activate();
+                if (pedge & (PG_PAD_B | PG_PAD_MENU)) {
+                    win_nibbles_options_save();
+                    win_nibbles_options_set_open(0);
+                }
+            }
+            if (g_click) {
+                int kind = 0, id = 0;
+                if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id) && kind == 7) {
+                    win_nibbles_options_set_sel(id);
+                    if (id >= 3) {
+                        win_nibbles_options_save();
+                        win_nibbles_options_set_open(0);
+                    } else {
+                        win_nibbles_options_adjust(1);
+                    }
+                }
+            }
+            keys = 0;
         } else if (win_nibbles_active()) {
+            float psx = 0.f, psy = 0.f;
+            unsigned pb = 0, pxb = 0;
             if (edge >= 0) (void)win_nibbles_key(edge, 1);
+            if (xinput_raw(&psx, &psy, &pb, &pxb)) (void)win_nibbles_pad(psx, psy, pb);
+            if (g_click) {
+                int kind = 0, id = 0;
+                if (win_nibbles_paused() && pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id) && kind == 6) {
+                    win_nibbles_pause_set_sel(id);
+                    win_nibbles_pause_activate();
+                }
+            }
             keys = 0;
         } else {
             uint16_t held[32];
@@ -630,9 +688,32 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             }
             keys = pg_bind_mask(g_game, held, nh);
             keys |= xinput_mask(g_game);
+            if (view.phase == PG_PHASE_TITLE && pg_menu_page(g_game) == PG_PAGE_MAIN &&
+                pg_bind_capturing(g_game) < 0) {
+                float psx = 0.f, psy = 0.f;
+                unsigned pb = 0, pxb = 0;
+                unsigned yedge;
+                (void)xinput_raw(&psx, &psy, &pb, &pxb);
+                yedge = pxb & ~pad_menu_prev;
+                pad_menu_prev = pxb;
+                if (edge == (int)'N' || (yedge & 1)) {
+                    win_nibbles_start();
+                    keys = 0;
+                    edge = -1;
+                } else if (edge == (int)'O') {
+                    win_nibbles_options_set_open(1);
+                    keys = 0;
+                    edge = -1;
+                }
+            } else {
+                pad_menu_prev = 0;
+            }
             if (g_mouse_moved && view.phase == PG_PHASE_TITLE && pg_bind_capturing(g_game) < 0) {
                 if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id)) {
                     if (kind == 1) (void)pg_menu_set_cursor(g_game, id);
+                    win_nibbles_set_menu_hot(kind == 5 && id == 50);
+                } else {
+                    win_nibbles_set_menu_hot(0);
                 }
             }
             if (g_mouse_moved && view.phase == PG_PHASE_PAUSE) {
@@ -648,7 +729,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                 if (win_nibbles_mouse(g_mx, g_my, vw, vh, vp)) {
                     /* Clic Ozzy (1..5) ou partie Nibbles : ne pas traverser le menu. */
                 } else if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id)) {
-                    if (kind == 1) {
+                    if (kind == 5 && id == 50) {
+                        win_nibbles_start();
+                        keys = 0;
+                    } else if (kind == 5 && id == 51) {
+                        win_nibbles_options_set_open(1);
+                        keys = 0;
+                    } else if (kind == 1) {
                         (void)pg_menu_set_cursor(g_game, id);
                         keys |= PG_KEY_OK | PG_KEY_ANY;
                     } else if (kind == 4) {
@@ -680,7 +767,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
 
         pg_win_renderer_set_quit(g_rend, g_quit_open, g_quit_sel);
         pg_win_renderer_set_tour(g_rend, 1);
-        if (win_nibbles_active()) keys = 0;
+        if (win_nibbles_active() || win_nibbles_options_open()) keys = 0;
         pg_game_tick(g_game, keys, dt);
 
         if (pg_pause_take_quit_request(g_game)) {
@@ -763,6 +850,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         if (!fresh && frame % 60 == 0) {
             prefs_save(g_game);
             win_lb_save(g_game);
+            win_nibbles_save_record();
+            win_nibbles_options_save();
             win_tour_save();
         }
         frame++;
@@ -775,6 +864,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     }
 
     if (!fresh) prefs_save(g_game);
+    win_nibbles_save_record();
+    win_nibbles_options_save();
     win_tour_save();
     win_lb_shutdown(g_game);
     pg_win_net_shutdown(g_game);
