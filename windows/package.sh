@@ -21,6 +21,7 @@ system = {
     "kernel32.dll", "user32.dll", "gdi32.dll", "d3d11.dll", "d3dcompiler_47.dll",
     "ole32.dll", "msvcrt.dll", "winmm.dll", "advapi32.dll", "shell32.dll",
     "dxgi.dll", "oleaut32.dll", "uuid.dll", "ntdll.dll", "ws2_32.dll",
+    "winhttp.dll",
 }
 roots = [
     Path("/usr/lib/gcc/x86_64-w64-mingw32/13-win32"),
@@ -64,11 +65,53 @@ cp windows/install.bat "$STAGE/installer.bat"
 if [ -f LICENCES.md ]; then cp LICENCES.md "$STAGE/LICENCES.md"; fi
 if [ -d assets/textures-cc0 ]; then cp -R assets/textures-cc0 "$STAGE/assets/textures-cc0"; fi
 if [ -d assets/hdri-cc0 ]; then cp -R assets/hdri-cc0 "$STAGE/assets/hdri-cc0"; fi
+if [ -d assets/fonts ]; then cp -R assets/fonts "$STAGE/assets/fonts"; fi
+if [ -d assets/planete ]; then cp -R assets/planete "$STAGE/assets/planete"; fi
+if [ -d assets/drinks ]; then cp -R assets/drinks "$STAGE/assets/drinks"; fi
+need_asset() {
+    if [ ! -e "$1" ]; then
+        printf 'paquet incomplet : %s\n' "$1" >&2
+        exit 1
+    fi
+}
+need_asset "$STAGE/assets/fonts/Audiowide-Regular.ttf"
+need_asset "$STAGE/assets/fonts/Exo2.ttf"
+need_asset "$STAGE/assets/fonts/OFL-Audiowide.txt"
+need_asset "$STAGE/assets/fonts/OFL-Exo2.txt"
+need_asset "$STAGE/assets/planete/terre-2048.jpg"
+need_asset "$STAGE/assets/planete/terre-3840.jpg"
+need_asset "$STAGE/assets/planete/lumieres-nuit-2048.jpg"
+need_asset "$STAGE/assets/drinks/label-gatorade.png"
+need_asset "$STAGE/assets/drinks/label-sport.png"
+need_asset "$STAGE/assets/hdri-cc0/hdri-stade/latlong.jpg"
+need_asset "$STAGE/assets/hdri-cc0/hdri-cirque/latlong.jpg"
+need_asset "$STAGE/assets/hdri-cc0/hdri-lutte/latlong.jpg"
+need_asset "$STAGE/assets/hdri-cc0/hdri-orlando/latlong.jpg"
+need_asset "$STAGE/assets/textures-cc0/parquet-gymnase/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/asphalte-piste/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/piste-bleue/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/caoutchouc-gym/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/acier-brosse/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/acier-brosse-argent/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/alu-brosse/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/verre-nuit/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/onyx/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/facade-verre/albedo.jpg"
 cat > "$STAGE/assets/LISEZMOI.txt" << 'EOF'
 Cette version Windows dessine l'arene, les raquettes, la balle, le score
 et les menus a partir du coeur C partage. Le son est synthetise (XAudio2).
-Aucune texture ni fichier audio n'est charge : le dossier assets du depot
-sert au client macOS.
+Aucun fichier audio n'est livre : la musique et les effets viennent du coeur.
+
+Le client charge les 10 materiaux CC0 du pack PBR (parquet-gymnase,
+asphalte-piste, piste-bleue, caoutchouc-gym, acier-brosse,
+acier-brosse-argent, alu-brosse, verre-nuit, onyx, facade-verre) et les
+4 HDRI (hdri-stade, hdri-cirque, hdri-lutte, hdri-orlando) depuis ce
+dossier assets, a cote de Pong3D.exe. Si un fichier manque, le rendu
+retombe sur les couleurs unies du coeur.
+
+Ce paquet embarque aussi les polices OFL Audiowide et Exo 2, les textures
+de la planete (terre et lumieres de nuit) et les deux etiquettes de
+boissons de la foule (assets/drinks).
 EOF
 
 mkdir -p windows/dist

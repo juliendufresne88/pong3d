@@ -21,6 +21,8 @@ final class Nibbles3D {
     private var lastCourtWid: Float = 8
     private var lastCourtLen: Float = 14
     private var lastCourtHt: Float = 2.8
+    private var lastPhase: Int32 = Int32(PG_NIB_OFF.rawValue)
+    private var lastScore: Int32 = 0
 
     var isActive: Bool { state.phase != Int32(PG_NIB_OFF.rawValue) }
     var paused: Bool { comfort.paused }
@@ -28,6 +30,14 @@ final class Nibbles3D {
     var hitFlash: Float { fx.hitFlash }
     var eatFlash: Float { fx.eatFlash }
     var clearFlash: Float { fx.clearFlash }
+
+    /// Toit plexiglas : plateau de Nibbles 3D, donc toujours dessiné pendant ce mini-jeu.
+    /// En Pong 3D vue du dessus, le masquer évite d'obstruer et d'éblouir la table.
+    static func plexiRoofVisible(camera: Int32, introOn: Bool, replay: Bool, planet: Bool) -> Bool {
+        if shared.isActive { return true }
+        if introOn || replay || planet { return true }
+        return camera != Int32(PG_CAM_DESSUS)
+    }
 
     private init() {
         pg_nibbles_init(&state, 0x02271948)
@@ -93,6 +103,8 @@ final class Nibbles3D {
         fx.reset()
         poseLive = NibblesPose.capture(state)
         poseFrom = poseLive
+        lastPhase = Int32(PG_NIB_OFF.rawValue)
+        lastScore = 0
     }
 
     func stop() {
@@ -102,6 +114,8 @@ final class Nibbles3D {
         fx.reset()
         poseFrom = .empty
         poseLive = .empty
+        lastPhase = Int32(PG_NIB_OFF.rawValue)
+        lastScore = 0
     }
 
     func restart() {
@@ -138,6 +152,31 @@ final class Nibbles3D {
         comfort.noteScore(Int(state.score))
         fx.step(dt: dt, state: state, courtWid: lastCourtWid, courtLen: lastCourtLen,
                 courtHt: lastCourtHt, paused: false)
+    }
+
+    /// Déclenche les sons Nibbles dans le cœur, via AudioDirector, sans toucher
+    /// aux bus Pong 3D. Appelé chaque frame après `tick`.
+    func emitAudio(game: UnsafeMutablePointer<PgGame>, director: AudioDirector) {
+        let phase = state.phase
+        if lastPhase == Int32(PG_NIB_OFF.rawValue) && phase == Int32(PG_NIB_INTRO.rawValue) {
+            director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_INTRO))
+        }
+        if state.score > lastScore {
+            director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_EAT))
+        }
+        if phase == Int32(PG_NIB_LEVEL_CLEAR.rawValue) && lastPhase != Int32(PG_NIB_LEVEL_CLEAR.rawValue) {
+            director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_LEVEL))
+        }
+        let dying = phase == Int32(PG_NIB_DEAD.rawValue) || phase == Int32(PG_NIB_GAME_OVER.rawValue)
+        let wasDying = lastPhase == Int32(PG_NIB_DEAD.rawValue) || lastPhase == Int32(PG_NIB_GAME_OVER.rawValue)
+        if dying && !wasDying {
+            director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_DIE))
+        }
+        lastPhase = phase
+        lastScore = state.score
+        if phase == Int32(PG_NIB_OFF.rawValue) {
+            lastScore = 0
+        }
     }
 
     /// Interpolation 0..1 entre la case précédente et la case courante.
@@ -313,6 +352,12 @@ extension MetalRenderer {
         appendNibblesSnake(opaque: &opaque, glow: &glow, state: state, from: nib.poseFrom,
                            alpha: nib.moveAlpha, courtWid: courtWid, courtLen: courtLen, courtHt: courtHt,
                            hitFlash: nib.hitFlash, clearFlash: nib.clearFlash)
+        if nib.hitFlash > 0.08 {
+            let hx = (Float(state.sx.0) + 0.5 - Float(PG_NIBBLES_W) * 0.5) * cellW
+            let hz = (Float(state.sy.0) + 0.5 - Float(PG_NIBBLES_H) * 0.5) * cellL
+            glow.append(inst(trs(hx, topY + cellS * 0.55, hz, cellW * 1.6, cellS * 0.4, cellL * 1.6),
+                             SIMD3<Float>(1.6, 0.18, 0.12), nib.hitFlash))
+        }
         if state.phase != Int32(PG_NIB_LEVEL_CLEAR.rawValue) {
             appendNibblesBat(opaque: &opaque, glow: &glow, state: state,
                              courtWid: courtWid, courtLen: courtLen, courtHt: courtHt)

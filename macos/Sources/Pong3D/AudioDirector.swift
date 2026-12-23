@@ -52,6 +52,12 @@ final class AudioDirector: @unchecked Sendable {
         return k
     }
 
+    /// Déclenche un son Nibbles 3D dans le cœur. Le mix Pong (SFX, foule, intro)
+    /// reste inchangé : seul `pg_audio_nibbles` enfile les voix dédiées.
+    func playNibbles(game: UnsafeMutablePointer<PgGame>, kind: Int32) {
+        pg_audio_nibbles(game, kind)
+    }
+
     /// Complète l'anneau Swift jusqu'à `frames` images (appelé sur le fil principal).
     func render(game: UnsafeMutablePointer<PgGame>, rate: Int, frames: Int) {
         if frames <= 0 || rate < 8000 { return }

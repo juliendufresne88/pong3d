@@ -370,7 +370,9 @@ void pg_physics_tick(PgGame *g, int dt_ms);
 const char *pg_ui(int id);
 int pg_menu_handle(PgGame *g, uint32_t edges);
 
-/* Glyphes 5x7 dans 8 rangées (bit 0 = gauche, rangée 0 = haut). */
+/* Glyphes 5x7 dans 8 rangées (bit 0 = gauche, rangée 0 = haut).
+ * Lettres ASCII en capitales. Accents français (é è ê ë à â ç ô û ù î ï
+ * et capitales) : glyphe dédié. Les autres diacritiques restent repliés. */
 uint32_t pg_utf8_next(const char **ps);
 int pg_glyph_rows(uint32_t cp, uint8_t rows[8]);
 /* Replie un point de code vers un caractère ASCII affichable (32..126) :
@@ -649,6 +651,16 @@ enum {
 };
 void pg_audio_ui(PgGame *g, int kind);
 
+/* Sons synthétisés de Nibbles 3D. N'enfile pas pg_poll_event.
+ * Même contrat que pg_audio_ui : sourdine et SFX_VOL, jeu nul ignoré. */
+enum {
+    PG_AUD_NIB_EAT   = 0, /* chauve-souris / cible mangée */
+    PG_AUD_NIB_DIE   = 1, /* collision, perte de vie */
+    PG_AUD_NIB_LEVEL = 2, /* niveau terminé */
+    PG_AUD_NIB_INTRO = 3  /* jingle d'intro Nibbles */
+};
+void pg_audio_nibbles(PgGame *g, int kind);
+
 const char *pg_build_id(void);
 
 /* Crochets de test. Les clients n'ont pas à s'en servir. */
@@ -860,6 +872,10 @@ void pg_tour_sim_round(PgTour *t);  /* simule les séries IA contre IA de la ron
 int pg_tour_round_done(const PgTour *t);
 int pg_tour_advance(PgTour *t);
 void pg_tour_sim_all(PgTour *t);
+/* Sérialisation texte du tableau (PGT1). save : octets écrits, -1 si trop petit.
+ * load : 1 si le tampon décrit un tournoi cohérent. */
+int pg_tour_save(const PgTour *t, char *buf, int cap);
+int pg_tour_load(PgTour *t, const char *text);
 
 /* ---------- CNO du tennis de table olympique (1988-2024), pour le pongiste du menu Échap ---------- */
 int pg_noc_count(void);

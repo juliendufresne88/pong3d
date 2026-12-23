@@ -183,6 +183,7 @@ final class GameView: MTKView {
         }
         if !Bench.enabled { pg_intro_start(game) }
         board.load(game)
+        tourCtl.restore()
         /* Benchmark : écrase le préréglage sauvé. Défaut C = Hard as Fuck (2). */
         Bench.applyQuality(game)
         audio = SpeakerAudio(game: game)
@@ -876,6 +877,7 @@ final class GameView: MTKView {
         let pad = pollPads()
         Nibbles3D.shared.handlePad(pad)
         Nibbles3D.shared.tick(dt: dt)
+        Nibbles3D.shared.emitAudio(game: game, director: audio.director)
         let quitOwns = pumpQuit(pad: pad) || pumpTour(pad: pad) || renderer.planet.active || Nibbles3D.shared.isActive
         var kp = quitOwns ? 0 : (mask() | pad)
         /* Page précédente (116) / Page suivante (121) : une arène à la fois. */
