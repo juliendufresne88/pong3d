@@ -20,6 +20,7 @@
 #include "version.gen.h"
 #include "win_render_internal.h"
 #include "win_parity.h"
+#include "win_tour.h"
 
 namespace {
 
@@ -1160,16 +1161,43 @@ void draw_quit(PgWinRenderer *r, float W, float H, float u, const PgPalette *pal
     }
 }
 
+static void tour_ui_solid(void *rp, float x, float y, float w, float h,
+                          float cr, float cg, float cb, float ca) {
+    solid((PgWinRenderer *)rp, x, y, w, h, Rgba{cr, cg, cb, ca});
+}
+static void tour_ui_frame(void *rp, float x, float y, float w, float h,
+                          float fr, float fg, float fb, float fa,
+                          float br, float bg, float bb, float ba, float t) {
+    frame_box((PgWinRenderer *)rp, x, y, w, h, Rgba{fr, fg, fb, fa}, Rgba{br, bg, bb, ba}, t);
+}
+static void tour_ui_text_c(void *rp, float cx, float y, float size, const char *s,
+                           float cr, float cg, float cb, float ca) {
+    text_c((PgWinRenderer *)rp, cx, y, size, s, Rgba{cr, cg, cb, ca});
+}
+static void tour_ui_text_at(void *rp, float x, float y, float size, const char *s,
+                            float cr, float cg, float cb, float ca) {
+    text_at((PgWinRenderer *)rp, x, y, size, s, Rgba{cr, cg, cb, ca});
+}
+static void tour_ui_text_r(void *rp, float rx, float y, float size, const char *s,
+                           float cr, float cg, float cb, float ca) {
+    text_r((PgWinRenderer *)rp, rx, y, size, s, Rgba{cr, cg, cb, ca});
+}
+static void tour_ui_hit(void *rp, int kind, int id, float x, float y, float w, float h) {
+    add_hit((PgWinRenderer *)rp, kind, id, x, y, w, h);
+}
+
 void draw_tour(PgWinRenderer *r, float W, float H, float u, const PgPalette *pal) {
-    Rgba panel = {0.05f, 0.04f, 0.09f, 0.94f};
-    float pw = 720.f * u, ph = 220.f * u;
-    solid(r, 0, 0, W, H, Rgba{0, 0, 0, 0.55f});
-    frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph, panel, rgb3(pal->accent, 1), 2.f * u);
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 24.f * u, 26.f * u, "Tournoi des nations", rgb3(pal->accent, 1));
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 80.f * u, 16.f * u, "Entree : lancer un match", Rgba{0.95f, 0.96f, 0.98f, 1});
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 112.f * u, 16.f * u, "Echap : retour au menu", Rgba{0.75f, 0.78f, 0.84f, 1});
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 150.f * u, 14.f * u,
-           "Le tableau complet des series reste celui du client Mac.", Rgba{0.65f, 0.68f, 0.76f, 1});
+    WinTourUi api;
+    std::memset(&api, 0, sizeof(api));
+    api.r = r;
+    api.solid = tour_ui_solid;
+    api.frame = tour_ui_frame;
+    api.text_c = tour_ui_text_c;
+    api.text_at = tour_ui_text_at;
+    api.text_r = tour_ui_text_r;
+    api.hit = tour_ui_hit;
+    win_tour_draw(&api, W, H, u, pal->accent[0], pal->accent[1], pal->accent[2],
+                  pal->accent2[0], pal->accent2[1], pal->accent2[2]);
 }
 
 void bind_mesh(PgWinRenderer *r) {

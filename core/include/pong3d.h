@@ -860,6 +860,10 @@ void pg_tour_sim_round(PgTour *t);  /* simule les séries IA contre IA de la ron
 int pg_tour_round_done(const PgTour *t);
 int pg_tour_advance(PgTour *t);
 void pg_tour_sim_all(PgTour *t);
+/* Sérialisation texte du tableau (PGT1). save : octets écrits, -1 si trop petit.
+ * load : 1 si le tampon décrit un tournoi cohérent. */
+int pg_tour_save(const PgTour *t, char *buf, int cap);
+int pg_tour_load(PgTour *t, const char *text);
 
 /* ---------- CNO du tennis de table olympique (1988-2024), pour le pongiste du menu Échap ---------- */
 int pg_noc_count(void);
