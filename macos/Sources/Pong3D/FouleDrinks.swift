@@ -155,7 +155,9 @@ final class FouleDrinkLabels {
         enc.setVertexBuffer(cube, offset: 0, index: 0)
         enc.setVertexBuffer(c.uniforms, offset: 0, index: 1)
         enc.setVertexBuffer(buf, offset: 0, index: 2)
+        enc.setFragmentBuffer(c.uniforms, offset: 0, index: 1)
         enc.setFragmentTexture(texture, index: 0)
+        enc.setFragmentTexture(c.envMap ?? TextureLibrary.neutralEnv, index: 5)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: n)
     }
 
@@ -177,26 +179,67 @@ final class FouleDrinkLabels {
         let src = """
         #include <metal_stdlib>
         using namespace metal;
-        struct U { float4x4 viewProj; };
+        struct U {
+            float4x4 viewProj;
+            float4 camera;
+            float4 light;
+            float4 params;
+            float4 lightColor;
+            float4 fog;
+            float4 bgTop;
+            float4 bgBottom;
+            float4 accent;
+            float4 accent2;
+            float4 screen;
+            float4x4 invViewProj;
+            float4 cc0;
+        };
         struct Inst { float4x4 model; float4 color; float4 extra; };
         struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; };
-        struct VOut { float4 pos [[position]]; float3 lpos; float3 lnrm; float4 color; };
+        struct VOut { float4 pos [[position]]; float3 lpos; float3 lnrm; float3 world; float3 nrm; float4 color; };
+        constexpr sampler drinkEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
+        float2 drinkEquirectUV(float3 d) {
+            float2 e;
+            e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+            e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+            return e;
+        }
         vertex VOut drinkLabelVS(VIn in [[stage_in]], constant U &u [[buffer(1)]],
                                  const device Inst *inst [[buffer(2)]], uint iid [[instance_id]]) {
             Inst it = inst[iid];
             VOut o;
-            o.pos = u.viewProj * (it.model * float4(in.pos, 1.0));
+            float4 w = it.model * float4(in.pos, 1.0);
+            o.pos = u.viewProj * w;
             o.lpos = in.pos;
             o.lnrm = in.nrm;
+            o.world = w.xyz;
+            o.nrm = normalize((it.model * float4(in.nrm, 0.0)).xyz);
             o.color = it.color;
             return o;
         }
-        fragment float4 drinkLabelPS(VOut in [[stage_in]], texture2d<float> tex [[texture(0)]]) {
+        fragment float4 drinkLabelPS(VOut in [[stage_in]],
+                                     constant U &u [[buffer(1)]],
+                                     texture2d<float> tex [[texture(0)]],
+                                     texture2d<float> envMap [[texture(5)]]) {
             if (in.lnrm.z < 0.5) discard_fragment();
             constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
             float2 uv = float2(in.lpos.x + 0.5, 0.5 - in.lpos.y);
             float4 t = tex.sample(s, uv);
-            return float4(t.rgb * in.color.rgb, in.color.a);
+            float3 col = t.rgb * in.color.rgb;
+            if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+                float3 n = normalize(in.nrm);
+                float3 v = u.camera.xyz - in.world;
+                float v2 = dot(v, v);
+                v = v2 > 1e-8 ? v * rsqrt(v2) : float3(0.0, 0.0, 1.0);
+                float3 refl = reflect(-v, n);
+                float rough = 0.42;
+                float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+                float3 env = envMap.sample(drinkEnv, drinkEquirectUV(refl), level(lod)).rgb;
+                float ndv = saturate(dot(n, v));
+                float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+                col += env * fres * 0.22;
+            }
+            return float4(col, in.color.a);
         }
         """
         let lib = try device.makeLibrary(source: src, options: nil)
