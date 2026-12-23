@@ -260,7 +260,13 @@ fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float3 v = safeN(u.camera.xyz - i.world);
     float3 l = safeN(u.light.xyz);
     float glow = saturate(i.extra.x);
-    float3 base = i.color.rgb;
+    float3 tint = i.color.rgb;
+    /* Teintes de foule (tissu, peau, cheveux) : affichage. Hard as Fuck
+       les linéarise une fois. Léger et Moyen gardent le sRGB. */
+    if (u.cc0.z > 0.5) {
+        tint = pow(max(tint, float3(0.0)), float3(2.2));
+    }
+    float3 base = tint;
     float roughIn = 0.55;
     if (kind > 2.5) {
         float freq = 14.0 + mat * 6.0;
@@ -268,12 +274,16 @@ fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
         float strandZ = abs(fract(i.world.z * freq * 0.65) - 0.5);
         float m = smoothstep(0.42, 0.05, min(strand, strandZ));
         base *= 0.62 + 0.50 * m;
-        if (mat > 4.5) base = mix(base, i.color.rgb * 0.85, 0.65);
+        if (mat > 4.5) base = mix(base, tint * 0.85, 0.65);
         roughIn = crowdRough(kind, mat);
     } else if (kind > 1.5) {
         float pore = crowdHash(floor(i.world * 70.0));
         base *= 0.94 + 0.08 * pore;
-        base += float3(0.06, 0.015, 0.01) * saturate(0.55 - dot(n, l));
+        float3 scatter = float3(0.06, 0.015, 0.01);
+        if (u.cc0.z > 0.5) {
+            scatter = pow(max(scatter, float3(0.0)), float3(2.2));
+        }
+        base += scatter * saturate(0.55 - dot(n, l));
         roughIn = 0.50;
     } else {
         float weave = crowdHash(floor(i.world * float3(40.0, 48.0, 40.0)));
