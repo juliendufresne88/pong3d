@@ -12,8 +12,7 @@ void draw_glyph_3d(const WinSceneApi *api, uint32_t cp, float ox, float oy, floa
                    float cell, float depth, float yaw,
                    float cr, float cg, float cb, float glow) {
     uint8_t rows[8] = {};
-    uint32_t folded = pg_glyph_fold(cp);
-    if (!pg_glyph_rows(folded, rows)) return;
+    if (!pg_glyph_rows(cp, rows)) return;
     float cy = cosf(yaw), sy = sinf(yaw);
     for (int ry = 0; ry < 7; ry++) {
         uint8_t bits = rows[ry];

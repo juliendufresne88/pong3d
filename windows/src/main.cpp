@@ -18,6 +18,7 @@
 #include "version.gen.h"
 #include "win_cli.h"
 #include "win_parity.h"
+#include "win_tour.h"
 
 static PgGame *g_game = nullptr;
 static PgWinRenderer *g_rend = nullptr;
@@ -30,7 +31,6 @@ static int g_mouse_moved = 0;
 static LARGE_INTEGER g_mouse_qpc = {};
 static int g_quit_open = 0;
 static int g_quit_sel = 1;
-static int g_tour_open = 0;
 static int g_fs = 0;
 static WINDOWPLACEMENT g_place;
 static LONG g_style = 0;
@@ -686,11 +686,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         return 1;
     }
     win_nibbles_boot(fresh ? 0 : 1);
-    win_nibbles_bind_game(g_game);
+    win_tour_boot();
     if (!fresh) {
         prefs_path();
         prefs_load(g_game);
         win_lb_boot(g_game);
+        win_tour_load();
     } else {
         win_lb_boot(g_game);
     }
@@ -779,12 +780,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             pg_win_renderer_cycle_ball_stripe(g_rend);
         }
 
-        if (!demo && !g_quit_open && !g_tour_open && edge == (int)VK_ESCAPE &&
+        if (!demo && !g_quit_open && !win_tour_open() && edge == (int)VK_ESCAPE &&
             view.phase == PG_PHASE_TITLE && pg_menu_page(g_game) == PG_PAGE_MAIN &&
             pg_bind_capturing(g_game) < 0 && !win_nibbles_options_open()) {
             g_quit_open = 1;
             g_quit_sel = 1;
             g_down[VK_ESCAPE] = false;
+            edge = -1;
+        }
+        if (!demo && !g_quit_open && edge >= 0 &&
+            win_tour_try_t(edge, view.phase == PG_PHASE_TITLE && pg_menu_page(g_game) == PG_PAGE_MAIN)) {
             edge = -1;
         }
 
@@ -809,12 +814,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                 }
             }
             keys = 0;
-        } else if (g_tour_open) {
-            if (edge == (int)VK_RETURN || edge == (int)VK_SPACE) {
-                g_tour_open = 0;
-                pg_char_begin_select(g_game);
-            } else if (edge == (int)VK_ESCAPE) {
-                g_tour_open = 0;
+        } else if (win_tour_open()) {
+            if (edge >= 0) (void)win_tour_key(g_game, edge);
+            win_tour_pad(g_game, xinput_mask(g_game));
+            if (g_click) {
+                int kind = 0, id = 0;
+                if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id))
+                    win_tour_click(g_game, kind, id);
             }
             keys = 0;
         } else if (demo) {
@@ -974,7 +980,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         }
 
         pg_win_renderer_set_quit(g_rend, g_quit_open, g_quit_sel);
-        pg_win_renderer_set_tour(g_rend, g_tour_open);
+        pg_win_renderer_set_tour(g_rend, 1);
         if (win_nibbles_active() || win_nibbles_options_open()) keys = 0;
         pg_game_tick(g_game, keys, dt);
 
@@ -984,9 +990,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             std::memset(g_down, 0, sizeof(g_down));
         }
         if (pg_menu_take_tournament_request(g_game)) {
-            g_tour_open = 1;
+            win_tour_request_open();
             std::memset(g_down, 0, sizeof(g_down));
         }
+        win_tour_after_tick(g_game);
         g_net.tick(g_game, keys, (double)now.QuadPart / (double)freq.QuadPart);
         win_lb_service(g_game);
 
@@ -1058,6 +1065,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             win_lb_save(g_game);
             win_nibbles_save_record();
             win_nibbles_options_save();
+            win_tour_save();
         }
         frame++;
         if (!novsync) {
@@ -1071,6 +1079,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     if (!fresh) prefs_save(g_game);
     win_nibbles_save_record();
     win_nibbles_options_save();
+    win_tour_save();
     win_lb_shutdown(g_game);
     g_net.close_sock();
     if (g_net.wsa_ok) WSACleanup();

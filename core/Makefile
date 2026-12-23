@@ -16,8 +16,9 @@ build/crowd_harness: tools/crowd_harness.c tools/crowd_analyze.py $(SRCS) includ
 	mkdir -p build
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Iinclude -Isrc -o $@ tools/crowd_harness.c $(SRCS) -lm -pthread
 
-test: build/test_core
+test: build/test_core build/test_nibbles
 	./build/test_core
+	./build/test_nibbles
 
 build/test_core: tests/test_core.c $(SRCS) include/pong3d.h
 	mkdir -p build
