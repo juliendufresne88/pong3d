@@ -295,7 +295,7 @@ final class SectionCielEspace: PongSection {
     func setup(_ k: SectionKit) -> Bool {
         let lib: MTLLibrary
         do {
-            lib = try MetalPack.library(device: k.device, source: cielSrc, needs: ["cielVS", "cielPS"], options: MTLCompileOptions())
+            lib = try MetalPack.library(device: k.device, source: cielSrc, needs: ["cielVS", "cielPS"], options: KrackheadM5Ceiling.compileOptions())
         } catch {
             fputs("Section A5-ciel-espace : nuanceurs : \(error)\n", stderr)
             return false
