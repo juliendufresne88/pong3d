@@ -349,7 +349,16 @@ vertex BallOut logoBallVS(LogoIn in [[stage_in]],
     o.nrm = n;
     return o;
 }
-fragment half4 logoBallPS(BallOut i [[stage_in]], constant LogoUniforms &u [[buffer(1)]]) {
+constexpr sampler logoBallEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
+float2 logoBallEquirectUV(float3 d) {
+    float2 e;
+    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return e;
+}
+fragment half4 logoBallPS(BallOut i [[stage_in]], constant LogoUniforms &u [[buffer(1)]],
+                          texture2d<float> envMap [[texture(5)]],
+                          constant float &hard [[buffer(4)]]) {
     float3 n = normalize(i.nrm);
     float3 V = normalize(u.camera.xyz - i.world);
     float3 L = normalize(u.keyDir.xyz);
@@ -362,6 +371,13 @@ fragment half4 logoBallPS(BallOut i [[stage_in]], constant LogoUniforms &u [[buf
     float spec = pow(saturate(dot(n, H)), 48.0) * 0.55;
     col += half3(spec);
     col += half3(0.25h, 0.32h, 0.45h) * half(pow(1.0 - ndv, 2.4));
+    if (hard > 0.5) {
+        float3 R = reflect(-V, n);
+        float lod = 0.18 * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        float3 env = envMap.sample(logoBallEnv, logoBallEquirectUV(R), level(lod)).rgb;
+        float fres = pow(1.0 - ndv, 5.0);
+        col += half3(env) * half(0.08 + 0.42 * fres);
+    }
     float3 hdr = max(float3(col), float3(0.0));
     float3 aces = (hdr * (2.51 * hdr + 0.03)) / (hdr * (2.43 * hdr + 0.59) + 0.14);
     return half4(half3(saturate(aces)), 1.0h);
@@ -1030,6 +1046,9 @@ final class KrackheadLogo {
             enc.setVertexBytes(&model, length: MemoryLayout<float4x4>.stride, index: 2)
             enc.setVertexBytes(&stretch, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
             enc.setFragmentBuffer(ub, offset: 0, index: 1)
+            var hard: Float = GfxProfile.current.level == GfxProfile.hard.level ? 1 : 0
+            enc.setFragmentBytes(&hard, length: MemoryLayout<Float>.stride, index: 4)
+            enc.setFragmentTexture(TextureLibrary.hdri(Cc0Pack.introName(shot: 0)) ?? TextureLibrary.neutralEnv, index: 5)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: ballCount)
         } else {
             havePrevBall = false
