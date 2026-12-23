@@ -115,6 +115,8 @@ private struct FoulePerson {
     var faceIndex: Int = 0
     var nod: UInt8 = 0
     var flagId: UInt8 = 0
+    /// Nation du plafond Hard as Fuck. −1 : Léger et Moyen, drapeau et écharpe inchangés.
+    var nation: Int = -1
 }
 
 private enum FouleKind {
@@ -361,8 +363,8 @@ extension SectionFoule {
                 hairTex: look.hairTex, material: look.material, pattern: look.pattern,
                 pantsMaterial: look.pantsMaterial, hat: look.hat,
                 phase: Float(i % 97) * 0.17,
-                hasOuter: look.hasOuter, hasFlag: false, hasSign: false, hasScarf: look.hasScarf,
-                lod: 0, faceIndex: i)
+                hasOuter: look.hasOuter, hasFlag: i % 5 == 0, hasSign: false, hasScarf: look.hasScarf,
+                lod: 0, faceIndex: i, nation: look.nation)
             people.append(person)
         }
     }
@@ -501,7 +503,7 @@ extension SectionFoule {
                      kind: FouleShadeKind.cloth.rawValue, pattern: p.pattern, material: p.material)
         }
         if p.hasScarf && p.lod <= 2 {
-            let scarf = campColor[p.fan == 0 ? 0 : 1]
+            let scarf = p.nation >= 0 ? hardScarfColor(p.nation) : campColor[p.fan == 0 ? 0 : 1]
             addCrowd(&b, c, p.x, hipY + torsoH * 0.85, p.z + 0.02, torsoW * 1.15, 0.06 * s, torsoD * 1.25, scarf, glow: 0.05,
                      kind: FouleShadeKind.cloth.rawValue, pattern: FoulePattern.stripe.rawValue, material: FouleCloth.wool.rawValue)
         }
@@ -545,7 +547,9 @@ extension SectionFoule {
         if p.hat != 0 && p.lod <= 2 {
             emitHat(p, &b, c, headY: headY, headR: headR, s: s)
         }
-        if GfxProfile.current.crowdFullDetail && p.flagId != 0 {
+        if p.nation >= 0 && p.hasFlag && p.lod <= 2 {
+            emitHardNationFlag(p.nation, p, &b, c, headY: headY, s: s)
+        } else if GfxProfile.current.crowdFullDetail && p.flagId != 0 {
             let big = p.nod == FouleNod.Nod.pocket.rawValue || p.nod == FouleNod.Nod.canada.rawValue
             emitNationFlag(p.flagId, p, &b, c, headY: headY, s: s, big: big)
         } else if p.hasFlag && p.lod <= 2 && GfxProfile.current.crowdFullDetail && FouleNod.isCanadaArena(c.arena) {
@@ -928,6 +932,69 @@ extension SectionFoule {
                                   ang, 0, 0, 0.015, len, 0.046)
             addMatrix(&b, c, model, i == 3 ? vein : leaf)
             i += 1
+        }
+    }
+
+    /// Écharpe propre à chaque code. Aucune nation ne reprend la couleur d'une autre.
+    fileprivate func hardScarfColor(_ nation: Int) -> SIMD3<Float> {
+        let colors: [SIMD3<Float>] = [
+            SIMD3(0.72, 0.10, 0.16), // USA
+            SIMD3(0.02, 0.46, 0.24), // MEX
+            SIMD3(0.94, 0.94, 0.96), // RUS
+            SIMD3(0.86, 0.05, 0.10), // CAN
+            SIMD3(0.62, 0.02, 0.08), // JPN
+            SIMD3(0.96, 0.82, 0.06), // BRA
+            SIMD3(0.06, 0.20, 0.58), // FRA
+            SIMD3(0.90, 0.70, 0.08), // SEN
+            SIMD3(0.42, 0.68, 0.88), // KOR
+            SIMD3(0.98, 0.78, 0.08), // SWE
+            SIMD3(0.08, 0.52, 0.28), // NGA
+            SIMD3(0.40, 0.70, 0.92), // ARG
+            SIMD3(0.88, 0.62, 0.08), // GER
+            SIMD3(0.12, 0.40, 0.18), // ITA
+            SIMD3(0.92, 0.74, 0.12), // AUS
+            SIMD3(0.04, 0.36, 0.18)  // MAR
+        ]
+        let i = (nation >= 0 && nation < colors.count) ? nation : 0
+        return colors[i]
+    }
+
+    /// Drapeau propre à chaque code du plafond Hard as Fuck.
+    fileprivate func emitHardNationFlag(_ nation: Int, _ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext,
+                                        headY: Float, s: Float) {
+        let wave = sin(c.time * (6 + 8 * cheer) + p.z + p.phase) * 0.035
+        let w: Float = 0.24
+        let h: Float = 0.18
+        let fx = p.x + 0.16 * s + wave
+        let fy = headY + 0.04
+        let fz = p.z + 0.08 * s
+        addPlain(&b, c, fx, fy - h * 0.15, fz - w * 0.55, 0.018, h + 0.22, 0.018, SIMD3(0.28, 0.20, 0.12))
+        let bands = hardFlagBands(nation)
+        let bh = h / Float(bands.count)
+        for (i, col) in bands.enumerated() {
+            let yy = fy + h * 0.5 - bh * (Float(i) + 0.5)
+            addPlain(&b, c, fx, yy, fz, 0.016, bh * 0.94, w, col)
+        }
+    }
+
+    fileprivate func hardFlagBands(_ nation: Int) -> [SIMD3<Float>] {
+        switch nation {
+        case 0: return [SIMD3(0.72, 0.10, 0.16), SIMD3(0.95, 0.95, 0.96), SIMD3(0.10, 0.22, 0.62)] // USA
+        case 1: return [SIMD3(0.02, 0.46, 0.24), SIMD3(0.95, 0.95, 0.94), SIMD3(0.78, 0.10, 0.14)] // MEX
+        case 2: return [SIMD3(0.95, 0.95, 0.96), SIMD3(0.12, 0.28, 0.68), SIMD3(0.75, 0.10, 0.16)] // RUS
+        case 3: return [SIMD3(0.86, 0.05, 0.10), SIMD3(0.96, 0.96, 0.95), SIMD3(0.86, 0.05, 0.10)] // CAN
+        case 4: return [SIMD3(0.96, 0.96, 0.95), SIMD3(0.72, 0.05, 0.12), SIMD3(0.96, 0.96, 0.95)] // JPN
+        case 5: return [SIMD3(0.02, 0.48, 0.22), SIMD3(0.96, 0.82, 0.08), SIMD3(0.08, 0.22, 0.58)] // BRA
+        case 6: return [SIMD3(0.06, 0.20, 0.58), SIMD3(0.96, 0.96, 0.95), SIMD3(0.80, 0.10, 0.16)] // FRA
+        case 7: return [SIMD3(0.04, 0.46, 0.24), SIMD3(0.94, 0.78, 0.10), SIMD3(0.78, 0.10, 0.14)] // SEN
+        case 8: return [SIMD3(0.96, 0.96, 0.95), SIMD3(0.78, 0.12, 0.18), SIMD3(0.10, 0.28, 0.62)] // KOR
+        case 9: return [SIMD3(0.10, 0.32, 0.68), SIMD3(0.96, 0.80, 0.10), SIMD3(0.10, 0.32, 0.68)] // SWE
+        case 10: return [SIMD3(0.06, 0.50, 0.26), SIMD3(0.96, 0.96, 0.95), SIMD3(0.06, 0.50, 0.26)] // NGA
+        case 11: return [SIMD3(0.42, 0.70, 0.92), SIMD3(0.96, 0.96, 0.95), SIMD3(0.42, 0.70, 0.92)] // ARG
+        case 12: return [SIMD3(0.08, 0.08, 0.09), SIMD3(0.78, 0.10, 0.14), SIMD3(0.90, 0.72, 0.12)] // GER
+        case 13: return [SIMD3(0.10, 0.42, 0.22), SIMD3(0.96, 0.96, 0.95), SIMD3(0.78, 0.10, 0.14)] // ITA
+        case 14: return [SIMD3(0.08, 0.18, 0.48), SIMD3(0.95, 0.95, 0.94), SIMD3(0.08, 0.18, 0.48)] // AUS
+        default: return [SIMD3(0.72, 0.08, 0.12), SIMD3(0.08, 0.42, 0.22), SIMD3(0.72, 0.08, 0.12)] // MAR
         }
     }
 
