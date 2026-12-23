@@ -961,6 +961,28 @@ void draw_menu(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, f
     } else {
         text_r(r, W - 20.f * u, H - 32.f * u, 15.f * u, pg_ui(PG_UI_MENU_HINT), dim);
     }
+    if (page == PG_PAGE_MAIN) {
+        float bw = 280.f * u, bh = 40.f * u;
+        float bx = W - bw - 28.f * u, by = H - 92.f * u;
+        int hot = win_nibbles_menu_hot();
+        char rec[64];
+        frame_box(r, bx, by, bw, bh,
+                  hot ? Rgba{0.12f, 0.42f, 0.22f, 0.92f} : Rgba{0.05f, 0.16f, 0.10f, 0.88f},
+                  Rgba{0.35f, 0.95f, 0.45f, 1}, 2.f * u);
+        text_c(r, bx + bw * 0.5f, by + 8.f * u, 18.f * u, "NIBBLES 3D", Rgba{0.85f, 1.f, 0.88f, 1});
+        add_hit(r, 5, 50, bx, by, bw, bh);
+        std::snprintf(rec, sizeof(rec), "N ou Y : lancer    Record %d", win_nibbles_record());
+        text_c(r, bx + bw * 0.5f, by + bh + 6.f * u, 13.f * u, rec, Rgba{0.70f, 0.86f, 0.74f, 1});
+        {
+            float ow = 280.f * u, oh = 32.f * u;
+            float ox = bx, oy = by - oh - 8.f * u;
+            frame_box(r, ox, oy, ow, oh, Rgba{0.05f, 0.10f, 0.08f, 0.88f},
+                      Rgba{0.35f, 0.95f, 0.45f, 0.85f}, 1.5f * u);
+            text_c(r, ox + ow * 0.5f, oy + 6.f * u, 15.f * u, "Options Nibbles  (O)",
+                   Rgba{0.82f, 0.96f, 0.86f, 1});
+            add_hit(r, 5, 51, ox, oy, ow, oh);
+        }
+    }
     if (page == PG_PAGE_NET && r->note[0])
         text_at(r, px, py + ph + 10.f * u, 15.f * u, r->note, accent2);
     if (page == PG_PAGE_BOARD && r->lbStatus[0])
@@ -2049,19 +2071,141 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
 
     if (win_nibbles_active()) {
         const PgNibbles *nb = win_nibbles_state();
+        char line[128];
+        float flash = win_nibbles_flash();
+        int fk = win_nibbles_flash_kind();
+        float banA = win_nibbles_banner_a();
+        int bats = 0, lives = 0, level = 1, dir = 0, nextDir = 0;
         pg_nibbles_hud_rafraichir(nb);
-        solid(r, 0, 0, W, 92.f * u, Rgba{0.02f, 0.03f, 0.06f, 0.72f});
-        text_c(r, W * 0.5f, 12.f * u, 24.f * u, pg_nibbles_hud_l1(), Rgba{0.35f, 0.95f, 0.45f, 1});
-        text_c(r, W * 0.5f, 42.f * u, 16.f * u, pg_nibbles_hud_l2(), Rgba{0.90f, 0.93f, 0.98f, 1});
-        text_c(r, W * 0.5f, 66.f * u, 16.f * u, pg_nibbles_hud_l3(), Rgba{1.f, 0.85f, 0.35f, 1});
-        if (nb && nb->phase == PG_NIB_GAME_OVER) {
-            solid(r, W * 0.16f, H * 0.38f, W * 0.68f, 88.f * u, Rgba{0.05f, 0.02f, 0.04f, 0.90f});
-            text_c(r, W * 0.5f, H * 0.38f + 22.f * u, 22.f * u, pg_nibbles_hud_l3(), Rgba{1.f, 0.85f, 0.55f, 1});
-            text_c(r, W * 0.5f, H * 0.38f + 54.f * u, 15.f * u, "Entrée : rejouer    Échap : Pong 3D",
-                   Rgba{0.9f, 0.92f, 0.98f, 1});
+        if (flash > 0.f) {
+            float a = flash * (fk == 2 ? 0.38f : 0.18f);
+            Rgba fc = (fk == 2) ? Rgba{0.85f, 0.08f, 0.10f, a}
+                    : (fk == 1) ? Rgba{0.95f, 0.85f, 0.20f, a}
+                                : Rgba{0.25f, 0.90f, 0.55f, a};
+            solid(r, 0, 0, W, H, fc);
         }
-        text_c(r, W * 0.5f, H - 36.f * u, 15.f * u, pg_nibbles_controles(),
-               Rgba{0.75f, 0.80f, 0.88f, 1});
+        solid(r, 0, 0, W, 92.f * u, Rgba{0.02f, 0.03f, 0.06f, 0.78f});
+        solid(r, 0, H - 44.f * u, W, 44.f * u, Rgba{0.02f, 0.03f, 0.06f, 0.62f});
+        text_at(r, 22.f * u, 12.f * u, 15.f * u, "NIBBLES 3D", Rgba{0.35f, 0.95f, 0.45f, 1});
+        if (nb) {
+            int i;
+            const char *arrow = ">";
+            bats = nb->bats_eaten;
+            lives = nb->lives;
+            level = nb->level;
+            dir = nb->dir;
+            nextDir = nb->next_dir;
+            if (nb->phase == PG_NIB_LEVEL_CLEAR) {
+                bats = PG_NIBBLES_BATS_PER_LEVEL;
+                if (level > 1) level -= 1;
+            }
+            std::snprintf(line, sizeof(line), "%d", nb->score);
+            text_at(r, 22.f * u, 36.f * u, 32.f * u, line, Rgba{1.f, 0.96f, 0.72f, 1});
+            std::snprintf(line, sizeof(line), "Score    Record %d", win_nibbles_record());
+            text_at(r, 22.f * u, 70.f * u, 13.f * u, line, Rgba{0.78f, 0.82f, 0.90f, 1});
+            std::snprintf(line, sizeof(line), "Niveau %d", level);
+            text_c(r, W * 0.5f, 18.f * u, 22.f * u, line, Rgba{0.90f, 0.94f, 1.f, 1});
+            if (dir == PG_NIB_DIR_UP) arrow = "^";
+            else if (dir == PG_NIB_DIR_DOWN) arrow = "v";
+            else if (dir == PG_NIB_DIR_LEFT) arrow = "<";
+            std::snprintf(line, sizeof(line), "Cap %s", arrow);
+            if (nextDir != dir) {
+                const char *na = ">";
+                if (nextDir == PG_NIB_DIR_UP) na = "^";
+                else if (nextDir == PG_NIB_DIR_DOWN) na = "v";
+                else if (nextDir == PG_NIB_DIR_LEFT) na = "<";
+                std::snprintf(line, sizeof(line), "Cap %s  >  %s", arrow, na);
+            }
+            text_c(r, W * 0.5f, 50.f * u, 14.f * u, line, Rgba{0.70f, 0.88f, 0.78f, 1});
+            text_r(r, W - 22.f * u, 14.f * u, 14.f * u, "Vies", Rgba{0.78f, 0.82f, 0.90f, 1});
+            for (i = 0; i < 3; i++) {
+                float px = W - 118.f * u + i * 30.f * u;
+                int on = i < lives;
+                solid(r, px, 36.f * u, 22.f * u, 18.f * u,
+                      on ? Rgba{0.95f, 0.28f, 0.32f, 1} : Rgba{0.22f, 0.18f, 0.22f, 0.9f});
+            }
+            std::snprintf(line, sizeof(line), "Chauves-souris  %d/9", bats);
+            text_r(r, W - 22.f * u, 62.f * u, 14.f * u, line, Rgba{0.90f, 0.86f, 0.98f, 1});
+            for (i = 0; i < PG_NIBBLES_BATS_PER_LEVEL; i++) {
+                float px = W - 22.f * u - (PG_NIBBLES_BATS_PER_LEVEL - i) * 14.f * u;
+                solid(r, px, 80.f * u, 10.f * u, 8.f * u,
+                      i < bats ? Rgba{0.95f, 0.55f, 0.95f, 1} : Rgba{0.22f, 0.18f, 0.26f, 0.9f});
+            }
+            if (banA > 0.02f && win_nibbles_banner()[0]) {
+                text_c(r, W * 0.5f, H * 0.18f, 28.f * u, win_nibbles_banner(),
+                       Rgba{0.95f, 0.98f, 0.90f, banA});
+            } else if (nb->phase == PG_NIB_PLAY && nb->phase_sec < 1.6f) {
+                text_c(r, W * 0.5f, H * 0.18f, 20.f * u, pg_nibbles_replique(nb),
+                       Rgba{0.95f, 0.98f, 0.90f, 1});
+            }
+            if (nb->phase == PG_NIB_INTRO) {
+                float pw = 640.f * u, ph = 120.f * u;
+                frame_box(r, (W - pw) * 0.5f, H * 0.72f, pw, ph,
+                          Rgba{0.04f, 0.03f, 0.08f, 0.88f}, Rgba{0.35f, 0.95f, 0.45f, 1}, 2.f * u);
+                text_c(r, W * 0.5f, H * 0.72f + 22.f * u, 22.f * u, pg_nibbles_replique(nb),
+                       Rgba{0.90f, 0.98f, 0.88f, 1});
+                text_c(r, W * 0.5f, H * 0.72f + 64.f * u, 16.f * u,
+                       "Entrée / A pour passer l'intro", Rgba{1, 1, 1, 1});
+            } else if (nb->phase == PG_NIB_GAME_OVER) {
+                float pw = 720.f * u, ph = 230.f * u;
+                frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph,
+                          Rgba{0.05f, 0.04f, 0.08f, 0.92f}, Rgba{1.f, 0.82f, 0.30f, 1}, 2.f * u);
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 22.f * u, 28.f * u, "Partie terminée",
+                       Rgba{1.f, 0.85f, 0.35f, 1});
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 68.f * u, 16.f * u, pg_nibbles_replique(nb),
+                       Rgba{1.f, 0.72f, 0.72f, 1});
+                std::snprintf(line, sizeof(line), "Score %d     Record %d", nb->score, win_nibbles_record());
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 108.f * u, 20.f * u, line, Rgba{1, 1, 1, 1});
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 160.f * u, 16.f * u,
+                       "Entrée / A : rejouer     Échap / B : Pong 3D", Rgba{0.82f, 0.86f, 0.92f, 1});
+            } else if (nb->phase == PG_NIB_DEAD) {
+                float pw = 640.f * u, ph = 170.f * u;
+                frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph,
+                          Rgba{0.08f, 0.03f, 0.04f, 0.90f}, Rgba{1.f, 0.35f, 0.35f, 1}, 2.f * u);
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 24.f * u, 22.f * u, pg_nibbles_replique(nb),
+                       Rgba{1.f, 0.40f, 0.40f, 1});
+                std::snprintf(line, sizeof(line), "Vies restantes : %d", nb->lives);
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 78.f * u, 18.f * u, line, Rgba{1.f, 0.82f, 0.82f, 1});
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 118.f * u, 14.f * u, "Reprise automatique",
+                       Rgba{0.86f, 0.80f, 0.80f, 1});
+            } else if (nb->phase == PG_NIB_LEVEL_CLEAR) {
+                float pw = 680.f * u, ph = 190.f * u;
+                int done = nb->level > 1 ? nb->level - 1 : 1;
+                frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph,
+                          Rgba{0.04f, 0.06f, 0.08f, 0.92f}, Rgba{0.45f, 0.95f, 1.f, 1}, 2.f * u);
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 22.f * u, 28.f * u, pg_nibbles_replique(nb),
+                       Rgba{0.55f, 0.98f, 1.f, 1});
+                std::snprintf(line, sizeof(line), "Niveau %d terminé    Score %d", done, nb->score);
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 74.f * u, 18.f * u, line, Rgba{0.86f, 0.96f, 1.f, 1});
+                std::snprintf(line, sizeof(line), "Prochain : niveau %d", nb->level);
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 112.f * u, 16.f * u, line, Rgba{0.95f, 0.90f, 0.55f, 1});
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 148.f * u, 14.f * u, "Préparez-vous",
+                       Rgba{0.78f, 0.84f, 0.90f, 1});
+            }
+        }
+        if (win_nibbles_paused()) {
+            float pw = 520.f * u, rowH = 48.f * u;
+            float ph = 86.f * u + 3.f * rowH;
+            float px = (W - pw) * 0.5f, py = (H - ph) * 0.5f;
+            const char *labs[3] = {"Reprendre", "Recommencer", "Retour à Pong 3D"};
+            int i, sel = win_nibbles_pause_sel();
+            solid(r, 0, 0, W, H, Rgba{0, 0, 0, 0.50f});
+            frame_box(r, px, py, pw, ph, Rgba{0.04f, 0.03f, 0.08f, 0.94f}, Rgba{0.35f, 0.95f, 0.45f, 1}, 2.f * u);
+            text_c(r, W * 0.5f, py + 16.f * u, 26.f * u, "Pause", Rgba{0.35f, 0.95f, 0.45f, 1});
+            for (i = 0; i < 3; i++) {
+                float y = py + 64.f * u + i * rowH;
+                float bx = px + 28.f * u, bw = pw - 56.f * u, bh = rowH - 8.f * u;
+                int on = (i == sel);
+                frame_box(r, bx, y, bw, bh,
+                          on ? Rgba{0.12f, 0.42f, 0.22f, 0.55f} : Rgba{0, 0, 0, 0.25f},
+                          on ? Rgba{0.55f, 1.f, 0.65f, 1} : Rgba{0.35f, 0.95f, 0.45f, 0.45f}, 1.5f * u);
+                text_c(r, W * 0.5f, y + 8.f * u, 18.f * u, labs[i], on ? Rgba{1, 1, 1, 1} : Rgba{0.78f, 0.82f, 0.88f, 1});
+                add_hit(r, 6, i, bx, y, bw, bh);
+            }
+        }
+        text_c(r, W * 0.5f, H - 30.f * u, 15.f * u,
+               "Flèches / WASD / stick    P / Start : pause    Échap : pause ou quitter",
+               Rgba{0.82f, 0.86f, 0.92f, 1});
     } else switch (view.phase) {
     case PG_PHASE_INTRO:
         solid(r, 0, 0, W, 64.f * u, Rgba{0, 0, 0, 0.55f});
@@ -2115,6 +2259,54 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     }
     if (r->tourOpen) draw_tour(r, W, H, u, &pal);
     if (r->quitOpen) draw_quit(r, W, H, u, &pal);
+    if (win_nibbles_options_open()) {
+        float pw = 760.f * u, rowH = 46.f * u;
+        float ph = 168.f * u + 4.f * rowH;
+        float px = (W - pw) * 0.5f, py = (H - ph) * 0.5f;
+        int i, sel = win_nibbles_options_sel();
+        const char *speed = "Normale";
+        char line[96];
+        if (win_nibbles_opt_speed() <= 0) speed = "Lente";
+        else if (win_nibbles_opt_speed() >= 2) speed = "Rapide";
+        solid(r, 0, 0, W, H, Rgba{0, 0, 0, 0.55f});
+        frame_box(r, px, py, pw, ph, Rgba{0.04f, 0.03f, 0.08f, 0.95f}, Rgba{0.35f, 0.95f, 0.45f, 1}, 2.f * u);
+        text_c(r, W * 0.5f, py + 16.f * u, 26.f * u, "Options Nibbles 3D", Rgba{0.35f, 0.95f, 0.45f, 1});
+        text_c(r, W * 0.5f, py + 50.f * u, 14.f * u,
+               "Gauche / droite : changer    Entrée : valider    Échap : fermer",
+               Rgba{0.78f, 0.84f, 0.90f, 1});
+        for (i = 0; i < 4; i++) {
+            float y = py + 82.f * u + i * rowH;
+            float bx = px + 28.f * u, bw = pw - 56.f * u, bh = rowH - 8.f * u;
+            int on = (i == sel);
+            const char *lab = "Retour";
+            line[0] = 0;
+            if (i == 0) {
+                lab = "Vitesse de départ";
+                std::snprintf(line, sizeof(line), "%s", speed);
+            } else if (i == 1) {
+                lab = "Volume musique";
+                std::snprintf(line, sizeof(line), "%d / 10", win_nibbles_opt_music());
+            } else if (i == 2) {
+                lab = "Volume effets";
+                std::snprintf(line, sizeof(line), "%d / 10", win_nibbles_opt_sfx());
+            }
+            frame_box(r, bx, y, bw, bh,
+                      on ? Rgba{0.12f, 0.42f, 0.22f, 0.55f} : Rgba{0, 0, 0, 0.25f},
+                      on ? Rgba{0.55f, 1.f, 0.65f, 1} : Rgba{0.35f, 0.95f, 0.45f, 0.45f}, 1.5f * u);
+            text_at(r, bx + 16.f * u, y + 8.f * u, 17.f * u, lab, on ? Rgba{1, 1, 1, 1} : Rgba{0.80f, 0.84f, 0.90f, 1});
+            if (line[0]) text_r(r, bx + bw - 16.f * u, y + 8.f * u, 17.f * u, line, Rgba{0.95f, 0.90f, 0.55f, 1});
+            add_hit(r, 7, i, bx, y, bw, bh);
+        }
+        text_c(r, W * 0.5f, py + ph - 78.f * u, 14.f * u,
+               "Clavier : flèches / WASD    Entrée / Espace    P pause    Échap",
+               Rgba{0.86f, 0.90f, 0.94f, 1});
+        text_c(r, W * 0.5f, py + ph - 52.f * u, 14.f * u,
+               "Manette : stick / croix    A action    Start ou B pause    Y au menu",
+               Rgba{0.86f, 0.90f, 0.94f, 1});
+        text_c(r, W * 0.5f, py + ph - 26.f * u, 13.f * u,
+               "Sauvegarde : %APPDATA%\\Pong3D\\nibbles-options.txt",
+               Rgba{0.68f, 0.74f, 0.80f, 1});
+    }
     if (!r->version[0]) { /* déjà posé dans le HUD de jeu */ }
     else if (view.phase != PG_PHASE_PLAY && view.phase != PG_PHASE_PAUSE && view.phase != PG_PHASE_OVER)
         text_at(r, 12.f * u, H - 20.f * u, 12.f * u, r->version, Rgba{0.62f, 0.66f, 0.74f, 1});

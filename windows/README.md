@@ -74,13 +74,61 @@ Memes actions que sur Mac. Les codes par defaut du coeur sont les codes clavier 
 | F11 ou Alt+Entree | plein ecran |
 | Souris | survol et clic des menus ; en jeu, deplace la raquette |
 | Manette XInput | stick gauche et croix, A valider, B retour, Start pause |
+| Nibbles 3D | stick / croix dirigent le serpent, A action, Start ou B pause, Y au menu |
 
 Les preferences (options, touches, statistiques) sont dans `%APPDATA%\Pong3D\prefs.txt`.
 Le classement local est dans `%APPDATA%\Pong3D\classement.json`. Sans `PONG_LEADERBOARD_URL`,
-le client reste hors ligne et n'affiche que ce fichier. Cinq clics sur Ozzy lancent Nibbles 3D
-sur le plexiglas superieur (Echap pour revenir).
+le client reste hors ligne et n'affiche que ce fichier. Le record Nibbles 3D est dans
+`%APPDATA%\Pong3D\nibbles-record.txt` (fichier distinct du classement Pong).
+Les options Nibbles (vitesse de départ, volumes musique / effets) sont dans
+`%APPDATA%\Pong3D\nibbles-options.txt`. Touche O ou le bouton **Options Nibbles**
+du menu principal. Sans périphérique audio, le client reste jouable en silence.
+
+Nibbles 3D se lance de quatre facons : bouton **NIBBLES 3D** du menu principal,
+touche N ou bouton Y de la manette sur ce menu, cinq clics sur Ozzy, ou :
+
+```bat
+Pong3D.exe --game nibbles
+Pong3D.exe --game pong
+Pong3D.exe --from-launcher --fullscreen --no-intro
+```
+
+`--from-launcher` saute l'intro. `--fullscreen` active le plein ecran. `--no-intro`
+saute la cinematographique. `--game pong` reste le Pong 3D habituel.
+Cinq clics sur Ozzy lancent Nibbles 3D sur le plexiglas superieur (Echap pour revenir).
 Le Tournoi des nations se lance depuis le menu principal ou la touche T. Le tableau des series
 est sauvegarde dans `%APPDATA%\Pong3D\tournoi.txt`.
+
+En partie Nibbles : fleches / WASD / stick / croix, A ou Entree pour l'intro et
+le rejeu, P ou Start pour la pause (Reprendre, Recommencer, Retour a Pong 3D).
+
+Tests du parseur d'arguments (Linux, sans Wine) :
+
+```bash
+bash windows/test-cli.sh
+```
+
+## Multijoueur LAN
+
+Le protocole UDP est celui du coeur C (version 1, port **47474**, types HELLO /
+WELCOME / INPUT / SNAP / PING / PONG / BYE). Un PC peut jouer contre un autre PC
+ou contre le client Mac.
+
+1. Menu Multijoueur → **Héberger une partie**. Le jeu ouvre UDP 47474 (ou le
+   suivant libre jusqu'à 47480) et affiche l'adresse, le port et le code de salon.
+2. L'autre joueur rejoint par **code**, par **IP** ou **IP:port**, ou par
+   **Rejoindre (réseau local)** (balise Windows sur UDP 47473).
+3. Une fois connectés, l'hôte lance la partie (Retour, puis Jouer). L'hôte est
+   autoritaire : le client envoie ses touches, l'hôte renvoie l'état.
+
+Pare-feu Windows : autoriser `Pong3D.exe` en UDP. Même Wi-Fi pour le code de
+salon (il encode l'IPv4 locale). Ctrl+V colle un code ou une IP dans le champ.
+
+Vérification sans fenêtre :
+
+```bash
+wine windows/build/bin/Pong3D.exe --net-selftest
+```
 
 Verification sans ecran, sous Wine :
 
@@ -94,7 +142,6 @@ bash windows/smoke.sh
 ## Limites de cette version
 
 - Police 5x7 du coeur : les lettres sortent en capitales. Les accents francais demandes (minuscules et capitales) ont un glyphe dedie dans le coeur ; le HUD Windows les dessine aussi avec Arial. Les autres diacritiques restent ramenes a la lettre de base.
-- Le menu reseau s'affiche. Les sockets UDP ne sont pas branches.
 - « Tournoi des nations » affiche le choix de nation, le tableau des series, l'enchainement des matchs jusqu'a la finale et le vainqueur. La progression est conservee entre les matchs et relue depuis `%APPDATA%\Pong3D\tournoi.txt`. Le voyage planete cinematographique entre deux salles reste propre au client Mac.
 - Les six modeles de raquette, Nibbles 3D, le logo Krackhead Productions, le classement local/en ligne et les paliers Hard as Fuck sont portes. Certains decors Mac (voyage planete, feu d'artifice HDR) restent simplifies.
 - Pas de plein ecran exclusif : le plein ecran est une fenetre sans bord sur l'ecran.
