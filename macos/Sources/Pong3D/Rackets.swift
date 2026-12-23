@@ -77,7 +77,7 @@ vertex float4 racketShadowVS(TIn in [[stage_in]],
 }
 
 constexpr sampler smp(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(8));
-constexpr sampler racketEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge);
+constexpr sampler racketEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
 
 static float2 racketEquirectUV(float3 d) {
     float2 e;

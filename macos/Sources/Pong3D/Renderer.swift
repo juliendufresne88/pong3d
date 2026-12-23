@@ -19,6 +19,7 @@ constexpr sampler cc0Repeat(filter::linear, mip_filter::linear, address::repeat,
 /* Latlong : wrap en U (méridien 0/1), clamp en V (pôles). Le clamp des deux axes
    cousait une ligne verticale dans le ciel d'intro et les reflets PBR. */
 constexpr sampler equirectSampler(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge);
+constexpr sampler equirectSampler16(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
 
 struct Uniforms {
     float4x4 viewProj;
@@ -484,7 +485,9 @@ fragment float4 introSkyPS(BgOut i [[stage_in]], constant Uniforms &u [[buffer(1
     float2 ndc = float2(uv.x * 2.0 - 1.0, uv.y * 2.0 - 1.0);
     float4 worldH = u.invViewProj * float4(ndc, 1.0, 1.0);
     float3 dir = safeN(worldH.xyz / max(worldH.w, 1e-5) - u.camera.xyz);
-    float3 env = envMap.sample(equirectSampler, equirectUV(dir)).rgb;
+    float3 env = u.cc0.z > 0.5
+        ? envMap.sample(equirectSampler16, equirectUV(dir)).rgb
+        : envMap.sample(equirectSampler, equirectUV(dir)).rgb;
     float luma = max(dot(env, float3(0.2126, 0.7152, 0.0722)), 0.05);
     float3 rel = clamp(env / luma, 0.25, 2.4);
     float3 grade = mix(u.bgBottom.rgb, u.bgTop.rgb, saturate(uv.y));
@@ -619,7 +622,9 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
                + base * glow * 0.62 * pulse;
     float3 refl = reflect(-v, n);
     float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
-    float3 env = envMap.sample(equirectSampler, equirectUV(refl), level(lod)).rgb;
+    float3 env = u.cc0.z > 0.5
+        ? envMap.sample(equirectSampler16, equirectUV(refl), level(lod)).rgb
+        : envMap.sample(equirectSampler, equirectUV(refl), level(lod)).rgb;
     col += env * f0 * (1.0 - rough) * i.extra.w * u.cc0.x;
     float contact = saturate(i.world.y / 1.35);
     float edge = saturate(length(i.world.xz) / 24.0);
