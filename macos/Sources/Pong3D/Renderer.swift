@@ -3255,6 +3255,7 @@ final class MetalRenderer {
                 cast(rCrowdS, sphere, sphereCount)
                 cast(rChar, cube, cubeCount)
                 cast(rCharW, cube, cubeCount)
+                cast(rCharT, cube, cubeCount)
                 cast(rBall, sphere, sphereCount)
                 castTexturedRackets(shadowEnc, game: game, bv: bv, ps: ps, padL: padL, padR: padR)
                 castIntroRackets(shadowEnc)
