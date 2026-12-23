@@ -38,6 +38,11 @@ int  win_nibbles_menu_hot(void);
 void win_nibbles_set_menu_hot(int on);
 float win_nibbles_flash(void);
 int  win_nibbles_flash_kind(void); /* 1 mange, 2 collision, 3 niveau */
+float win_nibbles_hit_flash(void);   /* 0..1, collision */
+float win_nibbles_clear_flash(void); /* 0..1, niveau réussi */
+int  win_nibbles_death_cause(void);  /* 1 mur, 2 queue, 3 obstacle */
+const char *win_nibbles_banner(void);
+float win_nibbles_banner_a(void);
 void win_nibbles_save_record(void);
 
 /* Sons Nibbles : pg_audio_nibbles si le coeur l'offre (PR #46), sinon repli Windows. */
