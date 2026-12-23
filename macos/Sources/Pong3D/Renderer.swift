@@ -229,7 +229,9 @@ fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float z = max(i.extra.z, 0.0);
     float kind = floor(z * (1.0 / 32.0));
     if (kind > 1.5 && kind < 2.5 && i.extra.w >= 1.0) {
-        return fouleFaceShade(i, u, faces, faceFrame);
+        float4 face = fouleFaceShade(i, u, faces, faceFrame);
+        face.rgb *= krackheadShadow(i.world, u, shadowMap, shadowSamp);
+        return face;
     }
     float pat = z - kind * 32.0;
     float mat = i.extra.w;
