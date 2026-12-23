@@ -271,7 +271,7 @@ fragment float4 logoBeamPS(BeamOut i [[stage_in]]) {
     return float4(float3(0.55, 0.68, 1.0) * g, 0.0);
 }
 
-struct ShardOut { float4 clip [[position]]; float2 uv; half4 col; float kind; };
+struct ShardOut { float4 clip [[position]]; float2 uv; half4 col; float kind; float3 world; };
 vertex ShardOut logoShardVS(uint vid [[vertex_id]], uint iid [[instance_id]],
                             constant LogoUniforms &u [[buffer(1)]]) {
     const float2 C[6] = { float2(-1,-1), float2(1,-1), float2(1,1), float2(-1,-1), float2(1,1), float2(-1,1) };
@@ -327,15 +327,20 @@ vertex ShardOut logoShardVS(uint vid [[vertex_id]], uint iid [[instance_id]],
         o.uv = q;
         o.col = half4(0.0h);
         o.kind = kind;
+        o.world = wpos;
         return o;
     }
     o.clip = u.viewProj * float4(wpos, 1.0);
     o.uv = q;
     o.col = half4(tint, half(alpha));
     o.kind = kind;
+    o.world = wpos;
     return o;
 }
-fragment half4 logoShardPS(ShardOut i [[stage_in]]) {
+fragment half4 logoShardPS(ShardOut i [[stage_in]],
+                           constant LogoUniforms &u [[buffer(1)]],
+                           texturecube<half> ibl [[texture(0)]],
+                           constant float &hard [[buffer(4)]]) {
     float2 uv = i.uv;
     float a;
     if (i.kind > 0.5) {
@@ -344,7 +349,15 @@ fragment half4 logoShardPS(ShardOut i [[stage_in]]) {
     } else {
         a = smoothstep(1.0, 0.15, length(uv)) * float(i.col.a);
     }
-    return half4(i.col.rgb * half(a), half(a));
+    half3 rgb = i.col.rgb;
+    if (hard > 0.5 && i.kind > 0.5) {
+        float3 V = normalize(u.camera.xyz - i.world);
+        float3 n = normalize(V + float3(uv.x * 0.55, uv.y * 0.40, 0.20));
+        float3 R = reflect(-V, n);
+        half3 env = ibl.sample(iblS, R, level(2.0)).rgb;
+        rgb += env * 0.28h;
+    }
+    return half4(rgb * half(a), half(a));
 }
 
 struct BallOut { float4 clip [[position]]; float3 world; float3 nrm; };
@@ -1079,6 +1092,10 @@ final class KrackheadLogo {
         enc.setRenderPipelineState(shards)
         enc.setDepthStencilState(depthRead)
         enc.setVertexBuffer(ub, offset: 0, index: 1)
+        enc.setFragmentBuffer(ub, offset: 0, index: 1)
+        var hardShards: Float = GfxProfile.current.level == GfxProfile.hard.level ? 1 : 0
+        enc.setFragmentBytes(&hardShards, length: MemoryLayout<Float>.stride, index: 4)
+        enc.setFragmentTexture(ibl, index: 0)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: 12288)
     }
 
