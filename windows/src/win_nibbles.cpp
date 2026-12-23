@@ -48,6 +48,12 @@ int g_clicks = 0;
 DWORD g_last_click = 0;
 PgGame *g_game = nullptr;
 wchar_t g_record_path[MAX_PATH] = {};
+wchar_t g_opt_path[MAX_PATH] = {};
+int g_opt_open = 0;
+int g_opt_sel = 0;
+int g_opt_speed = 1; /* 0 lente, 1 normale, 2 rapide */
+int g_opt_music = 7;
+int g_opt_sfx = 8;
 
 int g_prev_phase = PG_NIB_OFF;
 int g_prev_bats = 0;
@@ -73,6 +79,7 @@ void record_path(void) {
     wchar_t app[MAX_PATH];
     DWORD n;
     g_record_path[0] = 0;
+    g_opt_path[0] = 0;
     if (!g_persist) return;
     n = GetEnvironmentVariableW(L"APPDATA", app, MAX_PATH);
     if (!n || n >= MAX_PATH) return;
@@ -80,6 +87,7 @@ void record_path(void) {
     if (swprintf(dir, MAX_PATH, L"%s\\Pong3D", app) < 0) return;
     CreateDirectoryW(dir, nullptr);
     swprintf(g_record_path, MAX_PATH, L"%s\\nibbles-record.txt", dir);
+    swprintf(g_opt_path, MAX_PATH, L"%s\\nibbles-options.txt", dir);
 }
 
 void load_record(void) {
@@ -98,6 +106,82 @@ void load_record(void) {
         if (std::sscanf(buf, "record=%d", &rec) == 1 && rec > 0) g_record = rec;
         else if (std::sscanf(buf, "%d", &rec) == 1 && rec > 0) g_record = rec;
     }
+    CloseHandle(f);
+}
+
+void clamp_opt(void) {
+    if (g_opt_speed < 0) g_opt_speed = 0;
+    if (g_opt_speed > 2) g_opt_speed = 2;
+    if (g_opt_music < 0) g_opt_music = 0;
+    if (g_opt_music > 10) g_opt_music = 10;
+    if (g_opt_sfx < 0) g_opt_sfx = 0;
+    if (g_opt_sfx > 10) g_opt_sfx = 10;
+}
+
+void apply_volumes(void) {
+    if (!g_game) return;
+    (void)pg_opt_set(g_game, PG_OPT_MUSIC_VOL, g_opt_music);
+    (void)pg_opt_set(g_game, PG_OPT_SFX_VOL, g_opt_sfx);
+}
+
+void apply_speed(void) {
+    float base, p;
+    if (g_nib.phase == PG_NIB_OFF) return;
+    if (g_opt_speed <= 0) base = 0.170f;
+    else if (g_opt_speed >= 2) base = 0.105f;
+    else base = 0.135f;
+    p = base - 0.012f * (float)(g_nib.level - 1);
+    if (p < 0.060f) p = 0.060f;
+    g_nib.step_period = p;
+}
+
+void load_options(void) {
+    HANDLE f;
+    char buf[256];
+    DWORD n = 0;
+    int speed = 1, music = 7, sfx = 8;
+    g_opt_speed = 1;
+    g_opt_music = 7;
+    g_opt_sfx = 8;
+    record_path();
+    if (g_game) {
+        g_opt_music = pg_opt_get(g_game, PG_OPT_MUSIC_VOL);
+        g_opt_sfx = pg_opt_get(g_game, PG_OPT_SFX_VOL);
+    }
+    if (!g_opt_path[0]) return;
+    f = CreateFileW(g_opt_path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) {
+        clamp_opt();
+        return;
+    }
+    if (ReadFile(f, buf, sizeof(buf) - 1, &n, nullptr)) {
+        buf[n] = 0;
+        if (std::sscanf(buf, "speed=%d music=%d sfx=%d", &speed, &music, &sfx) >= 1) {
+            g_opt_speed = speed;
+            g_opt_music = music;
+            g_opt_sfx = sfx;
+        }
+    }
+    CloseHandle(f);
+    clamp_opt();
+}
+
+void save_options(void) {
+    HANDLE f;
+    char buf[96];
+    DWORD wrote = 0;
+    int n;
+    if (!g_persist) return;
+    if (!g_opt_path[0]) record_path();
+    if (!g_opt_path[0]) return;
+    clamp_opt();
+    n = std::snprintf(buf, sizeof(buf), "speed=%d music=%d sfx=%d\n",
+                      g_opt_speed, g_opt_music, g_opt_sfx);
+    if (n < 0) return;
+    f = CreateFileW(g_opt_path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    WriteFile(f, buf, (DWORD)n, &wrote, nullptr);
     CloseHandle(f);
 }
 
@@ -178,6 +262,7 @@ void start_game(void) {
     flash(3, 0.35f);
     banner("Nibbles 3D", 1.4f);
     g_death_cause = 0;
+    apply_speed();
 }
 
 int project_ozzy(int px, int py, int vw, int vh, const float vp[16], int close_up) {
@@ -261,9 +346,14 @@ extern "C" void win_nibbles_boot(int persist) {
     g_persist = persist ? 1 : 0;
     ensure();
     load_record();
+    load_options();
 }
 
-extern "C" void win_nibbles_bind_game(PgGame *game) { g_game = game; }
+extern "C" void win_nibbles_bind_game(PgGame *game) {
+    g_game = game;
+    load_options();
+    apply_volumes();
+}
 
 extern "C" void win_nibbles_begin_frame(void) {
     ensure();
@@ -317,6 +407,7 @@ extern "C" void win_nibbles_tick(float dt) {
     }
     if (g_paused) return;
     pg_nibbles_tick(&g_nib, dt);
+    apply_speed();
     observe_events();
     if (g_nib.phase == PG_NIB_GAME_OVER) note_score();
 }
@@ -531,6 +622,44 @@ extern "C" float win_nibbles_banner_a(void) {
     return a;
 }
 extern "C" void win_nibbles_save_record(void) { note_score(); save_record(); }
+extern "C" int win_nibbles_options_open(void) { return g_opt_open; }
+extern "C" void win_nibbles_options_set_open(int on) {
+    g_opt_open = on ? 1 : 0;
+    if (g_opt_open) g_opt_sel = 0;
+}
+extern "C" int win_nibbles_options_sel(void) { return g_opt_sel; }
+extern "C" void win_nibbles_options_set_sel(int sel) {
+    if (sel < 0) sel = 0;
+    if (sel > 3) sel = 3;
+    g_opt_sel = sel;
+}
+extern "C" void win_nibbles_options_move(int delta) {
+    g_opt_sel += delta;
+    if (g_opt_sel < 0) g_opt_sel = 3;
+    if (g_opt_sel > 3) g_opt_sel = 0;
+}
+extern "C" void win_nibbles_options_adjust(int dir) {
+    if (dir == 0) return;
+    if (g_opt_sel == 0) g_opt_speed += (dir > 0) ? 1 : -1;
+    else if (g_opt_sel == 1) g_opt_music += (dir > 0) ? 1 : -1;
+    else if (g_opt_sel == 2) g_opt_sfx += (dir > 0) ? 1 : -1;
+    clamp_opt();
+    apply_volumes();
+    apply_speed();
+    save_options();
+}
+extern "C" void win_nibbles_options_activate(void) {
+    if (g_opt_sel >= 3) {
+        save_options();
+        g_opt_open = 0;
+    } else {
+        win_nibbles_options_adjust(1);
+    }
+}
+extern "C" int win_nibbles_opt_speed(void) { return g_opt_speed; }
+extern "C" int win_nibbles_opt_music(void) { return g_opt_music; }
+extern "C" int win_nibbles_opt_sfx(void) { return g_opt_sfx; }
+extern "C" void win_nibbles_options_save(void) { save_options(); }
 
 extern "C" void win_draw_nibbles(const WinSceneApi *api, const PgView *view) {
     ensure();

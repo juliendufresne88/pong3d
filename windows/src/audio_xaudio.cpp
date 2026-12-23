@@ -278,6 +278,7 @@ extern "C" int pg_win_audio_start(PgGame *game) {
     }
     hr = g_audio.xa->CreateMasteringVoice(&g_audio.master);
     if (FAILED(hr) || !g_audio.master) {
+        /* Aucune sortie XAudio2 : le jeu continue en silence. */
         pg_win_audio_stop();
         return 0;
     }
@@ -290,6 +291,10 @@ extern "C" int pg_win_audio_start(PgGame *game) {
     /* Même amorçage que SpeakerAudio : 3 tampons, puis on remplit la file. */
     pg_audio_render(game, kRate, kFrames * 3);
     for (i = 0; i < kMaxQueued; i++) submit_one();
+    if (!g_audio.source) {
+        pg_win_audio_stop();
+        return 0;
+    }
     hr = g_audio.source->Start(0);
     if (FAILED(hr)) {
         pg_win_audio_stop();
@@ -299,7 +304,7 @@ extern "C" int pg_win_audio_start(PgGame *game) {
 }
 
 extern "C" void pg_win_audio_pump(void) {
-    if (!g_audio.ok) return;
+    if (!g_audio.ok || !g_audio.source || !g_audio.game) return;
     submit_one();
     submit_one();
 }

@@ -79,6 +79,9 @@ Les preferences (options, touches, statistiques) sont dans `%APPDATA%\Pong3D\pre
 Le classement local est dans `%APPDATA%\Pong3D\classement.json`. Sans `PONG_LEADERBOARD_URL`,
 le client reste hors ligne et n'affiche que ce fichier. Le record Nibbles 3D est dans
 `%APPDATA%\Pong3D\nibbles-record.txt` (fichier distinct du classement Pong).
+Les options Nibbles (vitesse de départ, volumes musique / effets) sont dans
+`%APPDATA%\Pong3D\nibbles-options.txt`. Touche O ou le bouton **Options Nibbles**
+du menu principal. Sans périphérique audio, le client reste jouable en silence.
 
 Nibbles 3D se lance de quatre facons : bouton **NIBBLES 3D** du menu principal,
 touche N ou bouton Y de la manette sur ce menu, cinq clics sur Ozzy, ou :

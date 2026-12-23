@@ -946,6 +946,15 @@ void draw_menu(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, f
         add_hit(r, 5, 50, bx, by, bw, bh);
         std::snprintf(rec, sizeof(rec), "N ou Y : lancer    Record %d", win_nibbles_record());
         text_c(r, bx + bw * 0.5f, by + bh + 6.f * u, 13.f * u, rec, Rgba{0.70f, 0.86f, 0.74f, 1});
+        {
+            float ow = 280.f * u, oh = 32.f * u;
+            float ox = bx, oy = by - oh - 8.f * u;
+            frame_box(r, ox, oy, ow, oh, Rgba{0.05f, 0.10f, 0.08f, 0.88f},
+                      Rgba{0.35f, 0.95f, 0.45f, 0.85f}, 1.5f * u);
+            text_c(r, ox + ow * 0.5f, oy + 6.f * u, 15.f * u, "Options Nibbles  (O)",
+                   Rgba{0.82f, 0.96f, 0.86f, 1});
+            add_hit(r, 5, 51, ox, oy, ow, oh);
+        }
     }
     if (page == PG_PAGE_NET && r->note[0])
         text_at(r, px, py + ph + 10.f * u, 15.f * u, r->note, accent2);
@@ -2180,6 +2189,54 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     }
     if (r->tourOpen) draw_tour(r, W, H, u, &pal);
     if (r->quitOpen) draw_quit(r, W, H, u, &pal);
+    if (win_nibbles_options_open()) {
+        float pw = 760.f * u, rowH = 46.f * u;
+        float ph = 168.f * u + 4.f * rowH;
+        float px = (W - pw) * 0.5f, py = (H - ph) * 0.5f;
+        int i, sel = win_nibbles_options_sel();
+        const char *speed = "Normale";
+        char line[96];
+        if (win_nibbles_opt_speed() <= 0) speed = "Lente";
+        else if (win_nibbles_opt_speed() >= 2) speed = "Rapide";
+        solid(r, 0, 0, W, H, Rgba{0, 0, 0, 0.55f});
+        frame_box(r, px, py, pw, ph, Rgba{0.04f, 0.03f, 0.08f, 0.95f}, Rgba{0.35f, 0.95f, 0.45f, 1}, 2.f * u);
+        text_c(r, W * 0.5f, py + 16.f * u, 26.f * u, "Options Nibbles 3D", Rgba{0.35f, 0.95f, 0.45f, 1});
+        text_c(r, W * 0.5f, py + 50.f * u, 14.f * u,
+               "Gauche / droite : changer    Entrée : valider    Échap : fermer",
+               Rgba{0.78f, 0.84f, 0.90f, 1});
+        for (i = 0; i < 4; i++) {
+            float y = py + 82.f * u + i * rowH;
+            float bx = px + 28.f * u, bw = pw - 56.f * u, bh = rowH - 8.f * u;
+            int on = (i == sel);
+            const char *lab = "Retour";
+            line[0] = 0;
+            if (i == 0) {
+                lab = "Vitesse de départ";
+                std::snprintf(line, sizeof(line), "%s", speed);
+            } else if (i == 1) {
+                lab = "Volume musique";
+                std::snprintf(line, sizeof(line), "%d / 10", win_nibbles_opt_music());
+            } else if (i == 2) {
+                lab = "Volume effets";
+                std::snprintf(line, sizeof(line), "%d / 10", win_nibbles_opt_sfx());
+            }
+            frame_box(r, bx, y, bw, bh,
+                      on ? Rgba{0.12f, 0.42f, 0.22f, 0.55f} : Rgba{0, 0, 0, 0.25f},
+                      on ? Rgba{0.55f, 1.f, 0.65f, 1} : Rgba{0.35f, 0.95f, 0.45f, 0.45f}, 1.5f * u);
+            text_at(r, bx + 16.f * u, y + 8.f * u, 17.f * u, lab, on ? Rgba{1, 1, 1, 1} : Rgba{0.80f, 0.84f, 0.90f, 1});
+            if (line[0]) text_r(r, bx + bw - 16.f * u, y + 8.f * u, 17.f * u, line, Rgba{0.95f, 0.90f, 0.55f, 1});
+            add_hit(r, 7, i, bx, y, bw, bh);
+        }
+        text_c(r, W * 0.5f, py + ph - 78.f * u, 14.f * u,
+               "Clavier : flèches / WASD    Entrée / Espace    P pause    Échap",
+               Rgba{0.86f, 0.90f, 0.94f, 1});
+        text_c(r, W * 0.5f, py + ph - 52.f * u, 14.f * u,
+               "Manette : stick / croix    A action    Start ou B pause    Y au menu",
+               Rgba{0.86f, 0.90f, 0.94f, 1});
+        text_c(r, W * 0.5f, py + ph - 26.f * u, 13.f * u,
+               "Sauvegarde : %APPDATA%\\Pong3D\\nibbles-options.txt",
+               Rgba{0.68f, 0.74f, 0.80f, 1});
+    }
     if (!r->version[0]) { /* déjà posé dans le HUD de jeu */ }
     else if (view.phase != PG_PHASE_PLAY && view.phase != PG_PHASE_PAUSE && view.phase != PG_PHASE_OVER)
         text_at(r, 12.f * u, H - 20.f * u, 12.f * u, r->version, Rgba{0.62f, 0.66f, 0.74f, 1});

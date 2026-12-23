@@ -44,6 +44,17 @@ int  win_nibbles_death_cause(void);  /* 1 mur, 2 queue, 3 obstacle */
 const char *win_nibbles_banner(void);
 float win_nibbles_banner_a(void);
 void win_nibbles_save_record(void);
+int  win_nibbles_options_open(void);
+void win_nibbles_options_set_open(int on);
+int  win_nibbles_options_sel(void);
+void win_nibbles_options_set_sel(int sel);
+void win_nibbles_options_move(int delta);
+void win_nibbles_options_adjust(int dir);
+void win_nibbles_options_activate(void);
+int  win_nibbles_opt_speed(void);     /* 0 lente, 1 normale, 2 rapide */
+int  win_nibbles_opt_music(void);     /* 0..10 */
+int  win_nibbles_opt_sfx(void);       /* 0..10 */
+void win_nibbles_options_save(void);
 
 /* Sons Nibbles : pg_audio_nibbles si le coeur l'offre (PR #46), sinon repli Windows. */
 void win_nibbles_sfx(int kind);
