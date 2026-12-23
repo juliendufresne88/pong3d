@@ -79,6 +79,28 @@ Le classement local est dans `%APPDATA%\Pong3D\classement.json`. Sans `PONG_LEAD
 le client reste hors ligne et n'affiche que ce fichier. Cinq clics sur Ozzy lancent Nibbles 3D
 sur le plexiglas superieur (Echap pour revenir).
 
+## Multijoueur LAN
+
+Le protocole UDP est celui du coeur C (version 1, port **47474**, types HELLO /
+WELCOME / INPUT / SNAP / PING / PONG / BYE). Un PC peut jouer contre un autre PC
+ou contre le client Mac.
+
+1. Menu Multijoueur → **Héberger une partie**. Le jeu ouvre UDP 47474 (ou le
+   suivant libre jusqu'à 47480) et affiche l'adresse, le port et le code de salon.
+2. L'autre joueur rejoint par **code**, par **IP** ou **IP:port**, ou par
+   **Rejoindre (réseau local)** (balise Windows sur UDP 47473).
+3. Une fois connectés, l'hôte lance la partie (Retour, puis Jouer). L'hôte est
+   autoritaire : le client envoie ses touches, l'hôte renvoie l'état.
+
+Pare-feu Windows : autoriser `Pong3D.exe` en UDP. Même Wi-Fi pour le code de
+salon (il encode l'IPv4 locale). Ctrl+V colle un code ou une IP dans le champ.
+
+Vérification sans fenêtre :
+
+```bash
+wine windows/build/bin/Pong3D.exe --net-selftest
+```
+
 Verification sans ecran, sous Wine :
 
 ```bash
@@ -91,7 +113,6 @@ bash windows/smoke.sh
 ## Limites de cette version
 
 - Police 5x7 du coeur : les lettres sortent en capitales, les accents sont ramenes a la lettre de base.
-- Le menu reseau s'affiche. Les sockets UDP ne sont pas branches.
 - « Tournoi des nations » ouvre un panneau qui lance un match. Le tableau des series complet reste celui du client Mac.
 - Les six modeles de raquette, Nibbles 3D, le logo Krackhead Productions, le classement local/en ligne et les paliers Hard as Fuck sont portes. Certains decors Mac (voyage planete, feu d'artifice HDR) restent simplifies.
 - Pas de plein ecran exclusif : le plein ecran est une fenetre sans bord sur l'ecran.

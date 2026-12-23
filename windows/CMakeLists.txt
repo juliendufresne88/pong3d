@@ -57,6 +57,7 @@ add_executable(Pong3D WIN32
     src/win_hard.cpp
     src/lb_win.cpp
     src/audio_xaudio.cpp
+    src/net_win.cpp
     ${PG_CORE})
 
 target_include_directories(Pong3D PRIVATE
@@ -67,9 +68,10 @@ target_include_directories(Pong3D PRIVATE
 
 if (MSVC)
     target_compile_options(Pong3D PRIVATE /W3 /utf-8 /DUNICODE /D_UNICODE /DNOMINMAX)
-    target_compile_definitions(Pong3D PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_definitions(Pong3D PRIVATE _CRT_SECURE_NO_WARNINGS _WIN32_WINNT=0x0601)
 else()
     target_compile_options(Pong3D PRIVATE -Wall -Wextra -Wno-unused-parameter -DUNICODE -D_UNICODE -DNOMINMAX)
+    target_compile_definitions(Pong3D PRIVATE _WIN32_WINNT=0x0601)
     # Le CRT MinGW cherche WinMain sauf avec -municode, qui branche wWinMain.
     target_link_options(Pong3D PRIVATE -municode)
 endif()
@@ -81,7 +83,7 @@ endif()
 # ole32 et uuid restent liés dans les deux cas. tournament.c et noc.c
 # sont dans le Makefile du cœur mais pas ici : rien dans PG_CORE ne les
 # appelle. crowd.c est ajouté quand l'audio s'en sert.
-set(PG_WIN_LIBS d3d11 dxgi d3dcompiler ws2_32 windowscodecs ole32 uuid user32 gdi32 winmm winhttp)
+set(PG_WIN_LIBS d3d11 dxgi d3dcompiler ws2_32 iphlpapi windowscodecs ole32 uuid user32 gdi32 winmm winhttp)
 if (MSVC)
     list(APPEND PG_WIN_LIBS xaudio2)
 else()
@@ -102,4 +104,4 @@ set_target_properties(Pong3D PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/bin"
     RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/bin")
 
-message(STATUS "Pong 3D Windows : client D3D11 + XAudio2 + XInput + Nibbles + classement")
+message(STATUS "Pong 3D Windows : client D3D11 + XAudio2 + XInput + Nibbles + classement + LAN")
