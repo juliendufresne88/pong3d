@@ -465,6 +465,7 @@ enum VilleTowerPass {
     struct Uniforms {
         float4x4 viewProj; float4 camera; float4 light; float4 params; float4 lightColor;
         float4 fog; float4 bgTop; float4 bgBottom; float4 accent; float4 accent2; float4 screen;
+        float4x4 invViewProj; float4 cc0; float4 ballPos; float4 ballRgb; float4x4 lightViewProj;
     };
     struct VTInst { float4x4 model; float4 size; float4 face; float4 win; };
     struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; };
@@ -485,7 +486,20 @@ enum VilleTowerPass {
     }
     static float vh(float2 p, float s) { return fract(sin(dot(p, float2(127.1, 311.7)) + s * 74.7) * 43758.5453); }
 
-    fragment float4 villeTowerPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
+    static float villeShadow(float3 world, constant Uniforms &u,
+                             depth2d<float> map, sampler shadowSamp) {
+        if (u.cc0.z < 0.5) return 1.0;
+        float4 lp = u.lightViewProj * float4(world, 1.0);
+        float3 p = lp.xyz / max(lp.w, 1e-5);
+        float2 uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || p.z < 0.0 || p.z > 1.0) return 1.0;
+        float d = map.sample(shadowSamp, uv);
+        return (p.z - 0.0015 > d) ? 0.38 : 1.0;
+    }
+
+    fragment float4 villeTowerPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                                 depth2d<float> shadowMap [[texture(6)]],
+                                 sampler shadowSamp [[sampler(1)]]) {
         const float3 SIDE = float3(11.0, 15.0, 24.0) / 255.0;   // #0b0f18
         const float3 LIT  = float3(16.0, 20.0, 28.0) / 255.0;   // #10141c
         const float3 RIM  = float3(42.0, 58.0, 92.0) / 255.0;   // #2a3a5c
@@ -554,12 +568,13 @@ enum VilleTowerPass {
         float d = length(u.camera.xyz - i.world);
         float ff = saturate(1.0 - exp(-u.fog.w * 0.35 * max(d - 8.0, 0.0)));
         col = mix(col, u.fog.rgb, ff * 0.55 * (1.0 - 0.6 * saturate(emis + rimK)));
+        col *= villeShadow(i.world, u, shadowMap, shadowSamp);
         return float4(col, 1.0);
     }
     """
 
     static func makePipeline(device: MTLDevice, color: MTLPixelFormat, depth: MTLPixelFormat) throws -> MTLRenderPipelineState {
-        let lib = try MetalPack.library(device: device, source: shaderSrc, needs: ["villeTowerVS", "villeTowerPS"], options: MTLCompileOptions())
+        let lib = try MetalPack.library(device: device, source: shaderSrc, needs: ["villeTowerVS", "villeTowerPS"], options: KrackheadM5Ceiling.compileOptions())
         guard let vs = lib.makeFunction(name: "villeTowerVS"), let fs = lib.makeFunction(name: "villeTowerPS") else {
             throw NSError(domain: "Ville", code: 1, userInfo: [NSLocalizedDescriptionKey: "fonction Metal manquante"])
         }
@@ -683,6 +698,7 @@ final class SectionVille: PongSection {
         enc.setVertexBuffer(c.uniforms, offset: 0, index: 1)
         enc.setVertexBuffer(towerBufs[towerBufIndex], offset: 0, index: 2)
         enc.setFragmentBuffer(c.uniforms, offset: 0, index: 1)
+        KrackheadShadowGapsLatest.bind(enc, map: c.shadowMap, sampler: c.shadowSampler)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: towerCount)
     }
 }

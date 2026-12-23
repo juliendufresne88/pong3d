@@ -35,7 +35,19 @@ struct RinkUniforms {
     float4 cc0;
     float4 ballPos;
     float4 ballRgb;
+    float4x4 lightViewProj;
 };
+
+static float rinkShadow(float3 world, constant RinkUniforms &u,
+                        depth2d<float> map, sampler shadowSamp) {
+    if (u.cc0.z < 0.5) return 1.0;
+    float4 lp = u.lightViewProj * float4(world, 1.0);
+    float3 p = lp.xyz / max(lp.w, 1e-5);
+    float2 uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || p.z < 0.0 || p.z > 1.0) return 1.0;
+    float d = map.sample(shadowSamp, uv);
+    return (p.z - 0.0015 > d) ? 0.38 : 1.0;
+}
 struct RinkIn {
     float3 pos [[attribute(0)]];
     float3 nrm [[attribute(1)]];
@@ -78,7 +90,9 @@ vertex RinkOut rinkGlassVS(RinkIn in [[stage_in]],
 
 fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
                             constant RinkUniforms &u [[buffer(1)]],
-                            texture2d<float> wear [[texture(0)]]) {
+                            texture2d<float> wear [[texture(0)]],
+                            depth2d<float> shadowMap [[texture(6)]],
+                            sampler shadowSamp [[sampler(1)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     float3 n = i.nrm;
     float3 v = u.camera.xyz - i.world;
@@ -123,6 +137,7 @@ fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fogA * 0.35);
+    col *= rinkShadow(i.world, u, shadowMap, shadowSamp);
     return float4(max(col, float3(0.0)), alpha);
 }
 """
@@ -228,6 +243,7 @@ final class SectionRinkBoards: PongSection {
         enc.setVertexBuffer(buf, offset: 0, index: 2)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentTexture(wearTex, index: 0)
+        KrackheadShadowGapsLatest.bind(enc, map: c.shadowMap, sampler: c.shadowSampler)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: paneCount)
     }
 
