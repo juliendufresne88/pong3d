@@ -372,7 +372,9 @@ extension SectionFoule {
             face.lip_g = min(1, max(0, face.skin_g * (1 - lk) + 0.16 * lk))
             face.lip_b = min(1, max(0, face.skin_b * (1 - lk) + 0.18 * lk))
             KrackheadFaceBank.store(seat: i, face)
-            let person = FoulePerson(
+            var rawDrink = PgCrowdDrink()
+            pg_crowd_drink(c.seed, Int32(seat.row), Int32(seat.file), Int32(seat.slot), 0, &rawDrink)
+            var person = FoulePerson(
                 x: seat.x, yBench: seat.yBench, z: seat.z, row: seat.row,
                 kind: FouleKind.stand, scale: 1,
                 skin: look.skin,
@@ -383,6 +385,29 @@ extension SectionFoule {
                 phase: Float(i % 97) * 0.17,
                 hasOuter: look.hasOuter, hasFlag: i % 5 == 0, hasSign: false, hasScarf: look.hasScarf,
                 lod: 0, faceIndex: i, nation: look.nation)
+            person.drinkKind = UInt8(rawDrink.kind)
+            person.drinkBrand = UInt8(rawDrink.brand)
+            person.drinkLiquid = UInt8(rawDrink.liquid)
+            person.drinkPlace = UInt8(rawDrink.place)
+            person.drinkSip = UInt8(rawDrink.sip)
+            if rawDrink.kind != Int32(PG_DRINK_NONE) {
+                let h = pg_crowd_drink_height(Int32(rawDrink.kind))
+                let side: Float = (seat.slot & 1) != 0 ? 1 : -1
+                person.drinkH = h
+                if rawDrink.place == Int32(PG_DRINK_HELD) {
+                    person.drinkX = seat.x
+                    person.drinkY = seat.yBench + 0.95
+                    person.drinkZ = seat.z - 0.10
+                } else if rawDrink.place == Int32(PG_DRINK_RAIL) {
+                    person.drinkX = seat.x
+                    person.drinkY = seat.yBench + h * 0.5
+                    person.drinkZ = seat.z
+                } else {
+                    person.drinkX = seat.x
+                    person.drinkY = seat.yBench + h * 0.5
+                    person.drinkZ = seat.z + side * 0.12
+                }
+            }
             people.append(person)
         }
     }
