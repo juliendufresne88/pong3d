@@ -78,11 +78,25 @@ vertex float4 racketShadowVS(TIn in [[stage_in]],
 
 constexpr sampler smp(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(8));
 
+static float racketShadow(float3 world, constant Uniforms &u,
+                          depth2d<float> map,
+                          sampler shadowSamp) {
+    if (u.cc0.z < 0.5) return 1.0;
+    float4 lp = u.lightViewProj * float4(world, 1.0);
+    float3 p = lp.xyz / max(lp.w, 1e-5);
+    float2 uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || p.z < 0.0 || p.z > 1.0) return 1.0;
+    float d = map.sample(shadowSamp, uv);
+    return (p.z - 0.0015 > d) ? 0.38 : 1.0;
+}
+
 fragment float4 racketPS(TOut i [[stage_in]],
                          constant Uniforms &u [[buffer(1)]],
                          constant Part &p [[buffer(3)]],
                          texture2d_array<float> albT [[texture(0)]],
-                         texture2d_array<float> nrmT [[texture(1)]]) {
+                         texture2d_array<float> nrmT [[texture(1)]],
+                         depth2d<float> shadowMap [[texture(6)]],
+                         sampler shadowSamp [[sampler(1)]]) {
     float2 uv = i.uv * p.mat.y;
     uint sl = uint(p.mat.x + 0.5);
     float4 alb = albT.sample(smp, uv, sl);
@@ -148,6 +162,7 @@ fragment float4 racketPS(TOut i [[stage_in]],
         col += u.ballRgb.rgb * (u.ballPos.w / (1.0 + d2 * 0.10)) * (saturate(dot(n, L)) * base + sp * (0.35 + 1.8 * metal));
     }
 
+    col *= racketShadow(i.world, u, shadowMap, shadowSamp);
     float d = length(u.camera.xyz - i.world);
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 8.0, 0.0)));
     col = mix(col, u.fog.rgb, f * 0.85);
@@ -635,13 +650,18 @@ final class RacketKit {
 
     /* Dessine une liste de pièces avec la matrice modèle donnée. */
     func draw(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer, parts: [Part], model: float4x4,
-              side: SIMD3<Float>, flash: Float, glow: Float = 0) {
+              side: SIMD3<Float>, flash: Float, glow: Float = 0,
+              shadowMap: MTLTexture? = nil, shadowSampler: MTLSamplerState? = nil) {
         enc.setRenderPipelineState(pipeline)
         enc.setVertexBuffer(vbuf, offset: 0, index: 0)
         enc.setVertexBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentTexture(albedo, index: 0)
         enc.setFragmentTexture(normal, index: 1)
+        if let shadowMap, let shadowSampler {
+            enc.setFragmentTexture(shadowMap, index: 6)
+            enc.setFragmentSamplerState(shadowSampler, index: 1)
+        }
         for p in parts {
             let tint = p.fixed + (side - p.fixed) * p.useSide
             var pc = PartConst(model: model,

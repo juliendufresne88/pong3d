@@ -346,7 +346,8 @@ extension MetalRenderer {
         for pose in introRacketPoses {
             let kind = min(max(pose.kind, 0), rk.models.count - 1)
             rk.draw(enc, uniforms: uniforms, parts: rk.models[kind], model: pose.model,
-                    side: pose.tint, flash: 0.15, glow: 0.22)
+                    side: pose.tint, flash: 0.15, glow: 0.22,
+                    shadowMap: shadowMap, shadowSampler: shadowSampler)
         }
     }
 }

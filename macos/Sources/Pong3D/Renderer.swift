@@ -974,8 +974,8 @@ final class MetalRenderer {
     private var droppedFrames = 0
     private var memorylessDepth: MTLTexture?
     private var loggedDepthFallback = false
-    private var shadowMap: MTLTexture?
-    private var shadowSampler: MTLSamplerState?
+    var shadowMap: MTLTexture?
+    var shadowSampler: MTLSamplerState?
     private var shadowPipeline: MTLRenderPipelineState?
     /// Instances GPU de la dernière image. Renseigné seulement si PONG3D_BENCH=1.
     var lastInstanceCount = 0
@@ -1585,10 +1585,10 @@ final class MetalRenderer {
         enc.setDepthStencilState(depth)
         rk.draw(enc, uniforms: uniforms, parts: parts,
                 model: placed(padL, ownPositiveZ: false, side: Int32(PG_SIDE_LEFT)),
-                side: colL, flash: fx.padL)
+                side: colL, flash: fx.padL, shadowMap: shadowMap, shadowSampler: shadowSampler)
         rk.draw(enc, uniforms: uniforms, parts: parts,
                 model: placed(padR, ownPositiveZ: true, side: Int32(PG_SIDE_RIGHT)),
-                side: colR, flash: fx.padR)
+                side: colR, flash: fx.padR, shadowMap: shadowMap, shadowSampler: shadowSampler)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         enc.setCullMode(.none)
