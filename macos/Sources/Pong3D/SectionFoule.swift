@@ -361,7 +361,7 @@ extension SectionFoule {
                 hair: hair.x + hair.y + hair.z > 0.01 ? hair : look.hair,
                 shirt: look.shirt, pants: look.pants, outer: look.outer,
                 hairTex: look.hairTex, material: look.material, pattern: look.pattern,
-                pantsMaterial: look.pantsMaterial, hat: look.hat,
+                pantsMaterial: look.pantsMaterial, hat: look.hat == 0 ? 0 : look.nation + 1,
                 phase: Float(i % 97) * 0.17,
                 hasOuter: look.hasOuter, hasFlag: i % 5 == 0, hasSign: false, hasScarf: look.hasScarf,
                 lod: 0, faceIndex: i, nation: look.nation)
@@ -545,7 +545,11 @@ extension SectionFoule {
         emitHair(p, &b, c, headY: headY, headR: headR, s: s)
 
         if p.hat != 0 && p.lod <= 2 {
-            emitHat(p, &b, c, headY: headY, headR: headR, s: s)
+            if p.nation >= 0 {
+                emitHardNationHat(p, &b, c, headY: headY, headR: headR, s: s)
+            } else {
+                emitHat(p, &b, c, headY: headY, headR: headR, s: s)
+            }
         }
         if p.nation >= 0 && p.hasFlag && p.lod <= 2 {
             emitHardNationFlag(p.nation, p, &b, c, headY: headY, s: s)
@@ -643,6 +647,77 @@ extension SectionFoule {
                      kind: FouleShadeKind.hair.rawValue, material: tex)
         }
         _ = s
+    }
+
+    /// Un chapeau par code Hard as Fuck. La forme et la couleur ne sont pas partagées.
+    fileprivate func emitHardNationHat(_ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext,
+                                       headY: Float, headR: Float, s: Float) {
+        let cloth = FouleShadeKind.cloth.rawValue
+        let col = hardHatColor(p.nation)
+        let trim = hardScarfColor(p.nation)
+        switch p.nation {
+        case 0: // USA : casquette à visière longue
+            addCrowd(&b, c, p.x, headY + headR * 0.92, p.z, headR * 1.7, 0.09 * s, headR * 1.7, col, kind: cloth, material: FouleCloth.cotton.rawValue)
+            addCrowd(&b, c, p.x + headR * 0.7, headY + headR * 0.62, p.z, headR * 0.95, 0.03 * s, headR * 1.6, trim, kind: cloth, material: FouleCloth.cotton.rawValue)
+        case 1: // MEX : sombrero
+            addCrowd(&b, c, p.x, headY + headR * 1.05, p.z, headR * 1.35, 0.16 * s, headR * 1.35, col, kind: cloth, material: FouleCloth.cotton.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.62, p.z, headR * 2.7, 0.03 * s, headR * 2.7, trim, kind: cloth, material: FouleCloth.cotton.rawValue)
+        case 2: // RUS : chapka
+            addCrowd(&b, c, p.x, headY + headR * 0.9, p.z, headR * 1.95, 0.18 * s, headR * 1.95, col, kind: cloth, material: FouleCloth.fur.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.12, p.z - headR * 0.75, 0.05 * s, headR * 1.15, 0.08 * s, trim, kind: cloth, material: FouleCloth.fur.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.12, p.z + headR * 0.75, 0.05 * s, headR * 1.15, 0.08 * s, trim, kind: cloth, material: FouleCloth.fur.rawValue)
+        case 3: // CAN : tuque à pompon
+            addCrowd(&b, c, p.x, headY + headR * 0.98, p.z, headR * 1.75, 0.20 * s, headR * 1.75, col, kind: cloth, pattern: FoulePattern.plaid.rawValue, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 1.42, p.z, 0.08 * s, 0.11 * s, 0.08 * s, trim, kind: cloth, material: FouleCloth.wool.rawValue, sphere: true)
+        case 4: // JPN : bandeau
+            addCrowd(&b, c, p.x, headY + headR * 0.18, p.z, headR * 2.2, 0.05 * s, headR * 2.2, col, kind: cloth, material: FouleCloth.cotton.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.18, p.z + headR * 1.05, 0.04 * s, 0.04 * s, headR * 0.35, trim, kind: cloth, material: FouleCloth.cotton.rawValue)
+        case 5: // BRA : chapeau de paille
+            addCrowd(&b, c, p.x, headY + headR * 0.95, p.z, headR * 1.45, 0.11 * s, headR * 1.45, col, kind: cloth, material: FouleCloth.linen.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.58, p.z, headR * 2.5, 0.025 * s, headR * 2.5, trim, kind: cloth, material: FouleCloth.linen.rawValue)
+        case 6: // FRA : béret
+            addCrowd(&b, c, p.x - headR * 0.12, headY + headR * 0.95, p.z, headR * 2.05, 0.07 * s, headR * 1.85, col, kind: cloth, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 1.12, p.z, 0.04 * s, 0.05 * s, 0.04 * s, trim, kind: cloth, material: FouleCloth.wool.rawValue, sphere: true)
+        case 7: // SEN : calot
+            addCrowd(&b, c, p.x, headY + headR * 0.85, p.z, headR * 1.8, 0.10 * s, headR * 1.55, col, kind: cloth, pattern: FoulePattern.geometric.rawValue, material: FouleCloth.cotton.rawValue)
+        case 8: // KOR : casquette basse
+            addCrowd(&b, c, p.x, headY + headR * 0.82, p.z, headR * 1.85, 0.06 * s, headR * 1.85, col, kind: cloth, material: FouleCloth.cotton.rawValue)
+            addCrowd(&b, c, p.x + headR * 0.45, headY + headR * 0.58, p.z, headR * 0.55, 0.025 * s, headR * 1.7, trim, kind: cloth, material: FouleCloth.cotton.rawValue)
+        case 9: // SWE : bonnet haut
+            addCrowd(&b, c, p.x, headY + headR * 1.15, p.z, headR * 1.55, 0.28 * s, headR * 1.55, col, kind: cloth, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.72, p.z, headR * 1.7, 0.05 * s, headR * 1.7, trim, kind: cloth, material: FouleCloth.wool.rawValue)
+        case 10: // NGA : fila
+            addCrowd(&b, c, p.x, headY + headR * 0.78, p.z, headR * 1.9, 0.08 * s, headR * 1.7, col, kind: cloth, pattern: FoulePattern.stripe.rawValue, material: FouleCloth.cotton.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.95, p.z, headR * 1.5, 0.04 * s, headR * 1.3, trim, kind: cloth, material: FouleCloth.cotton.rawValue)
+        case 11: // ARG : chapeau plat
+            addCrowd(&b, c, p.x, headY + headR * 0.88, p.z, headR * 1.6, 0.05 * s, headR * 1.6, col, kind: cloth, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.62, p.z, headR * 2.15, 0.02 * s, headR * 2.15, trim, kind: cloth, material: FouleCloth.wool.rawValue)
+        case 12: // GER : chasseur
+            addCrowd(&b, c, p.x, headY + headR * 0.95, p.z, headR * 1.6, 0.12 * s, headR * 1.7, col, kind: cloth, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x + headR * 0.2, headY + headR * 0.72, p.z, headR * 1.1, 0.03 * s, headR * 1.4, trim, kind: cloth, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x - headR * 0.55, headY + headR * 1.15, p.z, 0.03 * s, 0.12 * s, 0.03 * s, trim, kind: cloth, material: FouleCloth.wool.rawValue)
+        case 13: // ITA : coppola
+            addCrowd(&b, c, p.x, headY + headR * 0.9, p.z, headR * 1.7, 0.08 * s, headR * 1.85, col, kind: cloth, pattern: FoulePattern.houndstooth.rawValue, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x + headR * 0.35, headY + headR * 0.68, p.z, headR * 0.8, 0.03 * s, headR * 1.45, trim, kind: cloth, material: FouleCloth.wool.rawValue)
+        case 14: // AUS : chapeau à bord relevé
+            addCrowd(&b, c, p.x, headY + headR * 1.0, p.z, headR * 1.4, 0.14 * s, headR * 1.4, col, kind: cloth, material: FouleCloth.leather.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 0.58, p.z, headR * 2.35, 0.03 * s, headR * 2.1, trim, kind: cloth, material: FouleCloth.leather.rawValue)
+            addCrowd(&b, c, p.x - headR * 1.05, headY + headR * 0.78, p.z, headR * 0.35, 0.08 * s, headR * 0.7, trim, kind: cloth, material: FouleCloth.leather.rawValue)
+        default: // MAR : fez
+            addCrowd(&b, c, p.x, headY + headR * 1.05, p.z, headR * 1.35, 0.22 * s, headR * 1.35, col, kind: cloth, material: FouleCloth.wool.rawValue)
+            addCrowd(&b, c, p.x, headY + headR * 1.28, p.z, 0.025 * s, 0.10 * s, 0.025 * s, trim, kind: cloth, material: FouleCloth.silk.rawValue)
+        }
+    }
+
+    fileprivate func hardHatColor(_ nation: Int) -> SIMD3<Float> {
+        let colors: [SIMD3<Float>] = [
+            SIMD3(0.12, 0.20, 0.55), SIMD3(0.08, 0.38, 0.20), SIMD3(0.42, 0.28, 0.18), SIMD3(0.70, 0.08, 0.12),
+            SIMD3(0.92, 0.92, 0.90), SIMD3(0.86, 0.74, 0.42), SIMD3(0.10, 0.12, 0.28), SIMD3(0.18, 0.42, 0.28),
+            SIMD3(0.16, 0.16, 0.18), SIMD3(0.18, 0.34, 0.62), SIMD3(0.10, 0.36, 0.22), SIMD3(0.55, 0.72, 0.88),
+            SIMD3(0.22, 0.24, 0.16), SIMD3(0.28, 0.22, 0.16), SIMD3(0.36, 0.28, 0.16), SIMD3(0.62, 0.10, 0.12)
+        ]
+        let i = (nation >= 0 && nation < colors.count) ? nation : 0
+        return colors[i]
     }
 
     fileprivate func emitHat(_ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext,
