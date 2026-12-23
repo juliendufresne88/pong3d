@@ -79,7 +79,7 @@ $(BUILD)/nibbles_main.o: $(LINUX)/src/nibbles_main.c $(LINUX)/src/keys.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/nibbles3d: $(CORE_OBJS) $(BUILD)/renderer.o $(BUILD)/nibbles_main.o
+$(BUILD)/nibbles3d: $(CORE_OBJS) $(BUILD)/nibbles_main.o
 	$(CC) -o $@ $^ $(LDFLAGS)
 	@echo "Nibbles 3D Linux : $@"
 

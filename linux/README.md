@@ -56,4 +56,17 @@ Préférences : `~/.config/krackhead/pong3d/`.
 
 ```bash
 linux/build/pong3d --no-intro --frames 30 --screenshot /tmp/pong3d.bmp --noaudio
+linux/build/nibbles3d --play --frames 40 --screenshot /tmp/nibbles3d.bmp --noaudio
 ```
+
+## Contrôles Nibbles 3D
+
+| Entrée | Action |
+|---|---|
+| Flèches ou WASD | direction du serpent |
+| Entrée ou Espace | passer l'intro, rejouer |
+| P | pause |
+| Échap | pause, puis quitter en fin de partie |
+| F11 | plein écran |
+
+Record : `~/.config/krackhead/nibbles3d/record.txt`.
