@@ -263,7 +263,7 @@ final class FouleDrinkLabels {
             return float4(col, in.color.a);
         }
         """
-        let lib = try device.makeLibrary(source: src, options: nil)
+        let lib = try device.makeLibrary(source: src, options: KrackheadM5Ceiling.compileOptions())
         let vd = MTLVertexDescriptor()
         vd.attributes[0].format = .float3
         vd.attributes[0].offset = 0
