@@ -84,6 +84,7 @@ private let krackheadShaderSrc = """
 using namespace metal;
 
 constexpr sampler iblS(filter::linear, mip_filter::linear, address::clamp_to_edge);
+constexpr sampler iblS16(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(16));
 
 inline float hash13(float3 p) {
     p = fract(p * 0.1031);
@@ -157,7 +158,8 @@ vertex LogoOut logoVS(LogoIn in [[stage_in]], constant LogoUniforms &u [[buffer(
 
 fragment half4 logoWaxPS(LogoOut i [[stage_in]],
                          constant LogoUniforms &u [[buffer(1)]],
-                         texturecube<half> ibl [[texture(0)]]) {
+                         texturecube<half> ibl [[texture(0)]],
+                         constant float &hard [[buffer(4)]]) {
     float3 n0 = normalize(i.nrm);
     float3 V = normalize(u.camera.xyz - i.world);
     float3 wp = i.world * 28.0 + float3(0.0, u.params.x * 0.05, 0.0);
@@ -209,7 +211,9 @@ fragment half4 logoWaxPS(LogoOut i [[stage_in]],
               + half(rim) * half3(u.rimColor.rgb);
 
     float3 R = reflect(-V, n);
-    half3 env = half3(ibl.sample(iblS, float3(R), level(float(rough) * 5.0)).rgb);
+    half3 env = hard > 0.5
+        ? half3(ibl.sample(iblS16, float3(R), level(float(rough) * 5.0)).rgb)
+        : half3(ibl.sample(iblS, float3(R), level(float(rough) * 5.0)).rgb);
     col += env * half(F) * half(0.35 + 0.65 * coat);
 
     // Resolve ACES (Narkowicz) : le drawable courant est bgra8, pas encore rgba16Float.
@@ -354,7 +358,7 @@ fragment half4 logoShardPS(ShardOut i [[stage_in]],
         float3 V = normalize(u.camera.xyz - i.world);
         float3 n = normalize(V + float3(uv.x * 0.55, uv.y * 0.40, 0.20));
         float3 R = reflect(-V, n);
-        half3 env = ibl.sample(iblS, R, level(2.0)).rgb;
+        half3 env = ibl.sample(iblS16, R, level(2.0)).rgb;
         rgb += env * 0.28h;
     }
     return half4(rgb * half(a), half(a));
@@ -1054,6 +1058,8 @@ final class KrackheadLogo {
         enc.setVertexBuffer(logoVB, offset: 0, index: 0)
         enc.setVertexBuffer(ub, offset: 0, index: 1)
         enc.setFragmentBuffer(ub, offset: 0, index: 1)
+        var hardWax: Float = GfxProfile.current.level == GfxProfile.hard.level ? 1 : 0
+        enc.setFragmentBytes(&hardWax, length: MemoryLayout<Float>.stride, index: 4)
         enc.setFragmentTexture(ibl, index: 0)
         enc.drawIndexedPrimitives(type: .triangle, indexCount: logoIndexCount, indexType: .uint16,
                                   indexBuffer: logoIB, indexBufferOffset: 0)
