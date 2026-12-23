@@ -37,6 +37,8 @@ final class NetPlay {
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var conn: NWConnection?
+    /// Candidats UDP pas encore validés : un paquet hors protocole ne doit pas occuper `conn`.
+    private var pending: [ObjectIdentifier: NWConnection] = [:]
     private var bonjour: BonjourAd?
     private var lanEndpoints: [NWEndpoint] = []
     private var isHost = false
@@ -364,20 +366,50 @@ final class NetPlay {
     }
 
     private func accept(_ c: NWConnection, game: UnsafeMutablePointer<PgGame>) {
+        _ = game
         if conn != nil { c.cancel(); return }
-        conn = c
+        pending[ObjectIdentifier(c)] = c
         c.stateUpdateHandler = { [weak self] st in
             Task { @MainActor in
-                guard let self, let game = self.gameRef else { return }
+                guard let self else { return }
                 if case .ready = st {
-                    self.lastRx = CACurrentMediaTime()
+                    /* On n'attache `conn` qu'après un paquet du protocole. */
                     self.receive(c)
                 } else if case .failed(let err) = st {
-                    self.disconnect(game, reason: "Adversaire déconnecté : \(NetPlay.describe(err))")
+                    if self.conn === c, let game = self.gameRef {
+                        self.disconnect(game, reason: "Adversaire déconnecté : \(NetPlay.describe(err))")
+                    } else {
+                        self.dropPending(c)
+                    }
+                } else if case .cancelled = st {
+                    self.pending.removeValue(forKey: ObjectIdentifier(c))
                 }
             }
         }
         c.start(queue: .main)
+    }
+
+    /// Un candidat invalide est fermé ; l'hôte continue d'écouter.
+    private func dropPending(_ c: NWConnection) {
+        let id = ObjectIdentifier(c)
+        guard pending.removeValue(forKey: id) != nil else { return }
+        c.cancel()
+    }
+
+    /// Premier paquet valide : ce pair devient l'adversaire, les autres candidats sont fermés.
+    private func promote(_ c: NWConnection) {
+        pending.removeValue(forKey: ObjectIdentifier(c))
+        conn = c
+        let others = pending
+        pending.removeAll()
+        for (_, other) in others { other.cancel() }
+        lastRx = CACurrentMediaTime()
+    }
+
+    private func cancelPending() {
+        let all = pending
+        pending.removeAll()
+        for (_, c) in all { c.cancel() }
     }
 
     private func markConnected(_ game: UnsafeMutablePointer<PgGame>, _ msg: String) {
@@ -422,10 +454,23 @@ final class NetPlay {
         c.receiveMessage { [weak self] data, _, _, err in
             Task { @MainActor in
                 guard let self else { return }
+                if let err {
+                    if self.conn === c, let game = self.gameRef {
+                        self.disconnect(game, reason: "Réception UDP interrompue : \(NetPlay.describe(err))")
+                    } else {
+                        self.dropPending(c)
+                    }
+                    return
+                }
                 if let data, let game = self.gameRef {
                     self.handlePacket(data, game: game, conn: c)
+                } else if self.conn !== c {
+                    self.dropPending(c)
+                    return
                 }
-                if err == nil, self.conn === c { self.receive(c) }
+                if self.conn === c || self.pending[ObjectIdentifier(c)] != nil {
+                    self.receive(c)
+                }
             }
         }
     }
@@ -433,13 +478,25 @@ final class NetPlay {
     private func handlePacket(_ data: Data, game: UnsafeMutablePointer<PgGame>, conn c: NWConnection) {
         let n = Int32(data.count)
         data.withUnsafeBytes { raw in
-            guard let p = raw.bindMemory(to: UInt8.self).baseAddress else { return }
-            let problem = Int(pg_net_header_problem(p, n))
-            if problem == 3 {
-                pg_net_set_status(game, "Version de protocole différente. Mettez les deux jeux à jour.")
+            guard let p = raw.bindMemory(to: UInt8.self).baseAddress else {
+                if self.conn !== c { self.dropPending(c) }
                 return
             }
-            if problem != 0 { return }
+            let problem = Int(pg_net_header_problem(p, n))
+            if problem == 3 {
+                disconnect(game, reason: "Version de protocole différente. Mettez les deux jeux à jour.")
+                return
+            }
+            if problem != 0 {
+                if self.conn !== c { dropPending(c) }
+                return
+            }
+            if isHost, conn == nil {
+                promote(c)
+            } else if conn !== c {
+                dropPending(c)
+                return
+            }
             let typ = Int(pg_net_pkt_type(p, n))
             if typ == 4 {
                 var s = PgNetSnap()
@@ -555,6 +612,7 @@ final class NetPlay {
             }
         }
         conn = nil
+        cancelPending()
         listener?.cancel()
         listener = nil
         bonjour?.stop()
