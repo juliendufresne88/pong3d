@@ -19,6 +19,7 @@
 #include "pong3d.h"
 #include "version.gen.h"
 #include "win_render_internal.h"
+#include "win_nibbles.h"
 
 namespace {
 
@@ -314,6 +315,10 @@ struct PgWinRenderer {
     ID3D11ShaderResourceView *glassNrm = nullptr;
     ID3D11ShaderResourceView *glassRgh = nullptr;
     ID3D11ShaderResourceView *glassMet = nullptr;
+    ID3D11ShaderResourceView *snakeSRV = nullptr;
+    ID3D11ShaderResourceView *snakeNrm = nullptr;
+    ID3D11ShaderResourceView *snakeRgh = nullptr;
+    ID3D11ShaderResourceView *snakeAo  = nullptr;
     ID3D11ShaderResourceView *skyCache[4] = {};
     ID3D11SamplerState *wrapSamp = nullptr;
     int courtKitLoaded = -1;
@@ -568,6 +573,9 @@ void draw_lit(PgWinRenderer *r, const LightPack *L, ID3D11Buffer *vb, int count,
     } else if (matKind == WIN_MAT_GLASS && r->glassSRV) {
         srvs[0] = r->glassSRV; srvs[1] = r->glassNrm; srvs[2] = r->glassRgh; srvs[4] = r->glassMet;
         cb.extra[0] = 3.f;
+    } else if (matKind == WIN_MAT_SNAKE && r->snakeSRV) {
+        srvs[0] = r->snakeSRV; srvs[1] = r->snakeNrm; srvs[2] = r->snakeRgh; srvs[3] = r->snakeAo;
+        cb.extra[0] = 1.f;
     } else if (matKind == WIN_MAT_SKY && r->skyCache[0]) {
         /* bound directly in frame */
     }
@@ -1540,6 +1548,10 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
         sd.MaxLOD = D3D11_FLOAT32_MAX;
         r->dev->CreateSamplerState(&sd, &r->wrapSamp);
     }
+    r->snakeSRV = load_cc0_part(r->dev, r->ctx, L"cuir-brun", L"albedo");
+    r->snakeNrm = load_cc0_part(r->dev, r->ctx, L"cuir-brun", L"normal");
+    r->snakeRgh = load_cc0_part(r->dev, r->ctx, L"cuir-brun", L"rough");
+    r->snakeAo  = load_cc0_part(r->dev, r->ctx, L"cuir-brun", L"ao");
     if (FAILED(hr) || !r->samp || !r->bsOpaque || !r->bsAlpha || !r->dsWrite || !r->rsCull || !r->rsNone) {
         pg_win_renderer_destroy(r);
         return nullptr;
@@ -1561,6 +1573,7 @@ extern "C" void pg_win_renderer_destroy(PgWinRenderer *r) {
     rel(r->bsAlpha); rel(r->bsOpaque);
     for (int hi = 0; hi < 4; hi++) rel(r->skyCache[hi]);
     rel(r->glassMet); rel(r->glassRgh); rel(r->glassNrm); rel(r->glassSRV);
+    rel(r->snakeAo); rel(r->snakeRgh); rel(r->snakeNrm); rel(r->snakeSRV);
     rel(r->metalMet); rel(r->metalRgh); rel(r->metalNrm); rel(r->metalSRV);
     rel(r->courtAo);  rel(r->courtRgh); rel(r->courtNrm); rel(r->courtSRV);
     rel(r->wrapSamp);
@@ -1674,6 +1687,13 @@ extern "C" int pg_win_renderer_pointer(const PgWinRenderer *r, PgGame *game, int
     return 1;
 }
 
+extern "C" void pg_win_renderer_view(const PgWinRenderer *r, float viewProj[16], int *vw, int *vh) {
+    if (!r) return;
+    if (viewProj) std::memcpy(viewProj, r->viewProj, 16 * sizeof(float));
+    if (vw) *vw = r->vw;
+    if (vh) *vh = r->vh;
+}
+
 extern "C" const wchar_t *pg_win_renderer_adapter(const PgWinRenderer *r) {
     return r ? r->adapter : L"";
 }
@@ -1707,6 +1727,10 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     tgt[0] = tgt[1] = tgt[2] = 0;
     up[0] = 0; up[1] = 1; up[2] = 0;
     pg_scene_camera(game, eye, tgt, up, &fov);
+    if (win_nibbles_active()) {
+        win_nibbles_camera(&view, eye, tgt, &fov);
+        up[0] = 0.f; up[1] = 1.f; up[2] = 0.f;
+    }
     pg_scene_light(game, ldir, lcol, &amb);
     W = (float)r->vw;
     H = (float)r->vh;
@@ -1850,6 +1874,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         win_draw_arenas(&sapi, game, &view, &pal);
         win_draw_chars_and_crowd(&sapi, game, &view, &pal);
         win_draw_fx_and_cinema(&sapi, game, &view, &pal);
+        win_nibbles_draw(&sapi, &view);
     }
     {
         Rgba cL = rgb3(pal.paddle_l, 1);
@@ -1959,7 +1984,30 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         }
     }
 
-    switch (view.phase) {
+    if (win_nibbles_active()) {
+        const PgNibbles *nb = win_nibbles_state();
+        char line[160];
+        solid(r, (W - 860.f * u) * 0.5f, 16.f * u, 860.f * u, 118.f * u, Rgba{0.03f, 0.05f, 0.08f, 0.78f});
+        text_c(r, W * 0.5f, 26.f * u, 28.f * u, "NIBBLES 3D", Rgba{0.55f, 0.95f, 0.62f, 1});
+        std::snprintf(line, sizeof(line), "Score %d   Vies %d   Niveau %d   Chauves-souris %d/%d",
+                      nb->score, nb->lives, nb->level, nb->bats_eaten, PG_NIBBLES_BATS_PER_LEVEL);
+        text_c(r, W * 0.5f, 62.f * u, 18.f * u, line, Rgba{0.95f, 0.96f, 0.98f, 1});
+        text_c(r, W * 0.5f, 90.f * u, 14.f * u,
+               "Fleches ou WASD    Echap : Pong 3D    Nord haut, Sud bas, Ouest gauche, Est droite",
+               Rgba{0.75f, 0.78f, 0.86f, 1});
+        text_at(r, 24.f * u, 24.f * u, 18.f * u, "NORD", Rgba{0.35f, 0.90f, 1.0f, 1});
+        text_r(r, W - 24.f * u, 24.f * u, 18.f * u, "EST", Rgba{1.0f, 0.45f, 0.88f, 1});
+        text_at(r, 24.f * u, H - 48.f * u, 18.f * u, "OUEST", Rgba{1.0f, 0.86f, 0.28f, 1});
+        text_r(r, W - 24.f * u, H - 48.f * u, 18.f * u, "SUD", Rgba{0.95f, 0.95f, 0.98f, 1});
+        if (nb->phase == PG_NIB_INTRO)
+            text_c(r, W * 0.5f, H * 0.46f, 26.f * u, "Ozzy devient le serpent - Entree ou Espace pour jouer", Rgba{1, 1, 1, 1});
+        else if (nb->phase == PG_NIB_LEVEL_CLEAR)
+            text_c(r, W * 0.5f, H * 0.46f, 28.f * u, "Niveau reussi", Rgba{1, 1, 1, 1});
+        else if (nb->phase == PG_NIB_DEAD)
+            text_c(r, W * 0.5f, H * 0.46f, 28.f * u, "Mur touche", Rgba{1, 1, 1, 1});
+        else if (nb->phase == PG_NIB_GAME_OVER)
+            text_c(r, W * 0.5f, H * 0.46f, 24.f * u, "Fin de partie - Entree pour rejouer, Echap pour Pong 3D", Rgba{1, 1, 1, 1});
+    } else switch (view.phase) {
     case PG_PHASE_INTRO:
         solid(r, 0, 0, W, 64.f * u, Rgba{0, 0, 0, 0.55f});
         solid(r, 0, H - 64.f * u, W, 64.f * u, Rgba{0, 0, 0, 0.55f});

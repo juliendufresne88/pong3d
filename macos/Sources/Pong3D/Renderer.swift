@@ -2455,6 +2455,7 @@ final class MetalRenderer {
         glow.reserveCapacity(4000)
         /* Priorité : la balle, les raquettes et la table. La foule ne peut pas prendre ces slots. */
         var priorityOpaque: [GPUInstance] = []
+        var nibblesSnake: [GPUInstance] = []
         var priorityTrans: [GPUInstance] = []
         var prioritySpheres: [GPUInstance] = []
         var priorityTransSpheres: [GPUInstance] = []
@@ -2763,12 +2764,18 @@ final class MetalRenderer {
             priorityOpaque.append(inst(trs(vx, vy, vz, 1.6, 0.34, 0.55), vCol, 1.0, glow: 0.45))
             priorityGlow.append(inst(trs(vx - 0.9, vy, vz, 0.45, 0.22, 0.32), SIMD3<Float>(0.4, 0.9, 1.0), 0.95))
         }
-        /* Surface et toit complet en plexiglas au-dessus de la table et des bordures avec reflets et marques d'usure */
-        if bv.court_wid > 1 && bv.court_len > 1 {
+        /* Surface et toit complet en plexiglas au-dessus de la table et des bordures avec reflets et marques d'usure.
+           En vue du dessus de Pong 3D, le toit est masqué pour garder la table lisible.
+           Dès que Nibbles 3D est actif, le toit redevient le plateau du mini-jeu. */
+        let topDownPong = !Nibbles3D.shared.isActive
+            && pg_opt_get(game, Int32(PG_OPT_CAMERA)) == Int32(PG_CAM_DESSUS)
+            && (bv.phase == PG_PHASE_PLAY || bv.phase == PG_PHASE_PAUSE)
+        if bv.court_wid > 1 && bv.court_len > 1 && !topDownPong {
             let cw = bv.court_wid
             let cl = bv.court_len
             let topY = max(bv.court_ht, 2.8)
-            var mTop = inst(trs(0, topY, 0, cw + 0.3, 0.04, cl + 0.3), SIMD3<Float>(0.78, 0.90, 1.0), 0.18)
+            let glassA: Float = Nibbles3D.shared.isActive ? 0.40 : 0.18
+            var mTop = inst(trs(0, topY, 0, cw + 0.3, 0.04, cl + 0.3), SIMD3<Float>(0.78, 0.90, 1.0), glassA)
             mTop.extra.y = 3.0
             priorityTrans.append(mTop)
             var mDeck = inst(trs(0, 0.035, 0, cw, 0.015, cl), SIMD3<Float>(0.82, 0.92, 1.0), 0.14)
@@ -2779,10 +2786,10 @@ final class MetalRenderer {
                 let ux = (Float(ui) - 2.0) * (cw * 0.22)
                 let uz = sin(Float(ui) * 1.7) * (cl * 0.28)
                 priorityTrans.append(inst(trsMatrix(ux, topY + 0.025, uz, 0, 0.42, 0, 1.35, 0.008, 0.06),
-                                          SIMD3<Float>(0.92, 0.96, 1.0), 0.22))
+                                          SIMD3<Float>(0.92, 0.96, 1.0), Nibbles3D.shared.isActive ? 0.40 : 0.22))
             }
         }
-        appendNibbles3D(opaque: &priorityOpaque, glow: &priorityGlow,
+        appendNibbles3D(opaque: &priorityOpaque, glow: &priorityGlow, snake: &nibblesSnake,
                         courtWid: bv.court_wid, courtLen: bv.court_len, courtHt: bv.court_ht)
         if introOn && pg_intro_trails(Int32(introLine)) != 0 {
             introTrail.insert(drawBall, at: 0)
@@ -3020,6 +3027,8 @@ final class MetalRenderer {
         let rCourtT = pushLot(courtItems.filter { $0.color.w < 0.999 })
         let rMetalT = pushLot(metalItems.filter { $0.color.w < 0.999 })
         let rGlass = pushLot(glassItems)
+        let snakeMat = TextureLibrary.material("cuir-brun")
+        let rSnake = pushLot(nibblesSnake)
         var charWire: [GPUInstance] = []
         if playing && !charCubes.isEmpty {
             let eyeV = SIMD3<Float>(eye[0], eye[1], eye[2])
@@ -3146,6 +3155,7 @@ final class MetalRenderer {
         drawRange(rCrowdC, cube, cubeCount)
         drawPbr(rCourt, courtMat, opaque: true)
         drawPbr(rMetal, metalMat, opaque: true)
+        drawPbr(rSnake, snakeMat, opaque: true)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         drawRange(rPlaySph, sphere, sphereCount)
@@ -3236,7 +3246,22 @@ final class MetalRenderer {
             serveGoUntil = -1
         }
         var navStart = ui.count
-        if bv.phase == PG_PHASE_INTRO {
+        if Nibbles3D.shared.isActive {
+            let hud = Nibbles3D.shared.hudLines()
+            let bw = 860 * u, bh = 118 * u
+            let bx = (W - bw) * 0.5, by = 16 * u
+            frame(&ui, bx, by, bw, bh, SIMD4<Float>(0.03, 0.05, 0.08, 0.78), SIMD4<Float>(0.45, 0.85, 1.0, 0.9), 3 * u)
+            textC(&ui, W * 0.5, by + 10 * u, 28 * u, hud.title, SIMD4<Float>(0.55, 0.95, 0.62, 1), .title)
+            textC(&ui, W * 0.5, by + 46 * u, 20 * u, hud.status, white)
+            textC(&ui, W * 0.5, by + 78 * u, 15 * u, hud.hint, dimText)
+            text(&ui, 24 * u, 24 * u, 18 * u, "NORD", SIMD4<Float>(0.35, 0.90, 1.0, 1))
+            textR(&ui, W - 24 * u, 24 * u, 18 * u, "EST", SIMD4<Float>(1.0, 0.45, 0.88, 1))
+            text(&ui, 24 * u, H - 48 * u, 18 * u, "OUEST", SIMD4<Float>(1.0, 0.86, 0.28, 1))
+            textR(&ui, W - 24 * u, H - 48 * u, 18 * u, "SUD", SIMD4<Float>(0.95, 0.95, 0.98, 1))
+            if let banner = hud.banner {
+                textC(&ui, W * 0.5, H * 0.46, 32 * u, banner, white, .title)
+            }
+        } else if bv.phase == PG_PHASE_INTRO {
             drawIntroOverlay(&ui, game: game, bv: bv, W: W, H: H, u: u, accent: accent, accent2: accent2)
         } else if bv.phase == PG_PHASE_TITLE {
             drawMenu(&ui, game: game, bv: bv, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat,

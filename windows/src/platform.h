@@ -47,6 +47,8 @@ int pg_win_renderer_hit(const PgWinRenderer *r, int x, int y, int *kind, int *id
 /* Projette le pointeur sur le plan de la raquette du joueur (caméra de la dernière image). */
 int pg_win_renderer_pointer(const PgWinRenderer *r, struct PgGame *game, int x, int y,
                             float *out_x, float *out_y);
+/* Matrice vue-projection et taille client de la dernière image. */
+void pg_win_renderer_view(const PgWinRenderer *r, float viewProj[16], int *vw, int *vh);
 
 const wchar_t *pg_win_renderer_adapter(const PgWinRenderer *r);
 

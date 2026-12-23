@@ -16,6 +16,7 @@
 #include "platform.h"
 #include "pong3d.h"
 #include "version.gen.h"
+#include "win_nibbles.h"
 
 static PgGame *g_game = nullptr;
 static PgWinRenderer *g_rend = nullptr;
@@ -682,6 +683,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     if (seed == 0) seed = 1;
     if (demo) seed = 1;
     g_game = pg_game_create(seed);
+    win_nibbles_init();
     if (!g_game) {
         pg_win_renderer_destroy(g_rend);
         g_rend = nullptr;
@@ -837,20 +839,31 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                     (void)pg_pause_set_cursor(g_game, id);
             }
             if (g_click) {
-                kind = 0; id = 0;
-                if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id)) {
-                    if (kind == 1) {
-                        (void)pg_menu_set_cursor(g_game, id);
-                        keys |= PG_KEY_OK | PG_KEY_ANY;
-                    } else if (kind == 4) {
-                        keys |= PG_KEY_BACK | PG_KEY_ANY;
-                    } else if (kind == 2) {
-                        (void)pg_pause_set_cursor(g_game, id);
-                        keys |= PG_KEY_OK | PG_KEY_ANY;
+                float vp[16];
+                int vw = 0, vh = 0;
+                pg_win_renderer_view(g_rend, vp, &vw, &vh);
+                if (win_nibbles_click(g_mx, g_my, vw, vh, vp, &view, g_game)) {
+                    keys = 0;
+                } else {
+                    kind = 0; id = 0;
+                    if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id)) {
+                        if (kind == 1) {
+                            (void)pg_menu_set_cursor(g_game, id);
+                            keys |= PG_KEY_OK | PG_KEY_ANY;
+                        } else if (kind == 4) {
+                            keys |= PG_KEY_BACK | PG_KEY_ANY;
+                        } else if (kind == 2) {
+                            (void)pg_pause_set_cursor(g_game, id);
+                            keys |= PG_KEY_OK | PG_KEY_ANY;
+                        }
                     }
                 }
             }
-            if (view.phase == PG_PHASE_PLAY && g_mouse_moved) {
+            if (win_nibbles_active()) {
+                if (edge >= 0) (void)win_nibbles_key(edge);
+                keys = 0;
+            }
+            if (!win_nibbles_active() && view.phase == PG_PHASE_PLAY && g_mouse_moved) {
                 LARGE_INTEGER q;
                 double age;
                 QueryPerformanceCounter(&q);
@@ -871,6 +884,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
 
         pg_win_renderer_set_quit(g_rend, g_quit_open, g_quit_sel);
         pg_win_renderer_set_tour(g_rend, g_tour_open);
+        win_nibbles_tick((float)dt * 0.001f);
+        if (win_nibbles_active()) keys = 0;
         pg_game_tick(g_game, keys, dt);
 
         if (pg_pause_take_quit_request(g_game)) {

@@ -35,7 +35,8 @@ set(PG_CORE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/stands.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/drinks.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/faces.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/board.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/board.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/nibbles.c)
 
 set(PG_GEN "${CMAKE_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${PG_GEN}")
@@ -50,6 +51,7 @@ add_executable(Pong3D WIN32
     src/win_scene_arenas.cpp
     src/win_scene_chars.cpp
     src/win_scene_fx.cpp
+    src/win_nibbles.cpp
     src/audio_xaudio.cpp
     ${PG_CORE})
 
