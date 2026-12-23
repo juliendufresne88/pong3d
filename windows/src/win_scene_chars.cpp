@@ -23,7 +23,8 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
     }
 
     int seatN = pg_stand_seat_count();
-    int stride = (pg_opt_get(game, PG_OPT_GFX) == PG_GFX_HARD) ? 10 : 14;
+    int gfx = pg_opt_get(game, PG_OPT_GFX);
+    int stride = (gfx >= PG_GFX_HARD) ? 6 : ((gfx == PG_GFX_MEDIUM) ? 12 : 18);
     for (int si = 0; si < seatN; si += stride) {
         PgStandSeat seat = {};
         if (!pg_stand_seat(si, &seat)) continue;
@@ -90,21 +91,12 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
             w_sphere(api, px + 0.06f, y0 + h * 0.98f, pz + faceZ * 0.17f, 0.025f, 0.08f, 0.08f, 0.10f);
             w_cyl_trs(api, px, y0 + h * 1.09f, pz, 0.f, 0.f, 0.f, 0.32f, 0.09f, 0.32f, ar, ag, ab, 1.f, 0.16f);
 
-            /* Bras cylindriques + Raquette 3D sculptée (Rackets) */
+            /* Bras : la raquette de jeu est dessinée à part selon PG_OPT_PADDLE_MODEL. */
             float rArmX = px - 0.35f;
             float rArmY = y0 + h * 0.58f + smash * 0.35f;
             float rArmZ = pz + arm;
             w_cyl(api, rArmX, rArmY, rArmZ, 0.11f, 0.40f * h, ar, ag, ab, 1.f, 0.12f);
             w_cyl(api, px + 0.35f, y0 + h * 0.56f, pz - arm * 0.6f, 0.11f, 0.40f * h, ar, ag, ab, 1.f, 0.12f);
-
-            /* Manche + palette disque orientée vers le terrain */
-            float rx = rArmX - 0.04f;
-            float ry = rArmY + 0.18f + smash * 0.15f;
-            float rz = rArmZ + faceZ * 0.24f;
-            w_cyl_trs(api, rx, ry, rz, faceZ * (0.45f + smash * 0.5f), 0.f, 0.f,
-                      0.05f, 0.24f, 0.05f, 0.32f, 0.20f, 0.10f, 1.f, 0.05f, 0, WIN_MAT_METAL);
-            w_disc_trs(api, rx, ry + 0.22f, rz + faceZ * 0.12f, 1.570796f + faceZ * (0.45f + smash * 0.5f), 0.f, 0.f,
-                       0.28f, 0.04f, 0.32f, nr, ng, nb, 1.f, 0.35f, 0, WIN_MAT_GLASS);
         }
     }
 }

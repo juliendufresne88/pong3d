@@ -16,6 +16,8 @@ void pg_win_audio_pump(void);   /* fil principal uniquement, après pg_game_tick
 void pg_win_audio_stop(void);   /* idempotent ; sûr si start a échoué ou n'a jamais été appelé */
 /* Minimisation : Stop sans détruire les voix. 0 = reprise (Start). No-op si l'audio n'a pas démarré. */
 void pg_win_audio_set_suspended(int suspended);
+/* Repli Windows si le cœur n'a pas encore pg_audio_nibbles (PR #46). */
+void pg_win_audio_nibbles(int kind);
 
 /* Rendu D3D11. hwnd est un HWND. vsync : 1 = Present(1), 0 = Present(0). */
 typedef struct PgWinRenderer PgWinRenderer;
@@ -32,6 +34,9 @@ void pg_win_renderer_set_version(PgWinRenderer *r, const char *version);
 /* Éclat visuel (raquette, mur, point). Le son est déjà déclenché par le cœur. */
 void pg_win_renderer_burst(PgWinRenderer *r, float x, float y, float z, float cr, float cg, float cb, float power);
 void pg_win_renderer_cycle_ball_stripe(PgWinRenderer *r);
+void pg_win_renderer_viewproj(const PgWinRenderer *r, float out[16]);
+void pg_win_renderer_view_size(const PgWinRenderer *r, int *w, int *h);
+void pg_win_renderer_set_lb_status(PgWinRenderer *r, const char *status);
 
 /* Dessine une image et la présente. shot != NULL : écrit un BMP 24 bits avant Present
  * et remplit *bright (pixels dont un canal dépasse 40) si bright != NULL.

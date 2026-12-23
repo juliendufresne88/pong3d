@@ -13,9 +13,13 @@
 #include <cstdio>
 #include <cstring>
 
+#include "net_win.h"
 #include "platform.h"
 #include "pong3d.h"
 #include "version.gen.h"
+#include "win_cli.h"
+#include "win_parity.h"
+#include "win_tour.h"
 
 static PgGame *g_game = nullptr;
 static PgWinRenderer *g_rend = nullptr;
@@ -28,240 +32,12 @@ static int g_mouse_moved = 0;
 static LARGE_INTEGER g_mouse_qpc = {};
 static int g_quit_open = 0;
 static int g_quit_sel = 1;
-static int g_tour_open = 0;
 static int g_fs = 0;
 static WINDOWPLACEMENT g_place;
 static LONG g_style = 0;
 static wchar_t g_prefs[MAX_PATH];
 
-/* ---------- Réseau UDP Winsock2 (hôte + rejoindre par code/IP) ---------- */
-struct WinNet {
-    SOCKET sock = INVALID_SOCKET;
-    sockaddr_in peer = {};
-    int has_peer = 0;
-    int is_host = 0;
-    int connected = 0;
-    int wsa_ok = 0;
-    uint16_t port = 47474;
-    uint32_t seq = 1;
-    double last_rx = 0, last_send = 0, last_snap = 0, last_ping = 0, hello_due = 0;
-    int hello_tries = 0;
-
-    void init() {
-        WSADATA wsa;
-        wsa_ok = (WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
-    }
-    void close_sock() {
-        if (sock != INVALID_SOCKET) { closesocket(sock); sock = INVALID_SOCKET; }
-        has_peer = 0; is_host = 0; connected = 0; hello_tries = 0;
-    }
-    void send_pkt(const uint8_t *buf, int n) {
-        if (sock == INVALID_SOCKET || !has_peer || n <= 0) return;
-        sendto(sock, (const char *)buf, n, 0, (const sockaddr *)&peer, sizeof(peer));
-    }
-    void send_bye() {
-        uint8_t b[16];
-        int n = pg_net_pack_bye(b, sizeof(b));
-        if (n > 0) send_pkt(b, n);
-    }
-    void disconnect(PgGame *g, const char *why) {
-        if (connected) send_bye();
-        close_sock();
-        pg_net_set_role(g, PG_NET_OFF);
-        pg_net_set_peer(g, 0);
-        pg_net_set_status(g, why);
-        pg_win_renderer_set_note(g_rend, why);
-    }
-    static void lan_ip(char *out, int cap) {
-        char host[128] = {};
-        std::snprintf(out, (size_t)cap, "127.0.0.1");
-        if (gethostname(host, sizeof(host)) != 0) return;
-        addrinfo hints = {}, *res = nullptr;
-        hints.ai_family = AF_INET;
-        if (getaddrinfo(host, nullptr, &hints, &res) != 0) return;
-        for (addrinfo *p = res; p; p = p->ai_next) {
-            auto *sa = (sockaddr_in *)p->ai_addr;
-            uint32_t ip = ntohl(sa->sin_addr.s_addr);
-            if ((ip >> 24) == 127) continue;
-            inet_ntop(AF_INET, &sa->sin_addr, out, (socklen_t)cap);
-            break;
-        }
-        freeaddrinfo(res);
-    }
-    int open_udp(uint16_t bind_port) {
-        close_sock();
-        if (!wsa_ok) return 0;
-        sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        if (sock == INVALID_SOCKET) return 0;
-        u_long nb = 1;
-        ioctlsocket(sock, FIONBIO, &nb);
-        sockaddr_in addr = {};
-        addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = INADDR_ANY;
-        addr.sin_port = htons(bind_port);
-        if (bind(sock, (const sockaddr *)&addr, sizeof(addr)) != 0) {
-            close_sock();
-            return 0;
-        }
-        return 1;
-    }
-    void start_host(PgGame *g, double now) {
-        for (uint16_t p = 47474; p <= 47480; p++) {
-            if (open_udp(p)) {
-                is_host = 1; port = p; last_rx = now;
-                pg_net_set_role(g, PG_NET_HOST);
-                pg_net_set_peer(g, 0);
-                char ip[48], code[16] = {};
-                lan_ip(ip, sizeof(ip));
-                pg_net_room_encode(ip, (int)p, code, sizeof(code));
-                pg_net_menu_set_host_info(g, ip, (int)p, code);
-                char msg[128];
-                std::snprintf(msg, sizeof(msg), "En écoute UDP %u (%s) — code %s", (unsigned)p, ip, code);
-                pg_net_set_status(g, msg);
-                pg_win_renderer_set_note(g_rend, msg);
-                return;
-            }
-        }
-        pg_net_set_role(g, PG_NET_OFF);
-        pg_net_set_status(g, "Échec ouverture port UDP 47474-47480.");
-        pg_win_renderer_set_note(g_rend, "Échec ouverture port UDP.");
-    }
-    void join_text(PgGame *g, double now) {
-        const char *txt = pg_net_join_text(g);
-        char ip[48] = {}, err[160] = {};
-        int p = 0;
-        if (!pg_net_join_target(txt, ip, sizeof(ip), &p, err, sizeof(err))) {
-            pg_net_set_status(g, err[0] ? err : "Code ou adresse illisible.");
-            pg_win_renderer_set_note(g_rend, err[0] ? err : "Code ou adresse illisible.");
-            return;
-        }
-        if (!open_udp(0)) {
-            pg_net_set_status(g, "Socket UDP impossible.");
-            return;
-        }
-        peer = {};
-        peer.sin_family = AF_INET;
-        peer.sin_port = htons((uint16_t)p);
-        if (inet_pton(AF_INET, ip, &peer.sin_addr) != 1) {
-            close_sock();
-            pg_net_set_status(g, "Adresse IPv4 invalide.");
-            return;
-        }
-        has_peer = 1; is_host = 0; connected = 0; port = (uint16_t)p;
-        hello_tries = 0; hello_due = now; last_rx = now;
-        pg_net_set_role(g, PG_NET_CLIENT);
-        pg_net_set_peer(g, 0);
-        char msg[128];
-        std::snprintf(msg, sizeof(msg), "Connexion à %s:%d…", ip, p);
-        pg_net_set_status(g, msg);
-        pg_win_renderer_set_note(g_rend, msg);
-    }
-    void tick(PgGame *g, uint32_t keys, double now) {
-        int act = pg_net_menu_action(g);
-        if (act >= 0) {
-            if (act == PG_NET_ACT_HOST) start_host(g, now);
-            else if (act == PG_NET_ACT_CODE) join_text(g, now);
-            else if (act == PG_NET_ACT_CANCEL) disconnect(g, "Hébergement annulé.");
-            else if (act == PG_NET_ACT_LAN) pg_net_set_status(g, "Sur Windows, utilisez le code ou l'IP:port.");
-            pg_net_menu_ack(g);
-        }
-        int role = pg_net_role(g);
-        if (role == PG_NET_OFF || sock == INVALID_SOCKET) return;
-        uint8_t buf[512];
-        for (;;) {
-            sockaddr_in from = {};
-            int flen = sizeof(from);
-            int n = recvfrom(sock, (char *)buf, sizeof(buf), 0, (sockaddr *)&from, &flen);
-            if (n <= 0) break;
-            if (pg_net_header_problem(buf, n) != 0) continue;
-            last_rx = now;
-            if (is_host && !has_peer) { peer = from; has_peer = 1; }
-            int typ = pg_net_pkt_type(buf, n);
-            if (typ == 1 && is_host) {
-                peer = from; has_peer = 1;
-                PgNetWelcome w = {}; w.ok = 1; w.side = PG_SIDE_RIGHT;
-                uint8_t out[128];
-                int k = pg_net_pack_welcome(out, sizeof(out), &w);
-                if (k > 0) send_pkt(out, k);
-                connected = 1; pg_net_set_peer(g, 1);
-                pg_net_set_status(g, "Adversaire connecté. Retour, puis Jouer.");
-                pg_win_renderer_set_note(g_rend, "Adversaire connecté. Retour, puis Jouer.");
-            } else if (typ == 2 && !is_host) {
-                PgNetWelcome w = {};
-                if (pg_net_unpack_welcome(buf, n, &w) && w.ok) {
-                    pg_net_apply_welcome(g, &w);
-                    connected = 1; pg_net_set_peer(g, 1);
-                    pg_net_set_status(g, "Connecté. L'hôte lance la partie (Retour, puis Jouer).");
-                    pg_win_renderer_set_note(g_rend, "Connecté. L'hôte lance la partie.");
-                }
-            } else if (typ == 3 && is_host) {
-                PgNetInput inp = {};
-                if (pg_net_unpack_input(buf, n, &inp)) {
-                    pg_net_set_remote_input(g, &inp);
-                    if (!connected) { connected = 1; pg_net_set_peer(g, 1); }
-                }
-            } else if (typ == 4 && !is_host) {
-                PgNetSnap s = {};
-                if (pg_net_unpack_snap(buf, n, &s)) {
-                    pg_net_apply_snap(g, &s);
-                    if (!connected) { connected = 1; pg_net_set_peer(g, 1); }
-                }
-            } else if (typ == 5) {
-                uint32_t tms = 0; int pong = 0;
-                if (pg_net_unpack_ping(buf, n, &tms, &pong) && pong == 0) {
-                    uint8_t out[16]; int k = pg_net_pack_ping(out, sizeof(out), tms, 1);
-                    if (k > 0) send_pkt(out, k);
-                }
-            } else if (typ == 6) {
-                uint32_t tms = 0; int pong = 0;
-                if (pg_net_unpack_ping(buf, n, &tms, &pong)) {
-                    uint32_t cur = (uint32_t)(now * 1000.0);
-                    pg_net_set_ping(g, (int)(cur - tms));
-                }
-            } else if (typ == 7) {
-                disconnect(g, "L'adversaire a quitté.");
-                return;
-            }
-        }
-        if (connected && now - last_rx > 8.0) {
-            disconnect(g, "Plus de nouvelles de l'adversaire.");
-            return;
-        }
-        if (role == PG_NET_CLIENT && !connected) {
-            if (hello_tries >= 16) {
-                disconnect(g, "Pas de réponse de l'hôte.");
-                return;
-            }
-            if (now >= hello_due) {
-                uint8_t out[32]; int k = pg_net_pack_hello(out, sizeof(out), 1);
-                if (k > 0) send_pkt(out, k);
-                hello_tries++;
-                hello_due = now + 0.5;
-            }
-        }
-        if (connected && now - last_ping > 1.0) {
-            uint8_t out[16]; int k = pg_net_pack_ping(out, sizeof(out), (uint32_t)(now * 1000.0), 0);
-            if (k > 0) send_pkt(out, k);
-            last_ping = now;
-        }
-        if (role == PG_NET_CLIENT && now - last_send > 1.0 / 60.0) {
-            PgNetInput inp = {};
-            pg_net_local_input(g, keys, &inp);
-            inp.seq = seq++;
-            uint8_t out[64]; int k = pg_net_pack_input(out, sizeof(out), &inp);
-            if (k > 0) send_pkt(out, k);
-            last_send = now;
-        }
-        if (role == PG_NET_HOST && connected && now - last_snap > 1.0 / 45.0) {
-            PgNetSnap s = {};
-            pg_net_capture_snap(g, &s);
-            uint8_t out[512]; int k = pg_net_pack_snap(out, sizeof(out), &s);
-            if (k > 0) send_pkt(out, k);
-            last_snap = now;
-        }
-    }
-};
-static WinNet g_net;
+/* Multijoueur LAN : sockets dans net_win.cpp, protocole du cœur inchangé. */
 
 static int vk_to_mac(unsigned vk) {
     if (vk >= 'A' && vk <= 'Z') {
@@ -310,17 +86,20 @@ static void xinput_load(void) {
     g_xinput = (PFN_XInputGetState)(void *)GetProcAddress(g_xinput_dll, "XInputGetState");
 }
 
-static uint32_t xinput_mask(PgGame *g) {
+static int xinput_raw(float *sx, float *sy, unsigned *buttons, unsigned *extra) {
     XINPUT_STATE st;
-    float sx, sy;
-    unsigned b = 0;
+    unsigned b = 0, x = 0;
     DWORD i;
-    if (!g_xinput || !g) return 0;
+    if (sx) *sx = 0.f;
+    if (sy) *sy = 0.f;
+    if (buttons) *buttons = 0;
+    if (extra) *extra = 0;
+    if (!g_xinput) return 0;
     for (i = 0; i < 4; i++) {
         std::memset(&st, 0, sizeof(st));
         if (g_xinput(i, &st) != ERROR_SUCCESS) continue;
-        sx = st.Gamepad.sThumbLX / 32767.f;
-        sy = st.Gamepad.sThumbLY / 32767.f;
+        if (sx) *sx = st.Gamepad.sThumbLX / 32767.f;
+        if (sy) *sy = st.Gamepad.sThumbLY / 32767.f;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_UP) b |= PG_PAD_UP;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_DOWN) b |= PG_PAD_DOWN;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_LEFT) b |= PG_PAD_LEFT;
@@ -330,9 +109,20 @@ static uint32_t xinput_mask(PgGame *g) {
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_START) b |= PG_PAD_MENU;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) b |= PG_PAD_LEFT;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) b |= PG_PAD_RIGHT;
-        return pg_pad_mask(g, sx, sy, b);
+        if (st.Gamepad.wButtons & XINPUT_GAMEPAD_Y) x |= 1;
+        if (buttons) *buttons = b;
+        if (extra) *extra = x;
+        return 1;
     }
     return 0;
+}
+
+static uint32_t xinput_mask(PgGame *g) {
+    float sx, sy;
+    unsigned b = 0;
+    if (!g) return 0;
+    if (!xinput_raw(&sx, &sy, &b, nullptr)) return 0;
+    return pg_pad_mask(g, sx, sy, b);
 }
 
 static void prefs_path(void) {
@@ -464,28 +254,6 @@ static void attach_parent_console(void) {
     (void)err;
 }
 
-static int arg_is(const wchar_t *cmd, const wchar_t *flag) {
-    return cmd && wcsstr(cmd, flag) != nullptr;
-}
-
-static void arg_value(const wchar_t *cmd, const wchar_t *flag, wchar_t *out, int cap) {
-    const wchar_t *p;
-    int i = 0;
-    if (!cmd || !out || cap < 2) return;
-    p = wcsstr(cmd, flag);
-    if (!p) return;
-    p += wcslen(flag);
-    while (*p == L' ' || *p == L'=') p++;
-    if (*p == 0 || *p == L'-') return;
-    if (*p == L'"') {
-        p++;
-        while (*p && *p != L'"' && i < cap - 1) out[i++] = *p++;
-    } else {
-        while (*p && *p != L' ' && i < cap - 1) out[i++] = *p++;
-    }
-    out[i] = 0;
-}
-
 static void path_insert(const wchar_t *shot, const wchar_t *suf, wchar_t *out, int cap) {
     int n = 0, dot = -1, i, sl = 0, e = 0, p;
     wchar_t ext[16];
@@ -564,6 +332,28 @@ static uint32_t demo_keys(PgGame *g, int frame, int *playFrames) {
     return 0;
 }
 
+static int arg_is(const wchar_t *cmd, const wchar_t *flag) {
+    return cmd && wcsstr(cmd, flag) != nullptr;
+}
+
+static void arg_value(const wchar_t *cmd, const wchar_t *flag, wchar_t *out, int cap) {
+    const wchar_t *p;
+    int i = 0;
+    if (!cmd || !out || cap < 2) return;
+    p = wcsstr(cmd, flag);
+    if (!p) return;
+    p += wcslen(flag);
+    while (*p == L' ' || *p == L'=') p++;
+    if (*p == 0 || *p == L'-') return;
+    if (*p == L'"') {
+        p++;
+        while (*p && *p != L'"' && i < cap - 1) out[i++] = *p++;
+    } else {
+        while (*p && *p != L' ' && i < cap - 1) out[i++] = *p++;
+    }
+    out[i] = 0;
+}
+
 static void enable_dpi(void) {
     HMODULE user = GetModuleHandleW(L"user32.dll");
     if (user) {
@@ -590,21 +380,34 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     wchar_t title[160];
     int quit_posted = 0;
     int exit_code = 0;
+    WinCli cli;
+    unsigned pad_menu_prev = 0;
     (void)prev;
 
+    win_cli_parse_w(cmd, &cli);
     attach_parent_console();
+    if (arg_is(cmd, L"--net-selftest"))
+        return pg_win_net_selftest() ? 0 : 1;
+    if (arg_is(cmd, L"--net-peer-host"))
+        return pg_win_net_peer_host();
+    if (arg_is(cmd, L"--net-peer-join")) {
+        wchar_t targetW[96] = {};
+        char target[96] = {};
+        arg_value(cmd, L"--net-peer-join", targetW, 96);
+        WideCharToMultiByte(CP_UTF8, 0, targetW, -1, target, (int)sizeof(target), nullptr, nullptr);
+        return pg_win_net_peer_join(target);
+    }
     /* Sur Wine sans bureau, SetProcessDpiAwarenessContext peut faire echouer
      * CreateWindow. Le test de capture n'a pas besoin du DPI physique. */
-    if (!arg_is(cmd, L"--screenshot")) enable_dpi();
-    demo = arg_is(cmd, L"--demo") || arg_is(cmd, L"--screenshot");
-    fresh = arg_is(cmd, L"--fresh") || arg_is(cmd, L"--screenshot");
-    novsync = arg_is(cmd, L"--novsync") || arg_is(cmd, L"--screenshot");
-    noaudio = arg_is(cmd, L"--noaudio");
+    if (!cli.screenshot) enable_dpi();
+    demo = cli.demo;
+    fresh = cli.fresh;
+    novsync = cli.novsync;
+    noaudio = cli.noaudio;
     shot[0] = 0;
     menuShot[0] = 0;
-    if (arg_is(cmd, L"--screenshot")) {
-        wcscpy(shot, L"pong3d-shot.bmp");
-        arg_value(cmd, L"--screenshot", shot, MAX_PATH);
+    if (cli.screenshot) {
+        MultiByteToWideChar(CP_UTF8, 0, cli.screenshot_path, -1, shot, MAX_PATH);
         if (!shot[0]) wcscpy(shot, L"pong3d-shot.bmp");
         path_insert(shot, L"-menu", menuShot, MAX_PATH);
         log_open_near(shot);
@@ -689,19 +492,32 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         if (SUCCEEDED(com)) CoUninitialize();
         return 1;
     }
+    win_nibbles_boot(fresh ? 0 : 1);
+    win_tour_boot();
     if (!fresh) {
         prefs_path();
         prefs_load(g_game);
+        win_lb_boot(g_game);
+        win_tour_load();
+    } else {
+        win_lb_boot(g_game);
     }
-    if (!arg_is(cmd, L"--screenshot")) pg_intro_start(g_game);
+    win_nibbles_bind_game(g_game);
+    if (cli.fullscreen) pg_opt_set(g_game, PG_OPT_FULLSCREEN, 1);
+    if (!cli.screenshot && !cli.no_intro) pg_intro_start(g_game);
+    if (cli.game == WIN_CLI_GAME_NIBBLES && !demo) {
+        (void)pg_intro_skip(g_game);
+        win_nibbles_start();
+        log_msg("Nibbles 3D (--game nibbles)");
+    }
     pg_win_renderer_set_version(g_rend, PG_WIN_VERSION_FULL);
+    pg_win_net_init();
     if (noaudio) {
         log_msg("audio: saute (--noaudio)");
         audio_ok = 0;
     } else {
         audio_ok = pg_win_audio_start(g_game);
-        g_net.init();
-        log_msg(audio_ok ? "audio: XAudio2" : "audio: silence");
+        log_msg(audio_ok ? "audio: XAudio2" : "audio: silence (aucun peripherique, jeu muet)");
     }
     xinput_load();
     std::memset(g_down, 0, sizeof(g_down));
@@ -732,7 +548,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             } else if (msg.message == WM_CHAR && g_game) {
                 unsigned ch = (unsigned)msg.wParam;
                 if (pg_net_code_row(g_game)) {
-                    if (ch == 8 || (ch >= 32 && ch < 127)) (void)pg_net_join_edit(g_game, (int)ch);
+                    if (ch == 22) (void)pg_win_net_paste(g_game); /* Ctrl+V */
+                    else if (ch == 8 || (ch >= 32 && ch < 127)) (void)pg_net_join_edit(g_game, (int)ch);
                 } else if (pg_lb_name_row(g_game)) {
                     if (ch == 8 || (ch >= 32 && ch < 127)) (void)pg_lb_name_edit(g_game, (int)ch);
                 }
@@ -756,6 +573,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
 
         pg_view(g_game, &view);
         edge = g_edge_vk;
+        win_nibbles_tick((float)dt / 1000.f);
+        pg_win_renderer_set_lb_status(g_rend, win_lb_status());
 
         if (edge == (int)VK_F11 || (edge == (int)VK_RETURN && (GetKeyState(VK_MENU) & 0x8000))) {
             int cur = pg_opt_get(g_game, PG_OPT_FULLSCREEN);
@@ -764,16 +583,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             g_down[VK_RETURN] = false;
             g_down[VK_F11] = false;
         }
-        if (edge == 'B' && pg_bind_capturing(g_game) < 0 && !pg_net_code_row(g_game) && !pg_lb_name_row(g_game)) {
+        if (edge == 'B' && pg_bind_capturing(g_game) < 0 && !pg_net_code_row(g_game) && !pg_lb_name_row(g_game) &&
+            !win_nibbles_active() && !win_nibbles_options_open()) {
             pg_win_renderer_cycle_ball_stripe(g_rend);
         }
 
-        if (!demo && !g_quit_open && !g_tour_open && edge == (int)VK_ESCAPE &&
+        if (!demo && !g_quit_open && !win_tour_open() && edge == (int)VK_ESCAPE &&
             view.phase == PG_PHASE_TITLE && pg_menu_page(g_game) == PG_PAGE_MAIN &&
-            pg_bind_capturing(g_game) < 0) {
+            pg_bind_capturing(g_game) < 0 && !win_nibbles_options_open()) {
             g_quit_open = 1;
             g_quit_sel = 1;
             g_down[VK_ESCAPE] = false;
+            edge = -1;
+        }
+        if (!demo && !g_quit_open && edge >= 0 &&
+            win_tour_try_t(edge, view.phase == PG_PHASE_TITLE && pg_menu_page(g_game) == PG_PAGE_MAIN)) {
             edge = -1;
         }
 
@@ -798,16 +622,81 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                 }
             }
             keys = 0;
-        } else if (g_tour_open) {
-            if (edge == (int)VK_RETURN || edge == (int)VK_SPACE) {
-                g_tour_open = 0;
-                pg_char_begin_select(g_game);
-            } else if (edge == (int)VK_ESCAPE) {
-                g_tour_open = 0;
+        } else if (win_tour_open()) {
+            if (edge >= 0) (void)win_tour_key(g_game, edge);
+            win_tour_pad(g_game, xinput_mask(g_game));
+            if (g_click) {
+                int kind = 0, id = 0;
+                if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id))
+                    win_tour_click(g_game, kind, id);
             }
             keys = 0;
         } else if (demo) {
             keys = demo_keys(g_game, frame, &playFrames);
+        } else if (win_nibbles_options_open()) {
+            float psx = 0.f, psy = 0.f;
+            unsigned pb = 0, pxb = 0;
+            unsigned pedge;
+            static unsigned opt_pad_prev = 0;
+            if (edge == (int)VK_ESCAPE || edge == (int)'O') {
+                win_nibbles_options_save();
+                win_nibbles_options_set_open(0);
+            } else if (edge == (int)VK_UP || edge == (int)'W') {
+                win_nibbles_options_move(-1);
+            } else if (edge == (int)VK_DOWN || edge == (int)'S') {
+                win_nibbles_options_move(1);
+            } else if (edge == (int)VK_LEFT || edge == (int)'A') {
+                win_nibbles_options_adjust(-1);
+            } else if (edge == (int)VK_RIGHT || edge == (int)'D') {
+                win_nibbles_options_adjust(1);
+            } else if (edge == (int)VK_RETURN || edge == (int)VK_SPACE) {
+                win_nibbles_options_activate();
+            }
+            if (xinput_raw(&psx, &psy, &pb, &pxb)) {
+                pedge = pb & ~opt_pad_prev;
+                opt_pad_prev = pb;
+                if (pedge & PG_PAD_UP) win_nibbles_options_move(-1);
+                if (pedge & PG_PAD_DOWN) win_nibbles_options_move(1);
+                if (pedge & PG_PAD_LEFT) win_nibbles_options_adjust(-1);
+                if (pedge & PG_PAD_RIGHT) win_nibbles_options_adjust(1);
+                if (pedge & PG_PAD_A) win_nibbles_options_activate();
+                if (pedge & (PG_PAD_B | PG_PAD_MENU)) {
+                    win_nibbles_options_save();
+                    win_nibbles_options_set_open(0);
+                }
+            }
+            if (g_click) {
+                int kind = 0, id = 0;
+                if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id) && kind == 7) {
+                    win_nibbles_options_set_sel(id);
+                    if (id >= 3) {
+                        win_nibbles_options_save();
+                        win_nibbles_options_set_open(0);
+                    } else {
+                        win_nibbles_options_adjust(1);
+                    }
+                }
+            }
+            keys = 0;
+        } else if (win_nibbles_active()) {
+            float psx = 0.f, psy = 0.f;
+            unsigned pb = 0, pxb = 0;
+            if (edge >= 0) (void)win_nibbles_key(edge, 1);
+            if (xinput_raw(&psx, &psy, &pb, &pxb)) (void)win_nibbles_pad(psx, psy, pb);
+            if (g_click) {
+                int kind = 0, id = 0;
+                if (win_nibbles_paused() && pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id) && kind == 6) {
+                    win_nibbles_pause_set_sel(id);
+                    win_nibbles_pause_activate();
+                }
+            }
+            /* Bits Nibbles pour le LAN : le tick réseau les envoie si ce poste est client. */
+            keys = 0;
+            if (g_down[VK_UP] || g_down['W']) keys |= 1u << 0;
+            if (g_down[VK_DOWN] || g_down['S']) keys |= 1u << 1;
+            if (g_down[VK_LEFT] || g_down['A']) keys |= 1u << 2;
+            if (g_down[VK_RIGHT] || g_down['D']) keys |= 1u << 3;
+            if (edge == (int)VK_SPACE || edge == (int)VK_RETURN) keys |= 1u << 4;
         } else {
             uint16_t held[32];
             int nh = 0, vk;
@@ -827,9 +716,32 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             }
             keys = pg_bind_mask(g_game, held, nh);
             keys |= xinput_mask(g_game);
+            if (view.phase == PG_PHASE_TITLE && pg_menu_page(g_game) == PG_PAGE_MAIN &&
+                pg_bind_capturing(g_game) < 0) {
+                float psx = 0.f, psy = 0.f;
+                unsigned pb = 0, pxb = 0;
+                unsigned yedge;
+                (void)xinput_raw(&psx, &psy, &pb, &pxb);
+                yedge = pxb & ~pad_menu_prev;
+                pad_menu_prev = pxb;
+                if (edge == (int)'N' || (yedge & 1)) {
+                    win_nibbles_start();
+                    keys = 0;
+                    edge = -1;
+                } else if (edge == (int)'O') {
+                    win_nibbles_options_set_open(1);
+                    keys = 0;
+                    edge = -1;
+                }
+            } else {
+                pad_menu_prev = 0;
+            }
             if (g_mouse_moved && view.phase == PG_PHASE_TITLE && pg_bind_capturing(g_game) < 0) {
                 if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id)) {
                     if (kind == 1) (void)pg_menu_set_cursor(g_game, id);
+                    win_nibbles_set_menu_hot(kind == 5 && id == 50);
+                } else {
+                    win_nibbles_set_menu_hot(0);
                 }
             }
             if (g_mouse_moved && view.phase == PG_PHASE_PAUSE) {
@@ -838,8 +750,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             }
             if (g_click) {
                 kind = 0; id = 0;
-                if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id)) {
-                    if (kind == 1) {
+                float vp[16];
+                int vw = 0, vh = 0;
+                pg_win_renderer_viewproj(g_rend, vp);
+                pg_win_renderer_view_size(g_rend, &vw, &vh);
+                if (win_nibbles_mouse(g_mx, g_my, vw, vh, vp)) {
+                    /* Clic Ozzy (1..5) ou partie Nibbles : ne pas traverser le menu. */
+                } else if (pg_win_renderer_hit(g_rend, g_mx, g_my, &kind, &id)) {
+                    if (kind == 5 && id == 50) {
+                        win_nibbles_start();
+                        keys = 0;
+                    } else if (kind == 5 && id == 51) {
+                        win_nibbles_options_set_open(1);
+                        keys = 0;
+                    } else if (kind == 1) {
                         (void)pg_menu_set_cursor(g_game, id);
                         keys |= PG_KEY_OK | PG_KEY_ANY;
                     } else if (kind == 4) {
@@ -870,8 +794,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         }
 
         pg_win_renderer_set_quit(g_rend, g_quit_open, g_quit_sel);
-        pg_win_renderer_set_tour(g_rend, g_tour_open);
-        pg_game_tick(g_game, keys, dt);
+        pg_win_renderer_set_tour(g_rend, 1);
+        {
+            uint32_t net_keys = keys;
+            if (win_nibbles_active() || win_nibbles_options_open()) keys = 0;
+            pg_game_tick(g_game, keys, dt);
+            keys = net_keys;
+        }
 
         if (pg_pause_take_quit_request(g_game)) {
             g_quit_open = 1;
@@ -879,10 +808,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             std::memset(g_down, 0, sizeof(g_down));
         }
         if (pg_menu_take_tournament_request(g_game)) {
-            g_tour_open = 1;
+            win_tour_request_open();
             std::memset(g_down, 0, sizeof(g_down));
         }
-        g_net.tick(g_game, keys, (double)now.QuadPart / (double)freq.QuadPart);
+        win_tour_after_tick(g_game);
+        pg_win_net_tick(g_game, keys);
+        pg_win_renderer_set_note(g_rend, pg_net_status(g_game));
+        win_lb_service(g_game);
 
         pg_view(g_game, &view);
         while (pg_poll_event(g_game)) {
@@ -947,7 +879,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             }
         }
 
-        if (!fresh && frame % 60 == 0) prefs_save(g_game);
+        if (!fresh && frame % 60 == 0) {
+            prefs_save(g_game);
+            win_lb_save(g_game);
+            win_nibbles_save_record();
+            win_nibbles_options_save();
+            win_tour_save();
+        }
         frame++;
         if (!novsync) {
             double left = 16.0 - dt_ms;
@@ -958,8 +896,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     }
 
     if (!fresh) prefs_save(g_game);
-    g_net.close_sock();
-    if (g_net.wsa_ok) WSACleanup();
+    win_nibbles_save_record();
+    win_nibbles_options_save();
+    win_tour_save();
+    win_lb_shutdown(g_game);
+    pg_win_net_shutdown(g_game);
     pg_win_audio_stop();
     if (g_xinput_dll) { FreeLibrary(g_xinput_dll); g_xinput_dll = nullptr; g_xinput = nullptr; }
     pg_win_renderer_destroy(g_rend);

@@ -2689,7 +2689,7 @@ final class MetalRenderer {
                 emitBorderBall(-bxEdge, ty)
             }
         }
-        /* Deux grosses balles 3D texturées tournant sur l'axe vertical aux extrémités du menu, OU 5 raquettes du modèle choisi en bas de l'écran */
+        /* Deux grosses balles 3D texturées tournant sur l'axe vertical aux extrémités du menu, OU les 6 raquettes classiques en bas de l'écran */
         let onMenuPage = (bv.phase == PG_PHASE_TITLE || bv.phase == PG_PHASE_ARENA || bv.phase == PG_PHASE_SELECT)
         if onMenuPage {
             let eyeV = SIMD3<Float>(eye[0], eye[1], eye[2])
@@ -2703,20 +2703,22 @@ final class MetalRenderer {
             let halfW = halfH * max(aspect, 0.5)
             let page = pg_menu_page(game)
             if page == Int32(PG_PAGE_PADDLE) || bv.phase == PG_PHASE_SELECT {
-                let pModel = Int(pg_opt_get(game, Int32(PG_OPT_PADDLE)))
+                let pModel = Int(pg_opt_get(game, Int32(PG_OPT_PADDLE_MODEL)))
                 let rY = -halfH * 0.86
-                let rXSpan = halfW * 0.68
-                let rScale: Float = 0.38
-                for ri in 0..<5 {
-                    let frac = (Float(ri) / 4.0) * 2.0 - 1.0
+                let rXSpan = halfW * 0.78
+                let rScale: Float = 0.32
+                /* Les 6 modèles classiques, dans l'ordre du menu (0 stylo … 5 badminton). */
+                for ri in 0..<6 {
+                    let frac = (Float(ri) / 5.0) * 2.0 - 1.0
                     let pos = eyeV + fwd * dist + right * (frac * rXSpan) + camUp * rY
                     let spin = Float(bv.time_sec) * 1.8 + Float(ri) * 0.45
-                    let rCol = (ri % 2 == 0) ? v3(pal.paddle_l) : v3(pal.paddle_r)
+                    let chosen = ri == pModel
+                    let rCol = chosen ? accent : ((ri % 2 == 0) ? v3(pal.paddle_l) : v3(pal.paddle_r))
                     let mFace = trsMatrix(pos.x, pos.y, pos.z, 0.35, spin, 0, rScale * 1.0, rScale * 1.25, rScale * 0.14)
                     let mRim  = trsMatrix(pos.x, pos.y, pos.z, 0.35, spin, 0, rScale * 1.12, rScale * 1.36, rScale * 0.08)
                     let mGrip = trsMatrix(pos.x, pos.y - rScale * 0.82, pos.z, 0.35, spin, 0, rScale * 0.22, rScale * 0.55, rScale * 0.12)
-                    priorityOpaque.append(inst(mFace, rCol, 1.0, glow: 0.22 + 0.05 * Float(pModel % 3)))
-                    priorityOpaque.append(inst(mRim, accent, 1.0, glow: 0.35))
+                    priorityOpaque.append(inst(mFace, rCol, 1.0, glow: chosen ? 0.55 : 0.22))
+                    priorityOpaque.append(inst(mRim, accent, 1.0, glow: chosen ? 0.55 : 0.28))
                     priorityOpaque.append(inst(mGrip, SIMD3<Float>(0.22, 0.16, 0.10), 1.0, glow: 0.05))
                 }
             } else {
@@ -2774,24 +2776,33 @@ final class MetalRenderer {
             priorityOpaque.append(inst(trs(vx, vy, vz, 1.6, 0.34, 0.55), vCol, 1.0, glow: 0.45))
             priorityGlow.append(inst(trs(vx - 0.9, vy, vz, 0.45, 0.22, 0.32), SIMD3<Float>(0.4, 0.9, 1.0), 0.95))
         }
-        /* Surface et toit complet en plexiglas au-dessus de la table et des bordures avec reflets et marques d'usure */
+        /* Surface et toit complet en plexiglas au-dessus de la table et des bordures avec reflets et marques d'usure.
+           Vue du dessus en Pong 3D : le toit (verre PBR, métal 0,65) couvre toute la table et éblouit.
+           On le masque alors, et on le garde dès que Nibbles 3D se joue dessus. */
         if bv.court_wid > 1 && bv.court_len > 1 {
             let cw = bv.court_wid
             let cl = bv.court_len
             let topY = max(bv.court_ht, 2.8)
-            var mTop = inst(trs(0, topY, 0, cw + 0.3, 0.04, cl + 0.3), SIMD3<Float>(0.78, 0.90, 1.0), 0.18)
-            mTop.extra.y = 3.0
-            priorityTrans.append(mTop)
+            let showRoof = Nibbles3D.plexiRoofVisible(
+                camera: pg_opt_get(game, Int32(PG_OPT_CAMERA)),
+                introOn: introOn,
+                replay: pg_replay_active(game) != 0,
+                planet: planet.active)
+            if showRoof {
+                var mTop = inst(trs(0, topY, 0, cw + 0.3, 0.04, cl + 0.3), SIMD3<Float>(0.78, 0.90, 1.0), 0.18)
+                mTop.extra.y = 3.0
+                priorityTrans.append(mTop)
+                /* Reflets obliques et marques d'usure visibles sur le plexiglas du dessus */
+                for ui in 0..<5 {
+                    let ux = (Float(ui) - 2.0) * (cw * 0.22)
+                    let uz = sin(Float(ui) * 1.7) * (cl * 0.28)
+                    priorityTrans.append(inst(trsMatrix(ux, topY + 0.025, uz, 0, 0.42, 0, 1.35, 0.008, 0.06),
+                                              SIMD3<Float>(0.92, 0.96, 1.0), 0.22))
+                }
+            }
             var mDeck = inst(trs(0, 0.035, 0, cw, 0.015, cl), SIMD3<Float>(0.82, 0.92, 1.0), 0.14)
             mDeck.extra.y = 3.0
             priorityTrans.append(mDeck)
-            /* Reflets obliques et marques d'usure visibles sur le plexiglas du dessus */
-            for ui in 0..<5 {
-                let ux = (Float(ui) - 2.0) * (cw * 0.22)
-                let uz = sin(Float(ui) * 1.7) * (cl * 0.28)
-                priorityTrans.append(inst(trsMatrix(ux, topY + 0.025, uz, 0, 0.42, 0, 1.35, 0.008, 0.06),
-                                          SIMD3<Float>(0.92, 0.96, 1.0), 0.22))
-            }
         }
         appendNibbles3D(opaque: &priorityOpaque, glow: &priorityGlow,
                         courtWid: bv.court_wid, courtLen: bv.court_len, courtHt: bv.court_ht)

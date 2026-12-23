@@ -1,27 +1,18 @@
 #include "win_render_internal.h"
+#include "win_parity.h"
 #include <cmath>
 
 void win_draw_fx_and_cinema(const WinSceneApi *api, PgGame *game, const PgView *view, const PgPalette *pal) {
     float tNow = (float)view->time_sec;
 
-    /* 1. Intro 3D : logo Krackhead Productions en volume & balle scénarisée (IntroCinema / KrackheadLogo) */
+    /* 1. Intro 3D : logo Krackhead Productions en volume & balle scénarisée */
     if (view->phase == PG_PHASE_INTRO) {
         float sp[3] = {};
         if (pg_intro_script_ball(view->intro_line, 0.5f, sp)) {
             w_sphere(api, sp[0], sp[1], sp[2], 0.22f, 0.96f, 0.96f, 0.96f, 1.f, 0.f, 0);
         }
-        float spinY = tNow * 1.1f;
-        float baseY = 3.4f + sinf(tNow * 1.6f) * 0.18f;
-        w_box_trs(api, 0.f, baseY, 0.f, 0.22f, spinY, 0.12f, 1.25f, 1.25f, 1.25f,
-                  pal->accent[0], pal->accent[1], pal->accent[2], 1.f, 0.45f, 0, WIN_MAT_METAL);
-        for (int ki = 0; ki < 8; ki++) {
-            float ka = spinY * 1.4f + (float)ki * 0.785398f;
-            float kx = cosf(ka) * 1.65f, kz = sinf(ka) * 1.65f;
-            float ky = baseY + sinf(tNow * 2.2f + (float)ki) * 0.28f;
-            const float *kc = ((ki & 1) == 0) ? pal->paddle_l : pal->paddle_r;
-            w_box_trs(api, kx, ky, kz, ka, spinY, 0.f, 0.34f, 0.34f, 0.34f,
-                      kc[0], kc[1], kc[2], 1.f, 0.55f);
-        }
+        win_draw_krackhead_logo(api, view, pal);
+        win_draw_ozzy_cameo(api, game, view);
     }
 
     /* 2. Voyage planétaire (PlanetTravel) pendant les transitions d'arène */
@@ -106,15 +97,7 @@ void win_draw_fx_and_cinema(const WinSceneApi *api, PgGame *game, const PgView *
         }
     }
 
-    /* 5. Mode HardSpectacle : piliers laser aux 4 coins quand GFX == HARD */
-    if (pg_opt_get(game, PG_OPT_GFX) == PG_GFX_HARD && view->phase == PG_PHASE_PLAY) {
-        float pulse = 0.5f + 0.5f * sinf(tNow * 5.f);
-        for (int sx = -1; sx <= 1; sx += 2) {
-            for (int sz = -1; sz <= 1; sz += 2) {
-                w_box(api, sx * (view->court_wid * 0.5f + 0.65f), 2.5f, sz * (view->court_len * 0.5f + 0.65f),
-                      0.12f, 5.0f, 0.12f, pal->accent[0], pal->accent[1], pal->accent[2],
-                      0.25f + 0.25f * pulse, 0.9f, 1);
-            }
-        }
-    }
+    /* 5. Ozzy hors intro (cameo / 5 clics Nibbles) + paliers Hard as Fuck */
+    if (view->phase != PG_PHASE_INTRO) win_draw_ozzy_cameo(api, game, view);
+    win_draw_hard_fx(api, game, view, pal);
 }
