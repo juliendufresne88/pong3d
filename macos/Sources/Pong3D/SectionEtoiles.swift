@@ -196,7 +196,7 @@ final class SectionEtoiles: PongSection {
     func setup(_ k: SectionKit) -> Bool {
         let lib: MTLLibrary
         do {
-            lib = try MetalPack.library(device: k.device, source: etoilesSrc, needs: ["etoilesVS", "etoilesPS"], options: MTLCompileOptions())
+            lib = try MetalPack.library(device: k.device, source: etoilesSrc, needs: ["etoilesVS", "etoilesPS"], options: KrackheadM5Ceiling.compileOptions())
         } catch {
             fputs("Section 04-etoiles : nuanceurs : \(error)\n", stderr)
             return false
