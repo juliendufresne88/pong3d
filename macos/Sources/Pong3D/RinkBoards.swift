@@ -183,7 +183,7 @@ final class SectionRinkBoards: PongSection {
         uniforms = k.uniforms
         let lib: MTLLibrary
         do {
-            lib = try k.device.makeLibrary(source: rinkGlassSrc, options: MTLCompileOptions())
+            lib = try k.device.makeLibrary(source: rinkGlassSrc, options: KrackheadM5Ceiling.compileOptions())
         } catch {
             fputs("Bandes LNH : nuanceur \(error)\n", stderr)
             return false
