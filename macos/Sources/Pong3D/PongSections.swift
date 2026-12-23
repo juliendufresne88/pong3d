@@ -98,6 +98,8 @@ protocol PongSection: AnyObject {
     func coversSkyOpaque(_ c: SectionContext) -> Bool
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext)
     func drawAdditive(_ enc: MTLRenderCommandEncoder, _ c: SectionContext)
+    /// Depth-only Hard as Fuck. Léger et Moyen n'ouvrent pas cette passe.
+    func castShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer)
     func drawUI(_ ui: inout [UIVert], _ c: SectionContext)
 }
 
@@ -110,6 +112,7 @@ extension PongSection {
     func coversSkyOpaque(_ c: SectionContext) -> Bool { false }
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {}
     func drawAdditive(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {}
+    func castShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer) {}
     func drawUI(_ ui: inout [UIVert], _ c: SectionContext) {}
 }
 

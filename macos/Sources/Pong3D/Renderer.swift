@@ -3266,6 +3266,12 @@ final class MetalRenderer {
                 cast(rBall, sphere, sphereCount)
                 castTexturedRackets(shadowEnc, game: game, bv: bv, ps: ps, padL: padL, padR: padR)
                 castIntroRackets(shadowEnc)
+                shadowEnc.setRenderPipelineState(pipe)
+                shadowEnc.setDepthStencilState(depth)
+                shadowEnc.setCullMode(.none)
+                for sec in sections where !debugMuted.contains(sec.id) && !introHides(sec.id) {
+                    sec.castShadow(shadowEnc, uniforms: uniforms)
+                }
                 shadowEnc.endEncoding()
             }
             guard let next = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }

@@ -244,6 +244,14 @@ final class SectionRinkBoards: PongSection {
         }
     }
 
+    func castShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer) {
+        guard paneCount > 0, let buf = panes, let cube else { return }
+        enc.setVertexBuffer(cube, offset: 0, index: 0)
+        enc.setVertexBuffer(uniforms, offset: 0, index: 1)
+        enc.setVertexBuffer(buf, offset: 0, index: 2)
+        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: paneCount)
+    }
+
     func drawAdditive(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
         pullWear(c.game)
         guard paneCount > 0, let pipe = pipeline, let depth = depthRead, let buf = panes,
