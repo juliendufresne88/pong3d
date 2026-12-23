@@ -67,7 +67,7 @@ struct GfxProfile: Equatable {
     /// Rien n'est bridé : la traînée garde la durée de 34 images à 60 Hz avec deux fois plus de segments à 120 Hz.
     static let hard = GfxProfile(
         level: Int(PG_GFX_HARD), colorFormat: .rgba16Float, depthFormat: .depth32Float, sampleCount: 4, edr: true,
-        fpsCap: 0, instanceCap: 131072, sphereStacks: 32, sphereSlices: 48,
+        fpsCap: 0, instanceCap: 163840, sphereStacks: 32, sphereSlices: 48,
         particleCap: 4000, particleBoost: 2.5, introParticleCap: 1200, trailSegments: 68,
         fireworksCap: 32768, fireworksMinLod: 1,
         crowdBudget: 12000, crowdSpacing: 0.8, crowdFullDetail: true, arenaDetail: true,

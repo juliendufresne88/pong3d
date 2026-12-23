@@ -11,7 +11,7 @@
 // chapeau, écharpe, drapeau et boisson. Le LOD du siège vaut 0, 2 ou 4 selon
 // le rang : jambes, bras, chapeau et écharpe disparaissent dès lod > 2.
 // GfxProfile.hard pose crowdBudget 12 000, crowdSpacing 0,8, crowdFullDetail true,
-// instanceCap 131 072, rgba16Float, MSAA 4, EDR, 120 Hz. SectionFoule prend
+// instanceCap 163 840, rgba16Float, MSAA 4, EDR, 120 Hz. SectionFoule prend
 // alors max(crowdBudget, InstanceBudget.crowdCeiling) = 65 280 instances.
 // Renderer.splitCrowd sépare les cubes et les sphères de foule, puis deux
 // drawPrimitives instanciés (rCrowdC sur le cube, rCrowdS sur la sphère).
@@ -29,9 +29,8 @@
 // sommets. meshPad.x choisit le maillage. extra.y reste le lod, forcé à 0,
 // pour que crowdPS garde le détail visage complet. Le fragment reste
 // crowdPS de main, visages compris.
-// Le plafond d'instances de ce lot est 131 072, celui de GfxProfile.hard.
-// Au pire 10 pièces par place (jambes, torse, veste, écharpe, bras, tête,
-// cheveux, chapeau) : 122 880, sous le plafond.
+// Le plafond d'instances de ce lot est 163 840, celui de GfxProfile.hard.
+// Drapeaux et chapeaux de nation portent le pire compte au-delà de 131 072.
 //
 // Coller à côté de SectionFoule. Hard as Fuck seulement.
 // KrackheadPointFrame.frame n'est pas réécrit.
@@ -49,7 +48,7 @@ enum KrackheadCrowdCeiling {
     static let seatCount = rows * files * slots
     static let nationCount = 16
     /// Même plafond que GfxProfile.hard.instanceCap.
-    static let instanceCap = 131_072
+    static let instanceCap = 163_840
     static let localAgitation: Float = 1.35
     static let awayAgitation: Float = 1
     static let shadeStride = 32
@@ -237,6 +236,7 @@ enum KrackheadCrowdCeiling {
         for i in 0..<seatCount { seen.insert(nationIndex(arena: 0, seat: i, seed: 7)) }
         check(seen.count == nationCount, "les 16 nations apparaissent")
         check(localAgitation == 1.35 && awayAgitation == 1, "agitation 1,35 / 1")
+        check(instanceCap == 163_840, "plafond 163840")
         return fail
     }
 

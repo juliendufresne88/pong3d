@@ -11,11 +11,11 @@ final class SectionFoule: PongSection {
     let id = "03-foule"
     let replaces: Set<String> = ["crowd"]
 
-    /// Hard as Fuck : plafond culturel 131 072 − 256. Les paliers plus légers restent sur leur budget.
+    /// Hard as Fuck : plafond culturel 163 840 − 256. Les paliers plus légers restent sur leur budget.
     private var budget: Int {
         let ceiling = max(0, GfxProfile.current.instanceCap - InstanceBudget.priorityReserve)
         if GfxProfile.current.crowdFullDetail {
-            return min(ceiling, KrackheadCrowdCeiling.instanceCap - InstanceBudget.priorityReserve)
+            return min(ceiling, KrackheadCrowdDrawLatest.crowdBudget)
         }
         return min(ceiling, GfxProfile.current.crowdBudget)
     }
