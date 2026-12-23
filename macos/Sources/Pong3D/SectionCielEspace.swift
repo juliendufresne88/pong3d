@@ -1,3 +1,4 @@
+import CPong3D
 import Foundation
 import Metal
 import MetalKit
@@ -22,6 +23,13 @@ private struct CielFrame {
 private let cielSrc = """
 #include <metal_stdlib>
 using namespace metal;
+
+const int CIEL_HARD = 0;
+
+static float3 cielLin(float3 c) {
+    if (CIEL_HARD > 0) return pow(max(c, float3(0.0)), float3(2.2));
+    return c;
+}
 
 struct CielFrame {
     float4x4 invViewProj;
@@ -84,10 +92,10 @@ static float cielN3(float3 x) {
 }
 
 static float3 cielTemp(float t) {
-    float3 c1 = float3(1.00, 0.50, 0.22);
-    float3 c2 = float3(1.00, 0.84, 0.52);
-    float3 c3 = float3(0.96, 0.97, 1.00);
-    float3 c4 = float3(0.55, 0.70, 1.00);
+    float3 c1 = cielLin(float3(1.00, 0.50, 0.22));
+    float3 c2 = cielLin(float3(1.00, 0.84, 0.52));
+    float3 c3 = cielLin(float3(0.96, 0.97, 1.00));
+    float3 c4 = cielLin(float3(0.55, 0.70, 1.00));
     if (t < 0.20) return mix(c1, c2, t / 0.20);
     if (t < 0.52) return mix(c2, c3, (t - 0.20) / 0.32);
     return mix(c3, c4, saturate((t - 0.52) / 0.48));
@@ -184,26 +192,31 @@ fragment float4 cielPS(CielVOut i [[stage_in]], constant CielFrame &u [[buffer(0
     float n3 = cielFbm(gp * 6.1 + float3(3.3, 21.0, 9.8));
     float clouds = saturate(n1 * 0.55 + n2 * 0.30 + n3 * 0.15);
     float lanes = smoothstep(0.28, 0.78, clouds);
-    float3 milky = mix(float3(0.40, 0.48, 0.78), float3(1.00, 0.86, 0.68), n2);
-    milky = mix(milky, float3(0.72, 0.42, 0.88), saturate(n1 - 0.45));
-    milky = mix(milky, u.accent.rgb, 0.12);
+    /* Voie lactée, fond, nébuleuses, accents et étoiles : affichage.
+       Hard as Fuck linéarise chaque teinte une fois. Le bloc planète
+       plus bas reste pour le lot suivant. Léger et Moyen gardent le sRGB. */
+    float3 acc1 = cielLin(u.accent.rgb);
+    float3 acc2 = cielLin(u.accent2.rgb);
+    float3 milky = mix(cielLin(float3(0.40, 0.48, 0.78)), cielLin(float3(1.00, 0.86, 0.68)), n2);
+    milky = mix(milky, cielLin(float3(0.72, 0.42, 0.88)), saturate(n1 - 0.45));
+    milky = mix(milky, acc1, 0.12);
     float dust = band * lanes;
 
     float3 col = float3(0.0);
-    if (espace) col = float3(0.004, 0.008, 0.022);
+    if (espace) col = cielLin(float3(0.004, 0.008, 0.022));
 
     /* Nébuleuses colorées (domain warping), monde Espace seulement. */
     if (espace) {
         float3 w1 = float3(cielFbm(dirMid * 2.1 + 3.7), cielFbm(dirMid * 2.1 + 17.2), cielFbm(dirMid * 2.1 + 9.4));
         float nebA = cielFbm(dirMid * 3.2 + w1 * 0.85 + float3(t * 0.008, 0.0, t * 0.005));
         float nebB = cielFbm(dirMid * 4.8 - w1 * 0.55 + float3(11.0, t * 0.006, 4.0));
-        float3 cA = mix(u.accent.rgb, float3(0.35, 0.20, 0.85), saturate(nebA));
-        float3 cB = mix(u.accent2.rgb, float3(0.90, 0.35, 0.55), saturate(nebB));
+        float3 cA = mix(acc1, cielLin(float3(0.35, 0.20, 0.85)), saturate(nebA));
+        float3 cB = mix(acc2, cielLin(float3(0.90, 0.35, 0.55)), saturate(nebB));
         col += cA * smoothstep(0.42, 0.82, nebA) * 0.22;
         col += cB * smoothstep(0.50, 0.88, nebB) * 0.14;
-        col += mix(u.accent.rgb, u.accent2.rgb, n2) * saturate(n1 - 0.50) * 0.06;
+        col += mix(acc1, acc2, n2) * saturate(n1 - 0.50) * 0.06;
     } else {
-        col += mix(u.accent.rgb, u.accent2.rgb, n2) * saturate(n1 - 0.55) * 0.05;
+        col += mix(acc1, acc2, n2) * saturate(n1 - 0.55) * 0.05;
     }
 
     col += milky * dust * (espace ? 0.28 : 0.22) * (0.90 + 0.10 * beat);
@@ -295,7 +308,10 @@ final class SectionCielEspace: PongSection {
     func setup(_ k: SectionKit) -> Bool {
         let lib: MTLLibrary
         do {
-            lib = try MetalPack.library(device: k.device, source: cielSrc, needs: ["cielVS", "cielPS"], options: KrackheadM5Ceiling.compileOptions())
+            let hard = GfxProfile.current.level == Int(PG_GFX_HARD) ? 1 : 0
+            let src = cielSrc.replacingOccurrences(of: "const int CIEL_HARD = 0;",
+                                                   with: "const int CIEL_HARD = \(hard);")
+            lib = try MetalPack.library(device: k.device, source: src, needs: ["cielVS", "cielPS"], options: KrackheadM5Ceiling.compileOptions())
         } catch {
             fputs("Section A5-ciel-espace : nuanceurs : \(error)\n", stderr)
             return false

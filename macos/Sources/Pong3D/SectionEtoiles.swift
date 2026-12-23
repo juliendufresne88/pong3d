@@ -1,3 +1,4 @@
+import CPong3D
 import Foundation
 import Metal
 import simd
@@ -18,6 +19,13 @@ private struct EtoilesFrame {
 private let etoilesSrc = """
 #include <metal_stdlib>
 using namespace metal;
+
+const int ETOILES_HARD = 0;
+
+static float3 etoilesLin(float3 c) {
+    if (ETOILES_HARD > 0) return pow(max(c, float3(0.0)), float3(2.2));
+    return c;
+}
 
 struct EtoilesFrame {
     float4x4 invViewProj;
@@ -69,10 +77,10 @@ static float etoilesFbm(float3 p) {
 
 /* Température de couleur : orangé → jaune → blanc → bleu. */
 static float3 etoilesTemp(float t) {
-    float3 c1 = float3(1.00, 0.50, 0.22);
-    float3 c2 = float3(1.00, 0.84, 0.52);
-    float3 c3 = float3(0.96, 0.97, 1.00);
-    float3 c4 = float3(0.55, 0.70, 1.00);
+    float3 c1 = etoilesLin(float3(1.00, 0.50, 0.22));
+    float3 c2 = etoilesLin(float3(1.00, 0.84, 0.52));
+    float3 c3 = etoilesLin(float3(0.96, 0.97, 1.00));
+    float3 c4 = etoilesLin(float3(0.55, 0.70, 1.00));
     if (t < 0.20) return mix(c1, c2, t / 0.20);
     if (t < 0.52) return mix(c2, c3, (t - 0.20) / 0.32);
     return mix(c3, c4, saturate((t - 0.52) / 0.48));
@@ -157,14 +165,18 @@ fragment float4 etoilesPS(EtoilesVOut i [[stage_in]], constant EtoilesFrame &u [
     float n3 = etoilesFbm(gp * 6.1 + float3(3.3, 21.0, 9.8));
     float clouds = saturate(n1 * 0.55 + n2 * 0.30 + n3 * 0.15);
     float lanes = smoothstep(0.28, 0.78, clouds);
-    float3 milky = mix(float3(0.40, 0.48, 0.78), float3(1.00, 0.86, 0.68), n2);
-    milky = mix(milky, float3(0.72, 0.42, 0.88), saturate(n1 - 0.45));
-    milky = mix(milky, u.accent.rgb, 0.12);
+    /* Voie lactée, accents et étoiles : affichage. Hard as Fuck linéarise
+       chaque teinte une fois. Léger et Moyen gardent le sRGB. */
+    float3 acc1 = etoilesLin(u.accent.rgb);
+    float3 acc2 = etoilesLin(u.accent2.rgb);
+    float3 milky = mix(etoilesLin(float3(0.40, 0.48, 0.78)), etoilesLin(float3(1.00, 0.86, 0.68)), n2);
+    milky = mix(milky, etoilesLin(float3(0.72, 0.42, 0.88)), saturate(n1 - 0.45));
+    milky = mix(milky, acc1, 0.12);
     float dust = band * lanes;
     float3 col = milky * dust * 0.22 * (0.90 + 0.10 * beat);
 
     /* Poussière / nuages diffus hors de la bande, très discrets. */
-    col += mix(u.accent.rgb, u.accent2.rgb, n2) * saturate(n1 - 0.55) * 0.05;
+    col += mix(acc1, acc2, n2) * saturate(n1 - 0.55) * 0.05;
 
     /* Trois couches : dense et minuscule, moyenne, rares et brillantes. */
     col += etoilesLayer(dir, 110.0, 0.84, t, beat, 0) * 0.55;
@@ -196,7 +208,10 @@ final class SectionEtoiles: PongSection {
     func setup(_ k: SectionKit) -> Bool {
         let lib: MTLLibrary
         do {
-            lib = try MetalPack.library(device: k.device, source: etoilesSrc, needs: ["etoilesVS", "etoilesPS"], options: KrackheadM5Ceiling.compileOptions())
+            let hard = GfxProfile.current.level == Int(PG_GFX_HARD) ? 1 : 0
+            let src = etoilesSrc.replacingOccurrences(of: "const int ETOILES_HARD = 0;",
+                                                      with: "const int ETOILES_HARD = \(hard);")
+            lib = try MetalPack.library(device: k.device, source: src, needs: ["etoilesVS", "etoilesPS"], options: KrackheadM5Ceiling.compileOptions())
         } catch {
             fputs("Section 04-etoiles : nuanceurs : \(error)\n", stderr)
             return false
