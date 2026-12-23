@@ -214,6 +214,9 @@ fragment half4 logoWaxPS(LogoOut i [[stage_in]],
     half3 env = hard > 0.5
         ? half3(ibl.sample(iblS16, float3(R), level(float(rough) * 5.0)).rgb)
         : half3(ibl.sample(iblS, float3(R), level(float(rough) * 5.0)).rgb);
+    if (hard > 0.5) {
+        env = half3(pow(max(float3(env), float3(0.0)), float3(2.2)));
+    }
     col += env * half(F) * half(0.35 + 0.65 * coat);
 
     float3 hdr = max(float3(col), float3(0.0));
@@ -373,6 +376,7 @@ fragment half4 logoShardPS(ShardOut i [[stage_in]],
         float3 n = normalize(V + float3(uv.x * 0.55, uv.y * 0.40, 0.20));
         float3 R = reflect(-V, n);
         half3 env = ibl.sample(iblS16, R, level(2.0)).rgb;
+        env = half3(pow(max(float3(env), float3(0.0)), float3(2.2)));
         rgb += env * 0.28h;
     }
     if (hard > 0.5) {
