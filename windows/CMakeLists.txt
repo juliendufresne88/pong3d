@@ -35,7 +35,8 @@ set(PG_CORE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/stands.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/drinks.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/faces.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/board.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/board.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/nibbles.c)
 
 set(PG_GEN "${CMAKE_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${PG_GEN}")
@@ -50,6 +51,12 @@ add_executable(Pong3D WIN32
     src/win_scene_arenas.cpp
     src/win_scene_chars.cpp
     src/win_scene_fx.cpp
+    src/win_nibbles.cpp
+    src/win_rackets.cpp
+    src/win_logo.cpp
+    src/win_hard.cpp
+    src/lb_win.cpp
+    src/win_tour.cpp
     src/audio_xaudio.cpp
     ${PG_CORE})
 
@@ -75,7 +82,7 @@ endif()
 # ole32 et uuid restent liés dans les deux cas. tournament.c et noc.c
 # sont dans le Makefile du cœur mais pas ici : rien dans PG_CORE ne les
 # appelle. crowd.c est ajouté quand l'audio s'en sert.
-set(PG_WIN_LIBS d3d11 dxgi d3dcompiler ws2_32 windowscodecs ole32 uuid user32 gdi32 winmm)
+set(PG_WIN_LIBS d3d11 dxgi d3dcompiler ws2_32 windowscodecs ole32 uuid user32 gdi32 winmm winhttp)
 if (MSVC)
     list(APPEND PG_WIN_LIBS xaudio2)
 else()
@@ -96,4 +103,4 @@ set_target_properties(Pong3D PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/bin"
     RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/bin")
 
-message(STATUS "Pong 3D Windows : client D3D11 + XAudio2 + XInput")
+message(STATUS "Pong 3D Windows : client D3D11 + XAudio2 + XInput + Nibbles + classement")
