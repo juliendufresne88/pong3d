@@ -1539,6 +1539,28 @@ final class MetalRenderer {
         return info.pointee.left_handed != 0 ? 0.42 : -0.42
     }
 
+    /// Raquettes texturées dans la carte d'ombre 4096. Même pose que le dessin couleur.
+    private func castTexturedRackets(_ enc: MTLRenderCommandEncoder,
+                                     game: UnsafeMutablePointer<PgGame>, bv: PgView,
+                                     ps: SIMD3<Float>, padL: SIMD3<Float>, padR: SIMD3<Float>) {
+        guard let rk = rackets, !rk.models.isEmpty else { return }
+        let raw = Int(pg_opt_get(game, Int32(PG_OPT_PADDLE_MODEL)))
+        let mi = (raw >= 0 && raw < rk.models.count) ? raw : min(1, rk.models.count - 1)
+        let parts = rk.models[mi]
+        let sc = ps.x / 2.2
+        func placed(_ p: SIMD3<Float>, ownPositiveZ: Bool, side: Int32) -> float4x4 {
+            let serveShown: Int32 = pg_replay_active(game) != 0 ? 0 : bv.serve_ms
+            let face = (ownPositiveZ ? Float.pi : 0) + serveFaceYaw(game, side: side, serveMs: serveShown)
+            return trsAxis(p.x, p.y, p.z, sc, sc, sc, ry: face)
+        }
+        enc.setCullMode(.none)
+        enc.setDepthStencilState(depth)
+        rk.drawShadow(enc, uniforms: uniforms, parts: parts,
+                      model: placed(padL, ownPositiveZ: false, side: Int32(PG_SIDE_LEFT)))
+        rk.drawShadow(enc, uniforms: uniforms, parts: parts,
+                      model: placed(padR, ownPositiveZ: true, side: Int32(PG_SIDE_RIGHT)))
+    }
+
     /// Raquettes texturées, joueur et adversaire (jeu et replay : `pg_view` recopie les deux).
     /// Tête dans la boîte de collision (x ∈ [-1,1 ; 1,1], y ∈ [-0,7 ; 0,7] en local),
     /// échelle uniforme = largeur / 2,2, face +z vers le filet, manche vers −x, lacet de service.
@@ -1786,7 +1808,8 @@ final class MetalRenderer {
 
     /// Priorité d'abord, sur toutes les voies, puis le reste dans la limite `cap - max(priorité, 256)`.
     private func packInstances(_ lanes: [([GPUInstance], [GPUInstance])], into buf: MTLBuffer) -> [(Int, Int)] {
-        let kept = InstanceBudget.admit(lanes.map { InstanceLane(priorityCount: $0.0.count, restCount: $0.1.count) })
+        let limit = profile.level == Int(PG_GFX_HARD) ? KrackheadCrowdCeiling.instanceCap : InstanceBudget.cap
+        let kept = InstanceBudget.admit(lanes.map { InstanceLane(priorityCount: $0.0.count, restCount: $0.1.count) }, cap: limit)
         var all: [GPUInstance] = []
         var total = 0
         for lane in lanes { total += lane.0.count + lane.1.count }
@@ -3184,6 +3207,7 @@ final class MetalRenderer {
                 cast(rMetal, cube, cubeCount)
                 cast(rPlaySph, sphere, sphereCount)
                 cast(rCrowdS, sphere, sphereCount)
+                castTexturedRackets(shadowEnc, game: game, bv: bv, ps: ps, padL: padL, padR: padR)
                 shadowEnc.endEncoding()
             }
             guard let next = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }

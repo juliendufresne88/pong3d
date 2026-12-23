@@ -33,6 +33,7 @@ struct Uniforms {
     float4 cc0;        // x = 1 si un HDRI de reflet est lié
     float4 ballPos;    // xyz, w intensité (0 hors Hard as Fuck)
     float4 ballRgb;    // rgb HDR, w = 1 en Hard as Fuck
+    float4x4 lightViewProj;
 };
 struct Part {
     float4x4 model;
@@ -66,6 +67,13 @@ vertex TOut racketVS(TIn in [[stage_in]],
     o.t = normalize((p.model * float4(in.tan.xyz, 0.0)).xyz);
     o.uv = in.uv;
     return o;
+}
+
+vertex float4 racketShadowVS(TIn in [[stage_in]],
+                             constant Uniforms &u [[buffer(1)]],
+                             constant Part &p [[buffer(3)]]) {
+    float4 w = p.model * float4(in.pos, 1.0);
+    return u.lightViewProj * w;
 }
 
 constexpr sampler smp(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(8));
@@ -173,6 +181,7 @@ final class RacketKit {
     }
 
     let pipeline: MTLRenderPipelineState
+    private var shadowPipeline: MTLRenderPipelineState?
     let vbuf: MTLBuffer
     let ibuf: MTLBuffer
     let albedo: MTLTexture
@@ -529,7 +538,7 @@ final class RacketKit {
     /// `Uniforms` du nuanceur (336 o, alignement 16) doit coller à `GPUUniforms`,
     /// et `Part` (128 o) à `PartConst`. Sinon les constantes glissent dans le tampon.
     static func uniformLayoutMatchesRenderer() -> Bool {
-        guard MemoryLayout<GPUUniforms>.stride == 336, MemoryLayout<GPUUniforms>.alignment == 16 else { return false }
+        guard MemoryLayout<GPUUniforms>.stride == 400, MemoryLayout<GPUUniforms>.alignment == 16 else { return false }
         guard MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.viewProj) == 0,
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.camera) == 64,
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.light) == 80,
@@ -544,7 +553,8 @@ final class RacketKit {
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.invViewProj) == 224,
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.cc0) == 288,
               MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballPos) == 304,
-              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballRgb) == 320
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballRgb) == 320,
+              MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.lightViewProj) == 336
         else { return false }
         guard MemoryLayout<PartConst>.stride == 128, MemoryLayout<PartConst>.alignment == 16 else { return false }
         guard MemoryLayout<PartConst>.offset(of: \PartConst.model) == 0,
@@ -577,7 +587,7 @@ final class RacketKit {
         ibuf = ib
 
         let lib: MTLLibrary
-        do { lib = try MetalPack.library(device: device, source: racketShaderSrc, needs: ["racketVS", "racketPS"], options: nil) } catch {
+        do { lib = try MetalPack.library(device: device, source: racketShaderSrc, needs: ["racketVS", "racketPS", "racketShadowVS"], options: nil) } catch {
             fputs("Shader raquettes : \(error)\n", stderr)
             return nil
         }
@@ -595,6 +605,31 @@ final class RacketKit {
         do { pipeline = try device.makeRenderPipelineState(descriptor: d) } catch {
             fputs("Pipeline raquettes : \(error)\n", stderr)
             return nil
+        }
+        if GfxProfile.current.level == Int(PG_GFX_HARD), let shadowVS = lib.makeFunction(name: "racketShadowVS") {
+            let sd = MTLRenderPipelineDescriptor()
+            sd.vertexFunction = shadowVS
+            sd.vertexDescriptor = vd
+            sd.depthAttachmentPixelFormat = .depth32Float
+            shadowPipeline = try? device.makeRenderPipelineState(descriptor: sd)
+        }
+    }
+
+    /// Passe depth-only : la même géométrie, projetée par lightViewProj.
+    func drawShadow(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer, parts: [Part], model: float4x4) {
+        guard let shadowPipeline else { return }
+        enc.setRenderPipelineState(shadowPipeline)
+        enc.setVertexBuffer(vbuf, offset: 0, index: 0)
+        enc.setVertexBuffer(uniforms, offset: 0, index: 1)
+        for p in parts {
+            var pc = PartConst(model: model,
+                               tint: SIMD4<Float>(1, 1, 1, 1),
+                               mat: SIMD4<Float>(p.slice, p.uvScale, p.rough, p.metal),
+                               fx: SIMD4<Float>(0, p.nstr, p.twoSided, p.alphaCut),
+                               rim: SIMD4<Float>(0, 0, 0, 0))
+            enc.setVertexBytes(&pc, length: MemoryLayout<PartConst>.stride, index: 3)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: p.count, indexType: .uint32,
+                                      indexBuffer: ibuf, indexBufferOffset: p.first * 4)
         }
     }
 

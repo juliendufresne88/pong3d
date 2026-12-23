@@ -29,8 +29,8 @@ enum InstanceBudget {
 
     /// Admet la priorité de toutes les voies avant le reste, dans l'ordre des voies.
     /// Une foule énorme soumise en premier ne peut pas évincer la balle, les raquettes ni la table.
-    static func admit(_ lanes: [InstanceLane]) -> [InstanceKept] {
-        var priorityLeft = cap
+    static func admit(_ lanes: [InstanceLane], cap limit: Int = cap) -> [InstanceKept] {
+        var priorityLeft = limit
         var priorityKept: [Int] = []
         priorityKept.reserveCapacity(lanes.count)
         var priorityTotal = 0
@@ -41,7 +41,7 @@ enum InstanceBudget {
             priorityLeft -= kept
             priorityTotal += kept
         }
-        var restLeft = max(0, cap - max(priorityTotal, priorityReserve))
+        var restLeft = max(0, limit - max(priorityTotal, priorityReserve))
         var out: [InstanceKept] = []
         out.reserveCapacity(lanes.count)
         for (i, lane) in lanes.enumerated() {

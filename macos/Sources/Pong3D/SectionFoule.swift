@@ -11,11 +11,11 @@ final class SectionFoule: PongSection {
     let id = "03-foule"
     let replaces: Set<String> = ["crowd"]
 
-    /// Hard as Fuck : plafond culturel (65 536 − 256). Les paliers plus légers restent sur leur budget.
+    /// Hard as Fuck : plafond culturel 131 072 − 256. Les paliers plus légers restent sur leur budget.
     private var budget: Int {
         let ceiling = max(0, GfxProfile.current.instanceCap - InstanceBudget.priorityReserve)
         if GfxProfile.current.crowdFullDetail {
-            return min(ceiling, max(GfxProfile.current.crowdBudget, InstanceBudget.crowdCeiling))
+            return min(ceiling, KrackheadCrowdCeiling.instanceCap - InstanceBudget.priorityReserve)
         }
         return min(ceiling, GfxProfile.current.crowdBudget)
     }
@@ -213,6 +213,11 @@ extension SectionFoule {
         FouleFaceBank.resetCount()
         passN = 0
         signIndex = -1
+        if GfxProfile.current.crowdFullDetail {
+            fouleRebuildCeiling(c)
+            FouleFaceBank.commit()
+            return
+        }
         let seatCount = Int(pg_stand_seat_count())
         people.reserveCapacity(seatCount)
         var si = 0
@@ -331,6 +336,33 @@ extension SectionFoule {
             si += 1
         }
         FouleFaceBank.commit()
+    }
+
+    /// Hard as Fuck : 12 288 places, 16 nations, lod 0 partout.
+    fileprivate func fouleRebuildCeiling(_ c: SectionContext) {
+        let grid = KrackheadCrowdCeiling.seats()
+        people.reserveCapacity(grid.count)
+        let faceSeats = max(1, Int(pg_face_seats_per_arena()))
+        for (i, seat) in grid.enumerated() {
+            let look = KrackheadCrowdCeiling.look(arena: c.arena, seat: i, seed: c.seed)
+            var face = PgFace()
+            pg_face_make(Int32(c.arena), Int32(i % faceSeats), &face)
+            FouleFaceBank.store(seat: i, face.gpu)
+            let skin = SIMD3<Float>(face.gpu.skin_r, face.gpu.skin_g, face.gpu.skin_b)
+            let hair = SIMD3<Float>(face.gpu.hair_r, face.gpu.hair_g, face.gpu.hair_b)
+            let person = FoulePerson(
+                x: seat.x, yBench: seat.yBench, z: seat.z, row: seat.row,
+                kind: FouleKind.stand, scale: 1,
+                skin: skin.x + skin.y + skin.z > 0.01 ? skin : look.skin,
+                hair: hair.x + hair.y + hair.z > 0.01 ? hair : look.hair,
+                shirt: look.shirt, pants: look.pants, outer: look.outer,
+                hairTex: look.hairTex, material: look.material, pattern: look.pattern,
+                pantsMaterial: look.pantsMaterial, hat: look.hat,
+                phase: Float(i % 97) * 0.17,
+                hasOuter: look.hasOuter, hasFlag: false, hasSign: false, hasScarf: look.hasScarf,
+                lod: 0, faceIndex: i)
+            people.append(person)
+        }
     }
 
     fileprivate struct FoulePose {

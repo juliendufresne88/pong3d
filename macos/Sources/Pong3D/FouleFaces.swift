@@ -282,7 +282,8 @@ enum FouleFaceBank {
 
     static func prepare(_ device: MTLDevice) {
         if ready { return }
-        let n = max(1, Int(pg_face_seats_per_arena()))
+        let coreSeats = max(1, Int(pg_face_seats_per_arena()))
+        let n = GfxProfile.current.crowdFullDetail ? max(coreSeats, KrackheadCrowdCeiling.seatCount) : coreSeats
         let bytes = n * MemoryLayout<PgFaceGPU>.size
         var faces: [MTLBuffer] = []
         var frames: [MTLBuffer] = []
