@@ -182,13 +182,16 @@ static float pg_phys_dt_for(const float vel[3]) {
     return step_s;
 }
 
+/* Magnus : a = k (ω × v). spin[0] = effet latéral, spin[1] = lift. */
 static void pg_phys_spin_step(float vel[3], float spin[2], float dt) {
     if (spin[0] == 0.0f && spin[1] == 0.0f) return;
     {
         float k = 1.0f - PG_PHYS_SPIN_DECAY * dt;
+        float mag = 0.14f;
         if (k < 0.0f) k = 0.0f;
-        vel[0] += spin[0] * dt;
-        vel[1] += spin[1] * dt;
+        vel[0] += mag * spin[0] * vel[2] * dt;
+        vel[1] += -mag * spin[1] * vel[2] * dt;
+        vel[2] += mag * (spin[1] * vel[1] - spin[0] * vel[0]) * dt;
         spin[0] *= k;
         spin[1] *= k;
     }
@@ -270,6 +273,7 @@ static int pg_phys_substep(const PgGame *g, float pos[3], float vel[3], float sp
 
 #ifndef PG_HAS_PHYSX
 int pg_physx_active(void) { return 0; }
+int pg_physx_boot(void) { return 0; }
 int pg_physx_step_ball(PgGame *g, float pos[3], float vel[3], float spin[2], float rad, float dt) {
     (void)g;
     (void)pos;

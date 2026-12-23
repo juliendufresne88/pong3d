@@ -577,6 +577,26 @@ static void spectacular_title(PgLinuxRenderer *r, float cx, float y, float size,
     r->hud_tex = 0;
 }
 
+static void menu_body(PgLinuxRenderer *r, float x, float y, float size, const char *s, float cr, float cg,
+                      float cb, float ca) {
+    ttf_text(r, x, y, size, s, PG_FONT_BODY, cr, cg, cb, ca);
+}
+
+static void menu_fit(char *dst, int cap, const char *src, float size, float max_w) {
+    int n = 0;
+    dst[0] = 0;
+    if (!src) return;
+    while (src[n] && n < cap - 1) {
+        dst[n] = src[n];
+        dst[n + 1] = 0;
+        if (ttf_width(PG_FONT_BODY, size, dst) > max_w) {
+            dst[n] = 0;
+            break;
+        }
+        n++;
+    }
+}
+
 static void hud_text(PgLinuxRenderer *r, float x, float y, float px, const char *s, float cr, float cg,
                      float cb, float ca) {
     const char *p = s ? s : "";
@@ -997,12 +1017,12 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
             if (page == PG_PAGE_ARENA) {
                 int ac = pg_arena_cursor(g);
                 const char *name = (ac <= 0) ? "Automatique (adversaire)" : pg_arena_name(ac - 1);
-                hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 10, px * 1.15f, name, 1, 1, 1, 1);
+                menu_body(r, r->menu_x + 28, (float)r->menu_rows_y + 10, 26.0f * u, name, 1, 1, 1, 1);
                 if (ac > 0)
-                    hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 10 + px * 16, px, pg_arena_region(ac - 1),
-                             0.75f, 0.85f, 0.95f, 1);
-                hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 10 + px * 34, px,
-                         "Gauche / Droite puis Entree    Echap : retour", 0.75f, 0.8f, 0.9f, 1);
+                    menu_body(r, r->menu_x + 28, (float)r->menu_rows_y + 10 + 28.0f * u, 20.0f * u,
+                              pg_arena_region(ac - 1), 0.75f, 0.85f, 0.95f, 1);
+                menu_body(r, r->menu_x + 28, (float)r->menu_rows_y + 10 + 56.0f * u, 18.0f * u,
+                          "Gauche / Droite puis Entree    Echap : retour", 0.75f, 0.8f, 0.9f, 1);
                 r->menu_count = 0;
             } else {
                 int visible = r->menu_row_h > 0 ? (r->menu_h - (r->menu_rows_y - r->menu_y) - 8) / r->menu_row_h : 0;
@@ -1027,18 +1047,23 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
                                  r->menu_w - 24, (float)r->menu_row_h - 4, 0.15f, 0.45f, 0.75f, 0.55f);
                         hud_flush(r, 0);
                     }
-                    val_w = (val && val[0]) ? text_width(val, px) : 0;
-                    lab_max = (float)r->menu_w - 56.0f - (val_w > 0 ? val_w + px * 8.0f : 0);
-                    if (lab_max < px * 12) lab_max = (float)r->menu_w * 0.48f;
-                    text_fit(labfit, (int)sizeof(labfit), lab, px, lab_max);
-                    hud_text(r, r->menu_x + 28, y, px, labfit, sel ? 1 : 0.85f, sel ? 1 : 0.88f, 1, 1);
-                    if (val && val[0]) {
-                        float remain = (float)(r->menu_x + r->menu_w - 28) - (r->menu_x + 28 + text_width(labfit, px) + px * 8);
-                        text_fit(valfit, (int)sizeof(valfit), val, px, remain);
-                        val_x = (float)(r->menu_x + r->menu_w - 28) - text_width(valfit, px);
-                        if (val_x < r->menu_x + 28 + text_width(labfit, px) + px * 6)
-                            val_x = r->menu_x + 28 + text_width(labfit, px) + px * 6;
-                        hud_text(r, val_x, y, px, valfit, 0.7f, 0.95f, 0.8f, 1);
+                    {
+                        float body = 22.0f * u;
+                        y = (float)(r->menu_rows_y + i * r->menu_row_h + (r->menu_row_h - (int)body) / 2);
+                        val_w = (val && val[0]) ? ttf_width(PG_FONT_BODY, body, val) : 0;
+                        lab_max = (float)r->menu_w - 56.0f - (val_w > 0 ? val_w + 16.0f : 0);
+                        if (lab_max < 120.0f) lab_max = (float)r->menu_w * 0.48f;
+                        menu_fit(labfit, (int)sizeof(labfit), lab, body, lab_max);
+                        menu_body(r, r->menu_x + 28, y, body, labfit, sel ? 1 : 0.85f, sel ? 1 : 0.88f, 1, 1);
+                        if (val && val[0]) {
+                            float remain = (float)(r->menu_x + r->menu_w - 28) -
+                                           (r->menu_x + 28 + ttf_width(PG_FONT_BODY, body, labfit) + 16.0f);
+                            menu_fit(valfit, (int)sizeof(valfit), val, body, remain);
+                            val_x = (float)(r->menu_x + r->menu_w - 28) - ttf_width(PG_FONT_BODY, body, valfit);
+                            if (val_x < r->menu_x + 28 + ttf_width(PG_FONT_BODY, body, labfit) + 12.0f)
+                                val_x = r->menu_x + 28 + ttf_width(PG_FONT_BODY, body, labfit) + 12.0f;
+                            menu_body(r, val_x, y, body, valfit, 0.7f, 0.95f, 0.8f, 1);
+                        }
                     }
                 }
                 if (r->menu_first > 0)
@@ -1103,7 +1128,7 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
         }
         if (r->note[0])
             hud_text(r, r->menu_x + 24, (float)(r->menu_y + r->menu_h + 8), px, r->note, 0.7f, 0.9f, 0.7f, 1);
-        hud_text(r, 24, r->h - px * 12.0f, px, "Krackhead Productions", 1, 0.82f, 0.28f, 1);
+        menu_body(r, 24, r->h - 36.0f, 22.0f, "Krackhead Productions", 1, 0.82f, 0.28f, 1);
     }
 
     if (v.phase == PG_PHASE_PAUSE) {

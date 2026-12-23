@@ -13,8 +13,13 @@ need() {
 }
 
 need gcc
+need g++
 need make
 need python3
+if [[ ! -f "$LINUX/third_party/physx/lib/libPhysX_static_64.a" ]]; then
+  echo "Bibliothèques NVIDIA PhysX absentes dans linux/third_party/physx/lib" >&2
+  exit 1
+fi
 if ! pkg-config --exists sdl2; then
   echo "SDL2 introuvable. Sur CachyOS : sudo pacman -S --needed sdl2-compat libglvnd" >&2
   echo "Pour compiler : sudo pacman -S --needed gcc make pkgconf sdl2-compat mesa libglvnd" >&2

@@ -9,6 +9,7 @@
 extern "C" {
 #endif
 int pg_physx_step_ball(PgGame *g, float pos[3], float vel[3], float spin[2], float rad, float dt);
+int pg_physx_boot(void);
 #ifdef __cplusplus
 }
 #endif

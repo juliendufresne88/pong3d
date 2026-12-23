@@ -797,6 +797,8 @@ int pg_arena_kit(int i);
 float pg_arena_wear(int arena);
 /* 1 si ce tick a intégré la balle avec NVIDIA PhysX, 0 si le cœur a simulé. */
 int pg_physx_active(void);
+/* Démarre PhysX tout de suite. 1 si le moteur processeur est prêt. */
+int pg_physx_boot(void);
 int pg_arena_for_char(int index);
 int pg_arena_choice(const PgGame *g);
 void pg_arena_set_choice(PgGame *g, int sel); /* -1 = auto (région de l'adversaire) */

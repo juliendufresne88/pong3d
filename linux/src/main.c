@@ -226,6 +226,12 @@ int main(int argc, char **argv) {
 
     seed = (Uint32)SDL_GetTicks() ^ 0xC0FFEEu;
     g_game = pg_game_create(seed);
+    if (pg_physx_boot()) {
+        fprintf(stderr, "Pong 3D : NVIDIA PhysX actif (processeur)\n");
+        printf("Pong 3D : NVIDIA PhysX actif (processeur)\n");
+    } else {
+        fprintf(stderr, "Pong 3D : NVIDIA PhysX inactif\n");
+    }
     data_dir(dir, (int)sizeof(dir));
     snprintf(g_prefs, sizeof(g_prefs), "%s/prefs.txt", dir);
     snprintf(g_lb, sizeof(g_lb), "%s/classement.json", dir);

@@ -67,6 +67,10 @@ static int physx_boot(float radius, float wid, float ht) {
 
 extern "C" int pg_physx_active(void) { return g_ready; }
 
+extern "C" int pg_physx_boot(void) {
+    return physx_boot(PG_BALL_RADIUS, PG_COURT_WID, PG_COURT_HT);
+}
+
 extern "C" int pg_physx_step_ball(PgGame *g, float pos[3], float vel[3], float spin[2], float rad, float dt) {
     PxVec3 v;
     float len = 0, wid = 0, ht = 0;
@@ -95,13 +99,16 @@ extern "C" int pg_physx_step_ball(PgGame *g, float pos[3], float vel[3], float s
         if (k < 0.0f) k = 0.0f;
         spin[0] = (w.y / 3.0f) * k;
         spin[1] = (w.x / 2.8f) * k;
-        vel[0] += spin[0] * dt;
-        vel[1] += spin[1] * dt;
+        /* Même Magnus que physics.c : a = 0,14 (ω × v). */
+        vel[0] += 0.14f * spin[0] * vel[2] * dt;
+        vel[1] += -0.14f * spin[1] * vel[2] * dt;
+        vel[2] += 0.14f * (spin[1] * vel[1] - spin[0] * vel[0]) * dt;
     }
     return 1;
 }
 #else
 extern "C" int pg_physx_active(void) { return 0; }
+extern "C" int pg_physx_boot(void) { return 0; }
 extern "C" int pg_physx_step_ball(PgGame *g, float pos[3], float vel[3], float spin[2], float rad, float dt) {
     (void)g;
     (void)pos;

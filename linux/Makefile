@@ -79,8 +79,9 @@ $(BUILD)/main.o: $(LINUX)/src/main.c $(LINUX)/src/keys.h $(LINUX)/src/renderer.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-PHYSX_ROOT ?= /tmp/physx-src/PhysX/physx
-PHYSX_LIB := $(PHYSX_ROOT)/bin/linux.x86_64/release
+# Bibliothèques NVIDIA PhysX 5 précompilées (mode processeur). Pas de CMake au build.
+PHYSX_ROOT := $(LINUX)/third_party/physx
+PHYSX_LIB := $(PHYSX_ROOT)/lib
 PHYSX_LIBS := $(PHYSX_LIB)/libPhysX_static_64.a $(PHYSX_LIB)/libPhysXExtensions_static_64.a \
 	$(PHYSX_LIB)/libPhysXCommon_static_64.a $(PHYSX_LIB)/libPhysXFoundation_static_64.a \
 	$(PHYSX_LIB)/libPhysXPvdSDK_static_64.a
@@ -93,14 +94,10 @@ $(BUILD)/core/physics_physx.o: $(ROOT)/core/src/physics.c
 	@mkdir -p $(BUILD)/core
 	$(CC) $(CFLAGS) -DPG_HAS_PHYSX -c $< -o $@
 
-$(BUILD)/pong3d: $(CORE_OBJS) $(BUILD)/table_flags.o $(BUILD)/font_atlas.o $(BUILD)/renderer.o $(BUILD)/main.o
-	@if [ -f $(PHYSX_LIB)/libPhysX_static_64.a ]; then \
-	  $(MAKE) $(BUILD)/physx_ball.o $(BUILD)/core/physics_physx.o; \
-	  $(CXX) -o $@ $(filter-out $(BUILD)/core/physics.o,$^) $(BUILD)/core/physics_physx.o $(BUILD)/physx_ball.o $(PHYSX_LIBS) $(LDFLAGS) -lm; \
-	else \
-	  $(CC) -o $@ $^ $(LDFLAGS) -lm; \
-	fi
-	@echo "Pong 3D Linux : $@"
+$(BUILD)/pong3d: $(CORE_OBJS) $(BUILD)/table_flags.o $(BUILD)/font_atlas.o $(BUILD)/renderer.o $(BUILD)/main.o $(BUILD)/physx_ball.o $(BUILD)/core/physics_physx.o $(PHYSX_LIBS)
+	@test -f $(PHYSX_LIB)/libPhysX_static_64.a || { echo "PhysX absent : linux/third_party/physx/lib" >&2; exit 1; }
+	$(CXX) -o $@ $(filter-out $(BUILD)/core/physics.o,$(CORE_OBJS)) $(BUILD)/table_flags.o $(BUILD)/font_atlas.o $(BUILD)/renderer.o $(BUILD)/main.o $(BUILD)/core/physics_physx.o $(BUILD)/physx_ball.o $(PHYSX_LIBS) $(LDFLAGS) -lm
+	@echo "Pong 3D Linux : $@ (NVIDIA PhysX)"
 
 $(BUILD)/nibbles_main.o: $(LINUX)/src/nibbles_main.c $(LINUX)/src/keys.h
 	@mkdir -p $(BUILD)
