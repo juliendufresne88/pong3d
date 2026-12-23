@@ -218,7 +218,7 @@ final class PlanetTravel {
         }
     }
 
-    func draw(_ enc: MTLRenderCommandEncoder, W: Float, H: Float, beat: Float) {
+    func draw(_ enc: MTLRenderCommandEncoder, W: Float, H: Float, beat: Float, envMap: MTLTexture? = nil) {
         guard active || introGlobe, planetAlpha > 0.001 || veil > 0.001 || streak > 0.001,
               let pipe, let ubuf, let sampler else { return }
         /* Caméra du globe : au-dessus de l'arène, légère inclinaison vers le nord quand on est bas. */
@@ -259,6 +259,7 @@ final class PlanetTravel {
         enc.setCullMode(.none)
         enc.setFragmentBuffer(ubuf, offset: 0, index: 0)
         if let earth { enc.setFragmentTexture(earth, index: 0) }
+        enc.setFragmentTexture(envMap ?? TextureLibrary.neutralEnv, index: 5)
         enc.setFragmentSamplerState(sampler, index: 0)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }

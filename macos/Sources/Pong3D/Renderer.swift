@@ -3412,7 +3412,7 @@ final class MetalRenderer {
             }
         }
         fireworks.draw(enc, viewProj: mat4(vp), W: W, H: H, time: bv.time_sec)
-        planet.draw(enc, W: W, H: H, beat: beat)
+        planet.draw(enc, W: W, H: H, beat: beat, envMap: frameEnv)
 
         // MARK: interface
         titleClock = bv.time_sec
