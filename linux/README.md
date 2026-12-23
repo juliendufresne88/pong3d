@@ -1,0 +1,59 @@
+# Pong 3D et Nibbles 3D — clients Linux
+
+Clients natifs x86_64 pour CachyOS (Arch), session Wayland.
+Chaque jeu a son binaire et son icône `.desktop`. Marque : **Krackhead Productions**.
+
+Le cœur C (`core/`) est le même que les clients Mac et Windows.
+La fenêtre, le son et la manette passent par SDL2 (`sdl2-compat` sur CachyOS).
+L'image est OpenGL 3.3 (Mesa). `cmake` n'est pas requis.
+
+## Paquets CachyOS
+
+Déjà prévus sur la machine cible : `gcc`, `g++`, `clang`, `sdl2-compat`, `vulkan-icd-loader`.
+
+Pour compiler il faut aussi les en-têtes :
+
+```bash
+sudo pacman -S --needed gcc make pkgconf sdl2-compat mesa libglvnd
+```
+
+## Compiler
+
+```bash
+bash linux/build.sh
+```
+
+Binaires : `linux/build/pong3d` et, ensuite, `linux/build/nibbles3d`.
+Paquet local : `linux/dist/`.
+
+## Installer sur le bureau
+
+```bash
+bash linux/install-cachyos.sh
+```
+
+Le script copie les jeux dans `~/.local/share/krackhead/` et pose les icônes dans
+`/home/julien/Bureau` (ou `~/Bureau` / `~/Desktop`).
+
+## Contrôles Pong 3D
+
+| Entrée | Action |
+|---|---|
+| W A S D | raquette du joueur |
+| Flèches | seconde raquette, ou le joueur en solo |
+| Entrée ou Espace | valider, passer l'intro |
+| Échap | pause, retour, confirmation de sortie |
+| P | pause |
+| Q | retour au menu depuis la pause |
+| F11 ou Alt+Entrée | plein écran |
+| B | bandes de rotation de la balle |
+| Souris | menus, raquette en jeu |
+| Manette | stick / croix, A valider, B retour |
+
+Préférences : `~/.config/krackhead/pong3d/`.
+
+## Vérification sans rester dans le jeu
+
+```bash
+linux/build/pong3d --no-intro --frames 30 --screenshot /tmp/pong3d.bmp --noaudio
+```

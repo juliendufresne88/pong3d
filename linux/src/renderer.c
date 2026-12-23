@@ -1,0 +1,972 @@
+/* Client Linux OpenGL 3.3 — arène, raquettes, balle, foule, menus, intro. */
+#define _POSIX_C_SOURCE 200809L
+#include "renderer.h"
+
+#include <SDL2/SDL.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <GL/gl.h>
+#include <GL/glext.h>
+
+#define MAX_VERTS 180000
+#define MAX_HUD 24000
+#define TRAIL 28
+#define SPARKS 192
+
+typedef struct {
+    float x, y, z, nx, ny, nz;
+} Vtx;
+
+typedef struct {
+    float x, y, u, v, r, g, b, a;
+} HudV;
+
+struct PgLinuxRenderer {
+    int w, h;
+    GLuint prog, hud_prog, vao, vbo, hud_vao, hud_vbo, glyph_tex;
+    GLint u_mvp, u_model, u_color, u_light_dir, u_light_col, u_ambient, u_glow, u_eye;
+    GLint h_tex, h_use_tex;
+    Vtx verts[MAX_VERTS];
+    int nverts;
+    HudV hud[MAX_HUD];
+    int nhud;
+    float view[16], proj[16], vp[16], eye[3];
+    float trail[TRAIL][3];
+    int trail_n, trail_i;
+    struct {
+        float x, y, z, vx, vy, vz, life, r, g, b;
+    } spark[SPARKS];
+    int stripe;
+    int quit_open, quit_sel;
+    char note[192];
+    char err[256];
+    int menu_x, menu_y, menu_w, menu_h, menu_row_h, menu_count;
+};
+
+static char g_err[256];
+
+static void *glp(const char *n) {
+    void *p = SDL_GL_GetProcAddress(n);
+    return p;
+}
+
+#define LOAD(name, type)                     \
+    do {                                     \
+        name = (type)glp(#name);             \
+        if (!name) {                         \
+            snprintf(g_err, sizeof(g_err), "OpenGL : %s manquant", #name); \
+            return 0;                        \
+        }                                    \
+    } while (0)
+
+static PFNGLCREATESHADERPROC glCreateShader;
+static PFNGLSHADERSOURCEPROC glShaderSource;
+static PFNGLCOMPILESHADERPROC glCompileShader;
+static PFNGLGETSHADERIVPROC glGetShaderiv;
+static PFNGLGETSHADERINFOLOGPROC glGetShaderInfoLog;
+static PFNGLCREATEPROGRAMPROC glCreateProgram;
+static PFNGLATTACHSHADERPROC glAttachShader;
+static PFNGLLINKPROGRAMPROC glLinkProgram;
+static PFNGLGETPROGRAMIVPROC glGetProgramiv;
+static PFNGLGETPROGRAMINFOLOGPROC glGetProgramInfoLog;
+static PFNGLUSEPROGRAMPROC glUseProgram;
+static PFNGLDELETESHADERPROC glDeleteShader;
+static PFNGLDELETEPROGRAMPROC glDeleteProgram;
+static PFNGLGENVERTEXARRAYSPROC glGenVertexArrays;
+static PFNGLBINDVERTEXARRAYPROC glBindVertexArray;
+static PFNGLDELETEVERTEXARRAYSPROC glDeleteVertexArrays;
+static PFNGLGENBUFFERSPROC glGenBuffers;
+static PFNGLBINDBUFFERPROC glBindBuffer;
+static PFNGLBUFFERDATAPROC glBufferData;
+static PFNGLDELETEBUFFERSPROC glDeleteBuffers;
+static PFNGLENABLEVERTEXATTRIBARRAYPROC glEnableVertexAttribArray;
+static PFNGLVERTEXATTRIBPOINTERPROC glVertexAttribPointer;
+static PFNGLGETUNIFORMLOCATIONPROC glGetUniformLocation;
+static PFNGLUNIFORMMATRIX4FVPROC glUniformMatrix4fv;
+static PFNGLUNIFORM4FPROC glUniform4f;
+static PFNGLUNIFORM3FPROC glUniform3f;
+static PFNGLUNIFORM1FPROC glUniform1f;
+static PFNGLUNIFORM1IPROC glUniform1i;
+static PFNGLUNIFORM2FPROC glUniform2f;
+
+static int load_gl(void) {
+    LOAD(glCreateShader, PFNGLCREATESHADERPROC);
+    LOAD(glShaderSource, PFNGLSHADERSOURCEPROC);
+    LOAD(glCompileShader, PFNGLCOMPILESHADERPROC);
+    LOAD(glGetShaderiv, PFNGLGETSHADERIVPROC);
+    LOAD(glGetShaderInfoLog, PFNGLGETSHADERINFOLOGPROC);
+    LOAD(glCreateProgram, PFNGLCREATEPROGRAMPROC);
+    LOAD(glAttachShader, PFNGLATTACHSHADERPROC);
+    LOAD(glLinkProgram, PFNGLLINKPROGRAMPROC);
+    LOAD(glGetProgramiv, PFNGLGETPROGRAMIVPROC);
+    LOAD(glGetProgramInfoLog, PFNGLGETPROGRAMINFOLOGPROC);
+    LOAD(glUseProgram, PFNGLUSEPROGRAMPROC);
+    LOAD(glDeleteShader, PFNGLDELETESHADERPROC);
+    LOAD(glDeleteProgram, PFNGLDELETEPROGRAMPROC);
+    LOAD(glGenVertexArrays, PFNGLGENVERTEXARRAYSPROC);
+    LOAD(glBindVertexArray, PFNGLBINDVERTEXARRAYPROC);
+    LOAD(glDeleteVertexArrays, PFNGLDELETEVERTEXARRAYSPROC);
+    LOAD(glGenBuffers, PFNGLGENBUFFERSPROC);
+    LOAD(glBindBuffer, PFNGLBINDBUFFERPROC);
+    LOAD(glBufferData, PFNGLBUFFERDATAPROC);
+    LOAD(glDeleteBuffers, PFNGLDELETEBUFFERSPROC);
+    LOAD(glEnableVertexAttribArray, PFNGLENABLEVERTEXATTRIBARRAYPROC);
+    LOAD(glVertexAttribPointer, PFNGLVERTEXATTRIBPOINTERPROC);
+    LOAD(glGetUniformLocation, PFNGLGETUNIFORMLOCATIONPROC);
+    LOAD(glUniformMatrix4fv, PFNGLUNIFORMMATRIX4FVPROC);
+    LOAD(glUniform4f, PFNGLUNIFORM4FPROC);
+    LOAD(glUniform3f, PFNGLUNIFORM3FPROC);
+    LOAD(glUniform1f, PFNGLUNIFORM1FPROC);
+    LOAD(glUniform1i, PFNGLUNIFORM1IPROC);
+    LOAD(glUniform2f, PFNGLUNIFORM2FPROC);
+    return 1;
+}
+
+static const char *VS =
+    "#version 330 core\n"
+    "layout(location=0) in vec3 aPos;\n"
+    "layout(location=1) in vec3 aNrm;\n"
+    "uniform mat4 uMVP;\n"
+    "uniform mat4 uModel;\n"
+    "out vec3 vN;\n"
+    "out vec3 vW;\n"
+    "void main(){\n"
+    "  vec4 w = uModel * vec4(aPos,1.0);\n"
+    "  vW = w.xyz;\n"
+    "  vN = mat3(uModel) * aNrm;\n"
+    "  gl_Position = uMVP * vec4(aPos,1.0);\n"
+    "}\n";
+
+static const char *FS =
+    "#version 330 core\n"
+    "in vec3 vN; in vec3 vW;\n"
+    "uniform vec4 uColor;\n"
+    "uniform vec3 uLightDir;\n"
+    "uniform vec3 uLightCol;\n"
+    "uniform vec3 uEye;\n"
+    "uniform float uAmbient;\n"
+    "uniform float uGlow;\n"
+    "out vec4 Frag;\n"
+    "void main(){\n"
+    "  vec3 n = normalize(vN);\n"
+    "  float ndl = max(dot(n, normalize(uLightDir)), 0.0);\n"
+    "  vec3 v = normalize(uEye - vW);\n"
+    "  vec3 h = normalize(normalize(uLightDir) + v);\n"
+    "  float spec = pow(max(dot(n,h),0.0), 48.0);\n"
+    "  vec3 col = uColor.rgb * (uAmbient + (1.0-uAmbient)*ndl) * uLightCol;\n"
+    "  col += uLightCol * spec * 0.35;\n"
+    "  col += uColor.rgb * uGlow * 0.85;\n"
+    "  float fog = clamp((length(uEye-vW)-18.0)/70.0, 0.0, 0.55);\n"
+    "  col = mix(col, vec3(0.04,0.05,0.10), fog);\n"
+    "  Frag = vec4(col, uColor.a);\n"
+    "}\n";
+
+static const char *HVS =
+    "#version 330 core\n"
+    "layout(location=0) in vec2 aPos;\n"
+    "layout(location=1) in vec2 aUV;\n"
+    "layout(location=2) in vec4 aCol;\n"
+    "uniform vec2 uView;\n"
+    "out vec2 vUV; out vec4 vCol;\n"
+    "void main(){\n"
+    "  vec2 p = vec2(aPos.x / uView.x * 2.0 - 1.0, 1.0 - aPos.y / uView.y * 2.0);\n"
+    "  gl_Position = vec4(p, 0.0, 1.0);\n"
+    "  vUV = aUV; vCol = aCol;\n"
+    "}\n";
+
+static const char *HFS =
+    "#version 330 core\n"
+    "in vec2 vUV; in vec4 vCol;\n"
+    "uniform sampler2D uTex;\n"
+    "uniform int uUseTex;\n"
+    "out vec4 Frag;\n"
+    "void main(){\n"
+    "  float a = vCol.a;\n"
+    "  if (uUseTex != 0) a *= texture(uTex, vUV).r;\n"
+    "  if (a < 0.02) discard;\n"
+    "  Frag = vec4(vCol.rgb, a);\n"
+    "}\n";
+
+static GLuint compile(GLenum type, const char *src) {
+    GLuint s = glCreateShader(type);
+    GLint ok = 0;
+    glShaderSource(s, 1, &src, NULL);
+    glCompileShader(s);
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        glGetShaderInfoLog(s, (GLsizei)sizeof(g_err), NULL, g_err);
+        glDeleteShader(s);
+        return 0;
+    }
+    return s;
+}
+
+static GLuint link_prog(const char *vs, const char *fs) {
+    GLuint v = compile(GL_VERTEX_SHADER, vs);
+    GLuint f = compile(GL_FRAGMENT_SHADER, fs);
+    GLuint p;
+    GLint ok = 0;
+    if (!v || !f) return 0;
+    p = glCreateProgram();
+    glAttachShader(p, v);
+    glAttachShader(p, f);
+    glLinkProgram(p);
+    glDeleteShader(v);
+    glDeleteShader(f);
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        glGetProgramInfoLog(p, (GLsizei)sizeof(g_err), NULL, g_err);
+        glDeleteProgram(p);
+        return 0;
+    }
+    return p;
+}
+
+static void mat4_perspective_gl(float m[16], float fov_deg, float aspect, float zn, float zf) {
+    float f;
+    memset(m, 0, 16 * sizeof(float));
+    if (aspect < 0.01f) aspect = 0.01f;
+    f = 1.0f / tanf(fov_deg * 0.01745329251f * 0.5f);
+    m[0] = f / aspect;
+    m[5] = f;
+    m[10] = (zf + zn) / (zn - zf);
+    m[11] = -1.0f;
+    m[14] = (2.0f * zf * zn) / (zn - zf);
+}
+
+static void add_tri(PgLinuxRenderer *r, const Vtx *a, const Vtx *b, const Vtx *c) {
+    if (r->nverts + 3 > MAX_VERTS) return;
+    r->verts[r->nverts++] = *a;
+    r->verts[r->nverts++] = *b;
+    r->verts[r->nverts++] = *c;
+}
+
+static void xform_n(const float m[16], float x, float y, float z, float *ox, float *oy, float *oz) {
+    *ox = m[0] * x + m[4] * y + m[8] * z;
+    *oy = m[1] * x + m[5] * y + m[9] * z;
+    *oz = m[2] * x + m[6] * y + m[10] * z;
+}
+
+static void xform_p(const float m[16], float x, float y, float z, float *ox, float *oy, float *oz) {
+    *ox = m[0] * x + m[4] * y + m[8] * z + m[12];
+    *oy = m[1] * x + m[5] * y + m[9] * z + m[13];
+    *oz = m[2] * x + m[6] * y + m[10] * z + m[14];
+}
+
+static PgVert g_cube[36];
+static int g_cube_n;
+static PgVert g_sph[16 * 12 * 6];
+static int g_sph_n;
+
+static void ensure_meshes(void) {
+    if (g_cube_n == 0) g_cube_n = pg_mesh_cube(g_cube, 36);
+    if (g_sph_n == 0) g_sph_n = pg_mesh_sphere(g_sph, (int)(sizeof(g_sph) / sizeof(g_sph[0])), 12, 16);
+}
+
+static void draw_mesh(PgLinuxRenderer *r, const PgVert *mesh, int n, const float model[16],
+                      const float rgba[4], float glow) {
+    float mvp[16];
+    int i;
+    pg_mat4_mul(mvp, r->vp, model);
+    glUseProgram(r->prog);
+    glUniformMatrix4fv(r->u_mvp, 1, GL_FALSE, mvp);
+    glUniformMatrix4fv(r->u_model, 1, GL_FALSE, model);
+    glUniform4f(r->u_color, rgba[0], rgba[1], rgba[2], rgba[3]);
+    glUniform1f(r->u_glow, glow);
+    r->nverts = 0;
+    for (i = 0; i + 2 < n; i += 3) {
+        Vtx a, b, c;
+        xform_p(model, mesh[i].x, mesh[i].y, mesh[i].z, &a.x, &a.y, &a.z);
+        xform_n(model, mesh[i].nx, mesh[i].ny, mesh[i].nz, &a.nx, &a.ny, &a.nz);
+        xform_p(model, mesh[i + 1].x, mesh[i + 1].y, mesh[i + 1].z, &b.x, &b.y, &b.z);
+        xform_n(model, mesh[i + 1].nx, mesh[i + 1].ny, mesh[i + 1].nz, &b.nx, &b.ny, &b.nz);
+        xform_p(model, mesh[i + 2].x, mesh[i + 2].y, mesh[i + 2].z, &c.x, &c.y, &c.z);
+        xform_n(model, mesh[i + 2].nx, mesh[i + 2].ny, mesh[i + 2].nz, &c.nx, &c.ny, &c.nz);
+        /* sommets déjà en monde : modèle identité au draw final */
+        a.x = mesh[i].x; a.y = mesh[i].y; a.z = mesh[i].z;
+        a.nx = mesh[i].nx; a.ny = mesh[i].ny; a.nz = mesh[i].nz;
+        b.x = mesh[i + 1].x; b.y = mesh[i + 1].y; b.z = mesh[i + 1].z;
+        b.nx = mesh[i + 1].nx; b.ny = mesh[i + 1].ny; b.nz = mesh[i + 1].nz;
+        c.x = mesh[i + 2].x; c.y = mesh[i + 2].y; c.z = mesh[i + 2].z;
+        c.nx = mesh[i + 2].nx; c.ny = mesh[i + 2].ny; c.nz = mesh[i + 2].nz;
+        add_tri(r, &a, &b, &c);
+    }
+    glBindVertexArray(r->vao);
+    glBindBuffer(GL_ARRAY_BUFFER, r->vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(r->nverts * sizeof(Vtx)), r->verts, GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, r->nverts);
+}
+
+static void draw_box(PgLinuxRenderer *r, float x, float y, float z, float sx, float sy, float sz,
+                     const float rgba[4], float glow) {
+    float m[16];
+    pg_mat4_trs(m, x, y, z, 0, 0, 0, sx, sy, sz);
+    draw_mesh(r, g_cube, g_cube_n, m, rgba, glow);
+}
+
+static void draw_sphere(PgLinuxRenderer *r, float x, float y, float z, float rad, const float rgba[4],
+                        float glow) {
+    float m[16];
+    pg_mat4_trs(m, x, y, z, 0, 0, 0, rad * 2.0f, rad * 2.0f, rad * 2.0f);
+    draw_mesh(r, g_sph, g_sph_n, m, rgba, glow);
+}
+
+static void hud_quad(PgLinuxRenderer *r, float x, float y, float w, float h, float u0, float v0,
+                     float u1, float v1, float cr, float cg, float cb, float ca) {
+    HudV q[6];
+    if (r->nhud + 6 > MAX_HUD) return;
+    q[0] = (HudV){x, y, u0, v0, cr, cg, cb, ca};
+    q[1] = (HudV){x + w, y, u1, v0, cr, cg, cb, ca};
+    q[2] = (HudV){x + w, y + h, u1, v1, cr, cg, cb, ca};
+    q[3] = (HudV){x, y, u0, v0, cr, cg, cb, ca};
+    q[4] = (HudV){x + w, y + h, u1, v1, cr, cg, cb, ca};
+    q[5] = (HudV){x, y + h, u0, v1, cr, cg, cb, ca};
+    memcpy(r->hud + r->nhud, q, sizeof(q));
+    r->nhud += 6;
+}
+
+static void hud_rect(PgLinuxRenderer *r, float x, float y, float w, float h, float cr, float cg,
+                     float cb, float ca) {
+    hud_quad(r, x, y, w, h, 0, 0, 0, 0, cr, cg, cb, ca);
+}
+
+static void hud_flush(PgLinuxRenderer *r, int use_tex) {
+    if (r->nhud <= 0) return;
+    glUseProgram(r->hud_prog);
+    glUniform1i(r->h_use_tex, use_tex);
+    glBindVertexArray(r->hud_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, r->hud_vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(r->nhud * sizeof(HudV)), r->hud, GL_STREAM_DRAW);
+    if (use_tex) {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, r->glyph_tex);
+    }
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_DEPTH_TEST);
+    glDrawArrays(GL_TRIANGLES, 0, r->nhud);
+    glEnable(GL_DEPTH_TEST);
+    r->nhud = 0;
+}
+
+static void hud_text(PgLinuxRenderer *r, float x, float y, float px, const char *s, float cr, float cg,
+                     float cb, float ca) {
+    const char *p = s ? s : "";
+    float cx = x;
+    hud_flush(r, 0);
+    while (*p) {
+        uint32_t cp = pg_utf8_next(&p);
+        uint8_t rows[8];
+        int row, col;
+        if (cp == 0) break;
+        if (cp == ' ') {
+            cx += px * 6.0f;
+            continue;
+        }
+        pg_glyph_rows(cp, rows);
+        for (row = 0; row < 8; row++) {
+            for (col = 0; col < 5; col++) {
+                if (rows[row] & (1u << col)) {
+                    float u = (float)col / 5.0f;
+                    float v = (float)row / 8.0f;
+                    hud_quad(r, cx + col * px, y + row * px, px, px, u, v, u + 0.19f, v + 0.12f, cr, cg,
+                             cb, ca);
+                }
+            }
+        }
+        cx += px * 6.0f;
+    }
+    hud_flush(r, 0);
+}
+
+static float text_width(const char *s, float px) {
+    int n = 0;
+    const char *p = s ? s : "";
+    while (*p) {
+        if (pg_utf8_next(&p) == 0) break;
+        n++;
+    }
+    return (float)n * px * 6.0f;
+}
+
+static void make_glyph_atlas(PgLinuxRenderer *r) {
+    unsigned char pix[8 * 5];
+    int i;
+    memset(pix, 255, sizeof(pix));
+    glGenTextures(1, &r->glyph_tex);
+    glBindTexture(GL_TEXTURE_2D, r->glyph_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, 5, 8, 0, GL_RED, GL_UNSIGNED_BYTE, pix);
+    (void)i;
+}
+
+static void draw_person(PgLinuxRenderer *r, float x, float y, float z, float yaw, const PgCharInfo *ch,
+                        float hit) {
+    float body[4], accent[4], skin[4] = {0.92f, 0.76f, 0.62f, 1.0f};
+    float h = ch ? ch->body.height : 1.0f;
+    float bulk = ch ? ch->body.bulk : 1.0f;
+    unsigned neon = ch ? ch->neon : 0x00F0FFu;
+    unsigned acc = ch ? ch->accent : 0xFF2BD6u;
+    pg_char_rgb(neon, body);
+    pg_char_rgb(acc, accent);
+    body[3] = accent[3] = 1.0f;
+    if (hit > 0.0f) {
+        body[0] = fminf(1.0f, body[0] + hit);
+        body[1] = fminf(1.0f, body[1] + hit * 0.4f);
+    }
+    (void)yaw;
+    draw_box(r, x, y + 0.55f * h, z, 0.28f * bulk, 0.70f * h, 0.22f * bulk, body, 0.15f);
+    draw_sphere(r, x, y + 1.15f * h, z, 0.16f * h, skin, 0.0f);
+    draw_box(r, x, y + 0.18f * h, z, 0.34f * bulk, 0.36f * h, 0.18f, accent, 0.05f);
+}
+
+static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
+    int i, nbox, nseat, gfx;
+    PgStandBox box;
+    PgStandSeat seat;
+    float wood[4] = {0.18f, 0.16f, 0.22f, 1.0f};
+    float rail[4] = {0.55f, 0.58f, 0.70f, 1.0f};
+    gfx = pg_opt_get(g, PG_OPT_GFX);
+    nbox = pg_stand_box_count();
+    for (i = 0; i < nbox; i++) {
+        if (!pg_stand_box(i, &box)) continue;
+        if (box.kind == PG_STAND_BOX_RAIL || box.kind == PG_STAND_BOX_LIGHT)
+            draw_box(r, box.x, box.y, box.z, box.sx, box.sy, box.sz, rail, 0.35f);
+        else
+            draw_box(r, box.x, box.y, box.z, box.sx, box.sy, box.sz, wood, 0.0f);
+    }
+    nseat = pg_stand_seat_count();
+    for (i = 0; i < nseat; i++) {
+        float rgba[4];
+        float bob;
+        int skip = (gfx == PG_GFX_LIGHT) ? 3 : (gfx == PG_GFX_MEDIUM ? 2 : 1);
+        if ((i % skip) != 0) continue;
+        if (!pg_stand_seat(i, &seat)) continue;
+        bob = 0.04f * sinf(beat * 6.2831853f + (float)i * 0.37f);
+        rgba[0] = 0.25f + 0.55f * ((i * 37) % 100) / 100.0f;
+        rgba[1] = 0.20f + 0.50f * ((i * 53) % 100) / 100.0f;
+        rgba[2] = 0.28f + 0.50f * ((i * 19) % 100) / 100.0f;
+        rgba[3] = 1.0f;
+        draw_box(r, seat.foot_x, seat.foot_y + 0.55f + bob, seat.foot_z, 0.28f, 0.70f, 0.22f, rgba, 0.0f);
+        draw_sphere(r, seat.foot_x, seat.foot_y + 1.05f + bob, seat.foot_z, 0.13f, rgba, 0.0f);
+    }
+}
+
+static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
+    PgView v;
+    PgPalette pal;
+    PgSceneBox boxes[24];
+    int nbox, i, gfx;
+    float cl, cw, ch;
+    float light_dir[3], light_col[3], ambient;
+    float glass[4], roof[4], paddle_l[4], paddle_r[4], ballc[4];
+    float pos[3], size[3], bpos[3], bvel[3], brad;
+    const PgCharInfo *c0, *c1;
+    float beat = pg_audio_beat(g);
+
+    pg_view(g, &v);
+    pg_world_palette(v.world, &pal);
+    pg_scene_court(g, &cl, &cw, &ch);
+    pg_scene_light(g, light_dir, light_col, &ambient);
+    nbox = pg_scene_boxes(g, boxes, 24);
+    gfx = pg_opt_get(g, PG_OPT_GFX);
+
+    glUseProgram(r->prog);
+    glUniform3f(r->u_light_dir, light_dir[0], light_dir[1], light_dir[2]);
+    glUniform3f(r->u_light_col, light_col[0], light_col[1], light_col[2]);
+    glUniform3f(r->u_eye, r->eye[0], r->eye[1], r->eye[2]);
+    glUniform1f(r->u_ambient, ambient);
+
+    /* sol de salle */
+    {
+        float floorc[4] = {pal.bg_bottom[0] * 0.35f, pal.bg_bottom[1] * 0.35f, pal.bg_bottom[2] * 0.40f, 1};
+        draw_box(r, 0, -0.22f, 0, 90.0f, 0.12f, 90.0f, floorc, 0);
+    }
+
+    for (i = 0; i < nbox; i++) {
+        draw_box(r, boxes[i].pos[0], boxes[i].pos[1], boxes[i].pos[2], boxes[i].size[0], boxes[i].size[1],
+                 boxes[i].size[2], boxes[i].rgba, boxes[i].glow);
+    }
+
+    /* bandes de patinoire + vitre */
+    glass[0] = pal.wall[0];
+    glass[1] = pal.wall[1];
+    glass[2] = pal.wall[2];
+    glass[3] = 0.28f;
+    draw_box(r, -cw * 0.5f, PG_RINK_BOARD_H * 0.5f, 0, PG_RINK_BOARD_T, PG_RINK_BOARD_H, cl, pal.wall, 0.05f);
+    draw_box(r, cw * 0.5f, PG_RINK_BOARD_H * 0.5f, 0, PG_RINK_BOARD_T, PG_RINK_BOARD_H, cl, pal.wall, 0.05f);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    draw_box(r, -cw * 0.5f, (PG_RINK_CAP_H + ch) * 0.5f, 0, PG_RINK_GLASS_T, ch - PG_RINK_CAP_H, cl, glass,
+             0.2f);
+    draw_box(r, cw * 0.5f, (PG_RINK_CAP_H + ch) * 0.5f, 0, PG_RINK_GLASS_T, ch - PG_RINK_CAP_H, cl, glass,
+             0.2f);
+    roof[0] = 0.55f;
+    roof[1] = 0.75f;
+    roof[2] = 0.95f;
+    roof[3] = (v.camera == PG_CAM_DESSUS) ? 0.08f : 0.16f;
+    draw_box(r, 0, ch + 0.02f, 0, cw, 0.04f, cl, roof, 0.25f);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+
+    draw_stands(r, g, beat);
+
+    pg_paddle_get(g, PG_SIDE_LEFT, pos, size);
+    c0 = pg_char_get(pg_char_id(g, PG_SIDE_LEFT));
+    pg_char_rgb(c0 ? c0->paddle_hex : 0x00F0FFu, paddle_l);
+    paddle_l[3] = 1;
+    draw_box(r, pos[0], pos[1], pos[2], size[0], size[1], size[2], paddle_l, 0.45f + 0.2f * beat);
+    draw_person(r, pos[0], 0.0f, pos[2] - 1.15f, 0, c0, pg_char_hit(g, PG_SIDE_LEFT));
+
+    pg_paddle_get(g, PG_SIDE_RIGHT, pos, size);
+    c1 = pg_char_get(pg_char_id(g, PG_SIDE_RIGHT));
+    pg_char_rgb(c1 ? c1->paddle_hex : 0xFF2BD6u, paddle_r);
+    paddle_r[3] = 1;
+    draw_box(r, pos[0], pos[1], pos[2], size[0], size[1], size[2], paddle_r, 0.45f + 0.2f * beat);
+    draw_person(r, pos[0], 0.0f, pos[2] + 1.15f, 3.14f, c1, pg_char_hit(g, PG_SIDE_RIGHT));
+
+    if (pg_opt_get(g, PG_OPT_CAMEO_OZZY)) {
+        float oz[4] = {0.08f, 0.08f, 0.10f, 1};
+        float skin[4] = {0.86f, 0.70f, 0.58f, 1};
+        draw_box(r, cw * 0.5f + 1.4f, 1.0f, 0, 0.40f, 1.4f, 0.32f, oz, 0.1f);
+        draw_sphere(r, cw * 0.5f + 1.4f, 1.85f, 0, 0.20f, skin, 0);
+        draw_box(r, cw * 0.5f + 1.4f, 1.88f, 0.12f, 0.28f, 0.08f, 0.06f, oz, 0.4f);
+    }
+
+    pg_ball_get(g, bpos, bvel, &brad);
+    ballc[0] = pal.ball[0];
+    ballc[1] = pal.ball[1];
+    ballc[2] = pal.ball[2];
+    ballc[3] = 1;
+    if (v.phase == PG_PHASE_PLAY || v.phase == PG_PHASE_PAUSE || v.phase == PG_PHASE_OVER ||
+        pg_replay_active(g)) {
+        draw_sphere(r, bpos[0], bpos[1], bpos[2], brad, ballc, 0.55f);
+        if (r->stripe) {
+            float stripe[4] = {1.0f, 0.25f + 0.1f * (r->stripe % 7), 0.15f * (r->stripe % 5), 1};
+            draw_box(r, bpos[0], bpos[1], bpos[2], brad * 2.1f, brad * 0.18f, brad * 2.1f, stripe, 0.6f);
+        }
+        if (pg_opt_get(g, PG_OPT_TRAIL)) {
+            r->trail[r->trail_i][0] = bpos[0];
+            r->trail[r->trail_i][1] = bpos[1];
+            r->trail[r->trail_i][2] = bpos[2];
+            r->trail_i = (r->trail_i + 1) % TRAIL;
+            if (r->trail_n < TRAIL) r->trail_n++;
+            glEnable(GL_BLEND);
+            for (i = 0; i < r->trail_n; i++) {
+                int idx = (r->trail_i - 1 - i + TRAIL * 2) % TRAIL;
+                float a = 1.0f - (float)i / (float)TRAIL;
+                float tc[4] = {pal.accent[0], pal.accent[1], pal.accent[2], 0.15f + 0.45f * a};
+                draw_sphere(r, r->trail[idx][0], r->trail[idx][1], r->trail[idx][2], brad * (0.35f + 0.5f * a),
+                            tc, 0.4f);
+            }
+            glDisable(GL_BLEND);
+        }
+    }
+
+    if (pg_opt_get(g, PG_OPT_AIM) && v.phase == PG_PHASE_PLAY) {
+        float path[PG_AIM_MAX][3];
+        int np = pg_aim_path(g, path, PG_AIM_MAX);
+        float ac[4] = {pal.accent2[0], pal.accent2[1], pal.accent2[2], 0.7f};
+        glEnable(GL_BLEND);
+        for (i = 0; i < np; i++) draw_sphere(r, path[i][0], path[i][1], path[i][2], 0.06f, ac, 0.8f);
+        glDisable(GL_BLEND);
+    }
+
+    if (pg_opt_get(g, PG_OPT_PARTICLES)) {
+        int hits = pg_glass_hit_count(g);
+        for (i = 0; i < hits; i++) {
+            PgGlassHit hit;
+            if (pg_glass_hit_at(g, i, &hit))
+                pg_linux_renderer_burst(r, hit.x, hit.y, hit.z, pal.accent[0], pal.accent[1], pal.accent[2],
+                                        0.6f + hit.speed * 0.02f);
+        }
+        glEnable(GL_BLEND);
+        for (i = 0; i < SPARKS; i++) {
+            if (r->spark[i].life <= 0) continue;
+            r->spark[i].life -= dt;
+            r->spark[i].x += r->spark[i].vx * dt;
+            r->spark[i].y += r->spark[i].vy * dt;
+            r->spark[i].z += r->spark[i].vz * dt;
+            r->spark[i].vy -= 6.0f * dt;
+            {
+                float sc[4] = {r->spark[i].r, r->spark[i].g, r->spark[i].b, fminf(1.0f, r->spark[i].life * 2)};
+                draw_sphere(r, r->spark[i].x, r->spark[i].y, r->spark[i].z, 0.05f, sc, 1.0f);
+            }
+        }
+        glDisable(GL_BLEND);
+    }
+
+    if (v.phase == PG_PHASE_INTRO && pg_intro_logo(pg_intro_line(g))) {
+        float logo[4] = {1.0f, 0.82f, 0.25f, 1};
+        draw_box(r, 0, 2.4f, 0, 4.6f, 0.7f, 0.35f, logo, 0.8f);
+    }
+
+    (void)gfx;
+    (void)bvel;
+}
+
+static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
+    PgView v;
+    char line[192];
+    int i, n, page;
+    float px = fmaxf(2.0f, r->h / 240.0f);
+    pg_view(g, &v);
+
+    if (v.phase == PG_PHASE_INTRO) {
+        const char *title = pg_intro_title();
+        const char *co = pg_intro_company();
+        const char *sub = pg_intro_subtitle(g);
+        hud_rect(r, 0, 0, (float)r->w, (float)r->h, 0, 0, 0, 0.18f);
+        hud_flush(r, 0);
+        hud_text(r, (r->w - text_width(co, px * 1.4f)) * 0.5f, r->h * 0.18f, px * 1.4f, co, 1.0f, 0.84f, 0.30f,
+                 1);
+        hud_text(r, (r->w - text_width(title, px * 2.2f)) * 0.5f, r->h * 0.28f, px * 2.2f, title, 0.85f, 0.95f,
+                 1, 1);
+        if (sub && sub[0])
+            hud_text(r, (r->w - text_width(sub, px)) * 0.5f, r->h * 0.82f, px, sub, 0.9f, 0.9f, 0.95f, 1);
+        hud_text(r, 24, r->h - 36, px, "Une touche pour passer l'intro", 0.7f, 0.75f, 0.85f, 1);
+        return;
+    }
+
+    if (v.phase == PG_PHASE_PLAY || v.phase == PG_PHASE_PAUSE || v.phase == PG_PHASE_OVER ||
+        pg_replay_active(g)) {
+        snprintf(line, sizeof(line), "%s  %d    %d  %s", v.name_l, v.score_l, v.score_r, v.name_r);
+        hud_text(r, (r->w - text_width(line, px * 1.6f)) * 0.5f, 18, px * 1.6f, line, 1, 1, 1, 1);
+        snprintf(line, sizeof(line), "Manche %d-%d   Echange %d", v.games_l, v.games_r, v.rally);
+        hud_text(r, 20, 18 + px * 12.0f, px, line, 0.75f, 0.85f, 1, 1);
+    }
+
+    if (v.serve_ms > 0 && v.phase == PG_PHASE_PLAY) {
+        int sec = (v.serve_ms + 999) / 1000;
+        snprintf(line, sizeof(line), "%d", sec > 0 ? sec : 1);
+        hud_text(r, r->w * 0.5f - 12, r->h * 0.42f, px * 3.0f, line, 1, 0.9f, 0.3f, 1);
+    }
+
+    if (v.phase == PG_PHASE_PLAY) {
+        hud_text(r, 20, r->h - 32, px, "WASD / fleches  P pause  B trainee  F11 plein ecran", 0.7f, 0.75f, 0.8f,
+                 0.9f);
+    }
+
+    if (v.phase == PG_PHASE_TITLE || v.phase == PG_PHASE_SELECT || v.phase == PG_PHASE_ARENA ||
+        v.phase == PG_PHASE_BRIEFING || v.phase == PG_PHASE_OVER) {
+        r->menu_w = (int)(r->w * 0.62f);
+        r->menu_x = (r->w - r->menu_w) / 2;
+        r->menu_y = (int)(r->h * 0.22f);
+        r->menu_row_h = (int)(px * 12);
+        hud_rect(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, r->h * 0.62f, 0.03f, 0.04f, 0.10f,
+                 0.78f);
+        hud_flush(r, 0);
+        if (v.phase == PG_PHASE_TITLE) {
+            const char *pt = pg_menu_page_title(pg_menu_page(g));
+            hud_text(r, r->menu_x + 24, r->menu_y + 16, px * 1.5f, pt, 1, 0.86f, 0.35f, 1);
+            n = pg_menu_count(g);
+            r->menu_count = n;
+            for (i = 0; i < n && i < 16; i++) {
+                const char *lab = pg_menu_label(g, i);
+                const char *val = pg_menu_value(g, i);
+                int sel = (i == pg_menu_cursor(g));
+                float y = (float)(r->menu_y + 56 + i * r->menu_row_h);
+                if (sel) {
+                    hud_rect(r, r->menu_x + 12, y - 4, r->menu_w - 24, (float)r->menu_row_h - 4, 0.15f, 0.45f,
+                             0.75f, 0.55f);
+                    hud_flush(r, 0);
+                }
+                hud_text(r, r->menu_x + 28, y, px, lab, sel ? 1 : 0.85f, sel ? 1 : 0.88f, 1, 1);
+                if (val && val[0])
+                    hud_text(r, r->menu_x + r->menu_w - 28 - text_width(val, px), y, px, val, 0.7f, 0.95f, 0.8f,
+                             1);
+            }
+        } else if (v.phase == PG_PHASE_SELECT) {
+            hud_text(r, r->menu_x + 24, r->menu_y + 16, px * 1.5f, "Choix du personnage", 1, 0.86f, 0.35f, 1);
+            n = pg_char_count();
+            r->menu_count = n;
+            r->menu_row_h = (int)(px * 10);
+            for (i = 0; i < n && i < 15; i++) {
+                int sel = (i == pg_char_cursor(g));
+                float y = (float)(r->menu_y + 52 + i * r->menu_row_h);
+                hud_text(r, r->menu_x + 28, y, px, pg_char_name(i), sel ? 1 : 0.8f, sel ? 0.95f : 0.85f, 1, 1);
+            }
+        } else if (v.phase == PG_PHASE_ARENA) {
+            hud_text(r, r->menu_x + 24, r->menu_y + 16, px * 1.5f, "Choix de l'arene", 1, 0.86f, 0.35f, 1);
+            hud_text(r, r->menu_x + 28, r->menu_y + 64, px, pg_arena_name(pg_arena_cursor(g) > 0 ? pg_arena_cursor(g) - 1 : pg_arena_current(g)),
+                     1, 1, 1, 1);
+            hud_text(r, r->menu_x + 28, r->menu_y + 96, px, "Gauche / Droite puis Entree", 0.75f, 0.8f, 0.9f, 1);
+            r->menu_count = 0;
+        } else if (v.phase == PG_PHASE_BRIEFING) {
+            int pg = pg_briefing_page_index(g);
+            hud_text(r, r->menu_x + 24, r->menu_y + 16, px * 1.4f, pg_briefing_title(pg), 1, 0.86f, 0.35f, 1);
+            hud_text(r, r->menu_x + 28, r->menu_y + 64, px, pg_briefing_page(pg), 0.9f, 0.92f, 1, 1);
+            hud_text(r, r->menu_x + 28, r->menu_y + 120, px, pg_briefing_match_text(g), 0.8f, 0.9f, 0.8f, 1);
+            r->menu_count = 0;
+        } else if (v.phase == PG_PHASE_OVER) {
+            hud_text(r, r->menu_x + 24, r->menu_y + 24, px * 1.6f, v.result_text, 1, 0.85f, 0.4f, 1);
+            hud_text(r, r->menu_x + 28, r->menu_y + 80, px, "Entree : continuer    Echap : menu", 0.85f, 0.9f, 1,
+                     1);
+            r->menu_count = 0;
+        }
+        if (r->note[0]) hud_text(r, r->menu_x + 24, r->menu_y + r->h * 0.55f, px, r->note, 0.7f, 0.9f, 0.7f, 1);
+        hud_text(r, r->menu_x + 24, r->h * 0.80f, px, "Krackhead Productions", 1, 0.82f, 0.28f, 1);
+    }
+
+    if (v.phase == PG_PHASE_PAUSE) {
+        hud_rect(r, r->w * 0.28f, r->h * 0.28f, r->w * 0.44f, r->h * 0.40f, 0.02f, 0.03f, 0.08f, 0.82f);
+        hud_flush(r, 0);
+        hud_text(r, r->w * 0.34f, r->h * 0.32f, px * 1.6f, "Pause", 1, 0.9f, 0.4f, 1);
+        for (i = 0; i < PG_PAUSE_COUNT; i++) {
+            int sel = (i == pg_pause_cursor(g));
+            hud_text(r, r->w * 0.36f, r->h * 0.42f + i * px * 14, px * 1.2f, pg_pause_label(i), sel ? 1 : 0.75f,
+                     sel ? 1 : 0.8f, 1, 1);
+        }
+        r->menu_x = (int)(r->w * 0.28f);
+        r->menu_y = (int)(r->h * 0.40f);
+        r->menu_w = (int)(r->w * 0.44f);
+        r->menu_row_h = (int)(px * 14);
+        r->menu_count = PG_PAUSE_COUNT;
+    }
+
+    if (r->quit_open) {
+        hud_rect(r, r->w * 0.30f, r->h * 0.34f, r->w * 0.40f, r->h * 0.28f, 0.05f, 0.02f, 0.04f, 0.88f);
+        hud_flush(r, 0);
+        hud_text(r, r->w * 0.34f, r->h * 0.38f, px * 1.3f, "Quitter Pong 3D ?", 1, 0.8f, 0.4f, 1);
+        hud_text(r, r->w * 0.36f, r->h * 0.46f, px * 1.2f, "Oui", r->quit_sel == 0 ? 1 : 0.7f, 1, 0.8f, 1);
+        hud_text(r, r->w * 0.36f, r->h * 0.52f, px * 1.2f, "Non", r->quit_sel == 1 ? 1 : 0.7f, 1, 0.8f, 1);
+    }
+
+    page = pg_menu_page(g);
+    (void)page;
+}
+
+static int write_bmp(const char *path, int w, int h, int *bright) {
+    unsigned char *pix, *row;
+    FILE *f;
+    int x, y, br = 0;
+    int stride = (w * 3 + 3) & ~3;
+    unsigned char hdr[54];
+    pix = (unsigned char *)malloc((size_t)w * (size_t)h * 3);
+    if (!pix) return 0;
+    glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, pix);
+    f = fopen(path, "wb");
+    if (!f) {
+        free(pix);
+        return 0;
+    }
+    memset(hdr, 0, sizeof(hdr));
+    hdr[0] = 'B';
+    hdr[1] = 'M';
+    {
+        int size = 54 + stride * h;
+        hdr[2] = (unsigned char)(size);
+        hdr[3] = (unsigned char)(size >> 8);
+        hdr[4] = (unsigned char)(size >> 16);
+        hdr[5] = (unsigned char)(size >> 24);
+    }
+    hdr[10] = 54;
+    hdr[14] = 40;
+    hdr[18] = (unsigned char)w;
+    hdr[19] = (unsigned char)(w >> 8);
+    hdr[22] = (unsigned char)h;
+    hdr[23] = (unsigned char)(h >> 8);
+    hdr[26] = 1;
+    hdr[28] = 24;
+    fwrite(hdr, 1, 54, f);
+    row = (unsigned char *)calloc(1, (size_t)stride);
+    for (y = 0; y < h; y++) {
+        for (x = 0; x < w; x++) {
+            unsigned char *p = pix + ((h - 1 - y) * w + x) * 3;
+            /* BMP is BGR, and GL already RGB bottom-up; convert */
+            unsigned char R = pix[(y * w + x) * 3 + 0];
+            unsigned char G = pix[(y * w + x) * 3 + 1];
+            unsigned char B = pix[(y * w + x) * 3 + 2];
+            row[x * 3 + 0] = B;
+            row[x * 3 + 1] = G;
+            row[x * 3 + 2] = R;
+            if (R > 40 || G > 40 || B > 40) br++;
+            (void)p;
+        }
+        fwrite(row, 1, (size_t)stride, f);
+    }
+    fclose(f);
+    free(row);
+    free(pix);
+    if (bright) *bright = br;
+    return 1;
+}
+
+PgLinuxRenderer *pg_linux_renderer_create(int w, int h) {
+    PgLinuxRenderer *r;
+    if (!load_gl()) return NULL;
+    ensure_meshes();
+    r = (PgLinuxRenderer *)calloc(1, sizeof(*r));
+    if (!r) return NULL;
+    r->w = w > 0 ? w : 1280;
+    r->h = h > 0 ? h : 720;
+    r->prog = link_prog(VS, FS);
+    r->hud_prog = link_prog(HVS, HFS);
+    if (!r->prog || !r->hud_prog) {
+        snprintf(r->err, sizeof(r->err), "%s", g_err);
+        pg_linux_renderer_destroy(r);
+        return NULL;
+    }
+    r->u_mvp = glGetUniformLocation(r->prog, "uMVP");
+    r->u_model = glGetUniformLocation(r->prog, "uModel");
+    r->u_color = glGetUniformLocation(r->prog, "uColor");
+    r->u_light_dir = glGetUniformLocation(r->prog, "uLightDir");
+    r->u_light_col = glGetUniformLocation(r->prog, "uLightCol");
+    r->u_ambient = glGetUniformLocation(r->prog, "uAmbient");
+    r->u_glow = glGetUniformLocation(r->prog, "uGlow");
+    r->u_eye = glGetUniformLocation(r->prog, "uEye");
+    r->h_tex = glGetUniformLocation(r->hud_prog, "uTex");
+    r->h_use_tex = glGetUniformLocation(r->hud_prog, "uUseTex");
+    glUseProgram(r->hud_prog);
+    glUniform1i(r->h_tex, 0);
+    glGenVertexArrays(1, &r->vao);
+    glBindVertexArray(r->vao);
+    glGenBuffers(1, &r->vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, r->vbo);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void *)0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void *)(3 * sizeof(float)));
+
+    glGenVertexArrays(1, &r->hud_vao);
+    glBindVertexArray(r->hud_vao);
+    glGenBuffers(1, &r->hud_vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, r->hud_vbo);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(HudV), (void *)0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(HudV), (void *)(2 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(HudV), (void *)(4 * sizeof(float)));
+    make_glyph_atlas(r);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+    return r;
+}
+
+const char *pg_linux_renderer_last_error(void) { return g_err[0] ? g_err : "erreur rendu Linux"; }
+
+void pg_linux_renderer_destroy(PgLinuxRenderer *r) {
+    if (!r) return;
+    if (r->vbo) glDeleteBuffers(1, &r->vbo);
+    if (r->hud_vbo) glDeleteBuffers(1, &r->hud_vbo);
+    if (r->vao) glDeleteVertexArrays(1, &r->vao);
+    if (r->hud_vao) glDeleteVertexArrays(1, &r->hud_vao);
+    if (r->prog) glDeleteProgram(r->prog);
+    if (r->hud_prog) glDeleteProgram(r->hud_prog);
+    if (r->glyph_tex) glDeleteTextures(1, &r->glyph_tex);
+    free(r);
+}
+
+void pg_linux_renderer_resize(PgLinuxRenderer *r, int w, int h) {
+    if (!r) return;
+    r->w = w > 1 ? w : 1;
+    r->h = h > 1 ? h : 1;
+    glViewport(0, 0, r->w, r->h);
+}
+
+void pg_linux_renderer_set_note(PgLinuxRenderer *r, const char *note) {
+    if (!r) return;
+    if (!note) {
+        r->note[0] = 0;
+        return;
+    }
+    snprintf(r->note, sizeof(r->note), "%s", note);
+}
+
+void pg_linux_renderer_set_quit(PgLinuxRenderer *r, int open, int sel) {
+    if (!r) return;
+    r->quit_open = open;
+    r->quit_sel = sel;
+}
+
+void pg_linux_renderer_burst(PgLinuxRenderer *r, float x, float y, float z, float cr, float cg, float cb,
+                             float power) {
+    int i, n = 0;
+    if (!r) return;
+    for (i = 0; i < SPARKS && n < 10; i++) {
+        if (r->spark[i].life > 0) continue;
+        r->spark[i].x = x;
+        r->spark[i].y = y;
+        r->spark[i].z = z;
+        r->spark[i].vx = ((i * 17) % 100 / 50.0f - 1.0f) * power * 4.0f;
+        r->spark[i].vy = 1.5f + ((i * 13) % 100) / 40.0f * power;
+        r->spark[i].vz = ((i * 29) % 100 / 50.0f - 1.0f) * power * 4.0f;
+        r->spark[i].life = 0.35f + 0.25f * power;
+        r->spark[i].r = cr;
+        r->spark[i].g = cg;
+        r->spark[i].b = cb;
+        n++;
+    }
+}
+
+void pg_linux_renderer_cycle_ball_stripe(PgLinuxRenderer *r) {
+    if (r) r->stripe = (r->stripe + 1) % 8;
+}
+
+int pg_linux_renderer_frame(PgLinuxRenderer *r, PgGame *game, float dt_sec, const char *shot, int *bright) {
+    PgPalette pal;
+    float eye[3], tgt[3], up[3], fov = 50.0f;
+    if (!r || !game) return 0;
+    pg_world_palette(pg_opt_get(game, PG_OPT_WORLD), &pal);
+    pg_scene_camera(game, eye, tgt, up, &fov);
+    r->eye[0] = eye[0];
+    r->eye[1] = eye[1];
+    r->eye[2] = eye[2];
+    pg_mat4_look_at(r->view, eye, tgt, up);
+    mat4_perspective_gl(r->proj, fov, (float)r->w / (float)r->h, 0.12f, 180.0f);
+    pg_mat4_mul(r->vp, r->proj, r->view);
+
+    glViewport(0, 0, r->w, r->h);
+    glClearColor(pal.bg_top[0], pal.bg_top[1], pal.bg_top[2], 1);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_CULL_FACE);
+    draw_world(r, game, dt_sec);
+    glUseProgram(r->hud_prog);
+    glUniform2f(glGetUniformLocation(r->hud_prog, "uView"), (float)r->w, (float)r->h);
+    glUniform1i(r->h_tex, 0);
+    draw_hud(r, game);
+    if (shot && shot[0]) write_bmp(shot, r->w, r->h, bright);
+    return 1;
+}
+
+int pg_linux_renderer_hit(const PgLinuxRenderer *r, int x, int y, int *kind, int *id) {
+    int row;
+    if (!r || r->menu_count <= 0 || r->menu_row_h <= 0) return 0;
+    if (x < r->menu_x || x > r->menu_x + r->menu_w) return 0;
+    row = (y - r->menu_y - 52) / r->menu_row_h;
+    if (row < 0 || row >= r->menu_count) return 0;
+    if (kind) *kind = 1;
+    if (id) *id = row;
+    return 1;
+}
+
+int pg_linux_renderer_pointer(const PgLinuxRenderer *r, PgGame *game, int x, int y, float *out_x,
+                              float *out_y) {
+    float ndc_x, ndc_y, pos[3], size[3];
+    int side;
+    if (!r || !game) return 0;
+    side = pg_human_side(game);
+    pg_paddle_get(game, side, pos, size);
+    ndc_x = ((float)x / (float)r->w) * 2.0f - 1.0f;
+    ndc_y = 1.0f - ((float)y / (float)r->h) * 2.0f;
+    if (out_x) *out_x = ndc_x * (PG_COURT_WID * 0.45f);
+    if (out_y) *out_y = (ndc_y * 0.5f + 0.5f) * PG_COURT_HT;
+    (void)pos;
+    return 1;
+}
+
+void pg_linux_renderer_viewproj(const PgLinuxRenderer *r, float out[16]) {
+    if (r && out) memcpy(out, r->vp, sizeof(r->vp));
+}
+
+void pg_linux_renderer_view_size(const PgLinuxRenderer *r, int *w, int *h) {
+    if (!r) return;
+    if (w) *w = r->w;
+    if (h) *h = r->h;
+}
