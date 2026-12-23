@@ -968,20 +968,21 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
     if (v.phase == PG_PHASE_PLAY || v.phase == PG_PHASE_PAUSE || v.phase == PG_PHASE_OVER ||
         pg_replay_active(g)) {
         snprintf(line, sizeof(line), "%s  %d    %d  %s", v.name_l, v.score_l, v.score_r, v.name_r);
-        hud_text(r, (r->w - text_width(line, px * 1.6f)) * 0.5f, 18, px * 1.6f, line, 1, 1, 1, 1);
+        menu_body(r, (r->w - ttf_width(PG_FONT_BODY, 32.0f, line)) * 0.5f, 14, 32.0f, line, 1, 1, 1, 1);
         snprintf(line, sizeof(line), "Manche %d-%d   Echange %d", v.games_l, v.games_r, v.rally);
-        hud_text(r, 20, 18 + px * 12.0f, px, line, 0.75f, 0.85f, 1, 1);
+        menu_body(r, 20, 50, 20.0f, line, 0.75f, 0.85f, 1, 1);
     }
 
     if (v.serve_ms > 0 && v.phase == PG_PHASE_PLAY) {
         int sec = (v.serve_ms + 999) / 1000;
         snprintf(line, sizeof(line), "%d", sec > 0 ? sec : 1);
-        hud_text(r, r->w * 0.5f - 12, r->h * 0.42f, px * 3.0f, line, 1, 0.9f, 0.3f, 1);
+        menu_body(r, (r->w - ttf_width(PG_FONT_BODY, 48.0f, line)) * 0.5f, r->h * 0.42f, 48.0f, line, 1, 0.9f,
+                  0.3f, 1);
     }
 
     if (v.phase == PG_PHASE_PLAY) {
-        hud_text(r, 20, r->h - 32, px, "WASD / fleches  P pause  B trainee  F11 plein ecran", 0.7f, 0.75f, 0.8f,
-                 0.9f);
+        menu_body(r, 20, r->h - 36, 20.0f, "WASD / fleches  P pause  B trainee  F11 plein ecran", 0.7f, 0.75f,
+                  0.8f, 0.9f);
     }
 
     if (v.phase == PG_PHASE_TITLE || v.phase == PG_PHASE_SELECT || v.phase == PG_PHASE_ARENA ||
