@@ -111,7 +111,19 @@ fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
     float thick = 0.016;
     float path = thick / max(ndv, 0.08);
     float absorb = exp(-2.4 * path);
-    float3 glass = mix(float3(0.50, 0.78, 0.70), i.color.rgb, absorb);
+    float3 glassTint = float3(0.50, 0.78, 0.70);
+    float3 wearTint = float3(0.90, 0.94, 0.97);
+    float3 edgeTint = float3(0.62, 0.86, 0.78);
+    float3 instTint = i.color.rgb;
+    /* Hard as Fuck (cc0.z) : ces teintes sont d'affichage. Une seule
+       linéarisation avant le mix. Léger et Moyen gardent le sRGB. */
+    if (u.cc0.z > 0.5) {
+        glassTint = pow(max(glassTint, float3(0.0)), float3(2.2));
+        wearTint = pow(max(wearTint, float3(0.0)), float3(2.2));
+        edgeTint = pow(max(edgeTint, float3(0.0)), float3(2.2));
+        instTint = pow(max(instTint, float3(0.0)), float3(2.2));
+    }
+    float3 glass = mix(glassTint, instTint, absorb);
     glass *= 0.94 + 0.06 * i.uv.y;
     float w = wear.sample(s, i.uv).r;
     float3 l = u.light.xyz;
@@ -129,11 +141,11 @@ fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
         refl = envMap.sample(rinkEnv, rinkEquirectUV(r), level(lod)).rgb;
     }
     float3 col = glass * 0.10 + refl * fres + u.lightColor.rgb * spec * (0.55 - w * 0.25);
-    col += float3(0.90, 0.94, 0.97) * w * (0.28 + 0.72 * fres);
+    col += wearTint * w * (0.28 + 0.72 * fres);
     float alpha = mix(0.05, 0.62, fres);
     alpha = max(alpha, w * 0.48);
     if (i.face < 0.65) {
-        col = mix(col, float3(0.62, 0.86, 0.78), 0.55);
+        col = mix(col, edgeTint, 0.55);
         alpha = max(alpha, 0.58);
     }
     alpha = min(alpha, 0.84);
