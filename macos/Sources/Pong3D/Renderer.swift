@@ -2655,6 +2655,15 @@ final class MetalRenderer {
                                                       spinX: bv.ball_spin.0, spinY: bv.ball_spin.1) : nil
         let ballSpeed01 = ballLook?.speed ?? 0
         let introK: Float = introOn ? 0.55 : 1
+        if let ballLook {
+            var bp = SIMD4<Float>(drawBall.x, drawBall.y, drawBall.z, (7.5 + 14 * ballLook.speed + 6 * fx.ball) * introK)
+            var bc = SIMD4<Float>(ballLook.color * (2.5 + 2.0 * ballLook.speed) * introK, 1)
+            let raw = uniforms.contents()
+            let oPos = MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballPos)!
+            let oRgb = MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballRgb)!
+            withUnsafeBytes(of: bp) { raw.advanced(by: oPos).copyMemory(from: $0.baseAddress!, byteCount: 16) }
+            withUnsafeBytes(of: bc) { raw.advanced(by: oRgb).copyMemory(from: $0.baseAddress!, byteCount: 16) }
+        }
         let invR = 1.0 / max(rad, 0.05)
         if introOn {
             ballRotX += 3.1 * fx.dt
