@@ -976,6 +976,7 @@ final class MetalRenderer {
     private var loggedDepthFallback = false
     var shadowMap: MTLTexture?
     var shadowSampler: MTLSamplerState?
+    var frameEnv: MTLTexture?
     private var shadowPipeline: MTLRenderPipelineState?
     /// Instances GPU de la dernière image. Renseigné seulement si PONG3D_BENCH=1.
     var lastInstanceCount = 0
@@ -1585,10 +1586,12 @@ final class MetalRenderer {
         enc.setDepthStencilState(depth)
         rk.draw(enc, uniforms: uniforms, parts: parts,
                 model: placed(padL, ownPositiveZ: false, side: Int32(PG_SIDE_LEFT)),
-                side: colL, flash: fx.padL, shadowMap: shadowMap, shadowSampler: shadowSampler)
+                side: colL, flash: fx.padL, shadowMap: shadowMap, shadowSampler: shadowSampler,
+                envMap: frameEnv)
         rk.draw(enc, uniforms: uniforms, parts: parts,
                 model: placed(padR, ownPositiveZ: true, side: Int32(PG_SIDE_RIGHT)),
-                side: colR, flash: fx.padR, shadowMap: shadowMap, shadowSampler: shadowSampler)
+                side: colR, flash: fx.padR, shadowMap: shadowMap, shadowSampler: shadowSampler,
+                envMap: frameEnv)
         enc.setRenderPipelineState(litPipeline)
         enc.setDepthStencilState(depth)
         enc.setCullMode(.none)
@@ -2501,6 +2504,7 @@ final class MetalRenderer {
         let introHdriTex = introOn ? TextureLibrary.hdri(Cc0Pack.introName(shot: Int(bv.intro_line))) : nil
         let arenaHdriTex = TextureLibrary.hdri(Cc0Pack.arenaHdri(kit: kitNow))
         let envTex = introHdriTex ?? arenaHdriTex
+        frameEnv = envTex ?? TextureLibrary.neutralEnv
         var uni = GPUUniforms(
             viewProj: vpMat,
             camera: SIMD4<Float>(eye[0], eye[1], eye[2], 1),

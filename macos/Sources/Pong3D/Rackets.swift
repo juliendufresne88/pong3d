@@ -77,6 +77,14 @@ vertex float4 racketShadowVS(TIn in [[stage_in]],
 }
 
 constexpr sampler smp(address::repeat, filter::linear, mip_filter::linear, max_anisotropy(8));
+constexpr sampler racketEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge);
+
+static float2 racketEquirectUV(float3 d) {
+    float2 e;
+    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return e;
+}
 
 static float racketShadow(float3 world, constant Uniforms &u,
                           depth2d<float> map,
@@ -95,6 +103,7 @@ fragment float4 racketPS(TOut i [[stage_in]],
                          constant Part &p [[buffer(3)]],
                          texture2d_array<float> albT [[texture(0)]],
                          texture2d_array<float> nrmT [[texture(1)]],
+                         texture2d<float> envMap [[texture(5)]],
                          depth2d<float> shadowMap [[texture(6)]],
                          sampler shadowSamp [[sampler(1)]]) {
     float2 uv = i.uv * p.mat.y;
@@ -141,6 +150,10 @@ fragment float4 racketPS(TOut i [[stage_in]],
 
     float3 r = reflect(-v, n);
     float3 env = mix(u.bgBottom.rgb, u.bgTop.rgb, r.y * 0.5 + 0.5) * 1.5 + 0.30;
+    if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+        float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        env = envMap.sample(racketEnv, racketEquirectUV(r), level(lod)).rgb;
+    }
     float soft = pow(saturate(dot(r, l)), 14.0) * 0.9;
     float3 Fe = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);
     col += (env + soft * lc) * Fe * (1.0 - rough * 0.85) * (0.35 + 0.65 * metal);
@@ -651,13 +664,17 @@ final class RacketKit {
     /* Dessine une liste de pièces avec la matrice modèle donnée. */
     func draw(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer, parts: [Part], model: float4x4,
               side: SIMD3<Float>, flash: Float, glow: Float = 0,
-              shadowMap: MTLTexture? = nil, shadowSampler: MTLSamplerState? = nil) {
+              shadowMap: MTLTexture? = nil, shadowSampler: MTLSamplerState? = nil,
+              envMap: MTLTexture? = nil) {
         enc.setRenderPipelineState(pipeline)
         enc.setVertexBuffer(vbuf, offset: 0, index: 0)
         enc.setVertexBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentTexture(albedo, index: 0)
         enc.setFragmentTexture(normal, index: 1)
+        if let envMap {
+            enc.setFragmentTexture(envMap, index: 5)
+        }
         if let shadowMap, let shadowSampler {
             enc.setFragmentTexture(shadowMap, index: 6)
             enc.setFragmentSamplerState(shadowSampler, index: 1)
