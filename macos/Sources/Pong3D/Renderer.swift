@@ -3330,12 +3330,12 @@ final class MetalRenderer {
         enc.setDepthStencilState(depth)
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rChar.0 * stride,
                       count: rChar.1, mesh: cube, meshVerts: cubeCount,
-                      shadowMap: shadowMap, shadowSampler: shadowSampler)
+                      shadowMap: shadowMap, shadowSampler: shadowSampler, envMap: frameEnv)
         if rCharW.1 > 0 {
             enc.setTriangleFillMode(.lines)
             castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rCharW.0 * stride,
                           count: rCharW.1, mesh: cube, meshVerts: cubeCount,
-                          shadowMap: shadowMap, shadowSampler: shadowSampler)
+                          shadowMap: shadowMap, shadowSampler: shadowSampler, envMap: frameEnv)
             enc.setTriangleFillMode(.fill)
         }
         if !introRacketPoses.isEmpty {
@@ -3345,7 +3345,7 @@ final class MetalRenderer {
         }
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rBall.0 * stride,
                       count: rBall.1, mesh: sphere, meshVerts: sphereCount,
-                      shadowMap: shadowMap, shadowSampler: shadowSampler)
+                      shadowMap: shadowMap, shadowSampler: shadowSampler, envMap: frameEnv)
         enc.setRenderPipelineState(litPipeline)
         if let c = sc0, !sections.isEmpty {
             for sec in sections where !debugMuted.contains(sec.id) && !introHides(sec.id) {
@@ -3371,7 +3371,7 @@ final class MetalRenderer {
         enc.setDepthStencilState(depthRead)
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rCharT.0 * stride,
                       count: rCharT.1, mesh: cube, meshVerts: cubeCount,
-                      shadowMap: shadowMap, shadowSampler: shadowSampler)
+                      shadowMap: shadowMap, shadowSampler: shadowSampler, envMap: frameEnv)
         drawGlow(rPlayGlow)
         enc.setRenderPipelineState(glowPipeline)
         drawRange(rCrowdG, sphere, sphereCount)

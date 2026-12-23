@@ -63,6 +63,14 @@ vertex VOut castVS(VIn in [[stage_in]],
 }
 
 constexpr sampler castSmp(address::clamp_to_edge, filter::linear, mip_filter::linear);
+constexpr sampler castEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
+
+static float2 castEquirectUV(float3 d) {
+    float2 e;
+    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return e;
+}
 
 static float3 safeN(float3 n) {
     float l2 = dot(n, n);
@@ -104,6 +112,7 @@ fragment float4 castPS(VOut i [[stage_in]],
                        constant Uniforms &u [[buffer(1)]],
                        texture2d_array<float> chars [[texture(0)]],
                        texture2d_array<float> balls [[texture(1)]],
+                       texture2d<float> envMap [[texture(5)]],
                        depth2d<float> shadowMap [[texture(6)]],
                        sampler shadowSamp [[sampler(1)]]) {
     float region = i.extra.y;
@@ -192,6 +201,13 @@ fragment float4 castPS(VOut i [[stage_in]],
     float3 col = diff * (amb * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - amb * 0.45)) + spec * (leather ? 1.35 : (hair ? 0.85 : 0.55));
     if (leather) col += pow(saturate(1.0 - ndv), 4.0) * float3(0.22, 0.16, 0.12);
     col += rim * 0.18 * (hair ? base : mix(base, u.accent.rgb, 0.35));
+    if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+        float3 refl = reflect(-v, n);
+        float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        float3 env = envMap.sample(castEnv, castEquirectUV(refl), level(lod)).rgb;
+        float fres = pow(saturate(1.0 - ndv), 5.0);
+        col += env * f0 * (1.0 - rough) * (0.35 + 0.65 * metalness + fres * 0.25);
+    }
     float glow = saturate(i.extra.x);
     col += base * glow * 0.45;
     if (ball && u.ballRgb.w > 0.5) {
@@ -299,7 +315,8 @@ final class CharacterKit {
 
     func draw(_ enc: MTLRenderCommandEncoder, uniforms: MTLBuffer, instances: MTLBuffer,
               byteOffset: Int, count: Int, mesh: MTLBuffer, meshVerts: Int,
-              shadowMap: MTLTexture? = nil, shadowSampler: MTLSamplerState? = nil) {
+              shadowMap: MTLTexture? = nil, shadowSampler: MTLSamplerState? = nil,
+              envMap: MTLTexture? = nil) {
         guard count > 0 else { return }
         enc.setRenderPipelineState(pipeline)
         enc.setCullMode(.none)
@@ -309,6 +326,7 @@ final class CharacterKit {
         enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentTexture(characters, index: 0)
         enc.setFragmentTexture(balls, index: 1)
+        enc.setFragmentTexture(envMap ?? TextureLibrary.neutralEnv, index: 5)
         if let shadowMap, let shadowSampler {
             enc.setFragmentTexture(shadowMap, index: 6)
             enc.setFragmentSamplerState(shadowSampler, index: 1)
