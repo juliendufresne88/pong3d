@@ -144,13 +144,18 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     kk = (kk * kk) * 0.125;
     float Gv = ndv / max(ndv * (1.0 - kk) + kk, 1e-4);
     float Gl = saturate(ndl) / max(saturate(ndl) * (1.0 - kk) + kk, 1e-4);
-    float3 f0 = mix(float3(0.04), i.color.rgb, saturate(glow * 0.45));
+    /* Teintes d'instance (arenasHex, arenaPalette) : affichage. Hard as Fuck
+       les linéarise une fois avant l'éclairage. Léger et Moyen gardent le sRGB. */
+    float3 base = i.color.rgb;
+    if (u.cc0.z > 0.5) {
+        base = pow(max(base, float3(0.0)), float3(2.2));
+    }
+    float3 f0 = mix(float3(0.04), base, saturate(glow * 0.45));
     float fres = pow(saturate(1.0 - ndv), 5.0);
     float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * 0.11) * u.lightColor.rgb;
     float rim = pow(saturate(1.0 - ndv), 2.4);
     float a = max(u.params.x, 0.34);
     float3 hemi = mix(u.bgBottom.rgb, u.bgTop.rgb, n.y * 0.5 + 0.5);
-    float3 base = i.color.rgb;
     float3 lc = u.lightColor.rgb;
     float pulse = 0.75 + 0.5 * u.params.z;
     float fillL = saturate(dot(n, safeN(v + float3(0.0, 0.8, 0.0)))) * 0.22;
@@ -593,6 +598,10 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float luma = max(dot(alb, float3(0.2126, 0.7152, 0.0722)), 0.05);
     float3 rel = clamp(alb / luma, 0.30, 2.2);
     float3 tint = i.color.rgb;
+    /* Même source d'affichage que litPS. L'albédo Hard est déjà linéaire : on ne le repasse pas. */
+    if (u.cc0.z > 0.5) {
+        tint = pow(max(tint, float3(0.0)), float3(2.2));
+    }
     float3 base = tint;
     if (role > 2.5) {
         base = mix(tint, tint * rel, 0.40);
