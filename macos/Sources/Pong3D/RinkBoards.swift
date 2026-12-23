@@ -48,6 +48,13 @@ static float rinkShadow(float3 world, constant RinkUniforms &u,
     float d = map.sample(shadowSamp, uv);
     return (p.z - 0.0015 > d) ? 0.38 : 1.0;
 }
+constexpr sampler rinkEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
+static float2 rinkEquirectUV(float3 d) {
+    float2 e;
+    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return e;
+}
 struct RinkIn {
     float3 pos [[attribute(0)]];
     float3 nrm [[attribute(1)]];
@@ -91,6 +98,7 @@ vertex RinkOut rinkGlassVS(RinkIn in [[stage_in]],
 fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
                             constant RinkUniforms &u [[buffer(1)]],
                             texture2d<float> wear [[texture(0)]],
+                            texture2d<float> envMap [[texture(5)]],
                             depth2d<float> shadowMap [[texture(6)]],
                             sampler shadowSamp [[sampler(1)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
@@ -115,6 +123,11 @@ fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
     float spec = pow(saturate(dot(n, h)), 48.0);
     float3 sky = mix(u.bgBottom.rgb, u.bgTop.rgb, saturate(v.y * 0.35 + 0.55));
     float3 refl = mix(sky, u.accent.rgb, 0.20) + u.accent2.rgb * 0.05;
+    if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+        float3 r = reflect(-v, n);
+        float lod = mix(0.06, 0.45, w) * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        refl = envMap.sample(rinkEnv, rinkEquirectUV(r), level(lod)).rgb;
+    }
     float3 col = glass * 0.10 + refl * fres + u.lightColor.rgb * spec * (0.55 - w * 0.25);
     col += float3(0.90, 0.94, 0.97) * w * (0.28 + 0.72 * fres);
     float alpha = mix(0.05, 0.62, fres);
@@ -243,6 +256,7 @@ final class SectionRinkBoards: PongSection {
         enc.setVertexBuffer(buf, offset: 0, index: 2)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 1)
         enc.setFragmentTexture(wearTex, index: 0)
+        enc.setFragmentTexture(c.envMap ?? TextureLibrary.neutralEnv, index: 5)
         KrackheadShadowGapsLatest.bind(enc, map: c.shadowMap, sampler: c.shadowSampler)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: paneCount)
     }

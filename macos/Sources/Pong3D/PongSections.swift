@@ -52,6 +52,8 @@ struct SectionContext {
     /// Carte d'ombre 4096, liée seulement en Hard as Fuck. Léger et Moyen : nil.
     var shadowMap: MTLTexture? = nil
     var shadowSampler: MTLSamplerState? = nil
+    /// HDRI de reflet de l'image. rinkGlassPS ne le lit qu'en Hard as Fuck.
+    var envMap: MTLTexture? = nil
 
     func trs(_ x: Float, _ y: Float, _ z: Float, _ sx: Float, _ sy: Float, _ sz: Float, ry: Float = 0) -> float4x4 {
         pongTRS(x, y, z, sx, sy, sz, ry: ry)
