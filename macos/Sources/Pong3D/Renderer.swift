@@ -46,6 +46,10 @@ struct Uniforms {
     float4 ballRgb;    // rgb HDR, w = 1 seulement en Hard as Fuck
     float4x4 lightViewProj;
 };
+float3 bgLin(float3 c, constant Uniforms &u) {
+    if (u.cc0.z > 0.5) return pow(max(c, float3(0.0)), float3(2.2));
+    return c;
+}
 float3 satLift(float3 c, float k) {
     float y = dot(c, float3(0.2126, 0.7152, 0.0722));
     return mix(float3(y), c, k);
@@ -390,8 +394,13 @@ fragment float4 bgPS(BgOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
     float asp = u.screen.z;
     float2 q = float2((uv.x - 0.5) * asp, y);
     int w = int(u.params.w + 0.5);
-    float3 col = mix(u.bgBottom.rgb, u.bgTop.rgb, saturate(y));
-    float3 A = u.accent.rgb, B = u.accent2.rgb;
+    /* Fond, accents et constantes néon / plage : affichage. Hard as Fuck
+       linéarise chaque teinte une fois avant l'écriture. Léger et Moyen
+       gardent le sRGB. Hors Espace, ce fond plein écran reste dessiné. */
+    float3 bot = bgLin(u.bgBottom.rgb, u);
+    float3 top = bgLin(u.bgTop.rgb, u);
+    float3 col = mix(bot, top, saturate(y));
+    float3 A = bgLin(u.accent.rgb, u), B = bgLin(u.accent2.rgb, u);
 
     if (w == 0) {
         /* Néon : soleil rayé, horizon, grille en perspective qui défile. */
@@ -401,7 +410,7 @@ fragment float4 bgPS(BgOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
         float ds = length(q - sc);
         float sun = smoothstep(r, r - 0.004, ds);
         float cut = (q.y < sc.y && fract(q.y * 38.0) < 0.38 * (sc.y - q.y) / r * 1.6) ? 0.0 : 1.0;
-        col += mix(float3(1.0, 0.85, 0.2), A, saturate((sc.y + r - q.y) / (2.0 * r))) * sun * cut;
+        col += mix(bgLin(float3(1.0, 0.85, 0.2), u), A, saturate((sc.y + r - q.y) / (2.0 * r))) * sun * cut;
         col += A * 0.35 * exp(-ds * 6.0) * (0.7 + 0.5 * beat);
         if (y < hz) {
             float dz = hz - y;
@@ -411,7 +420,7 @@ fragment float4 bgPS(BgOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
             float lx = smoothstep(0.06, 0.0, abs(fract(gx) - 0.5) - 0.44);
             float lz = smoothstep(0.06, 0.0, abs(fract(gz) - 0.5) - 0.44);
             float fade = smoothstep(0.0, 0.25, dz);
-            col = u.bgBottom.rgb * 0.7 + (B * lx + A * lz) * 0.65 * fade * (0.8 + 0.6 * beat);
+            col = bot * 0.7 + (B * lx + A * lz) * 0.65 * fade * (0.8 + 0.6 * beat);
         }
         col += A * 0.5 * smoothstep(0.012, 0.0, abs(y - hz));
     } else if (w == 1) {
@@ -432,17 +441,17 @@ fragment float4 bgPS(BgOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
         float hz = 0.36;
         float2 sc = float2(-asp * 0.18, hz + 0.08);
         float ds = length(q - sc);
-        col = mix(float3(1.0, 0.45, 0.35), u.bgTop.rgb, saturate((y - hz) * 1.6));
-        col = mix(col, float3(0.35, 0.55, 0.95), saturate((y - 0.75) * 2.5));
-        col += float3(1.0, 0.85, 0.45) * smoothstep(0.13, 0.125, ds) + float3(1.0, 0.6, 0.3) * exp(-ds * 4.0) * 0.5;
+        col = mix(bgLin(float3(1.0, 0.45, 0.35), u), top, saturate((y - hz) * 1.6));
+        col = mix(col, bgLin(float3(0.35, 0.55, 0.95), u), saturate((y - 0.75) * 2.5));
+        col += bgLin(float3(1.0, 0.85, 0.45), u) * smoothstep(0.13, 0.125, ds) + bgLin(float3(1.0, 0.6, 0.3), u) * exp(-ds * 4.0) * 0.5;
         float cl = sin(q.x * 6.0 + t * 0.05) * 0.5 + sin(q.x * 13.0 - t * 0.04) * 0.25;
-        col = mix(col, float3(1.0, 0.85, 0.85), smoothstep(0.02, 0.0, abs(y - 0.68 - cl * 0.04)) * 0.25);
+        col = mix(col, bgLin(float3(1.0, 0.85, 0.85), u), smoothstep(0.02, 0.0, abs(y - 0.68 - cl * 0.04)) * 0.25);
         if (y < hz) {
             float d = hz - y;
-            float3 sea = mix(u.bgBottom.rgb, B * 0.6, saturate(d * 2.0));
+            float3 sea = mix(bot, B * 0.6, saturate(d * 2.0));
             float wave = sin(20.8 / (d + 0.08) + t * 1.5 + sin(uv.x * 30.0) * 0.8);
             float glint = smoothstep(0.85, 1.0, wave) * exp(-abs(q.x - sc.x) * 3.0) * (0.6 + 0.6 * beat);
-            col = sea + float3(1.0, 0.85, 0.55) * glint;
+            col = sea + bgLin(float3(1.0, 0.85, 0.55), u) * glint;
         }
     } else if (w == 3) {
         /* Rétro arcade : pixels, étoiles carrées, damier, lignes de balayage. */
