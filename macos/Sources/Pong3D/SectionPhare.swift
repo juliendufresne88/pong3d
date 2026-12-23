@@ -339,7 +339,7 @@ final class SectionPhare: PongSection {
             /* Marche volumétrique du faisceau : 12 / 22 / 48 pas selon le palier Graphismes. */
             let src = phareShaderSrc.replacingOccurrences(of: "const int STEPS = 22;",
                                                           with: "const int STEPS = \(GfxProfile.current.phareSteps);")
-            lib = try k.device.makeLibrary(source: src, options: MTLCompileOptions())
+            lib = try k.device.makeLibrary(source: src, options: KrackheadM5Ceiling.compileOptions())
         } catch {
             fputs("Section 06-phare : nuanceurs Metal refusés : \(error)\n", stderr)
             return false
