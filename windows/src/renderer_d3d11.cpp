@@ -478,6 +478,8 @@ void text_at(PgWinRenderer *r, float x, float y, float size, const char *s, Rgba
     while ((cp = pg_utf8_next(&p)) != 0) {
         if (cp == '\n') { y += size * 1.15f; x = x0; continue; }
         uint32_t draw = cp;
+        /* ASCII, y compris a..z, et accents français : cellule d'atlas dédiée.
+         * Pas de repli de casse : DrawTextW a déjà rasterisé les minuscules. */
         int idx = atlas_index(cp);
         if (idx < 0) {
             draw = pg_glyph_fold(cp);
@@ -1516,6 +1518,7 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
                                col * kAtlasCell + 62, row * kAtlasCell + 62};
                 DrawTextW(hdc, buf, 1, &rcCell, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             };
+            /* 32..126 inclut a..z ; kFrAtlas commence par les minuscules accentuées. */
             for (int cp = 32; cp <= 126; cp++) paint(cp - 32, (wchar_t)cp);
             for (int i = 0; i < kFrAtlasN; i++) paint(95 + i, (wchar_t)kFrAtlas[i]);
             for (int p = 0; p < kAtlasW * kAtlasH; p++) {

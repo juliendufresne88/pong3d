@@ -371,8 +371,10 @@ const char *pg_ui(int id);
 int pg_menu_handle(PgGame *g, uint32_t edges);
 
 /* Glyphes 5x7 dans 8 rangées (bit 0 = gauche, rangée 0 = haut).
- * Lettres ASCII en capitales. Accents français (é è ê ë à â ç ô û ù î ï
- * et capitales) : glyphe dédié. Les autres diacritiques restent repliés. */
+ * Minuscules et capitales ASCII ont des dessins distincts (hauteur d'x,
+ * hampes, jambages). Accents français (é è ê ë à â ç ô û ù î ï et
+ * capitales) : glyphe dédié, casse conservée. Les autres diacritiques
+ * restent repliés vers leur lettre de base. */
 uint32_t pg_utf8_next(const char **ps);
 int pg_glyph_rows(uint32_t cp, uint8_t rows[8]);
 /* Replie un point de code vers un caractère ASCII affichable (32..126) :

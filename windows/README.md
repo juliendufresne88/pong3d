@@ -93,7 +93,7 @@ bash windows/smoke.sh
 
 ## Limites de cette version
 
-- Police 5x7 du coeur : les lettres sortent en capitales. Les accents francais demandes (minuscules et capitales) ont un glyphe dedie dans le coeur ; le HUD Windows les dessine aussi avec Arial. Les autres diacritiques restent ramenes a la lettre de base.
+- Police 5x7 du coeur : minuscules et capitales ont des glyphes distincts (hauteur d'x plus petite, hampes et jambages). Les accents francais minuscules et capitales ont chacun un glyphe dedie. Le HUD Windows les dessine avec Arial sans replier la casse. Les autres diacritiques restent ramenes a la lettre de base.
 - Le menu reseau s'affiche. Les sockets UDP ne sont pas branches.
 - « Tournoi des nations » affiche le choix de nation, le tableau des series, l'enchainement des matchs jusqu'a la finale et le vainqueur. La progression est conservee entre les matchs et relue depuis `%APPDATA%\Pong3D\tournoi.txt`. Le voyage planete cinematographique entre deux salles reste propre au client Mac.
 - Les six modeles de raquette, Nibbles 3D, le logo Krackhead Productions, le classement local/en ligne et les paliers Hard as Fuck sont portes. Certains decors Mac (voyage planete, feu d'artifice HDR) restent simplifies.
