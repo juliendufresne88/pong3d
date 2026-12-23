@@ -20,9 +20,19 @@ final class LeaderboardNet: @unchecked Sendable {
     }
 
     static var endpoint: String {
-        if let e = ProcessInfo.processInfo.environment["PONG_LEADERBOARD_URL"] { return e.trimmingCharacters(in: .whitespaces) }
-        if let s = Bundle.main.object(forInfoDictionaryKey: "PongLeaderboardURL") as? String { return s.trimmingCharacters(in: .whitespaces) }
+        if let e = ProcessInfo.processInfo.environment["PONG_LEADERBOARD_URL"] { return e.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let s = Bundle.main.object(forInfoDictionaryKey: "PongLeaderboardURL") as? String { return s.trimmingCharacters(in: .whitespacesAndNewlines) }
         return ""
+    }
+
+    /// URL http(s) utilisable. Vide, relative ou mal formée : classement local, sans requête ni crash.
+    static var remoteBase: URL? {
+        let raw = endpoint
+        guard !raw.isEmpty, let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else { return nil }
+        return url
     }
 
     static var buildKey: String {
@@ -80,7 +90,7 @@ final class LeaderboardNet: @unchecked Sendable {
     }
 
     private func refreshStatus(_ game: UnsafeMutablePointer<PgGame>) {
-        if Self.endpoint.isEmpty {
+        if Self.remoteBase == nil {
             status = pg_lb_view_is_remote(game) != 0
                 ? "Hors ligne — dernier classement enregistré"
                 : "Hors ligne — classement de cet appareil"
@@ -100,7 +110,7 @@ final class LeaderboardNet: @unchecked Sendable {
     }
 
     private func fetch(_ game: UnsafeMutablePointer<PgGame>) {
-        guard let url = URL(string: Self.endpoint + "/v1/leaderboard"), !Self.endpoint.isEmpty else {
+        guard let base = Self.remoteBase, let url = URL(string: "/v1/leaderboard", relativeTo: base)?.absoluteURL else {
             refreshStatus(game)
             return
         }
@@ -140,7 +150,7 @@ final class LeaderboardNet: @unchecked Sendable {
         var sub = PgLbSubmit()
         guard pg_lb_take_pending(game, &sub) != 0 else { return }
         save(game)
-        guard !Self.endpoint.isEmpty, let url = URL(string: Self.endpoint + "/v1/matches") else { return }
+        guard let base = Self.remoteBase, let url = URL(string: "/v1/matches", relativeTo: base)?.absoluteURL else { return }
         var json = [CChar](repeating: 0, count: 1024)
         var hex = [CChar](repeating: 0, count: 80)
         let n: Int32 = Self.buildKey.withCString { key in
