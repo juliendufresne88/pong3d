@@ -116,6 +116,7 @@ float3 safeN(float3 n) {
 }
 
 fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                      texture2d<float> envMap [[texture(5)]],
                       depth2d<float> shadowMap [[texture(6)]],
                       sampler shadowSamp [[sampler(1)]]) {
     float3 n = safeN(i.nrm);
@@ -151,6 +152,12 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
                + rim * 0.26 * mix(base, u.accent.rgb, 0.42)
                + rim * 0.08 * u.accent2.rgb
                + base * glow * 0.62 * pulse;
+    if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+        float3 refl = reflect(-v, n);
+        float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        float3 env = envMap.sample(equirectSampler16, equirectUV(refl), level(lod)).rgb;
+        col += env * f0 * (1.0 - rough) * (0.25 + fres * 0.35);
+    }
     /* Profondeur : contact au sol et bords. Les néons (lueur) gardent leur éclat. */
     float contact = saturate(i.world.y / 1.35);
     float edge = saturate(length(i.world.xz) / 24.0);
@@ -3250,6 +3257,9 @@ final class MetalRenderer {
             enc = next
             enc.setFragmentTexture(map, index: 6)
             enc.setFragmentSamplerState(samp, index: 1)
+        }
+        if let env = frameEnv ?? TextureLibrary.neutralEnv {
+            enc.setFragmentTexture(env, index: 5)
         }
 
         let showIntroHdri = introOn && introHdriTex != nil
