@@ -183,6 +183,13 @@ fragment float4 castPS(VOut i [[stage_in]],
         rough = clamp(i.extra.w > 0.001 ? i.extra.w : t.a, 0.08, 0.95);
     }
 
+    /* Atlas rgba8Unorm et teintes d'instance : affichage. Hard as Fuck
+       linéarise l'albédo une fois. La rugosité (alpha) reste. Léger et Moyen
+       gardent le sRGB. */
+    if (u.cc0.z > 0.5) {
+        base = pow(max(base, float3(0.0)), float3(2.2));
+    }
+
     float3 v = safeN(u.camera.xyz - i.world);
     float3 l = safeN(u.light.xyz);
     float ndl = dot(n, l);
