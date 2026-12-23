@@ -121,7 +121,16 @@ fragment float4 racketPS(TOut i [[stage_in]],
     tn.xy *= p.fx.y;
     float3 n = normalize(T * tn.x + B * tn.y + N * tn.z);
 
-    float3 base = alb.rgb * p.tint.rgb;
+    float3 albLin = alb.rgb;
+    float3 tintLin = p.tint.rgb;
+    /* Atlas rgba8Unorm et teinte de pièce : affichage. Hard as Fuck
+       linéarise albédo et teinte une fois avant l'éclairage. La rugosité
+       (alpha) reste. Léger et Moyen gardent le sRGB. */
+    if (u.cc0.z > 0.5) {
+        albLin = pow(max(albLin, float3(0.0)), float3(2.2));
+        tintLin = pow(max(tintLin, float3(0.0)), float3(2.2));
+    }
+    float3 base = albLin * tintLin;
     float metal = p.mat.w;
     float rough = clamp(nm.a * p.mat.z * 2.0, 0.06, 1.0);
     float3 F0 = mix(float3(0.04), base, metal);
