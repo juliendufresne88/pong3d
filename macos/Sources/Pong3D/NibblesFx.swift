@@ -20,6 +20,7 @@ final class NibblesFx {
     private(set) var clearFlash: Float = 0
     private var lastScore: Int32 = 0
     private var lastPhase: Int32 = Int32(PG_NIB_OFF.rawValue)
+    private var lastLevel: Int32 = 1
 
     func reset() {
         particles.removeAll(keepingCapacity: true)
