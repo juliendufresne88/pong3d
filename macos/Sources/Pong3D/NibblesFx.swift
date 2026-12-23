@@ -30,6 +30,7 @@ final class NibblesFx {
         clearFlash = 0
         lastScore = 0
         lastPhase = Int32(PG_NIB_OFF.rawValue)
+        lastLevel = 1
     }
 
     func step(dt: Float, state: PgNibbles, courtWid: Float, courtLen: Float, courtHt: Float, paused: Bool) {
@@ -75,6 +76,7 @@ final class NibblesFx {
 
         lastScore = state.score
         lastPhase = phase
+        lastLevel = state.level
         if phase == Int32(PG_NIB_OFF.rawValue) {
             lastScore = 0
         }
