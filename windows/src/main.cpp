@@ -603,7 +603,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
             keys = demo_keys(g_game, frame, &playFrames);
         } else if (win_nibbles_active()) {
             if (edge >= 0) (void)win_nibbles_key(edge, 1);
+            /* Bits Nibbles pour le LAN : le tick réseau les envoie si ce poste est client. */
             keys = 0;
+            if (g_down[VK_UP] || g_down['W']) keys |= 1u << 0;
+            if (g_down[VK_DOWN] || g_down['S']) keys |= 1u << 1;
+            if (g_down[VK_LEFT] || g_down['A']) keys |= 1u << 2;
+            if (g_down[VK_RIGHT] || g_down['D']) keys |= 1u << 3;
+            if (edge == (int)VK_SPACE || edge == (int)VK_RETURN) keys |= 1u << 4;
         } else {
             uint16_t held[32];
             int nh = 0, vk;
