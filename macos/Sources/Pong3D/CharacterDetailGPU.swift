@@ -255,7 +255,7 @@ final class CharacterKit {
         texMs = Date().timeIntervalSince(t0) * 1000
 
         let lib: MTLLibrary
-        do { lib = try device.makeLibrary(source: castShaderSrc, options: nil) }
+        do { lib = try device.makeLibrary(source: castShaderSrc, options: KrackheadM5Ceiling.compileOptions()) }
         catch {
             fputs("Nuanceur personnages : \(error)\n", stderr)
             return nil
