@@ -497,7 +497,16 @@ enum VilleTowerPass {
         return (p.z - 0.0015 > d) ? 0.38 : 1.0;
     }
 
+    constexpr sampler villeEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
+    static float2 villeEquirectUV(float3 d) {
+        float2 e;
+        e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+        e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+        return e;
+    }
+
     fragment float4 villeTowerPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
+                                 texture2d<float> envMap [[texture(5)]],
                                  depth2d<float> shadowMap [[texture(6)]],
                                  sampler shadowSamp [[sampler(1)]]) {
         const float3 SIDE = float3(11.0, 15.0, 24.0) / 255.0;   // #0b0f18
@@ -563,6 +572,12 @@ enum VilleTowerPass {
         float3 rimC = mix(RIM, u.accent2.rgb * 0.45, 0.18);
         float rimK = line * i.face.w * (0.40 + 0.40 * fres) * (0.65 + 0.35 * high);
         col = mix(col, rimC, saturate(rimK));
+        if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+            float3 r = reflect(-v, n);
+            float lod = 0.42 * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+            float3 env = envMap.sample(villeEnv, villeEquirectUV(r), level(lod)).rgb;
+            col += env * fres * 0.18;
+        }
 
         /* Brouillard atténué : la silhouette reste lisible, les fenêtres percent. */
         float d = length(u.camera.xyz - i.world);
@@ -698,6 +713,8 @@ final class SectionVille: PongSection {
         enc.setVertexBuffer(c.uniforms, offset: 0, index: 1)
         enc.setVertexBuffer(towerBufs[towerBufIndex], offset: 0, index: 2)
         enc.setFragmentBuffer(c.uniforms, offset: 0, index: 1)
+        enc.setFragmentTexture(c.envMap ?? TextureLibrary.neutralEnv, index: 5)
+        KrackheadTowerHdri.bind(enc, envMap: c.envMap ?? TextureLibrary.neutralEnv)
         KrackheadShadowGapsLatest.bind(enc, map: c.shadowMap, sampler: c.shadowSampler)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: cubeCount, instanceCount: towerCount)
     }
