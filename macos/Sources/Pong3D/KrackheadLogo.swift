@@ -218,7 +218,16 @@ fragment half4 logoWaxPS(LogoOut i [[stage_in]],
     return half4(half3(saturate(aces)), 1.0h);
 }
 
-fragment half4 logoTablePS(LogoOut i [[stage_in]], constant LogoUniforms &u [[buffer(1)]]) {
+constexpr sampler logoTableEnv(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
+float2 logoTableEquirectUV(float3 d) {
+    float2 e;
+    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return e;
+}
+fragment half4 logoTablePS(LogoOut i [[stage_in]], constant LogoUniforms &u [[buffer(1)]],
+                           texture2d<float> envMap [[texture(5)]],
+                           constant float &hard [[buffer(4)]]) {
     float3 n = normalize(i.nrm);
     float3 L = normalize(u.keyDir.xyz);
     float ndl = saturate(dot(n, L));
@@ -229,7 +238,16 @@ fragment half4 logoTablePS(LogoOut i [[stage_in]], constant LogoUniforms &u [[bu
     base = mix(base, float3(0.08, 0.09, 0.085), line);
     base *= mix(1.0, 0.35, blob);
     float3 col = base * (0.22 + 0.55 * ndl) * float3(u.keyColor.rgb) * 0.35;
-    col += float3(0.25, 0.32, 0.42) * pow(1.0 - saturate(dot(n, normalize(u.camera.xyz - i.world))), 3.0) * 0.15;
+    float3 V = normalize(u.camera.xyz - i.world);
+    float ndv = saturate(dot(n, V));
+    col += float3(0.25, 0.32, 0.42) * pow(1.0 - ndv, 3.0) * 0.15;
+    if (hard > 0.5) {
+        float3 R = reflect(-V, n);
+        float lod = 0.55 * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        float3 env = envMap.sample(logoTableEnv, logoTableEquirectUV(R), level(lod)).rgb;
+        float fres = pow(1.0 - ndv, 5.0);
+        col += env * (0.04 + 0.18 * fres);
+    }
     return half4(half3(saturate(col)), 1.0h);
 }
 
@@ -1007,6 +1025,9 @@ final class KrackheadLogo {
             enc.setVertexBuffer(tableVB, offset: 0, index: 0)
             enc.setVertexBuffer(ub, offset: 0, index: 1)
             enc.setFragmentBuffer(ub, offset: 0, index: 1)
+            var hardTable: Float = GfxProfile.current.level == GfxProfile.hard.level ? 1 : 0
+            enc.setFragmentBytes(&hardTable, length: MemoryLayout<Float>.stride, index: 4)
+            enc.setFragmentTexture(TextureLibrary.hdri(Cc0Pack.introName(shot: 0)) ?? TextureLibrary.neutralEnv, index: 5)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: tableIndexCount, indexType: .uint16,
                                       indexBuffer: tableIB, indexBufferOffset: 0)
         }
