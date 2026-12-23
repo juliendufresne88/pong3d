@@ -33,6 +33,8 @@ fi
 
 mkdir -p "$BIN_DIR" "$SHARE_DIR" "$HOME/.local/share/applications" \
   "$HOME/.local/share/icons/hicolor/256x256/apps"
+install -m 0644 "$ROOT/assets/fonts/Audiowide-Regular.ttf" "$SHARE_DIR/"
+install -m 0644 "$ROOT/assets/fonts/Exo2.ttf" "$SHARE_DIR/"
 
 install_game() {
   local bin_name="$1" title="$2" src_bin="$3" icon="$4" icon_name="$5"

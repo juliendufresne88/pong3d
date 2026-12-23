@@ -1861,9 +1861,19 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             const float *pp = (s == 0) ? view.paddle_l : view.paddle_r;
             Rgba pc = (s == 0) ? cL : cR;
             float mFace[16], mRim[16], mHandle[16];
-            pg_mat4_trs(mFace, pp[0], pp[1], pp[2], 1.570796f, 0.f, 0.f, psx, psz, psy);
-            draw_lit(r, &L, r->disc, r->discN, mFace, pc, 0.35f, 0, WIN_MAT_GLASS);
-            pg_mat4_trs(mRim, pp[0], pp[1], pp[2], 1.570796f, 0.f, 0.f, psx * 1.07f, psz * 0.72f, psy * 1.07f);
+            int model = pg_opt_get(game, PG_OPT_PADDLE_MODEL);
+            Rgba face = pc;
+            float glow = 0.35f;
+            float sx = psx, sy = psy, sz = psz;
+            if (model == 0) { face = Rgba{0.78f, 0.12f, 0.14f, 1.f}; glow = 0.62f; sx *= 0.74f; sy *= 0.80f; }
+            else if (model == 2) { face = Rgba{0.20f, 0.46f, 0.24f, 1.f}; glow = 0.16f; sx *= 1.08f; sy *= 1.16f; sz *= 0.5f; }
+            else if (model == 3) { face = Rgba{0.12f, 0.14f, 0.18f, 1.f}; glow = 0.48f; sz *= 1.2f; }
+            else if (model == 4) { face = Rgba{0.72f, 0.52f, 0.28f, 1.f}; glow = 0.08f; sx *= 1.1f; }
+            else if (model == 5) { face = Rgba{0.92f, 0.93f, 0.86f, 1.f}; glow = 0.28f; sx *= 0.8f; sy *= 1.22f; sz *= 0.4f; }
+            else { face = Rgba{0.72f, 0.10f, 0.12f, 1.f}; glow = 0.30f; }
+            pg_mat4_trs(mFace, pp[0], pp[1], pp[2], 1.570796f, 0.f, 0.f, sx, sz, sy);
+            draw_lit(r, &L, r->disc, r->discN, mFace, face, glow, 0, WIN_MAT_GLASS);
+            pg_mat4_trs(mRim, pp[0], pp[1], pp[2], 1.570796f, 0.f, 0.f, sx * 1.07f, sz * 0.72f, sy * 1.07f);
             draw_lit(r, &L, r->disc, r->discN, mRim, Rgba{0.85f, 0.90f, 0.96f, 1.f}, 0.25f, 0, WIN_MAT_METAL);
             pg_mat4_trs(mHandle, pp[0], pp[1] - psy * 0.62f, pp[2], 0.f, 0.f, 0.f, psx * 0.16f, psy * 0.48f, psz * 0.9f);
             draw_lit(r, &L, r->cyl, r->cylN, mHandle, Rgba{0.18f, 0.20f, 0.24f, 1.f}, 0.05f, 0, WIN_MAT_METAL);

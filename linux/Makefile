@@ -67,7 +67,11 @@ $(BUILD)/table_flags.o: $(LINUX)/src/table_flags.c $(LINUX)/src/table_flags.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/renderer.o: $(LINUX)/src/renderer.c $(LINUX)/src/renderer.h $(LINUX)/src/table_flags.h
+$(BUILD)/font_atlas.o: $(LINUX)/src/font_atlas.c $(LINUX)/src/font_atlas.h $(LINUX)/src/stb_truetype.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/renderer.o: $(LINUX)/src/renderer.c $(LINUX)/src/renderer.h $(LINUX)/src/table_flags.h $(LINUX)/src/font_atlas.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -75,8 +79,27 @@ $(BUILD)/main.o: $(LINUX)/src/main.c $(LINUX)/src/keys.h $(LINUX)/src/renderer.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/pong3d: $(CORE_OBJS) $(BUILD)/table_flags.o $(BUILD)/renderer.o $(BUILD)/main.o
-	$(CC) -o $@ $^ $(LDFLAGS)
+PHYSX_ROOT ?= /tmp/physx-src/PhysX/physx
+PHYSX_LIB := $(PHYSX_ROOT)/bin/linux.x86_64/release
+PHYSX_LIBS := $(PHYSX_LIB)/libPhysX_static_64.a $(PHYSX_LIB)/libPhysXExtensions_static_64.a \
+	$(PHYSX_LIB)/libPhysXCommon_static_64.a $(PHYSX_LIB)/libPhysXFoundation_static_64.a \
+	$(PHYSX_LIB)/libPhysXPvdSDK_static_64.a
+
+$(BUILD)/physx_ball.o: $(ROOT)/core/src/physx_ball.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) -std=c++17 -O2 -DPG_HAS_PHYSX -I$(ROOT)/core/include -I$(ROOT)/core/src -I$(PHYSX_ROOT)/include -c $< -o $@
+
+$(BUILD)/core/physics_physx.o: $(ROOT)/core/src/physics.c
+	@mkdir -p $(BUILD)/core
+	$(CC) $(CFLAGS) -DPG_HAS_PHYSX -c $< -o $@
+
+$(BUILD)/pong3d: $(CORE_OBJS) $(BUILD)/table_flags.o $(BUILD)/font_atlas.o $(BUILD)/renderer.o $(BUILD)/main.o
+	@if [ -f $(PHYSX_LIB)/libPhysX_static_64.a ]; then \
+	  $(MAKE) $(BUILD)/physx_ball.o $(BUILD)/core/physics_physx.o; \
+	  $(CXX) -o $@ $(filter-out $(BUILD)/core/physics.o,$^) $(BUILD)/core/physics_physx.o $(BUILD)/physx_ball.o $(PHYSX_LIBS) $(LDFLAGS) -lm; \
+	else \
+	  $(CC) -o $@ $^ $(LDFLAGS) -lm; \
+	fi
 	@echo "Pong 3D Linux : $@"
 
 $(BUILD)/nibbles_main.o: $(LINUX)/src/nibbles_main.c $(LINUX)/src/keys.h

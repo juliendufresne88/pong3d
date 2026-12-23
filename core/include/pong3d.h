@@ -793,6 +793,10 @@ const char *pg_arena_condition(int i);
 const char *pg_arena_lore(int i);
 unsigned pg_arena_seed(int i);
 int pg_arena_kit(int i);
+/* Usure d'entretien 0..1 : pays riches plus bas, pays en développement plus haut. */
+float pg_arena_wear(int arena);
+/* 1 si ce tick a intégré la balle avec NVIDIA PhysX, 0 si le cœur a simulé. */
+int pg_physx_active(void);
 int pg_arena_for_char(int index);
 int pg_arena_choice(const PgGame *g);
 void pg_arena_set_choice(PgGame *g, int sel); /* -1 = auto (région de l'adversaire) */

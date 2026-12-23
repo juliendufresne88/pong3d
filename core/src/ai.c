@@ -104,7 +104,18 @@ uint32_t pg_ai_keys(PgGame *g, int dt_ms) {
                 if (t < 0.0f) t = 0.0f;
                 if (t > 4.0f) t = 4.0f;
                 tx = g->ball[0] + g->ball_vel[0] * t;
-                ty = g->ball[1] + g->ball_vel[1] * t;
+                {
+                    float py = g->ball[1], vy = g->ball_vel[1], left = t;
+                    while (left > 0.0f) {
+                        float step = left < 0.016f ? left : 0.016f;
+                        vy -= 7.2f * step;
+                        py += vy * step;
+                        if (py < r) { py = r; if (vy < 0.0f) vy = -vy * 0.94f; }
+                        else if (py > g->court_ht - r) { py = g->court_ht - r; if (vy > 0.0f) vy = -vy * 0.94f; }
+                        left -= step;
+                    }
+                    ty = py;
+                }
                 if (lv->predict >= 2) {
                     tx += 0.5f * g->ball_spin[0] * t * t;
                     ty += 0.5f * g->ball_spin[1] * t * t;
