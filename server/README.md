@@ -5,6 +5,26 @@ Serveur toujours en ligne du top 10. Le jeu macOS garde une copie locale
 sert si le réseau ne répond pas. Rien n'est déployé tant que Julien n'a pas
 créé le compte.
 
+## Brancher l'URL Cloudflare D1 en production
+
+Tant que `PongLeaderboardURL` est vide dans `macos/Info.plist` (valeur actuelle),
+le client Mac n'appelle aucun serveur : il lit et écrit uniquement le classement
+local, et l'écran indique « Hors ligne — classement de cet appareil ». Une URL
+mal formée (sans `http`/`https` ou sans hôte) est traitée de la même façon, sans
+crash.
+
+Étapes minimales, une fois le compte Cloudflare créé :
+
+1. Dans `server/` : `npx wrangler login`, puis `npx wrangler d1 create pong3d-classement`.
+2. Coller le `database_id` dans `wrangler.toml` à la place de `00000000-0000-0000-0000-000000000000`.
+3. `npx wrangler d1 execute pong3d-classement --remote --file=schema.sql`
+4. `npx wrangler secret put PONG_BUILD_KEY` — la même clé longue que `PongLeaderboardKey` dans `macos/Info.plist`. Ne pas garder `dev-pong3d-build-key` en production.
+5. `npx wrangler deploy`
+6. Copier l'URL `https://pong3d-classement.<sous-domaine>.workers.dev` dans `macos/Info.plist`, clé `PongLeaderboardURL` (sans slash final).
+7. Reconstruire le client Mac (`bash macos/build.sh`). Une variable d'environnement `PONG_LEADERBOARD_URL` (et `PONG_LEADERBOARD_KEY`) l'emporte sur le plist, utile pour un essai sans rebuild.
+
+Le détail (formule du score, quotas, autres hébergeurs) suit.
+
 ## Formule du score
 
 Le cœur et le serveur utilisent la même formule, en division entière :

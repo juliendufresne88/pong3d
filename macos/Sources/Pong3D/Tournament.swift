@@ -35,6 +35,52 @@ final class TournamentController {
         withUnsafeBytes(of: tour.s) { raw in raw.bindMemory(to: PgTourSeries.self)[r * 8 + k] }
     }
 
+    static var fileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        return base.appendingPathComponent("Pong3D", isDirectory: true).appendingPathComponent("tournoi.txt")
+    }
+
+    func persist() {
+        guard started else { return }
+        var buf = [CChar](repeating: 0, count: 4096)
+        let n = buf.withUnsafeMutableBufferPointer { pg_tour_save(&tour, $0.baseAddress, Int32($0.count)) }
+        guard n > 0 else { return }
+        let body = String(cString: buf)
+        let text = "started 1\nsize \(size)\nwins \(winsNeeded)\npick \(pick)\n" + body
+        let url = Self.fileURL
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    func restore() {
+        guard let text = try? String(contentsOf: Self.fileURL, encoding: .utf8) else { return }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard lines.count >= 5 else { return }
+        func field(_ line: String, _ key: String) -> Int? {
+            let parts = line.split(separator: " ")
+            guard parts.count >= 2, parts[0] == key, let v = Int(parts[1]) else { return nil }
+            return v
+        }
+        guard field(lines[0], "started") == 1,
+              let sizeN = field(lines[1], "size"),
+              let winsN = field(lines[2], "wins"),
+              let pickN = field(lines[3], "pick") else { return }
+        let body = lines.dropFirst(4).joined(separator: "\n")
+        var loaded = PgTour()
+        let ok = body.withCString { pg_tour_load(&loaded, $0) }
+        guard ok != 0 else { return }
+        tour = loaded
+        started = true
+        size = (loaded.size == 16) ? 16 : 8
+        winsNeeded = Int(loaded.wins_needed)
+        if sizeN == 8 || sizeN == 16 { size = sizeN }
+        if winsN >= 1 && winsN <= 4 { winsNeeded = winsN }
+        pick = max(0, min(size - 1, pickN))
+        pending = nil
+        say("Tournoi repris.")
+    }
+
     func begin() {
         var arr = teams.map { Int32($0) }
         let seed = UInt32(truncatingIfNeeded: Int(Date().timeIntervalSince1970)) | 1
@@ -42,6 +88,7 @@ final class TournamentController {
         started = true
         screen = .bracket
         say("Tournoi lancé : \(arenaName(teams[pick])) est tête de série n° \(pick + 1)")
+        persist()
     }
 
     func say(_ s: String) { message = s; messageAt = CACurrentMediaTime() }
@@ -125,10 +172,15 @@ final class TournamentController {
             if o.done == 0 { _ = pg_tour_record(&tour, Int32(p.round), Int32(k), pg_tour_sim_game(&tour, Int32(p.round), Int32(k))) }
         }
         PongCrowdSupport.active = false
-        if !ended { say(humanWon ? "Match gagné !" : "Match perdu."); return humanWon ? .matchWon : .matchLost }
+        if !ended {
+            say(humanWon ? "Match gagné !" : "Match perdu.")
+            persist()
+            return humanWon ? .matchWon : .matchLost
+        }
         pg_tour_sim_round(&tour)
         let won = Int(series(p.round, p.k).winner) == Int(tour.player)
         _ = pg_tour_advance(&tour)
+        persist()
         if Int(tour.champion) == Int(tour.player) { say("LA COUPE EST À VOUS !"); return .cup }
         if won { say("Série gagnée ! Prochaine ronde : \(roundName(Int(tour.round)))"); return .seriesWon }
         say("Éliminé. Entrée : voir la suite du tableau.")
@@ -142,6 +194,7 @@ final class TournamentController {
         pending = nil
         PongCrowdSupport.active = false
         say("Match non compté. Il reste à rejouer.")
+        persist()
     }
 
     /// Rend les réglages Joueurs / Manches du joueur une fois revenu au menu.
@@ -156,6 +209,7 @@ final class TournamentController {
         var g = 0
         while tour.champion < 0 && g < 8 { pg_tour_sim_round(&tour); _ = pg_tour_advance(&tour); g += 1 }
         say("Champion : \(arenaName(teamArena(Int(tour.champion))))")
+        persist()
     }
 
     /// Test / capture : le joueur gagne tout jusqu'à la coupe.

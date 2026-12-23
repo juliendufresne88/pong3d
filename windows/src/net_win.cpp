@@ -581,7 +581,7 @@ int apply_nibbles_snap(const uint8_t *p, int n) {
     const uint8_t *q;
     int send, i, len;
     if (!is_nibbles_snap(p, n) || n < 8 + 4 + 48 + 4) return 0;
-    win_nibbles_boot();
+    win_nibbles_boot(0);
     dst = const_cast<PgNibbles *>(win_nibbles_state());
     if (!dst) return 0;
     q = p + 12;
@@ -633,7 +633,7 @@ int apply_nibbles_ext(const uint8_t *p, int n) {
     if (count > 122) return 0;
     if (8 + 16 + (int)count * 4 > n) return 0;
     if ((int)(offset + count) > PG_NIBBLES_MAX_LEN) return 0;
-    win_nibbles_boot();
+    win_nibbles_boot(0);
     dst = const_cast<PgNibbles *>(win_nibbles_state());
     if (!dst) return 0;
     for (i = 0; i < count; i++) {
@@ -1237,7 +1237,7 @@ extern "C" int pg_win_net_peer_host(void) {
         pg_win_net_tick(g, 0);
         if (!started && pg_net_peer_ok(g)) {
             if (env_nibbles_peer()) {
-                win_nibbles_boot();
+                win_nibbles_boot(0);
                 pg_nibbles_start(const_cast<PgNibbles *>(win_nibbles_state()), 0x51A7E001u);
                 pg_nibbles_action(const_cast<PgNibbles *>(win_nibbles_state()));
                 std::fprintf(stderr, "peer-host: adversaire connecté, Nibbles 3D lancé\n");
