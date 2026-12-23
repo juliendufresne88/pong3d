@@ -373,7 +373,8 @@ extension SectionFoule {
             face.lip_b = min(1, max(0, face.skin_b * (1 - lk) + 0.18 * lk))
             KrackheadFaceBank.store(seat: i, face)
             var rawDrink = PgCrowdDrink()
-            pg_crowd_drink(c.seed, Int32(seat.row), Int32(seat.file), Int32(seat.slot), 0, &rawDrink)
+            /* Grille Hard 48×4×64 : l'index des gradins 24×2×43 collisionne. */
+            pg_crowd_drink_linear(c.seed, Int32(i), 0, &rawDrink)
             var person = FoulePerson(
                 x: seat.x, yBench: seat.yBench, z: seat.z, row: seat.row,
                 kind: FouleKind.stand, scale: 1,
