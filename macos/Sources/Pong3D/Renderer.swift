@@ -2219,11 +2219,29 @@ final class MetalRenderer {
                                       drawable: MTLDrawable, fx: FeedbackFX) {
         rpd.colorAttachments[0].clearColor = MTLClearColor(red: 0.01, green: 0.012, blue: 0.02, alpha: 1)
         rpd.colorAttachments[0].loadAction = .clear
-        guard let enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
         let W = Float(view.drawableSize.width)
         let H = Float(view.drawableSize.height)
+        var hardOpen = false
+        if profile.level == Int(PG_GFX_HARD), let spec = hardSpec,
+           spec.arm(width: Int(W), height: Int(H)), presentUI != nil {
+            hardOpen = spec.redirect(rpd)
+        }
+        guard var enc = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
         krackhead.encode(enc, aspect: W / max(H, 1), ring: logoRing)
         logoRing = (logoRing + 1) % 3
+        var uiPipe = uiPipeline
+        if hardOpen, let spec = hardSpec {
+            enc.endEncoding()
+            if let next = spec.beginPresent(cmd, target: drawable.texture) {
+                enc = next
+                uiPipe = presentUI ?? uiPipeline
+            } else {
+                cmd.present(drawable)
+                cmd.commit()
+                krackhead.advance(fx.dt)
+                return
+            }
+        }
         do {
             var ui: [UIVert] = []
             appendIntroDebug(&ui, W: W, H: H)
@@ -2235,7 +2253,7 @@ final class MetalRenderer {
                     }
                 }
                 var screen = SIMD2<Float>(W, H)
-                enc.setRenderPipelineState(uiPipeline)
+                enc.setRenderPipelineState(uiPipe)
                 enc.setDepthStencilState(depthOff)
                 enc.setVertexBuffer(uiVerts, offset: 0, index: 0)
                 enc.setVertexBytes(&screen, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
@@ -2256,7 +2274,7 @@ final class MetalRenderer {
                     }
                 }
                 var screen = SIMD2<Float>(W, H)
-                enc.setRenderPipelineState(uiPipeline)
+                enc.setRenderPipelineState(uiPipe)
                 enc.setDepthStencilState(depthOff)
                 enc.setVertexBuffer(uiVerts, offset: 0, index: 0)
                 enc.setVertexBytes(&screen, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)

@@ -22,8 +22,8 @@ import simd
 // Matière : Worley 3D deux octaves (28 et 56), arêtes cassées, rugosité cireuse
 // 0,25–0,55, clearcoat, SSS blanc laiteux (wrap + transmittance en half),
 // micro-éclats en quads instanciés (4096 poussières + 8192 éclats).
-// Tonemap ACES dans ce passe tant que le
-// drawable du jeu est bgra8Unorm (le resolve HDR viendra avec le pipeline image).
+// Léger et Moyen : tonemap ACES, drawable bgra8Unorm.
+// Hard as Fuck : la cire sort en linéaire, le grade EDR passe ensuite.
 
 enum KrackheadPlan1 {
     static let studioName = "Krackhead Productions"
@@ -216,8 +216,11 @@ fragment half4 logoWaxPS(LogoOut i [[stage_in]],
         : half3(ibl.sample(iblS, float3(R), level(float(rough) * 5.0)).rgb);
     col += env * half(F) * half(0.35 + 0.65 * coat);
 
-    // Resolve ACES (Narkowicz) : le drawable courant est bgra8, pas encore rgba16Float.
     float3 hdr = max(float3(col), float3(0.0));
+    if (hard > 0.5) {
+        return half4(half3(hdr), 1.0h);
+    }
+    // Léger et Moyen : ACES, drawable bgra8.
     float3 aces = (hdr * (2.51 * hdr + 0.03)) / (hdr * (2.43 * hdr + 0.59) + 0.14);
     return half4(half3(saturate(aces)), 1.0h);
 }
@@ -251,6 +254,9 @@ fragment half4 logoTablePS(LogoOut i [[stage_in]], constant LogoUniforms &u [[bu
         float3 env = envMap.sample(logoTableEnv, logoTableEquirectUV(R), level(lod)).rgb;
         float fres = pow(1.0 - ndv, 5.0);
         col += env * (0.04 + 0.18 * fres);
+    }
+    if (hard > 0.5) {
+        return half4(half3(max(col, float3(0.0))), 1.0h);
     }
     return half4(half3(saturate(col)), 1.0h);
 }
@@ -414,6 +420,9 @@ fragment half4 logoBallPS(BallOut i [[stage_in]], constant LogoUniforms &u [[buf
         col += half3(env) * half(0.08 + 0.42 * fres);
     }
     float3 hdr = max(float3(col), float3(0.0));
+    if (hard > 0.5) {
+        return half4(half3(hdr), 1.0h);
+    }
     float3 aces = (hdr * (2.51 * hdr + 0.03)) / (hdr * (2.43 * hdr + 0.59) + 0.14);
     return half4(half3(saturate(aces)), 1.0h);
 }
