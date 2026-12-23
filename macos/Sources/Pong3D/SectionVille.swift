@@ -564,7 +564,15 @@ enum VilleTowerPass {
                 float2 a1 = 1.0 - smoothstep(float2(0.84, 0.80) - fw, float2(0.84, 0.80) + fw, f);
                 float mask = a0.x * a0.y * a1.x * a1.y;
                 float3 warm = float3(1.0, 0.80, 0.48), cool = float3(0.55, 0.78, 1.0);
-                float3 wc = (h2 < 0.62 ? warm : (h2 < 0.94 ? cool : u.accent.rgb)) * (0.55 + 0.45 * h);
+                float3 winAccent = u.accent.rgb;
+                /* Hard as Fuck : warm, cool et l'accent de palette sont encore
+                   des teintes d'affichage. DARKW est déjà linéaire. */
+                if (u.cc0.z > 0.5) {
+                    warm = pow(max(warm, float3(0.0)), float3(2.2));
+                    cool = pow(max(cool, float3(0.0)), float3(2.2));
+                    winAccent = pow(max(winAccent, float3(0.0)), float3(2.2));
+                }
+                float3 wc = (h2 < 0.62 ? warm : (h2 < 0.94 ? cool : winAccent)) * (0.55 + 0.45 * h);
                 float3 wcol = mix(DARKW, wc, on);
                 /* LOD : sous ~3 px par fenêtre, on passe à la teinte moyenne (pas de scintillement). */
                 float lod = smoothstep(0.30, 0.70, max(fw.x, fw.y));
