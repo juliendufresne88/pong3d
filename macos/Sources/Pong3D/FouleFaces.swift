@@ -31,7 +31,7 @@ static float fouleBand(float e, float k) {
 }
 static float fouleSq(float x) { return x * x; }
 
-static float4 fouleLit(float3 base, float3 nrm, float rough, float glow, float lipGloss, VOut i, constant Uniforms &u) {
+static float4 fouleLit(float3 base, float3 nrm, float rough, float glow, float lipGloss, VOut i, constant Uniforms &u, texture2d<float> envMap) {
     float3 n = fouleN(nrm);
     float3 v = fouleN(u.camera.xyz - i.world);
     float3 l = fouleN(u.light.xyz);
@@ -62,16 +62,22 @@ static float4 fouleLit(float3 base, float3 nrm, float rough, float glow, float l
     float3 col = diff + scatter * back * 0.50 + spec
                + rim * 0.20 * mix(base, u.accent.rgb, 0.35)
                + base * glow * 0.30;
+    if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+        float3 refl = reflect(-v, n);
+        float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        float3 env = envMap.sample(equirectSampler16, equirectUV(refl), level(lod)).rgb;
+        col += env * f0 * (1.0 - rough) * (0.18 + fres * 0.28);
+    }
     float d = length(u.camera.xyz - i.world);
     float fog = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
     col = mix(col, u.fog.rgb, fog * (1.0 - saturate(glow * 0.85)));
     return float4(max(col, float3(0.0)), i.color.a);
 }
 
-static float4 fouleFaceShade(VOut i, constant Uniforms &u, const device FouleFaceGPU *faces, constant float4 *frame) {
+static float4 fouleFaceShade(VOut i, constant Uniforms &u, const device FouleFaceGPU *faces, constant float4 *frame, texture2d<float> envMap) {
     int count = int(frame[1].x + 0.5);
     int idx = int(i.extra.w) - 1;
-    if (idx < 0 || idx >= count) return fouleLit(i.color.rgb, i.nrm, 0.5, i.extra.x, 0.0, i, u);
+    if (idx < 0 || idx >= count) return fouleLit(i.color.rgb, i.nrm, 0.5, i.extra.x, 0.0, i, u, envMap);
     FouleFaceGPU f = faces[idx];
     float lodTag = i.extra.y;
     float child = step(10.0, lodTag);
@@ -253,7 +259,7 @@ static float4 fouleFaceShade(VOut i, constant Uniforms &u, const device FouleFac
                                   (py - p0) * poreAmp + lipM * f.lip_full * 0.12,
                                   (p0 - px) * poreAmp));
     }
-    float4 col = fouleLit(base, nFace, rough, i.extra.x, lipM * f.lip_gloss, i, u);
+    float4 col = fouleLit(base, nFace, rough, i.extra.x, lipM * f.lip_gloss, i, u, envMap);
     if (detail > 0.5) {
         float2 catchC = float2(-0.32, 0.38) * eyeR;
         float cL = exp(-dot(el - catchC, el - catchC) / max(eyeR * eyeR * 0.045, 1e-5));

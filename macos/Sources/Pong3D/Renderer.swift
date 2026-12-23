@@ -21,6 +21,13 @@ constexpr sampler cc0Repeat(filter::linear, mip_filter::linear, address::repeat,
 constexpr sampler equirectSampler(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge);
 constexpr sampler equirectSampler16(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(16));
 
+float2 equirectUV(float3 d) {
+    float2 e;
+    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
+    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+    return e;
+}
+
 struct Uniforms {
     float4x4 viewProj;
     float4 camera;
@@ -232,12 +239,13 @@ float crowdRough(float kind, float mat) {
 fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
                         const device FouleFaceGPU *faces [[buffer(3)]],
                         constant float4 *faceFrame [[buffer(4)]],
+                        texture2d<float> envMap [[texture(5)]],
                         depth2d<float> shadowMap [[texture(6)]],
                         sampler shadowSamp [[sampler(1)]]) {
     float z = max(i.extra.z, 0.0);
     float kind = floor(z * (1.0 / 32.0));
     if (kind > 1.5 && kind < 2.5 && i.extra.w >= 1.0) {
-        float4 face = fouleFaceShade(i, u, faces, faceFrame);
+        float4 face = fouleFaceShade(i, u, faces, faceFrame, envMap);
         face.rgb *= krackheadShadow(i.world, u, shadowMap, shadowSamp);
         return face;
     }
@@ -305,6 +313,12 @@ fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
                + rim * 0.26 * mix(base, u.accent.rgb, 0.42)
                + rim * 0.08 * u.accent2.rgb
                + base * glow * 0.62 * pulse;
+    if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
+        float3 refl = reflect(-v, n);
+        float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
+        float3 env = envMap.sample(equirectSampler16, equirectUV(refl), level(lod)).rgb;
+        col += env * f0 * (1.0 - rough) * (0.22 + fres * 0.30);
+    }
     float contact = saturate(i.world.y / 1.35);
     float edge = saturate(length(i.world.xz) / 24.0);
     float shade = mix(mix(0.86, 1.0, contact), 1.0, glow);
@@ -476,13 +490,6 @@ fragment float4 uiPS(UIOut i [[stage_in]], texture2d<float> font [[texture(0)]])
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     float a = i.uv.x < -0.5 ? 1.0 : font.sample(s, i.uv).r;
     return float4(i.col.rgb, i.col.a * a);
-}
-
-float2 equirectUV(float3 d) {
-    float2 e;
-    e.x = atan2(d.z, d.x) * 0.15915494 + 0.5;
-    e.y = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
-    return e;
 }
 
 /* Intro : photo d'arène teintée par la palette. Le motif procédural reste le repli (bgPS). */
