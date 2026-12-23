@@ -1570,6 +1570,17 @@ final class MetalRenderer {
                       model: placed(padR, ownPositiveZ: true, side: Int32(PG_SIDE_RIGHT)))
     }
 
+    /// Raquettes d'intro dans la carte d'ombre 4096. Même pose que drawIntroRackets.
+    private func castIntroRackets(_ enc: MTLRenderCommandEncoder) {
+        guard let rk = rackets, !rk.models.isEmpty, !introRacketPoses.isEmpty else { return }
+        enc.setCullMode(.none)
+        enc.setDepthStencilState(depth)
+        for pose in introRacketPoses {
+            let kind = min(max(pose.kind, 0), rk.models.count - 1)
+            rk.drawShadow(enc, uniforms: uniforms, parts: rk.models[kind], model: pose.model)
+        }
+    }
+
     /// Raquettes texturées, joueur et adversaire (jeu et replay : `pg_view` recopie les deux).
     /// Tête dans la boîte de collision (x ∈ [-1,1 ; 1,1], y ∈ [-0,7 ; 0,7] en local),
     /// échelle uniforme = largeur / 2,2, face +z vers le filet, manche vers −x, lacet de service.
@@ -3232,6 +3243,7 @@ final class MetalRenderer {
                 cast(rCharW, cube, cubeCount)
                 cast(rBall, sphere, sphereCount)
                 castTexturedRackets(shadowEnc, game: game, bv: bv, ps: ps, padL: padL, padR: padR)
+                castIntroRackets(shadowEnc)
                 shadowEnc.endEncoding()
             }
             guard let next = cmd.makeRenderCommandEncoder(descriptor: rpd) else { return }
