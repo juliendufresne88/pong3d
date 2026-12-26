@@ -223,6 +223,23 @@ extension MetalRenderer {
             return
         }
 
+        /* Guides partagés : damier contrasté, colonne/rangée, direction, cible. */
+        var guides = [PgNibGuideBox](repeating: PgNibGuideBox(), count: Int(PG_NIB_GUIDE_MAX))
+        let nGuide = guides.withUnsafeMutableBufferPointer { buf -> Int32 in
+            var st = state
+            return pg_nibbles_guides(&st, cw, cl, courtHt, buf.baseAddress, Int32(PG_NIB_GUIDE_MAX))
+        }
+        for i in 0..<Int(nGuide) {
+            let g = guides[i]
+            let col = SIMD3<Float>(g.rgba.0, g.rgba.1, g.rgba.2)
+            let a = g.rgba.3
+            if g.glow > 0.12 || a < 0.85 {
+                glow.append(inst(trs(g.pos.0, g.pos.1, g.pos.2, g.size.0, g.size.1, g.size.2), col, a, glow: g.glow))
+            } else {
+                opaque.append(inst(trs(g.pos.0, g.pos.1, g.pos.2, g.size.0, g.size.1, g.size.2), col, a))
+            }
+        }
+
         /* 2. Murs 3D sur le dessus du plexiglas (bordure + obstacles du niveau) */
         let wallCol = SIMD3<Float>(0.75, 0.14, 0.22)
         let wallGlow = SIMD3<Float>(1.15, 0.20, 0.32)
@@ -247,8 +264,10 @@ extension MetalRenderer {
             let p = cellPos(Int(sxArr[i]), Int(syArr[i]), yOff: cellS * 0.48)
             if i == 0 {
                 /* Tête de serpent possédé */
-                opaque.append(inst(trs(p.x, p.y, p.z, cellW * 1.12, cellS * 0.95, cellL * 1.12),
-                                   SIMD3<Float>(0.10, 0.58, 0.22), 1.0))
+                opaque.append(inst(trs(p.x, p.y, p.z, cellW * 1.22, cellS * 1.08, cellL * 1.22),
+                                   SIMD3<Float>(0.35, 1.0, 0.48), 1.0))
+                glow.append(inst(trs(p.x, p.y + cellS * 0.55, p.z, cellW * 1.35, cellS * 0.12, cellL * 1.35),
+                                 SIMD3<Float>(0.95, 1.0, 0.45), 0.85, glow: 0.9))
                 /* Yeux rouges possédés */
                 let eyeY = p.y + cellS * 0.35
                 let eyeCol = SIMD3<Float>(1.9, 0.12 + 0.2 * pulse, 0.12)
@@ -257,8 +276,8 @@ extension MetalRenderer {
             } else {
                 let t = Float(i) / Float(max(1, nLen))
                 let sc = max(0.55, 1.0 - t * 0.38)
-                let bodyCol = SIMD3<Float>(0.08 + 0.12 * pulse, 0.45 * (1 - 0.35 * t), 0.16 + 0.08 * t)
-                opaque.append(inst(trs(p.x, p.y, p.z, cellW * 0.88 * sc, cellS * 0.78 * sc, cellL * 0.88 * sc), bodyCol, 1.0))
+                let bodyCol = SIMD3<Float>(0.04 + 0.06 * pulse, 0.28 * (1 - 0.35 * t), 0.12 + 0.06 * t)
+                opaque.append(inst(trs(p.x, p.y, p.z, cellW * 0.82 * sc, cellS * 0.70 * sc, cellL * 0.82 * sc), bodyCol, 1.0))
             }
         }
 

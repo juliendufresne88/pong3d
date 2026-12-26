@@ -1,4 +1,5 @@
 #include "pg_nibbles.h"
+#include "pg_nibbles_guides.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -48,6 +49,29 @@ int main(void) {
     /* Arrêt propre */
     pg_nibbles_stop(&n);
     CHECK(n.phase == PG_NIB_OFF);
+
+    /* Guides : colonne / rangée de la tête, direction, cible. */
+    {
+        PgNibGuideBox boxes[PG_NIB_GUIDE_MAX];
+        int nbox, i, head_col = 0, head_row = 0, direc = 0, tgt = 0, grid = 0;
+        pg_nibbles_start(&n, 7);
+        n.phase = PG_NIB_PLAY;
+        nbox = pg_nibbles_guides(&n, 12.f, 20.f, 6.f, boxes, PG_NIB_GUIDE_MAX);
+        CHECK(nbox > 40);
+        for (i = 0; i < nbox; i++) {
+            if (boxes[i].kind == PG_NIB_GUIDE_HEAD_COL) head_col++;
+            if (boxes[i].kind == PG_NIB_GUIDE_HEAD_ROW) head_row++;
+            if (boxes[i].kind == PG_NIB_GUIDE_DIR) direc++;
+            if (boxes[i].kind == PG_NIB_GUIDE_TARGET_COL || boxes[i].kind == PG_NIB_GUIDE_TARGET_ROW) tgt++;
+            if (boxes[i].kind == PG_NIB_GUIDE_GRID) grid++;
+        }
+        CHECK(head_col >= 1);
+        CHECK(head_row >= 1);
+        CHECK(direc >= 1);
+        CHECK(tgt >= 2);
+        CHECK(grid >= 20);
+        pg_nibbles_stop(&n);
+    }
 
     if (g_fail == 0) printf("OK test_nibbles\n");
     return g_fail ? 1 : 0;
