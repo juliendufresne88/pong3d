@@ -142,6 +142,8 @@ bash windows/smoke.sh
 ## Limites de cette version
 
 - Police 5x7 du coeur : les lettres sortent en capitales. Les accents francais demandes (minuscules et capitales) ont un glyphe dedie dans le coeur ; le HUD Windows les dessine aussi avec Arial. Les autres diacritiques restent ramenes a la lettre de base.
+- Le client Windows charge les 10 materiaux CC0 du pack PBR (parquet-gymnase, asphalte-piste, piste-bleue, caoutchouc-gym, acier-brosse, acier-brosse-argent, alu-brosse, verre-nuit, onyx, facade-verre) et les 4 HDRI (hdri-stade, hdri-cirque, hdri-lutte, hdri-orlando) depuis `assets/` a cote de l'executable. Un fichier absent fait retomber la surface sur les couleurs unies du coeur.
+- Le paquet zip embarque aussi les polices OFL Audiowide et Exo 2, les textures de la planete et les etiquettes `assets/drinks`. Le rendu Windows s'en sert des que le pipeline les charge ; sinon il garde le repli deja en place (atlas GDI, sphere de transit unie, boisson sans etiquette).
 - « Tournoi des nations » affiche le choix de nation, le tableau des series, l'enchainement des matchs jusqu'a la finale et le vainqueur. La progression est conservee entre les matchs et relue depuis `%APPDATA%\Pong3D\tournoi.txt`. Le voyage planete cinematographique entre deux salles reste propre au client Mac.
 - Les six modeles de raquette, Nibbles 3D, le logo Krackhead Productions, le classement local/en ligne et les paliers Hard as Fuck sont portes. Certains decors Mac (voyage planete, feu d'artifice HDR) restent simplifies.
 - Pas de plein ecran exclusif : le plein ecran est une fenetre sans bord sur l'ecran.

@@ -306,6 +306,42 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
     }
 }
 
+void pg_audio_nibbles(PgGame *g, int kind) {
+    if (!g) return;
+    switch (kind) {
+    case PG_AUD_NIB_EAT:
+        /* Cri aigu de chauve-souris + petit claquement. */
+        pg_voice_start(g, PG_WAVE_SQUARE, 1480.0f, 2360.0f, 0.070f, 0.16f, 0.12f);
+        pg_voice_start(g, PG_WAVE_SINE, 2960.0f, 1880.0f, 0.055f, 0.09f, -0.08f);
+        pg_voice_start(g, PG_WAVE_HNOISE, 1.0f, 1.0f, 0.040f, 0.10f, 0.0f);
+        break;
+    case PG_AUD_NIB_DIE:
+        /* Choc sourd, chute, verre du plexiglas. */
+        pg_voice_start(g, PG_WAVE_SAW, 220.0f, 48.0f, 0.42f, 0.22f, 0.0f);
+        pg_voice_start(g, PG_WAVE_TRI, 140.0f, 36.0f, 0.38f, 0.16f, 0.0f);
+        pg_voice_start(g, PG_WAVE_HNOISE, 1.0f, 1.0f, 0.16f, 0.18f, 0.18f);
+        pg_voice_start(g, PG_WAVE_SQUARE, 90.0f, 40.0f, 0.28f, 0.08f, -0.12f);
+        break;
+    case PG_AUD_NIB_LEVEL:
+        /* Arpège montant, trois notes, puis octave. */
+        pg_voice_start(g, PG_WAVE_TRI, 523.25f, 523.25f, 0.14f, 0.16f, -0.20f);
+        pg_voice_start(g, PG_WAVE_TRI, 659.25f, 659.25f, 0.16f, 0.15f, 0.00f);
+        pg_voice_start(g, PG_WAVE_TRI, 783.99f, 783.99f, 0.18f, 0.15f, 0.20f);
+        pg_voice_start(g, PG_WAVE_SINE, 1046.50f, 1046.50f, 0.28f, 0.12f, 0.0f);
+        break;
+    case PG_AUD_NIB_INTRO:
+        /* Jingle d'intro : quinte grave, tierce, octave, souffle court. */
+        pg_voice_start(g, PG_WAVE_SAW, 110.00f, 146.83f, 0.55f, 0.14f, 0.0f);
+        pg_voice_start(g, PG_WAVE_TRI, 220.00f, 329.63f, 0.48f, 0.13f, -0.18f);
+        pg_voice_start(g, PG_WAVE_SQUARE, 440.00f, 659.25f, 0.36f, 0.10f, 0.18f);
+        pg_voice_start(g, PG_WAVE_SINE, 880.00f, 1174.66f, 0.42f, 0.09f, 0.0f);
+        pg_voice_start(g, PG_WAVE_NOISE, 1.0f, 1.0f, 0.12f, 0.07f, 0.0f);
+        break;
+    default:
+        break;
+    }
+}
+
 void pg_audio_ui(PgGame *g, int kind) {
     if (!g) return;
     switch (kind) {

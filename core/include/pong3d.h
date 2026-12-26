@@ -651,6 +651,16 @@ enum {
 };
 void pg_audio_ui(PgGame *g, int kind);
 
+/* Sons synthétisés de Nibbles 3D. N'enfile pas pg_poll_event.
+ * Même contrat que pg_audio_ui : sourdine et SFX_VOL, jeu nul ignoré. */
+enum {
+    PG_AUD_NIB_EAT   = 0, /* chauve-souris / cible mangée */
+    PG_AUD_NIB_DIE   = 1, /* collision, perte de vie */
+    PG_AUD_NIB_LEVEL = 2, /* niveau terminé */
+    PG_AUD_NIB_INTRO = 3  /* jingle d'intro Nibbles */
+};
+void pg_audio_nibbles(PgGame *g, int kind);
+
 const char *pg_build_id(void);
 
 /* Crochets de test. Les clients n'ont pas à s'en servir. */
