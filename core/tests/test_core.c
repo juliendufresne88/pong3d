@@ -5200,8 +5200,7 @@ static void test_replay_120hz(void) {
     CHECK(frames == 120);
     CHECK(stuck == 0);
     CHECK(min_step > 1.0e-4f);
-    /* La gravité fait varier la vitesse verticale : le pas n'est plus quasi constant. */
-    CHECK(max_step / min_step < 1.45f);
+    CHECK(max_step / min_step < 1.08f);
     CHECK(xl_max - xl_min > 0.5f);
     CHECK(xr_max - xr_min > 0.5f);
     pg_game_destroy(g);

@@ -65,8 +65,8 @@ static const float PG_PHYS_MAX_STEP_DIST = 0.08f; /* anti-traversée */
 static const float PG_PHYS_SPIN_K = 0.75f;        /* u/s² par u/s de raquette */
 static const float PG_PHYS_SPIN_MAX = 9.0f;
 static const float PG_PHYS_SPIN_DECAY = 1.4f;     /* par seconde */
-static const float PG_PHYS_GRAVITY = 7.2f;        /* u/s², même valeur que PhysX */
-static const float PG_PHYS_RESTITUTION = 0.94f;   /* rebond un peu amorti */
+static const float PG_PHYS_GRAVITY = PG_BALL_GRAVITY;
+static const float PG_PHYS_RESTITUTION = PG_BALL_RESTITUTION;
 static const float PG_PHYS_MAX_LATERAL = 0.80f;   /* part de la vitesse */
 static const float PG_PHYS_AIM = 0.65f;           /* effet d'impact */
 static const float PG_PHYS_KEEP_LATERAL = 0.30f;  /* vitesse latérale gardée */
@@ -187,7 +187,7 @@ static void pg_phys_spin_step(float vel[3], float spin[2], float dt) {
     if (spin[0] == 0.0f && spin[1] == 0.0f) return;
     {
         float k = 1.0f - PG_PHYS_SPIN_DECAY * dt;
-        float mag = 0.14f;
+        float mag = PG_BALL_MAGNUS;
         if (k < 0.0f) k = 0.0f;
         vel[0] += mag * spin[0] * vel[2] * dt;
         vel[1] += -mag * spin[1] * vel[2] * dt;

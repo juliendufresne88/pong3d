@@ -13,6 +13,7 @@ extern "C" {
 #include "PxPhysicsAPI.h"
 #include "extensions/PxRigidActorExt.h"
 #include "pong3d.h"
+#include "ball_phys.h"
 using namespace physx;
 
 static PxDefaultAllocator g_alloc;
@@ -44,11 +45,11 @@ static int physx_boot(float radius, float wid, float ht) {
     if (!g_foundation) return 0;
     g_physics = PxCreatePhysics(PX_PHYSICS_VERSION, *g_foundation, PxTolerancesScale(), true, NULL);
     if (!g_physics) return 0;
-    desc.gravity = PxVec3(0.0f, -7.2f, 0.0f);
+    desc.gravity = PxVec3(0.0f, -PG_BALL_GRAVITY, 0.0f);
     desc.cpuDispatcher = PxDefaultCpuDispatcherCreate(1);
     desc.filterShader = PxDefaultSimulationFilterShader;
     g_scene = g_physics->createScene(desc);
-    g_mat = g_physics->createMaterial(0.12f, 0.08f, 0.94f);
+    g_mat = g_physics->createMaterial(0.12f, 0.08f, PG_BALL_RESTITUTION);
     /* Sol, plafond, bandes : plans statiques. Les bouts restent ouverts (buts). */
     g_scene->addActor(*PxCreatePlane(*g_physics, PxPlane(0, 1, 0, 0), *g_mat));
     g_scene->addActor(*PxCreatePlane(*g_physics, PxPlane(0, -1, 0, ht), *g_mat));
@@ -99,10 +100,10 @@ extern "C" int pg_physx_step_ball(PgGame *g, float pos[3], float vel[3], float s
         if (k < 0.0f) k = 0.0f;
         spin[0] = (w.y / 3.0f) * k;
         spin[1] = (w.x / 2.8f) * k;
-        /* Même Magnus que physics.c : a = 0,14 (ω × v). */
-        vel[0] += 0.14f * spin[0] * vel[2] * dt;
-        vel[1] += -0.14f * spin[1] * vel[2] * dt;
-        vel[2] += 0.14f * (spin[1] * vel[1] - spin[0] * vel[0]) * dt;
+        /* Même Magnus que physics.c : a = k (ω × v). */
+        vel[0] += PG_BALL_MAGNUS * spin[0] * vel[2] * dt;
+        vel[1] += -PG_BALL_MAGNUS * spin[1] * vel[2] * dt;
+        vel[2] += PG_BALL_MAGNUS * (spin[1] * vel[1] - spin[0] * vel[0]) * dt;
     }
     return 1;
 }

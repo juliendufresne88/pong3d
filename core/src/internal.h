@@ -4,6 +4,7 @@
 
 #define PG_GAME_FULL 1
 #include "pong3d.h"
+#include "ball_phys.h"
 
 #ifdef __cplusplus
 extern "C" {

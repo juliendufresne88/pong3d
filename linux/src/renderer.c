@@ -933,10 +933,7 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
         glDisable(GL_BLEND);
     }
 
-    if (v.phase == PG_PHASE_INTRO && pg_intro_logo(pg_intro_line(g))) {
-        float logo[4] = {1.0f, 0.82f, 0.25f, 1};
-        draw_box(r, 0, 2.4f, 0, 4.6f, 0.7f, 0.35f, logo, 0.8f);
-    }
+    /* L'intro n'affiche plus de bloc jaune : le carton est dessiné en Audiowide. */
 
     (void)gfx;
     (void)bvel;
@@ -950,18 +947,48 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
     pg_view(g, &v);
 
     if (v.phase == PG_PHASE_INTRO) {
-        const char *title = pg_intro_title();
-        const char *co = pg_intro_company();
+        PgPalette pal;
+        float u = (float)r->h / 900.0f;
+        float unit = pg_intro_shot_unit(g);
+        float fade_in = unit / 0.12f;
+        float fade_out = (1.0f - unit) / 0.10f;
+        float a, size, y;
+        const char *it = pg_intro_text(g);
         const char *sub = pg_intro_subtitle(g);
-        hud_rect(r, 0, 0, (float)r->w, (float)r->h, 0, 0, 0, 0.18f);
+        int shot = pg_intro_line(g);
+        if (fade_in > 1.0f) fade_in = 1.0f;
+        if (fade_out > 1.0f) fade_out = 1.0f;
+        if (fade_in < 0.0f) fade_in = 0.0f;
+        if (fade_out < 0.0f) fade_out = 0.0f;
+        a = fade_in * fade_out;
+        pg_world_palette(v.world, &pal);
+        hud_rect(r, 0, 0, (float)r->w, 64.0f * u, 0, 0, 0, 0.82f);
+        hud_rect(r, 0, r->h - 64.0f * u, (float)r->w, 64.0f * u, 0, 0, 0, 0.82f);
         hud_flush(r, 0);
-        hud_text(r, (r->w - text_width(co, px * 1.4f)) * 0.5f, r->h * 0.18f, px * 1.4f, co, 1.0f, 0.84f, 0.30f,
-                 1);
-        hud_text(r, (r->w - text_width(title, px * 2.2f)) * 0.5f, r->h * 0.28f, px * 2.2f, title, 0.85f, 0.95f,
-                 1, 1);
-        if (sub && sub[0])
-            hud_text(r, (r->w - text_width(sub, px)) * 0.5f, r->h * 0.82f, px, sub, 0.9f, 0.9f, 0.95f, 1);
-        hud_text(r, 24, r->h - 36, px, "Une touche pour passer l'intro", 0.7f, 0.75f, 0.85f, 1);
+        if (a > 0.02f && it && it[0]) {
+            char title[96];
+            int ti;
+            for (ti = 0; it[ti] && ti < 95; ti++) {
+                char c = it[ti];
+                title[ti] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
+            }
+            title[ti] = 0;
+            size = (shot == 0 ? 46.0f : (shot >= 18 ? 78.0f : 54.0f)) * u;
+            y = r->h * (shot == 0 ? 0.58f : 0.16f);
+            if (pg_intro_logo(shot) || strstr(title, "PONG")) {
+                spectacular_title(r, r->w * 0.5f, y, size, title, pal.accent[0], pal.accent[1], pal.accent[2],
+                                  pal.accent2[0], pal.accent2[1], pal.accent2[2], v.time_sec);
+            } else {
+                ttf_text(r, (r->w - ttf_width(PG_FONT_TITLE, size, title)) * 0.5f, y, size, title, PG_FONT_TITLE,
+                         0.92f, 0.93f, 0.96f, a);
+            }
+            if (sub && sub[0])
+                menu_body(r, (r->w - ttf_width(PG_FONT_BODY, 24.0f * u, sub)) * 0.5f, y + size * 1.15f,
+                          24.0f * u, sub, 0.82f, 0.86f, 0.92f, a);
+        }
+        menu_body(r, (r->w - ttf_width(PG_FONT_BODY, 18.0f * u, pg_ui(PG_UI_SKIP_HINT))) * 0.5f,
+                  r->h - 92.0f * u, 18.0f * u, pg_ui(PG_UI_SKIP_HINT), 0.78f, 0.82f, 0.90f, 0.9f);
+        (void)px;
         return;
     }
 
