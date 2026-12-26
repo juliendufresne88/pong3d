@@ -57,8 +57,10 @@ extension MetalRenderer {
             panel(&ui, (W - tw) * 0.5, 28 * u, tw, 40 * u, SIMD4<Float>(0.10, 0.08, 0.02, 0.86))
             textCFit(&ui, W * 0.5, 38 * u, 18 * u, toast, SIMD4<Float>(1.0, 0.90, 0.45, 1), maxWidth: tw - 20 * u)
         }
+        /* Pendant Nibbles, appendNibblesHud (#52) dessine déjà le HUD dédié.
+         * On garde les toasts de succès, le bandeau joual et pg_succes_note_ozzy. */
         if Nibbles3D.shared.isActive {
-            drawNibblesHud(&ui, W: W, H: H, u: u, accent: accent, accent2: accent2)
+            return
         }
     }
 

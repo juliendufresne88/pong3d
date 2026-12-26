@@ -23,6 +23,15 @@ final class Nibbles3D {
     private var lastCourtHt: Float = 2.8
     private var lastPhase: Int32 = Int32(PG_NIB_OFF.rawValue)
     private var lastScore: Int32 = 0
+    /// Client LAN : le plateau suit les SNAP NIB1/NIB2 de l'hôte.
+    private(set) var followHost = false
+    private var haveNib1 = false
+    private var snapRng: UInt32 = 0
+    private var snapLen = 0
+    private var heldNet: UInt32 = 0
+    private var heldPadNet: UInt32 = 0
+    private var padPrev: UInt32 = 0
+    private var actionPulse = false
 
     var isActive: Bool { state.phase != Int32(PG_NIB_OFF.rawValue) }
     var paused: Bool { comfort.paused }
@@ -98,6 +107,14 @@ final class Nibbles3D {
     }
 
     func start() {
+        followHost = false
+        haveNib1 = false
+        snapRng = 0
+        snapLen = 0
+        heldNet = 0
+        heldPadNet = 0
+        padPrev = 0
+        actionPulse = false
         let seed = UInt32(truncatingIfNeeded: Int(CACurrentMediaTime() * 1000)) ^ 0x02270227
         pg_nibbles_start(&state, seed)
         comfort.resetRun()
@@ -110,6 +127,14 @@ final class Nibbles3D {
 
     func stop() {
         comfort.noteScore(Int(state.score))
+        followHost = false
+        haveNib1 = false
+        snapRng = 0
+        snapLen = 0
+        heldNet = 0
+        heldPadNet = 0
+        padPrev = 0
+        actionPulse = false
         pg_nibbles_stop(&state)
         comfort.resetRun()
         fx.reset()
@@ -129,8 +154,36 @@ final class Nibbles3D {
         lastCourtHt = ht
     }
 
+    /// Bits INPUT Nibbles (PR #62) : haut, bas, gauche, droite, action.
+    func peekNetKeys() -> UInt32 {
+        var k = heldNet | heldPadNet
+        if actionPulse { k |= UInt32(PG_NIB_NET_ACTION) }
+        return k
+    }
+
+    func consumeActionPulse() {
+        actionPulse = false
+    }
+
+    func applyRemoteKeys(_ keys: UInt32) {
+        pg_nibbles_apply_net_keys(&state, keys)
+    }
+
     func tick(dt: Float) {
         guard isActive else { return }
+        if followHost {
+            /* Le SNAP hôte recale phase, score, tête, corps et chauve-souris.
+             * On avance seulement l'animation locale, les poses et les FX. */
+            state.time_sec += dt
+            state.bat_wing_phase += dt * 13.5
+            let before = poseLive
+            let after = NibblesPose.capture(state)
+            notePose(before: before, after: after)
+            comfort.noteScore(Int(state.score))
+            fx.step(dt: dt, state: state, courtWid: lastCourtWid, courtLen: lastCourtLen,
+                    courtHt: lastCourtHt, paused: false)
+            return
+        }
         if comfort.paused {
             fx.step(dt: dt, state: state, courtWid: lastCourtWid, courtLen: lastCourtLen,
                     courtHt: lastCourtHt, paused: true)
@@ -140,6 +193,13 @@ final class Nibbles3D {
         let before = NibblesPose.capture(state)
         pg_nibbles_tick(&state, dt)
         let after = NibblesPose.capture(state)
+        notePose(before: before, after: after)
+        comfort.noteScore(Int(state.score))
+        fx.step(dt: dt, state: state, courtWid: lastCourtWid, courtLen: lastCourtLen,
+                courtHt: lastCourtHt, paused: false)
+    }
+
+    private func notePose(before: NibblesPose, after: NibblesPose) {
         let jumped = before.len != after.len && after.len < before.len
         let teleported = before.len > 0 && after.len > 0
             && (abs(Int(after.sx[0]) - Int(before.sx[0])) + abs(Int(after.sy[0]) - Int(before.sy[0]))) > 2
@@ -150,9 +210,6 @@ final class Nibbles3D {
             poseFrom = before
         }
         poseLive = after
-        comfort.noteScore(Int(state.score))
-        fx.step(dt: dt, state: state, courtWid: lastCourtWid, courtLen: lastCourtLen,
-                courtHt: lastCourtHt, paused: false)
     }
 
     /// Déclenche les sons Nibbles dans le cœur, via AudioDirector, sans toucher
@@ -190,8 +247,62 @@ final class Nibbles3D {
 
     func handlePad(_ mask: UInt32) {
         guard isActive else { return }
+        var padBits: UInt32 = 0
+        if mask & (UInt32(PG_KEY_P1_UP) | UInt32(PG_KEY_P2_UP)) != 0 {
+            padBits |= UInt32(PG_NIB_NET_UP)
+        }
+        if mask & (UInt32(PG_KEY_P1_DOWN) | UInt32(PG_KEY_P2_DOWN)) != 0 {
+            padBits |= UInt32(PG_NIB_NET_DOWN)
+        }
+        if mask & (UInt32(PG_KEY_P1_LEFT) | UInt32(PG_KEY_P2_LEFT)) != 0 {
+            padBits |= UInt32(PG_NIB_NET_LEFT)
+        }
+        if mask & (UInt32(PG_KEY_P1_RIGHT) | UInt32(PG_KEY_P2_RIGHT)) != 0 {
+            padBits |= UInt32(PG_NIB_NET_RIGHT)
+        }
+        heldPadNet = padBits
+        let rising = mask & ~padPrev
+        padPrev = mask
+        if rising & UInt32(PG_KEY_OK) != 0 { actionPulse = true }
+        if followHost { return }
         comfort.consumePad(mask, state: &state, onQuit: { [weak self] in self?.stop() },
                            onRestart: { [weak self] in self?.restart() })
+    }
+
+    /// Applique un SNAP NIB1 (format Windows) au plateau Mac. Les octets
+    /// supplémentaires après les segments sont acceptés par le lecteur C.
+    @discardableResult
+    func applySnap(_ packet: UnsafePointer<UInt8>, _ n: Int32) -> Bool {
+        var next = state
+        guard pg_nibbles_unpack_snap(packet, n, &next) != 0 else { return false }
+        state = next
+        followHost = true
+        haveNib1 = true
+        snapRng = next.rng
+        snapLen = Int(next.len)
+        let pose = NibblesPose.capture(state)
+        poseFrom = pose
+        poseLive = pose
+        return true
+    }
+
+    /// Suite de segments NIB2. Sans NIB1 associé, le plateau n'est pas modifié.
+    @discardableResult
+    func applyExt(_ packet: UnsafePointer<UInt8>, _ n: Int32) -> Bool {
+        var next = state
+        let ok = pg_nibbles_unpack_ext(packet, n, &next, haveNib1 ? 1 : 0, snapRng, Int32(snapLen))
+        guard ok != 0 else { return false }
+        state = next
+        followHost = true
+        snapLen = Int(next.len)
+        let pose = NibblesPose.capture(state)
+        poseFrom = pose
+        poseLive = pose
+        return true
+    }
+
+    func leaveRemote() {
+        if followHost { stop() }
     }
 
     func handleKeyDown(_ event: NSEvent) -> Bool {
@@ -207,28 +318,42 @@ final class Nibbles3D {
             stop()
             return true
         case 35: // P : pause
-            comfort.togglePause(phase: state.phase)
+            if !followHost { comfort.togglePause(phase: state.phase) }
             return true
         case 15: // R : relancer
-            restart()
+            if !followHost { restart() }
             return true
         case 126, 13: // Haut / W
-            if comfort.paused { comfort.resume(); return true }
-            comfort.enqueueTurn(Int32(PG_NIB_DIR_UP.rawValue), currentDir: state.dir)
+            heldNet |= UInt32(PG_NIB_NET_UP)
+            if !followHost {
+                if comfort.paused { comfort.resume(); return true }
+                comfort.enqueueTurn(Int32(PG_NIB_DIR_UP.rawValue), currentDir: state.dir)
+            }
             return true
         case 125, 1: // Bas / S
-            if comfort.paused { comfort.resume(); return true }
-            comfort.enqueueTurn(Int32(PG_NIB_DIR_DOWN.rawValue), currentDir: state.dir)
+            heldNet |= UInt32(PG_NIB_NET_DOWN)
+            if !followHost {
+                if comfort.paused { comfort.resume(); return true }
+                comfort.enqueueTurn(Int32(PG_NIB_DIR_DOWN.rawValue), currentDir: state.dir)
+            }
             return true
         case 123, 0: // Gauche / A
-            if comfort.paused { comfort.resume(); return true }
-            comfort.enqueueTurn(Int32(PG_NIB_DIR_LEFT.rawValue), currentDir: state.dir)
+            heldNet |= UInt32(PG_NIB_NET_LEFT)
+            if !followHost {
+                if comfort.paused { comfort.resume(); return true }
+                comfort.enqueueTurn(Int32(PG_NIB_DIR_LEFT.rawValue), currentDir: state.dir)
+            }
             return true
         case 124, 2: // Droite / D
-            if comfort.paused { comfort.resume(); return true }
-            comfort.enqueueTurn(Int32(PG_NIB_DIR_RIGHT.rawValue), currentDir: state.dir)
+            heldNet |= UInt32(PG_NIB_NET_RIGHT)
+            if !followHost {
+                if comfort.paused { comfort.resume(); return true }
+                comfort.enqueueTurn(Int32(PG_NIB_DIR_RIGHT.rawValue), currentDir: state.dir)
+            }
             return true
         case 49, 36: // Espace / Entrée
+            if !event.isARepeat { actionPulse = true }
+            if followHost { return true }
             if comfort.paused {
                 comfort.resume()
                 return true
@@ -242,6 +367,18 @@ final class Nibbles3D {
         default:
             return true
         }
+    }
+
+    func handleKeyUp(_ event: NSEvent) -> Bool {
+        guard isActive else { return false }
+        switch event.keyCode {
+        case 126, 13: heldNet &= ~UInt32(PG_NIB_NET_UP)
+        case 125, 1: heldNet &= ~UInt32(PG_NIB_NET_DOWN)
+        case 123, 0: heldNet &= ~UInt32(PG_NIB_NET_LEFT)
+        case 124, 2: heldNet &= ~UInt32(PG_NIB_NET_RIGHT)
+        default: break
+        }
+        return true
     }
 
     /// Caméra 3D dédiée : plan rapproché sur Ozzy pendant l'arrachement, puis vue 3D sur le dessus du plexiglas.
