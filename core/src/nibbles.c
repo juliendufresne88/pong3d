@@ -1,6 +1,14 @@
 #include "pg_nibbles.h"
 #include <string.h>
 
+#define PG_NIB_NET_MAGIC 0x54334750u /* 'PG3T' little-endian */
+#define PG_NIB1_MAGIC 0x3142494Eu    /* 'NIB1' little-endian */
+#define PG_NIB2_MAGIC 0x3242494Eu    /* 'NIB2' little-endian */
+#define PG_NIB_NET_VERSION 1
+#define PG_NIB_NET_SNAP 4
+#define PG_NIB_NET_HDR 8
+#define PG_NIB_NET_MAX_PKT 512
+
 static uint32_t nib_rand(PgNibbles *n) {
     uint32_t x = n->rng ? n->rng : 0xA511E9B3u;
     x ^= x << 13;
@@ -221,4 +229,179 @@ void pg_nibbles_tick(PgNibbles *n, float dt) {
             step_snake(n);
         }
     }
+}
+
+static void nib_u32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+static void nib_u16(uint8_t *p, uint16_t v) {
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+}
+static uint32_t nib_ru32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static uint16_t nib_ru16(const uint8_t *p) {
+    return (uint16_t)(p[0] | (p[1] << 8));
+}
+
+int pg_nibbles_payload_max_len(void) {
+    /* 8 octets d'en-tête + magie + 12 champs + longueur envoyée + 4 octets/segment. */
+    return (PG_NIB_NET_MAX_PKT - 8 - 4 - 48 - 4) / 4;
+}
+
+int pg_nibbles_pack_snap(uint8_t *out, int cap, const PgNibbles *n) {
+    int len, send, payload, total, i;
+    uint8_t *q;
+    if (!out || !n || cap < 64) return -1;
+    len = n->len;
+    if (len < 0) len = 0;
+    if (len > PG_NIBBLES_MAX_LEN) len = PG_NIBBLES_MAX_LEN;
+    send = len;
+    if (send > pg_nibbles_payload_max_len()) send = pg_nibbles_payload_max_len();
+    payload = 4 + 48 + 4 + send * 4;
+    total = 8 + payload;
+    if (total > cap || total > PG_NIB_NET_MAX_PKT) return -1;
+    nib_u32(out, PG_NIB_NET_MAGIC);
+    out[4] = (uint8_t)PG_NIB_NET_VERSION;
+    out[5] = (uint8_t)PG_NIB_NET_SNAP;
+    nib_u16(out + 6, (uint16_t)total);
+    q = out + 8;
+    nib_u32(q, PG_NIB1_MAGIC); q += 4;
+    nib_u32(q, n->rng); q += 4;
+    nib_u32(q, (uint32_t)n->phase); q += 4;
+    nib_u32(q, (uint32_t)n->level); q += 4;
+    nib_u32(q, (uint32_t)n->lives); q += 4;
+    nib_u32(q, (uint32_t)n->score); q += 4;
+    nib_u32(q, (uint32_t)n->bats_eaten); q += 4;
+    nib_u32(q, (uint32_t)n->dir); q += 4;
+    nib_u32(q, (uint32_t)n->next_dir); q += 4;
+    nib_u32(q, (uint32_t)len); q += 4;
+    nib_u32(q, (uint32_t)n->grow); q += 4;
+    nib_u32(q, (uint32_t)n->bat_x); q += 4;
+    nib_u32(q, (uint32_t)n->bat_y); q += 4;
+    nib_u32(q, (uint32_t)send); q += 4;
+    for (i = 0; i < send; i++) {
+        nib_u16(q, (uint16_t)n->sx[i]); q += 2;
+        nib_u16(q, (uint16_t)n->sy[i]); q += 2;
+    }
+    return total;
+}
+
+int pg_nibbles_is_snap(const uint8_t *p, int n) {
+    if (!p || n < 12) return 0;
+    if (nib_ru32(p) != PG_NIB_NET_MAGIC) return 0;
+    if (p[4] != (uint8_t)PG_NIB_NET_VERSION) return 0;
+    if (p[5] != (uint8_t)PG_NIB_NET_SNAP) return 0;
+    if (nib_ru16(p + 6) > (uint16_t)n) return 0;
+    return nib_ru32(p + 8) == PG_NIB1_MAGIC;
+}
+
+int pg_nibbles_unpack_snap(const uint8_t *p, int n, PgNibbles *dst) {
+    const uint8_t *q;
+    int send, i, len;
+    /* Assez d'octets pour magie + 13 u32. Les octets après `send` segments
+     * (extension compatible) sont ignorés : le paquet n'est pas rejeté. */
+    if (!dst || !pg_nibbles_is_snap(p, n) || n < 8 + 4 + 48 + 4) return 0;
+    len = (int)nib_ru32(p + 44);
+    send = (int)nib_ru32(p + 60);
+    if (len < 0) len = 0;
+    if (len > PG_NIBBLES_MAX_LEN) len = PG_NIBBLES_MAX_LEN;
+    if (send < 0) send = 0;
+    if (send > len) send = len;
+    if (send > PG_NIBBLES_MAX_LEN) send = PG_NIBBLES_MAX_LEN;
+    if (8 + 4 + 48 + 4 + send * 4 > n) return 0;
+    q = p + 12;
+    dst->rng = nib_ru32(q); q += 4;
+    dst->phase = (int)nib_ru32(q); q += 4;
+    dst->level = (int)nib_ru32(q); q += 4;
+    dst->lives = (int)nib_ru32(q); q += 4;
+    dst->score = (int)nib_ru32(q); q += 4;
+    dst->bats_eaten = (int)nib_ru32(q); q += 4;
+    dst->dir = (int)nib_ru32(q); q += 4;
+    dst->next_dir = (int)nib_ru32(q); q += 4;
+    q += 4; /* len déjà lu */
+    dst->grow = (int)nib_ru32(q); q += 4;
+    dst->bat_x = (int)nib_ru32(q); q += 4;
+    dst->bat_y = (int)nib_ru32(q); q += 4;
+    q += 4; /* send déjà lu */
+    dst->len = len;
+    for (i = 0; i < send; i++) {
+        dst->sx[i] = (int16_t)nib_ru16(q); q += 2;
+        dst->sy[i] = (int16_t)nib_ru16(q); q += 2;
+    }
+    return 1;
+}
+
+int pg_nibbles_ext_max_count(void) {
+    return PG_NIB2_MAX_COUNT;
+}
+
+int pg_nibbles_pack_ext(uint8_t *out, int cap, const PgNibbles *n, int offset, int count) {
+    int total, i, len;
+    uint8_t *q;
+    if (!out || !n || offset < 0 || count <= 0) return -1;
+    if (count > PG_NIB2_MAX_COUNT) return -1;
+    len = n->len;
+    if (len < 0) len = 0;
+    if (len > PG_NIBBLES_MAX_LEN) len = PG_NIBBLES_MAX_LEN;
+    if (offset + count > len || offset + count > PG_NIBBLES_MAX_LEN) return -1;
+    total = 8 + 16 + count * 4;
+    if (total > cap || total > PG_NIB_NET_MAX_PKT) return -1;
+    nib_u32(out, PG_NIB_NET_MAGIC);
+    out[4] = (uint8_t)PG_NIB_NET_VERSION;
+    out[5] = (uint8_t)PG_NIB_NET_SNAP;
+    nib_u16(out + 6, (uint16_t)total);
+    q = out + 8;
+    nib_u32(q, PG_NIB2_MAGIC); q += 4;
+    nib_u32(q, n->rng); q += 4;
+    nib_u32(q, (uint32_t)offset); q += 4;
+    nib_u32(q, (uint32_t)count); q += 4;
+    for (i = 0; i < count; i++) {
+        nib_u16(q, (uint16_t)n->sx[offset + i]); q += 2;
+        nib_u16(q, (uint16_t)n->sy[offset + i]); q += 2;
+    }
+    return total;
+}
+
+int pg_nibbles_is_ext(const uint8_t *p, int n) {
+    if (!p || n < 12) return 0;
+    if (nib_ru32(p) != PG_NIB_NET_MAGIC) return 0;
+    if (p[4] != (uint8_t)PG_NIB_NET_VERSION) return 0;
+    if (p[5] != (uint8_t)PG_NIB_NET_SNAP) return 0;
+    if (nib_ru16(p + 6) > (uint16_t)n) return 0;
+    return nib_ru32(p + 8) == PG_NIB2_MAGIC;
+}
+
+int pg_nibbles_unpack_ext(const uint8_t *p, int n, PgNibbles *dst, int have_nib1, uint32_t nib_rng, int nib_len) {
+    const uint8_t *q;
+    uint32_t rng, offset, count, i;
+    if (!dst || !pg_nibbles_is_ext(p, n) || n < 8 + 16) return 0;
+    q = p + 12;
+    rng = nib_ru32(q); q += 4;
+    offset = nib_ru32(q); q += 4;
+    count = nib_ru32(q); q += 4;
+    /* NIB2 avant NIB1, ou rng / offset incohérents : ne pas toucher au plateau. */
+    if (!have_nib1 || rng != nib_rng || (int)offset > nib_len) return 0;
+    if (count > (uint32_t)PG_NIB2_MAX_COUNT) return 0;
+    if (8 + 16 + (int)count * 4 > n) return 0;
+    if ((int)(offset + count) > PG_NIBBLES_MAX_LEN) return 0;
+    for (i = 0; i < count; i++) {
+        dst->sx[offset + i] = (int16_t)nib_ru16(q); q += 2;
+        dst->sy[offset + i] = (int16_t)nib_ru16(q); q += 2;
+    }
+    if ((int)(offset + count) > dst->len) dst->len = (int)(offset + count);
+    return 1;
+}
+
+void pg_nibbles_apply_net_keys(PgNibbles *n, uint32_t keys) {
+    if (!n || n->phase == PG_NIB_OFF) return;
+    if (keys & PG_NIB_NET_UP) pg_nibbles_set_dir(n, PG_NIB_DIR_UP);
+    else if (keys & PG_NIB_NET_DOWN) pg_nibbles_set_dir(n, PG_NIB_DIR_DOWN);
+    else if (keys & PG_NIB_NET_LEFT) pg_nibbles_set_dir(n, PG_NIB_DIR_LEFT);
+    else if (keys & PG_NIB_NET_RIGHT) pg_nibbles_set_dir(n, PG_NIB_DIR_RIGHT);
+    if (keys & PG_NIB_NET_ACTION) pg_nibbles_action(n);
 }

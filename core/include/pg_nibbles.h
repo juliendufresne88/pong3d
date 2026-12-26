@@ -60,6 +60,30 @@ void pg_nibbles_action(PgNibbles *n); /* Espace / Entrée : passer intro ou rejo
 int  pg_nibbles_wall_at(int level, int x, int y);
 void pg_nibbles_tick(PgNibbles *n, float dt);
 
+/* SNAP LAN Nibbles : même charge 'NIB1' que le client Windows (PR #59).
+ * En-tête PG3T / version 1 / type 4 / port 47474 inchangés.
+ * Le lecteur accepte des octets supplémentaires après les `send` segments.
+ * Serpent long (PR #62) : SNAP séparé 'NIB2', seulement si len > send. */
+enum {
+    PG_NIB_NET_UP = 1u << 0,
+    PG_NIB_NET_DOWN = 1u << 1,
+    PG_NIB_NET_LEFT = 1u << 2,
+    PG_NIB_NET_RIGHT = 1u << 3,
+    PG_NIB_NET_ACTION = 1u << 4
+};
+#define PG_NIB2_MAX_COUNT 122
+
+int pg_nibbles_payload_max_len(void);
+int pg_nibbles_pack_snap(uint8_t *out, int cap, const PgNibbles *n);
+int pg_nibbles_is_snap(const uint8_t *p, int n);
+int pg_nibbles_unpack_snap(const uint8_t *p, int n, PgNibbles *dst);
+int pg_nibbles_ext_max_count(void);
+int pg_nibbles_pack_ext(uint8_t *out, int cap, const PgNibbles *n, int offset, int count);
+int pg_nibbles_is_ext(const uint8_t *p, int n);
+/* have_nib1 = 0 : NIB2 arrivé avant son NIB1, le plateau n'est pas modifié. */
+int pg_nibbles_unpack_ext(const uint8_t *p, int n, PgNibbles *dst, int have_nib1, uint32_t nib_rng, int nib_len);
+void pg_nibbles_apply_net_keys(PgNibbles *n, uint32_t keys);
+
 #ifdef __cplusplus
 }
 #endif
