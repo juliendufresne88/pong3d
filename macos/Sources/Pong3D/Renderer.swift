@@ -2494,6 +2494,17 @@ final class MetalRenderer {
             if rinkOn && RinkScene.hidesBox(k) { continue }
             if i.color.w >= 0.999 { priorityOpaque.append(i) } else { priorityTrans.append(i) }
         }
+        /* Entretien selon le pays : Mexique plus abîmé, États-Unis et Canada plus nets. */
+        let wear = pg_arena_wear(Int32(arenaNow))
+        if wear > 0.2 {
+            let n = Int(wear * 12)
+            for i in 0..<n {
+                let x = (Float((i * 37) % 100) / 100 - 0.5) * bv.court_wid
+                let z = (Float((i * 53) % 100) / 100 - 0.5) * bv.court_len
+                priorityOpaque.append(inst(trs(x, 0.03, z, 0.35 + wear * 0.8, 0.012, 0.05),
+                                           SIMD3<Float>(0.10, 0.08, 0.07), 0.7))
+            }
+        }
 
         /* Raquettes : matériau lumineux + halo additif. */
         func whiten(_ c: SIMD3<Float>, _ k: Float) -> SIMD3<Float> { c + (SIMD3<Float>(1, 1, 1) - c) * min(max(k, 0), 1) * 0.8 }
@@ -3153,6 +3164,16 @@ final class MetalRenderer {
         drawRange(rPlayOpaque, cube, cubeCount)
         drawTexturedRackets(enc, game: game, bv: bv, ps: ps, padL: padL, padR: padR,
                             colL: colL, colR: colR, fx: fx)
+        /* Effet propre à chaque modèle : halo, étincelle ou bois mat. */
+        let pModel = Int(pg_opt_get(game, Int32(PG_OPT_PADDLE_MODEL)))
+        let fxCol: SIMD3<Float> = pModel == 0 ? SIMD3<Float>(1.0, 0.35, 0.2)
+            : pModel == 2 ? SIMD3<Float>(0.4, 0.9, 0.45)
+            : pModel == 3 ? SIMD3<Float>(0.3, 0.7, 1.0)
+            : pModel == 4 ? SIMD3<Float>(0.85, 0.62, 0.28)
+            : pModel == 5 ? SIMD3<Float>(0.95, 0.95, 0.7)
+            : SIMD3<Float>(1.0, 0.25, 0.3)
+        priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * (0.4 + 0.08 * Float(pModel)), 0.08, 0.08), fxCol, 0.55))
+        priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * (0.4 + 0.08 * Float(pModel)), 0.08, 0.08), fxCol, 0.55))
         enc.setRenderPipelineState(crowdPipeline)
         drawRange(rCrowdC, cube, cubeCount)
         drawPbr(rCourt, courtMat, opaque: true)

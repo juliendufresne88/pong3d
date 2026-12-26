@@ -3187,7 +3187,7 @@ static int facile_rally_streak(uint32_t seed) {
     for (n = 0; n < 8; n++) {
         float pos[3], vel[3];
         pos[0] = xs[n]; pos[1] = ys[n]; pos[2] = -5.0f;
-        vel[0] = vxs[n]; vel[1] = 0.3f; vel[2] = 8.0f;
+        vel[0] = vxs[n]; vel[1] = 2.4f; vel[2] = 8.0f; /* départ relevé : la gravité fait retomber la balle */
         pg_ball_set(g, pos, vel);
         g->ball_spin[0] = g->ball_spin[1] = 0.0f;
         for (guard = 0; guard < 400 && g->ball_vel[2] >= 0.0f && g->score_l == 0; guard++)
