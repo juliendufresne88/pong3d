@@ -3368,6 +3368,11 @@ final class MetalRenderer {
                 textC(&ui, W * 0.5, H - 88 * u, 22 * u, l2, SIMD4<Float>(0.75, 0.85, 1, a))
             }
         }
+        if Nibbles3D.shared.isActive {
+            ui.removeAll(keepingCapacity: true)
+            titleHDR.removeAll(keepingCapacity: true)
+            appendNibblesHud(&ui, W: W, H: H, u: u)
+        }
         if hardFrame && !planet.active && bv.phase != PG_PHASE_TITLE && bv.phase != PG_PHASE_INTRO {
             hudWordmark(&ui, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
         }

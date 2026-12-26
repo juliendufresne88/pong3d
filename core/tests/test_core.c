@@ -4847,6 +4847,51 @@ static void ui_blip_then_silence(PgGame *g, int kind) {
     CHECK(pl == 0.0f && pr == 0.0f);
 }
 
+static void nib_blip_then_silence(PgGame *g, int kind) {
+    float pl, pr;
+    int k;
+    pg_audio_nibbles(g, kind);
+    render_peak(g, 1200, &pl, &pr);
+    CHECK(pl > 0.03f || pr > 0.03f);
+    for (k = 0; k < 10; k++) render_peak(g, 4000, &pl, &pr);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+}
+
+static void test_audio_nibbles(void) {
+    static const int kinds[] = {
+        PG_AUD_NIB_EAT, PG_AUD_NIB_DIE, PG_AUD_NIB_LEVEL, PG_AUD_NIB_INTRO
+    };
+    float pl, pr, hit_l, hit_r;
+    int i;
+    PgGame *g = new_game(21);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); i++)
+        nib_blip_then_silence(g, kinds[i]);
+    pg_audio_nibbles(NULL, PG_AUD_NIB_EAT);
+    pg_audio_nibbles(g, 99);
+    render_peak(g, 1000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_opt_set(g, PG_OPT_MUTE, 1);
+    pg_audio_nibbles(g, PG_AUD_NIB_INTRO);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_opt_set(g, PG_OPT_MUTE, 0);
+    pg_opt_set(g, PG_OPT_SFX_VOL, 0);
+    pg_audio_nibbles(g, PG_AUD_NIB_DIE);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_opt_set(g, PG_OPT_SFX_VOL, 8);
+    /* Les blips Nibbles n'empêchent pas un impact Pong de sonner ensuite. */
+    pg_emit_event(g, PG_EVT_HIT, PG_SIDE_LEFT, 0);
+    render_peak(g, 2000, &hit_l, &hit_r);
+    CHECK(hit_l > 0.05f && hit_r > 0.0f && hit_l > hit_r);
+    for (i = 0; i < 12; i++) render_peak(g, 4000, &pl, &pr);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_game_destroy(g);
+}
+
 static void test_audio_ui_menu(void) {
     static const int kinds[] = {
         PG_AUD_MENU_OK, PG_AUD_MENU_BACK,
@@ -5974,6 +6019,7 @@ int main(void) {
     test_crowd_support();
     test_scene_boxes();
     test_audio_blips();
+    test_audio_nibbles();
     test_audio_ui_menu();
     test_audio_serve_count();
     test_point_snap_and_bpm();
