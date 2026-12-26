@@ -16,6 +16,8 @@ void pg_win_audio_pump(void);   /* fil principal uniquement, après pg_game_tick
 void pg_win_audio_stop(void);   /* idempotent ; sûr si start a échoué ou n'a jamais été appelé */
 /* Minimisation : Stop sans détruire les voix. 0 = reprise (Start). No-op si l'audio n'a pas démarré. */
 void pg_win_audio_set_suspended(int suspended);
+/* Repli Windows si le cœur n'a pas encore pg_audio_nibbles (PR #46). */
+void pg_win_audio_nibbles(int kind);
 
 /* Rendu D3D11. hwnd est un HWND. vsync : 1 = Present(1), 0 = Present(0). */
 typedef struct PgWinRenderer PgWinRenderer;
