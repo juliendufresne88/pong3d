@@ -326,11 +326,50 @@ static void test_font_shapes(void) {
             CHECK(memcmp(r, a, 8) != 0);
         }
     }
-    /* Minuscules = majuscules. */
+    /* Minuscules distinctes des majuscules, hauteur d'x plus petite. */
     for (i = 0; i < 26; i++) {
         pg_glyph_rows((uint32_t)('a' + i), r);
         pg_glyph_rows((uint32_t)('A' + i), a);
-        CHECK(memcmp(r, a, 8) == 0);
+        CHECK(!blank(r));
+        CHECK(!is_box(r));
+        CHECK(memcmp(r, a, 8) != 0);
+        for (j = i + 1; j < 26; j++) {
+            uint8_t o[8];
+            pg_glyph_rows((uint32_t)('a' + j), o);
+            CHECK(memcmp(r, o, 8) != 0);
+        }
+    }
+    /* Lettres à hauteur d'x : rangées 0 et 1 vides. */
+    {
+        static const char xh[] = "acemnorsuvwxz";
+        for (i = 0; xh[i]; i++) {
+            pg_glyph_rows((uint32_t)(unsigned char)xh[i], r);
+            CHECK(r[0] == 0 && r[1] == 0);
+            CHECK(r[2] != 0 || r[3] != 0);
+        }
+    }
+    /* Hampes : encre dès la rangée 0. */
+    {
+        static const char asc[] = "bdfhklt";
+        for (i = 0; asc[i]; i++) {
+            pg_glyph_rows((uint32_t)(unsigned char)asc[i], r);
+            CHECK(r[0] != 0);
+        }
+    }
+    /* Jambages : encre en rangée 6, distincte d'une lettre sans jambage. */
+    {
+        static const char desc[] = "gjpqy";
+        uint8_t base[8];
+        pg_glyph_rows('o', base);
+        for (i = 0; desc[i]; i++) {
+            pg_glyph_rows((uint32_t)(unsigned char)desc[i], r);
+            CHECK(r[6] != 0);
+            CHECK(memcmp(r, base, 8) != 0);
+        }
+        pg_glyph_rows('p', r);
+        CHECK(r[6] == 0x01); /* tige à gauche sous la ligne de base */
+        pg_glyph_rows('g', r);
+        CHECK(r[5] != 0 && r[6] != 0);
     }
     /* Ponctuation de score : '-' est une barre horizontale au milieu. */
     pg_glyph_rows('-', r);
@@ -377,10 +416,10 @@ static void test_font_shapes(void) {
 static void test_font_accents(void) {
     /* Diacritiques hors jeu français 5x7, ponctuation : toujours repliés. */
     static const struct { uint32_t cp; char base; } folded[] = {
-        {0x00E4, 'A'}, {0x00C4, 'A'}, {0x00E3, 'A'}, {0x00C1, 'A'},
-        {0x00F6, 'O'}, {0x00D6, 'O'}, {0x0153, 'O'}, {0x0152, 'O'},
-        {0x00FC, 'U'}, {0x00DC, 'U'}, {0x00FA, 'U'}, {0x00DA, 'U'},
-        {0x00FF, 'Y'}, {0x00F1, 'N'}, {0x00D1, 'N'},
+        {0x00E4, 'a'}, {0x00C4, 'A'}, {0x00E3, 'a'}, {0x00C1, 'A'},
+        {0x00F6, 'o'}, {0x00D6, 'O'}, {0x0153, 'o'}, {0x0152, 'O'},
+        {0x00FC, 'u'}, {0x00DC, 'U'}, {0x00FA, 'u'}, {0x00DA, 'U'},
+        {0x00FF, 'y'}, {0x00F1, 'n'}, {0x00D1, 'N'},
         {0x2019, '\''}, {0x2018, '\''},
         {0x00AB, '"'}, {0x00BB, '"'},
         {0x2013, '-'}, {0x2014, '-'},
@@ -395,7 +434,7 @@ static void test_font_accents(void) {
         {0x00F9, 0x00D9, 'U'}, {0x00FB, 0x00DB, 'U'},
         {0x00EE, 0x00CE, 'I'}, {0x00EF, 0x00CF, 'I'},
     };
-    uint8_t r[8], b[8], lo[8], hi[8];
+    uint8_t r[8], b[8], lo[8], hi[8], baseLo[8];
     size_t i, j;
     for (i = 0; i < sizeof(folded) / sizeof(folded[0]); i++) {
         pg_glyph_rows(folded[i].cp, r);
@@ -403,27 +442,41 @@ static void test_font_accents(void) {
         CHECK(memcmp(r, b, 8) == 0);
     }
     for (i = 0; i < sizeof(fr) / sizeof(fr[0]); i++) {
+        char baseLoCh = (char)(fr[i].base - 'A' + 'a');
         CHECK(pg_glyph_rows(fr[i].lo, lo) == 1);
         CHECK(pg_glyph_rows(fr[i].hi, hi) == 1);
         pg_glyph_rows((uint32_t)(unsigned char)fr[i].base, b);
-        CHECK(memcmp(lo, hi, 8) == 0);
-        CHECK(memcmp(lo, b, 8) != 0);
-        CHECK(!blank(lo));
-        CHECK(!is_box(lo));
-        CHECK(lo[7] == 0);
+        pg_glyph_rows((uint32_t)(unsigned char)baseLoCh, baseLo);
+        CHECK(memcmp(lo, hi, 8) != 0);
+        CHECK(memcmp(lo, baseLo, 8) != 0);
+        CHECK(memcmp(hi, b, 8) != 0);
+        CHECK(!blank(lo) && !blank(hi));
+        CHECK(!is_box(lo) && !is_box(hi));
+        CHECK(lo[7] == 0 && hi[7] == 0);
         /* Accent haut, sauf cédille en rangée 6. */
-        if (fr[i].lo == 0x00E7 || fr[i].lo == 0x00C7)
+        if (fr[i].lo == 0x00E7 || fr[i].lo == 0x00C7) {
             CHECK(lo[6] != 0);
-        else
+            CHECK(hi[6] != 0);
+        } else {
             CHECK(lo[0] != 0);
+            CHECK(hi[0] != 0);
+        }
+        /* Hauteur d'x : le corps minuscule commence plus bas que la capitale. */
+        if (fr[i].lo != 0x00E7)
+            CHECK(lo[1] == 0);
         for (j = i + 1; j < sizeof(fr) / sizeof(fr[0]); j++) {
             pg_glyph_rows(fr[j].hi, r);
             CHECK(memcmp(hi, r, 8) != 0);
+            pg_glyph_rows(fr[j].lo, r);
+            CHECK(memcmp(lo, r, 8) != 0);
         }
     }
-    /* É et È se distinguent par le sens de l'accent. */
+    /* É / È et é / è se distinguent par le sens de l'accent. */
     pg_glyph_rows(0x00C9, lo);
     pg_glyph_rows(0x00C8, hi);
+    CHECK(lo[0] != hi[0]);
+    pg_glyph_rows(0x00E9, lo);
+    pg_glyph_rows(0x00E8, hi);
     CHECK(lo[0] != hi[0]);
     /* Tout le texte d'interface s'affiche sans bloc de substitution. */
     {
