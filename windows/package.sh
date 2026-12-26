@@ -65,11 +65,13 @@ cp windows/install.bat "$STAGE/installer.bat"
 if [ -f LICENCES.md ]; then cp LICENCES.md "$STAGE/LICENCES.md"; fi
 if [ -d assets/textures-cc0 ]; then cp -R assets/textures-cc0 "$STAGE/assets/textures-cc0"; fi
 if [ -d assets/hdri-cc0 ]; then cp -R assets/hdri-cc0 "$STAGE/assets/hdri-cc0"; fi
+if [ -d assets/planete ]; then cp -R assets/planete "$STAGE/assets/planete"; fi
 cat > "$STAGE/assets/LISEZMOI.txt" << 'EOF'
 Cette version Windows dessine l'arene, les raquettes, la balle, le score
 et les menus a partir du coeur C partage. Le son est synthetise (XAudio2).
-Aucune texture ni fichier audio n'est charge : le dossier assets du depot
-sert au client macOS.
+Les JPEG CC0 (sol, metal, verre), les HDRI et la texture Terre 2048 sont
+charges s'ils sont presents a cote de l'exe. Sans ces fichiers, le client
+garde les couleurs plates et un globe procedural.
 EOF
 
 mkdir -p windows/dist
