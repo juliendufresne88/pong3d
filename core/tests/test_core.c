@@ -4,6 +4,7 @@
  * Les tests évitent de figer les valeurs de réglage des autres modules
  * (vitesses, effets) : ils vérifient des invariants et des contrats. */
 #include "../src/internal.h"
+#include "pg_commentateur.h"
 
 #include <arpa/inet.h>
 #include <math.h>
@@ -2437,7 +2438,12 @@ static void check_game_over(int players, int human_side_scores, const char *want
     pg_view(g, &v);
     CHECK(v.winner == (human_side_scores ? PG_SIDE_LEFT : PG_SIDE_RIGHT));
     CHECK(v.players == players);
-    CHECK(strcmp(v.result_text, want) == 0);
+    CHECK(v.result_text[0] != 0);
+    CHECK(want == NULL || pg_commentateur_resultat_connu(
+        want == pg_ui(PG_UI_WIN_YOU) ? PG_COM_WIN_YOU :
+        want == pg_ui(PG_UI_WIN_CPU) ? PG_COM_WIN_CPU :
+        want == pg_ui(PG_UI_WIN_P1) ? PG_COM_WIN_P1 :
+        want == pg_ui(PG_UI_WIN_P2) ? PG_COM_WIN_P2 : -1, v.result_text) || strcmp(v.result_text, want) == 0);
     CHECK((human_side_scores ? v.score_l : v.score_r) == 7);
     /* La partie est figée : plus de mouvement ni de score, même en continuant le temps. */
     x_before = v.ball[2];
@@ -2605,7 +2611,7 @@ static void test_v2_series_stats(void) {
     finish_game(g, PG_SIDE_LEFT); /* vous (côté gauche) gagnez la manche 1 */
     CHECK(phase_of(g) == PG_PHASE_OVER && g->games_l == 1 && !pg_series_over(g));
     pg_view(g, &v);
-    CHECK(v.series == 3 && v.games_l == 1 && strcmp(v.result_text, pg_ui(PG_UI_GAME_YOU)) == 0);
+    CHECK(v.series == 3 && v.games_l == 1 && pg_commentateur_resultat_connu(PG_COM_GAME_YOU, v.result_text));
     press(g, PG_KEY_OK); /* manche suivante */
     CHECK(phase_of(g) == PG_PHASE_PLAY && g->score_l == 0 && g->games_l == 1);
     finish_game(g, PG_SIDE_RIGHT);
@@ -2613,7 +2619,7 @@ static void test_v2_series_stats(void) {
     finish_game(g, PG_SIDE_LEFT);
     CHECK(pg_series_over(g) && g->games_l == 2 && g->games_r == 1);
     pg_view(g, &v);
-    CHECK(v.series_over && strcmp(v.result_text, pg_ui(PG_UI_WIN_SERIES_YOU)) == 0);
+    CHECK(v.series_over && pg_commentateur_resultat_connu(PG_COM_SERIES_YOU, v.result_text));
     CHECK(pg_stat_get(g, PG_STAT_GAMES) == 3 && pg_stat_get(g, PG_STAT_WINS) == 2 && pg_stat_get(g, PG_STAT_LOSSES) == 1);
     CHECK(pg_stat_get(g, PG_STAT_SERIES_WON) == 1 && pg_stat_get(g, PG_STAT_SERIES_LOST) == 0);
     press(g, PG_KEY_OK); /* série finie : retour au menu */

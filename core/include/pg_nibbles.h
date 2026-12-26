@@ -28,6 +28,13 @@ typedef enum {
     PG_NIB_DIR_UP = 3
 } PgNibblesDir;
 
+typedef enum {
+    PG_NIB_DIE_NONE = 0,
+    PG_NIB_DIE_MUR = 1,       /* bordure du plexiglas */
+    PG_NIB_DIE_QUEUE = 2,     /* le serpent se mord */
+    PG_NIB_DIE_OBSTACLE = 3   /* mur intérieur du niveau */
+} PgNibblesDeath;
+
 typedef struct {
     int phase;              /* PgNibblesPhase */
     int level;              /* 1..N */
@@ -50,6 +57,7 @@ typedef struct {
     float intro_u;          /* 0..1 progression de la cinématique Ozzy */
     float possessed;        /* 0..1 intensité possédée du serpent */
     uint32_t rng;
+    int death_cause;        /* PgNibblesDeath, dernier choc */
 } PgNibbles;
 
 void pg_nibbles_init(PgNibbles *n, uint32_t seed);
@@ -59,6 +67,17 @@ void pg_nibbles_set_dir(PgNibbles *n, int dir);
 void pg_nibbles_action(PgNibbles *n); /* Espace / Entrée : passer intro ou rejouer */
 int  pg_nibbles_wall_at(int level, int x, int y);
 void pg_nibbles_tick(PgNibbles *n, float dt);
+
+/* Textes d'interface (français québécois, UTF-8). Jamais NULL. */
+const char *pg_nibbles_titre(void);
+const char *pg_nibbles_slogan(void);
+const char *pg_nibbles_controles(void);
+const char *pg_nibbles_replique(const PgNibbles *n);
+void pg_nibbles_hud_lignes(const PgNibbles *n, char *l1, int c1, char *l2, int c2, char *l3, int c3);
+void pg_nibbles_hud_rafraichir(const PgNibbles *n);
+const char *pg_nibbles_hud_l1(void);
+const char *pg_nibbles_hud_l2(void);
+const char *pg_nibbles_hud_l3(void);
 
 #ifdef __cplusplus
 }

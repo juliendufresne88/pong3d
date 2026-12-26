@@ -17,6 +17,10 @@
 
 #include "platform.h"
 #include "pong3d.h"
+#include "pg_commentateur.h"
+#include "pg_joual.h"
+#include "pg_nibbles.h"
+#include "pg_succes.h"
 #include "version.gen.h"
 #include "win_render_internal.h"
 #include "win_parity.h"
@@ -2072,6 +2076,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         int fk = win_nibbles_flash_kind();
         float banA = win_nibbles_banner_a();
         int bats = 0, lives = 0, level = 1, dir = 0, nextDir = 0;
+        pg_nibbles_hud_rafraichir(nb);
         if (flash > 0.f) {
             float a = flash * (fk == 2 ? 0.38f : 0.18f);
             Rgba fc = (fk == 2) ? Rgba{0.85f, 0.08f, 0.10f, a}
@@ -2129,39 +2134,36 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             if (banA > 0.02f && win_nibbles_banner()[0]) {
                 text_c(r, W * 0.5f, H * 0.18f, 28.f * u, win_nibbles_banner(),
                        Rgba{0.95f, 0.98f, 0.90f, banA});
+            } else if (nb->phase == PG_NIB_PLAY && nb->phase_sec < 1.6f) {
+                text_c(r, W * 0.5f, H * 0.18f, 20.f * u, pg_nibbles_replique(nb),
+                       Rgba{0.95f, 0.98f, 0.90f, 1});
             }
             if (nb->phase == PG_NIB_INTRO) {
                 float pw = 640.f * u, ph = 120.f * u;
                 frame_box(r, (W - pw) * 0.5f, H * 0.72f, pw, ph,
                           Rgba{0.04f, 0.03f, 0.08f, 0.88f}, Rgba{0.35f, 0.95f, 0.45f, 1}, 2.f * u);
-                text_c(r, W * 0.5f, H * 0.72f + 22.f * u, 22.f * u, "Ozzy devient le serpent",
+                text_c(r, W * 0.5f, H * 0.72f + 22.f * u, 22.f * u, pg_nibbles_replique(nb),
                        Rgba{0.90f, 0.98f, 0.88f, 1});
                 text_c(r, W * 0.5f, H * 0.72f + 64.f * u, 16.f * u,
                        "Entrée / A pour passer l'intro", Rgba{1, 1, 1, 1});
             } else if (nb->phase == PG_NIB_GAME_OVER) {
                 float pw = 720.f * u, ph = 230.f * u;
-                int cause = win_nibbles_death_cause();
-                const char *why = "Choc contre le plexiglas";
-                if (cause == 2) why = "Le serpent s'est mordu la queue";
-                else if (cause == 3) why = "Choc contre un obstacle";
                 frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph,
                           Rgba{0.05f, 0.04f, 0.08f, 0.92f}, Rgba{1.f, 0.82f, 0.30f, 1}, 2.f * u);
                 text_c(r, W * 0.5f, (H - ph) * 0.5f + 22.f * u, 28.f * u, "Partie terminée",
                        Rgba{1.f, 0.85f, 0.35f, 1});
-                text_c(r, W * 0.5f, (H - ph) * 0.5f + 68.f * u, 16.f * u, why, Rgba{1.f, 0.72f, 0.72f, 1});
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 68.f * u, 16.f * u, pg_nibbles_replique(nb),
+                       Rgba{1.f, 0.72f, 0.72f, 1});
                 std::snprintf(line, sizeof(line), "Score %d     Record %d", nb->score, win_nibbles_record());
                 text_c(r, W * 0.5f, (H - ph) * 0.5f + 108.f * u, 20.f * u, line, Rgba{1, 1, 1, 1});
                 text_c(r, W * 0.5f, (H - ph) * 0.5f + 160.f * u, 16.f * u,
                        "Entrée / A : rejouer     Échap / B : Pong 3D", Rgba{0.82f, 0.86f, 0.92f, 1});
             } else if (nb->phase == PG_NIB_DEAD) {
                 float pw = 640.f * u, ph = 170.f * u;
-                int cause = win_nibbles_death_cause();
-                const char *why = "Percuté le mur";
-                if (cause == 2) why = "Mordu la queue";
-                else if (cause == 3) why = "Percuté un obstacle";
                 frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph,
                           Rgba{0.08f, 0.03f, 0.04f, 0.90f}, Rgba{1.f, 0.35f, 0.35f, 1}, 2.f * u);
-                text_c(r, W * 0.5f, (H - ph) * 0.5f + 24.f * u, 28.f * u, why, Rgba{1.f, 0.40f, 0.40f, 1});
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 24.f * u, 22.f * u, pg_nibbles_replique(nb),
+                       Rgba{1.f, 0.40f, 0.40f, 1});
                 std::snprintf(line, sizeof(line), "Vies restantes : %d", nb->lives);
                 text_c(r, W * 0.5f, (H - ph) * 0.5f + 78.f * u, 18.f * u, line, Rgba{1.f, 0.82f, 0.82f, 1});
                 text_c(r, W * 0.5f, (H - ph) * 0.5f + 118.f * u, 14.f * u, "Reprise automatique",
@@ -2171,7 +2173,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                 int done = nb->level > 1 ? nb->level - 1 : 1;
                 frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph,
                           Rgba{0.04f, 0.06f, 0.08f, 0.92f}, Rgba{0.45f, 0.95f, 1.f, 1}, 2.f * u);
-                text_c(r, W * 0.5f, (H - ph) * 0.5f + 22.f * u, 28.f * u, "Niveau réussi",
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 22.f * u, 28.f * u, pg_nibbles_replique(nb),
                        Rgba{0.55f, 0.98f, 1.f, 1});
                 std::snprintf(line, sizeof(line), "Niveau %d terminé    Score %d", done, nb->score);
                 text_c(r, W * 0.5f, (H - ph) * 0.5f + 74.f * u, 18.f * u, line, Rgba{0.86f, 0.96f, 1.f, 1});
@@ -2238,6 +2240,22 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         break;
     default:
         break;
+    }
+    {
+        const char *bandeau = pg_commentateur_bandeau();
+        const char *toast = pg_succes_toast();
+        const char *joual = pg_joual_bandeau();
+        if (!win_nibbles_active() && bandeau && bandeau[0] &&
+            (view.phase == PG_PHASE_PLAY || view.phase == PG_PHASE_PAUSE || view.phase == PG_PHASE_OVER)) {
+            solid(r, W * 0.12f, H - 92.f * u, W * 0.76f, 36.f * u, Rgba{0.04f, 0.03f, 0.08f, 0.78f});
+            text_c(r, W * 0.5f, H - 84.f * u, 16.f * u, bandeau, rgb3(pal.accent2, 1));
+        }
+        if (joual && joual[0])
+            text_c(r, W * 0.5f, 6.f * u, 13.f * u, joual, Rgba{1.f, 0.72f, 0.28f, 1});
+        if (toast && toast[0]) {
+            solid(r, W * 0.22f, 26.f * u, W * 0.56f, 32.f * u, Rgba{0.10f, 0.08f, 0.02f, 0.86f});
+            text_c(r, W * 0.5f, 32.f * u, 16.f * u, toast, Rgba{1.f, 0.90f, 0.45f, 1});
+        }
     }
     if (r->tourOpen) draw_tour(r, W, H, u, &pal);
     if (r->quitOpen) draw_quit(r, W, H, u, &pal);
