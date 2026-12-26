@@ -111,9 +111,9 @@ final class AudioDirector: @unchecked Sendable {
             resumeKick = true
         }
         paused = nowPaused
-        /* Musique : le cœur. Ici, seulement l'intro (le cœur y est muet). */
+        /* Musique et nappe d'intro : le cœur. Le Mac n'ajoute que les fichiers optionnels. */
         let musicOn = false && !muted && pg_audio_music_on(game) != 0 && phase != PG_PHASE_INTRO
-        let introOn = !muted && phase == PG_PHASE_INTRO
+        let introOn = false && !muted && phase == PG_PHASE_INTRO
         if musicOn { followWorld(Int(pg_opt_get(game, Int32(PG_OPT_WORLD)))) }
         let bpm = pg_audio_bpm(game)
         let (gl, gr) = crowdPan(game)

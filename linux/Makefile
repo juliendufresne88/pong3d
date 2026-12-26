@@ -41,12 +41,17 @@ CORE_SRCS := \
 	$(ROOT)/core/src/drinks.c \
 	$(ROOT)/core/src/faces.c \
 	$(ROOT)/core/src/board.c \
-	$(ROOT)/core/src/nibbles.c
+	$(ROOT)/core/src/nibbles.c \
+	$(ROOT)/core/src/nibbles_textes.c \
+	$(ROOT)/core/src/commentateur.c \
+	$(ROOT)/core/src/succes.c \
+	$(ROOT)/core/src/joual.c
 
-CFLAGS := -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -I$(ROOT)/core/include -I$(ROOT)/core/src -I$(LINUX)/src $(SDL_CFLAGS)
+CFLAGS := -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -I$(ROOT)/core/include -I$(ROOT)/core/src -I$(LINUX)/src -I$(ROOT)/shared/audio $(SDL_CFLAGS)
 LDFLAGS := $(SDL_LIBS) $(GL_LIBS)
 
 CORE_OBJS := $(patsubst $(ROOT)/core/src/%.c,$(BUILD)/core/%.o,$(CORE_SRCS))
+CLIP_OBJ := $(BUILD)/pg_clip.o
 
 .PHONY: all pong3d nibbles3d icons clean
 
@@ -94,16 +99,20 @@ $(BUILD)/core/physics_physx.o: $(ROOT)/core/src/physics.c
 	@mkdir -p $(BUILD)/core
 	$(CC) $(CFLAGS) -DPG_HAS_PHYSX -c $< -o $@
 
-$(BUILD)/pong3d: $(CORE_OBJS) $(BUILD)/table_flags.o $(BUILD)/font_atlas.o $(BUILD)/renderer.o $(BUILD)/main.o $(BUILD)/physx_ball.o $(BUILD)/core/physics_physx.o $(PHYSX_LIBS)
+$(BUILD)/pg_clip.o: $(ROOT)/shared/audio/pg_clip.c $(ROOT)/shared/audio/pg_clip.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/pong3d: $(CORE_OBJS) $(CLIP_OBJ) $(BUILD)/table_flags.o $(BUILD)/font_atlas.o $(BUILD)/renderer.o $(BUILD)/main.o $(BUILD)/physx_ball.o $(BUILD)/core/physics_physx.o $(PHYSX_LIBS)
 	@test -f $(PHYSX_LIB)/libPhysX_static_64.a || { echo "PhysX absent : linux/third_party/physx/lib" >&2; exit 1; }
-	$(CXX) -o $@ $(filter-out $(BUILD)/core/physics.o,$(CORE_OBJS)) $(BUILD)/table_flags.o $(BUILD)/font_atlas.o $(BUILD)/renderer.o $(BUILD)/main.o $(BUILD)/core/physics_physx.o $(BUILD)/physx_ball.o $(PHYSX_LIBS) $(LDFLAGS) -lm
+	$(CXX) -o $@ $(filter-out $(BUILD)/core/physics.o,$(CORE_OBJS)) $(CLIP_OBJ) $(BUILD)/table_flags.o $(BUILD)/font_atlas.o $(BUILD)/renderer.o $(BUILD)/main.o $(BUILD)/core/physics_physx.o $(BUILD)/physx_ball.o $(PHYSX_LIBS) $(LDFLAGS) -lm
 	@echo "Pong 3D Linux : $@ (NVIDIA PhysX)"
 
 $(BUILD)/nibbles_main.o: $(LINUX)/src/nibbles_main.c $(LINUX)/src/keys.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/nibbles3d: $(CORE_OBJS) $(BUILD)/nibbles_main.o
+$(BUILD)/nibbles3d: $(CORE_OBJS) $(CLIP_OBJ) $(BUILD)/nibbles_main.o
 	$(CC) -o $@ $^ $(LDFLAGS)
 	@echo "Nibbles 3D Linux : $@"
 

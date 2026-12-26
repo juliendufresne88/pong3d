@@ -3,6 +3,7 @@
 #include "keys.h"
 #include "pg_nibbles.h"
 #include "pong3d.h"
+#include "pg_clip.h"
 
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
@@ -385,6 +386,7 @@ static void audio_cb(void *userdata, Uint8 *stream, int len) {
     PgGame *g = (PgGame *)userdata;
     int frames = len / (int)(2 * sizeof(float));
     if (!g || pg_audio_read(g, (float *)stream, frames) < frames) memset(stream, 0, (size_t)len);
+    else pg_clip_mix((float *)stream, frames, 48000, g);
 }
 
 int main(int argc, char **argv) {
@@ -459,8 +461,10 @@ int main(int argc, char **argv) {
         }
     }
 
+    pg_clip_boot();
     pg_nibbles_init(&nib, 0x02271948u);
     pg_nibbles_start(&nib, (uint32_t)SDL_GetTicks() ^ 0x02270227u);
+    if (audio_ok) pg_audio_nibbles(audio_game, PG_AUD_NIB_INTRO);
     if (skip_intro) {
         nib.phase = PG_NIB_PLAY;
         nib.intro_u = 1.0f;
@@ -502,8 +506,12 @@ int main(int argc, char **argv) {
             }
         }
         if (!paused) pg_nibbles_tick(&nib, dt);
-        if (nib.score > prev_score) pg_audio_ui(audio_game, PG_AUD_MENU_OK);
-        if (nib.phase == PG_NIB_DEAD && prev_phase != PG_NIB_DEAD) pg_audio_ui(audio_game, PG_AUD_MENU_BACK);
+        if (nib.score > prev_score) pg_audio_nibbles(audio_game, PG_AUD_NIB_EAT);
+        if (nib.phase == PG_NIB_LEVEL_CLEAR && prev_phase != PG_NIB_LEVEL_CLEAR)
+            pg_audio_nibbles(audio_game, PG_AUD_NIB_LEVEL);
+        if ((nib.phase == PG_NIB_DEAD || nib.phase == PG_NIB_GAME_OVER) &&
+            prev_phase != PG_NIB_DEAD && prev_phase != PG_NIB_GAME_OVER)
+            pg_audio_nibbles(audio_game, PG_AUD_NIB_DIE);
         if (nib.phase == PG_NIB_GAME_OVER) record_save(nib.score);
         if (audio_ok && pg_audio_queued(audio_game) < 6000) pg_audio_render(audio_game, 48000, 2400);
 

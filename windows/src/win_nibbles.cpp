@@ -16,16 +16,7 @@
 #endif
 #include <windows.h>
 
-#ifdef PG_AUD_NIB_EAT
 #define WIN_NIB_CORE_SFX 1
-#else
-enum {
-    PG_AUD_NIB_EAT = 0,
-    PG_AUD_NIB_DIE = 1,
-    PG_AUD_NIB_LEVEL = 2,
-    PG_AUD_NIB_INTRO = 3
-};
-#endif
 
 enum {
     WIN_NIB_PAUSE_RESUME = 0,

@@ -1,0 +1,7 @@
+Dossier des pistes optionnelles. Le manifeste `manifest.txt` reprend les
+noms déjà lus par AudioDirector.swift sur Mac (`sfx-hit`, `crowd-bed`,
+`vocal-bus`, `music-a`, `music-b`) et ajoute `intro-bed`.
+
+Windows et Linux chargent les `.wav` et `.mp3` listés, à côté de l'exécutable
+ou dans `assets/audio` du dépôt. Un fichier manquant n'empêche pas le jeu :
+la synthèse du cœur reste le repli.

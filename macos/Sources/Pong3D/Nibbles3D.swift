@@ -30,6 +30,7 @@ final class Nibbles3D {
     private var snapLen = 0
     private var heldNet: UInt32 = 0
     private var actionPulse = false
+    private var padOkWas = false
 
     var isActive: Bool { state.phase != Int32(PG_NIB_OFF.rawValue) }
     var paused: Bool { comfort.paused }
@@ -111,6 +112,7 @@ final class Nibbles3D {
         snapLen = 0
         heldNet = 0
         actionPulse = false
+        padOkWas = false
         let seed = UInt32(truncatingIfNeeded: Int(CACurrentMediaTime() * 1000)) ^ 0x02270227
         pg_nibbles_start(&state, seed)
         comfort.resetRun()
@@ -129,6 +131,7 @@ final class Nibbles3D {
         snapLen = 0
         heldNet = 0
         actionPulse = false
+        padOkWas = false
         pg_nibbles_stop(&state)
         comfort.resetRun()
         fx.reset()
@@ -240,14 +243,17 @@ final class Nibbles3D {
 
     func handlePad(_ mask: UInt32) {
         guard isActive else { return }
+        /* La manette alimente toujours heldNet : le client LAN (#67) envoie ces bits. */
+        var keys: UInt32 = 0
+        if mask & UInt32(PG_KEY_P1_UP | PG_KEY_P2_UP) != 0 { keys |= UInt32(PG_NIB_NET_UP) }
+        if mask & UInt32(PG_KEY_P1_DOWN | PG_KEY_P2_DOWN) != 0 { keys |= UInt32(PG_NIB_NET_DOWN) }
+        if mask & UInt32(PG_KEY_P1_LEFT | PG_KEY_P2_LEFT) != 0 { keys |= UInt32(PG_NIB_NET_LEFT) }
+        if mask & UInt32(PG_KEY_P1_RIGHT | PG_KEY_P2_RIGHT) != 0 { keys |= UInt32(PG_NIB_NET_RIGHT) }
+        heldNet = keys
+        let ok = mask & UInt32(PG_KEY_OK) != 0
+        if ok && !padOkWas { actionPulse = true }
+        padOkWas = ok
         if followHost {
-            var keys: UInt32 = 0
-            if mask & UInt32(PG_KEY_P1_UP | PG_KEY_P2_UP) != 0 { keys |= UInt32(PG_NIB_NET_UP) }
-            if mask & UInt32(PG_KEY_P1_DOWN | PG_KEY_P2_DOWN) != 0 { keys |= UInt32(PG_NIB_NET_DOWN) }
-            if mask & UInt32(PG_KEY_P1_LEFT | PG_KEY_P2_LEFT) != 0 { keys |= UInt32(PG_NIB_NET_LEFT) }
-            if mask & UInt32(PG_KEY_P1_RIGHT | PG_KEY_P2_RIGHT) != 0 { keys |= UInt32(PG_NIB_NET_RIGHT) }
-            heldNet = keys
-            if mask & UInt32(PG_KEY_OK) != 0 { actionPulse = true }
             if mask & UInt32(PG_KEY_BACK) != 0 { stop() }
             return
         }

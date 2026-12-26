@@ -6,7 +6,9 @@ extension MetalRenderer {
     func appendNibblesHud(_ ui: inout [UIVert], W: Float, H: Float, u: Float) {
         let nib = Nibbles3D.shared
         guard nib.isActive else { return }
-        let st = nib.state
+        var st = nib.state
+        pg_nibbles_hud_rafraichir(&st)
+        let replique = String(cString: pg_nibbles_hud_l3())
         let theme = NibblesAssets.theme(level: Int(st.level))
         let white = SIMD4<Float>(1, 1, 1, 1)
         let dim = SIMD4<Float>(0.74, 0.78, 0.86, 1)
@@ -41,6 +43,9 @@ extension MetalRenderer {
             hint = "Flèches / WASD / DualSense  ·  P : pause  ·  R : relancer  ·  Échap : quitter"
         }
         textC(&ui, W * 0.5, H - 46 * u, 18 * u, hint, dim)
+        if !replique.isEmpty {
+            textC(&ui, W * 0.5, H - 72 * u, 16 * u, replique, accent)
+        }
 
         if nib.paused {
             panel(&ui, 0, 0, W, H, SIMD4<Float>(0.02, 0.03, 0.05, 0.38))

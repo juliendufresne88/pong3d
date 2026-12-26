@@ -3,6 +3,7 @@
 #include "keys.h"
 #include "internal.h"
 #include "renderer.h"
+#include "pg_clip.h"
 
 #include <SDL2/SDL.h>
 #include <errno.h>
@@ -117,6 +118,7 @@ static void audio_cb(void *userdata, Uint8 *stream, int len) {
     }
     if (pg_audio_read(g, (float *)stream, frames) < frames)
         memset(stream, 0, (size_t)len);
+    pg_clip_mix((float *)stream, frames, 48000, g);
 }
 
 static int audio_start(PgGame *g) {
@@ -263,7 +265,10 @@ int main(int argc, char **argv) {
         return 1;
     }
     pg_linux_renderer_resize(rend, w, h);
-    if (!cli.noaudio) g_audio_ok = audio_start(g_game);
+    if (!cli.noaudio) {
+        pg_clip_boot();
+        g_audio_ok = audio_start(g_game);
+    }
 
     tprev = SDL_GetTicks();
     while (running) {
@@ -437,6 +442,7 @@ int main(int argc, char **argv) {
 
     prefs_save(g_game);
     if (g_audio_ok) SDL_CloseAudio();
+    pg_clip_shutdown();
     pg_linux_renderer_destroy(rend);
     pg_game_destroy(g_game);
     SDL_GL_DeleteContext(ctx);

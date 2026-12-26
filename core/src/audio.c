@@ -1,8 +1,9 @@
 /* Intégration / cœur : Master-Bait — anneau audio, quatre bus, musique procédurale.
  *
  * Aucun fichier audio, aucun échantillon : tout est synthétisé ici.
- * L'intro « Krackhead Productions » est côté client (AudioDirector.swift) :
- * le cœur reste un silence exact pendant PG_PHASE_INTRO.
+ * L'intro « Krackhead Productions » est synthétisée ici pendant PG_PHASE_INTRO
+ * (nappe 114 s, même contrat que AudioDirector.swift) pour que Windows et Linux
+ * l'entendent aussi. Le Mac ne la rejoue pas une seconde fois.
  *
  * Quatre bus, sommés dans l'anneau stéréo :
  *   1. SFX — impacts de jeu. Raquette = cire concassée (choc sourd + bruit
@@ -44,6 +45,8 @@
 
 #include <math.h>
 #include <string.h>
+
+static float pg_soft_clip(float x, float knee, float ceiling);
 
 enum { PG_WAVE_SINE = 0, PG_WAVE_SQUARE, PG_WAVE_TRI, PG_WAVE_SAW, PG_WAVE_NOISE, PG_WAVE_HNOISE, PG_WAVE_PULSE };
 enum { PG_ENV_PERC = 0, PG_ENV_PAD = 1, PG_ENV_PLUCK = 2 };
@@ -476,11 +479,68 @@ static void pg_voice_mix(PgVoice *vo, float inv_sr, float gain, float *l, float 
     vo->age += inv_sr;
 }
 
+/* Nappe d'intro 114 s : même formule que AudioDirector.introBed. */
+static float pg_intro_bed(float t) {
+    const float tau = 6.2831853f;
+    float fade_in = t / 0.8f;
+    float rise = t / 90.0f;
+    float body, pad, breathe, s;
+    if (fade_in < 0.0f) fade_in = 0.0f;
+    if (fade_in > 1.0f) fade_in = 1.0f;
+    if (rise > 1.0f) rise = 1.0f;
+    body = 0.040f + 0.028f * rise;
+    pad = sinf(t * 36.71f * tau) * 0.62f
+        + sinf(t * 55.00f * tau + 0.35f) * 0.28f
+        + sinf(t * 73.42f * tau + 1.1f) * 0.12f;
+    breathe = 0.82f + 0.18f * sinf(t * 0.11f * tau);
+    s = pad * breathe * body;
+    if (t > 111.5f) {
+        float u = (114.0f - t) / 2.5f;
+        if (u < 0.0f) u = 0.0f;
+        s *= 0.35f + 0.65f * u;
+    }
+    s = pg_soft_clip(s, 0.07f, 0.09f);
+    return s * fade_in;
+}
+
+static void pg_intro_mix(const PgGame *g, float t, float *l, float *r) {
+    float vol, bed;
+    if (!g || pg_opt_get(g, PG_OPT_MUTE)) return;
+    vol = (float)pg_opt_get(g, PG_OPT_MUSIC_VOL) / 10.0f;
+    if (!(vol > 0.0f)) return;
+    bed = pg_intro_bed(t) * vol;
+    *l += bed;
+    *r += bed * 0.94f;
+    if (pg_intro_line(g) == 0) {
+        float u = pg_intro_shot_unit(g);
+        if (u >= 0.34f && u < 0.58f) {
+            float k = (u - 0.34f) / 0.24f;
+            float env = (1.0f - k) * (1.0f - k);
+            float n1 = sinf(t * 14200.0f) * sinf(t * 6100.0f);
+            float n2 = sinf(t * 9800.0f + 1.1f) * cosf(t * 4300.0f);
+            float crack = (n1 * 0.55f + n2 * 0.45f) * 0.38f * env * vol;
+            *l += crack;
+            *r += crack * 0.95f;
+        }
+        if (u >= 0.38f && u < 0.66f) {
+            float w = (u - 0.38f) / 0.28f;
+            float bell = sinf(w * 3.14159265f);
+            float freq = 2600.0f - 1500.0f * w;
+            float whistle = sinf(t * freq * 6.2831853f) * 0.22f * bell;
+            float air = sinf(t * 5300.0f) * cosf(t * 2100.0f) * 0.28f * bell;
+            float s = (whistle + air) * vol;
+            *l += s * 0.08f;
+            *r += s * 0.85f;
+        }
+    }
+}
+
 /* ---------------------------------------------------------------- séquenceur */
 
 int pg_audio_music_on(const PgGame *g) {
     if (!g) return 0;
-    /* Intro : silence exact du cœur. La bande-son est dans AudioDirector.swift. */
+    /* La musique de menu reste coupée pendant l'intro : la nappe d'intro
+     * est mixée à part, calée sur pg_intro_elapsed_ms. */
     if (g->phase == PG_PHASE_INTRO) return 0;
     if (pg_opt_get(g, PG_OPT_MUTE)) return 0;
     return pg_opt_get(g, PG_OPT_MUSIC_VOL) > 0;
@@ -1016,6 +1076,10 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
             mus_r = pg_soft_clip(mus_r * PG_MUSIC_TRIM, PG_MUSIC_KNEE, PG_MUSIC_CEIL);
             l += mus_l;
             r += mus_r;
+        }
+        if (g->phase == PG_PHASE_INTRO) {
+            float t = (float)pg_intro_elapsed_ms(g) * 0.001f + (float)i * inv_sr;
+            pg_intro_mix(g, t, &l, &r);
         }
         for (v = 0; v < PG_VOICES; v++) pg_voice_mix(&g->voice[v], inv_sr, sfx_gain, &l, &r);
         for (v = 0; v < 4; v++) pg_voice_mix(&g->vvoice[v], inv_sr, sfx_gain, &l, &r);

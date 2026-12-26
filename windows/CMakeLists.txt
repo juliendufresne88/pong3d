@@ -64,12 +64,14 @@ add_executable(Pong3D WIN32
     src/win_tour.cpp
     src/audio_xaudio.cpp
     src/net_win.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../shared/audio/pg_clip.c
     ${PG_CORE})
 
 target_include_directories(Pong3D PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/../shared/audio
     ${PG_GEN})
 
 if (MSVC)

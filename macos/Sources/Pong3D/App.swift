@@ -854,8 +854,9 @@ final class GameView: MTKView {
         return true
     }
     override func keyUp(with event: NSEvent) {
-        if Nibbles3D.shared.handleKeyUp(event) { return }
+        /* Toujours retirer la touche Pong, même si Nibbles consomme le keyUp. */
         held.remove(event.keyCode)
+        if Nibbles3D.shared.handleKeyUp(event) { return }
     }
     override func resignFirstResponder() -> Bool {
         held.removeAll()

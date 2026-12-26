@@ -3579,8 +3579,13 @@ static void test_v2_music(void) {
     int w, k;
     CHECK(pg_audio_music_on(g)); /* le menu est là dès le lancement */
     pg_intro_start(g);
-    render_peak(g, 4000, &pl, &pr); /* cinématique : silence du cœur */
-    CHECK(pl == 0.0f && pr == 0.0f && !pg_audio_music_on(g));
+    pg_game_tick(g, 0, 1000); /* le fondu d'entrée de la nappe dure 0,8 s */
+    render_peak(g, 4000, &pl, &pr); /* cinématique : nappe d'intro du cœur, pas la musique de menu */
+    CHECK((pl > 0.005f || pr > 0.005f) && !pg_audio_music_on(g));
+    pg_opt_set(g, PG_OPT_MUTE, 1);
+    render_peak(g, 2000, &pl, &pr);
+    CHECK(pl == 0.0f && pr == 0.0f);
+    pg_opt_set(g, PG_OPT_MUTE, 0);
     press(g, PG_KEY_OK);
     CHECK(phase_of(g) == PG_PHASE_TITLE);
     CHECK(pg_audio_music_on(g));

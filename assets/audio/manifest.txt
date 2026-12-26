@@ -1,0 +1,11 @@
+# Manifeste audio partagé Mac / Windows / Linux.
+# nom fichier bus gain boucle
+# bus : music, sfx, crowd, vocal, intro
+# Les fichiers sont optionnels : absents, le repli procédural reste en place.
+# Déposer ici les voix et effets ElevenLabs sous ces noms (.wav ou .mp3).
+music-a music-a.wav music 0.25 1
+music-b music-b.wav music 0.25 1
+sfx-hit sfx-hit.wav sfx 0.45 1
+crowd-bed crowd-bed.wav crowd 1.00 1
+vocal-bus vocal-bus.wav vocal 0.20 1
+intro-bed intro-bed.wav intro 1.00 0
