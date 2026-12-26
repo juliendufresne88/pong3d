@@ -3376,6 +3376,7 @@ final class MetalRenderer {
         if hardFrame && !planet.active && bv.phase != PG_PHASE_TITLE && bv.phase != PG_PHASE_INTRO {
             hudWordmark(&ui, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
         }
+        drawHudCreatif(&ui, W: W, H: H, u: u, accent: A4, accent2: B4)
         var uiTop: [UIVert] = []
         drawQuitConfirm(&ui, &uiTop, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
 

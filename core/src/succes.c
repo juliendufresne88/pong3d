@@ -1,0 +1,222 @@
+/* Succès québécois : déblocage, toast, sauvegarde texte. */
+#include "internal.h"
+#include "pg_succes.h"
+#include "pg_joual.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static unsigned g_bits;
+static int g_dirty;
+static char g_toast[160];
+static float g_toast_t;
+static int g_prev_phase;
+static int g_prev_score_l, g_prev_score_r;
+static int g_trail_h; /* retard max du joueur humain / gauche */
+static int g_nib_phase;
+static int g_nib_score;
+static int g_nib_level;
+static int g_nib_lives;
+
+static const char *const kNom[PG_SUC_COUNT] = {
+    "Blanchissage de cabane à sucre",
+    "Mur de brique",
+    "Remontée de fin de 3e période",
+    "Serpent glouton",
+    "Mordu par sa propre queue",
+    "5 clics sur Ozzy",
+    "Smash de taverne",
+    "Joual en feu",
+    "Serpent en feu",
+    "Champion de la série",
+    "Face contre le plexiglas",
+    "Balle de match convertie",
+    "Point éclair",
+    "Encore une vie, sacrament",
+};
+
+static const char *const kDesc[PG_SUC_COUNT] = {
+    "Gagner une manche sans encaisser un point.",
+    "Tenir un échange de 16 renvois ou plus.",
+    "Gagner après avoir été mené de 3 points.",
+    "Manger les 9 chauves-souris d'un niveau Nibbles.",
+    "Le serpent d'Ozzy se mord la queue.",
+    "Réveiller Nibbles 3D en tapant Ozzy cinq fois.",
+    "Marquer sur une balle vraiment trop vite.",
+    "Activer le commentateur de taverne.",
+    "Passer un niveau de Nibbles 3D.",
+    "Gagner une série de manches.",
+    "Le serpent se pète la face dans le mur.",
+    "Convertir une balle de match.",
+    "Marquer en deux renvois ou moins.",
+    "Perdre une vie Nibbles et continuer quand même.",
+};
+
+void pg_succes_reset(void) {
+    g_bits = 0;
+    g_dirty = 0;
+    g_toast[0] = 0;
+    g_toast_t = 0;
+    g_prev_phase = -1;
+    g_prev_score_l = g_prev_score_r = 0;
+    g_trail_h = 0;
+    g_nib_phase = PG_NIB_OFF;
+    g_nib_score = 0;
+    g_nib_level = 1;
+    g_nib_lives = 3;
+}
+
+int pg_succes_count(void) { return PG_SUC_COUNT; }
+
+int pg_succes_debloque(int id) {
+    if (id < 0 || id >= PG_SUC_COUNT) return 0;
+    return (g_bits & (1u << id)) != 0;
+}
+
+const char *pg_succes_nom(int id) {
+    return (id >= 0 && id < PG_SUC_COUNT) ? kNom[id] : "";
+}
+
+const char *pg_succes_desc(int id) {
+    return (id >= 0 && id < PG_SUC_COUNT) ? kDesc[id] : "";
+}
+
+int pg_succes_total(void) {
+    int i, n = 0;
+    for (i = 0; i < PG_SUC_COUNT; i++)
+        if (g_bits & (1u << i)) n++;
+    return n;
+}
+
+int pg_succes_unlock(int id) {
+    if (id < 0 || id >= PG_SUC_COUNT) return 0;
+    if (g_bits & (1u << id)) return 0;
+    g_bits |= 1u << id;
+    g_dirty = 1;
+    snprintf(g_toast, sizeof g_toast, "Trophée : %s", kNom[id]);
+    g_toast_t = 3.6f;
+    return 1;
+}
+
+void pg_succes_note_ozzy(void) { (void)pg_succes_unlock(PG_SUC_OZZY); }
+void pg_succes_note_joual(void) { (void)pg_succes_unlock(PG_SUC_JOUAL); }
+
+const char *pg_succes_toast(void) { return g_toast_t > 0.0f ? g_toast : ""; }
+
+void pg_succes_toast_tick(float dt) {
+    if (dt < 0.0f) dt = 0.0f;
+    if (g_toast_t > 0.0f) {
+        g_toast_t -= dt;
+        if (g_toast_t <= 0.0f) {
+            g_toast_t = 0.0f;
+            g_toast[0] = 0;
+        }
+    }
+}
+
+int pg_succes_dirty(void) { return g_dirty; }
+void pg_succes_clear_dirty(void) { g_dirty = 0; }
+
+int pg_succes_save(char *buf, int cap) {
+    int n;
+    if (!buf || cap <= 0) return -1;
+    n = snprintf(buf, (size_t)cap, "succes=%u;joual=%d;", g_bits, pg_joual_actif());
+    if (n < 0 || n >= cap) return -1;
+    return n;
+}
+
+int pg_succes_load(const char *text) {
+    unsigned bits = 0;
+    int joual = 0, got = 0;
+    const char *p;
+    if (!text) return 0;
+    p = strstr(text, "succes=");
+    if (p) {
+        if (sscanf(p, "succes=%u", &bits) == 1) {
+            g_bits = bits & ((1u << PG_SUC_COUNT) - 1u);
+            got++;
+        }
+    }
+    p = strstr(text, "joual=");
+    if (p && sscanf(p, "joual=%d", &joual) == 1) {
+        pg_joual_set(joual);
+        got++;
+    }
+    g_dirty = 0;
+    return got;
+}
+
+void pg_succes_observe_pong(PgGame *g) {
+    int hs, mine, theirs, winner, scored;
+    float maxsp;
+    if (!g) return;
+    hs = g->players == 1 ? pg_opt_get(g, PG_OPT_SIDE) : PG_SIDE_LEFT;
+    mine = hs == PG_SIDE_LEFT ? g->score_l : g->score_r;
+    theirs = hs == PG_SIDE_LEFT ? g->score_r : g->score_l;
+    if (theirs - mine > g_trail_h) g_trail_h = theirs - mine;
+
+    if (g->rally >= 16) (void)pg_succes_unlock(PG_SUC_MUR);
+
+    scored = (g->score_l != g_prev_score_l) || (g->score_r != g_prev_score_r);
+    if (scored) {
+        winner = (g->score_l > g_prev_score_l) ? PG_SIDE_LEFT : PG_SIDE_RIGHT;
+        maxsp = pg_rules_max_speed(g);
+        if (g->pt_speed >= maxsp * 0.72f) (void)pg_succes_unlock(PG_SUC_SMASH);
+        if (g->pt_rally <= 2) (void)pg_succes_unlock(PG_SUC_ECLAIR);
+        if (g->pt_rally >= 16) (void)pg_succes_unlock(PG_SUC_MUR);
+        if (g->players == 1 && winner == hs && g_trail_h >= 3 && mine >= theirs)
+            (void)pg_succes_unlock(PG_SUC_REMONTEE);
+        if (g->phase == PG_PHASE_OVER && g->pt_match) (void)pg_succes_unlock(PG_SUC_BALLE);
+        if (g->phase == PG_PHASE_OVER) {
+            int lose = winner == PG_SIDE_LEFT ? g->score_r : g->score_l;
+            if (lose == 0) (void)pg_succes_unlock(PG_SUC_CABANE);
+            if (g->series_done) {
+                int human_won = g->players == 1 && winner == hs;
+                if (g->players != 1 || human_won) (void)pg_succes_unlock(PG_SUC_SERIE);
+            } else if (pg_opt_get(g, PG_OPT_SERIES) <= 1) {
+                int human_won = g->players == 1 && winner == hs;
+                if (g->players != 1 || human_won) (void)pg_succes_unlock(PG_SUC_SERIE);
+            }
+        }
+    }
+
+    if (g->phase == PG_PHASE_PLAY && g_prev_phase != PG_PHASE_PLAY && g_prev_phase != PG_PHASE_PAUSE) {
+        g_trail_h = 0;
+        g_prev_score_l = g->score_l;
+        g_prev_score_r = g->score_r;
+        g_prev_phase = g->phase;
+        return;
+    }
+
+    g_prev_score_l = g->score_l;
+    g_prev_score_r = g->score_r;
+    g_prev_phase = g->phase;
+}
+
+void pg_succes_observe_nibbles(const PgNibbles *n) {
+    if (!n) return;
+    if (n->phase == PG_NIB_OFF) {
+        g_nib_phase = PG_NIB_OFF;
+        return;
+    }
+    if (n->phase == PG_NIB_PLAY && n->bats_eaten >= PG_NIBBLES_BATS_PER_LEVEL)
+        (void)pg_succes_unlock(PG_SUC_GLOUTON);
+    if (n->phase == PG_NIB_LEVEL_CLEAR && g_nib_phase != PG_NIB_LEVEL_CLEAR) {
+        (void)pg_succes_unlock(PG_SUC_NIVEAU);
+        (void)pg_succes_unlock(PG_SUC_GLOUTON);
+    }
+    if ((n->phase == PG_NIB_DEAD || n->phase == PG_NIB_GAME_OVER) &&
+        g_nib_phase != PG_NIB_DEAD && g_nib_phase != PG_NIB_GAME_OVER) {
+        if (n->death_cause == PG_NIB_DIE_QUEUE) (void)pg_succes_unlock(PG_SUC_QUEUE);
+        if (n->death_cause == PG_NIB_DIE_MUR || n->death_cause == PG_NIB_DIE_OBSTACLE)
+            (void)pg_succes_unlock(PG_SUC_PLEXI);
+        if (n->phase == PG_NIB_DEAD) (void)pg_succes_unlock(PG_SUC_SURVIE);
+    }
+    g_nib_phase = n->phase;
+    g_nib_score = n->score;
+    g_nib_level = n->level;
+    g_nib_lives = n->lives;
+    (void)g_nib_score;
+    (void)g_nib_level;
+    (void)g_nib_lives;
+}

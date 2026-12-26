@@ -181,6 +181,7 @@ final class GameView: MTKView {
         if let saved = UserDefaults.standard.string(forKey: GameView.prefsKey) {
             _ = saved.withCString { pg_prefs_load(game, $0) }
         }
+        HudCreatif.loadSucces()
         if !Bench.enabled { pg_intro_start(game) }
         board.load(game)
         tourCtl.restore()
@@ -582,6 +583,7 @@ final class GameView: MTKView {
     }
 
     override func keyDown(with event: NSEvent) {
+        HudCreatif.feedLetter(event)
         if Nibbles3D.shared.handleKeyDown(event) { return }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "q" {
             NSApp.terminate(nil)

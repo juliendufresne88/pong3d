@@ -2,6 +2,8 @@
  * plus lancement menu / CLI, pause, manette, record local et retours visuels.
  * Déclenché par 5 clics sur Ozzy. Plateau sur le plexiglas supérieur. */
 #include "win_parity.h"
+#include "pg_nibbles.h"
+#include "pg_succes.h"
 #include "platform.h"
 
 #include <cmath>
@@ -260,7 +262,7 @@ void start_game(void) {
     g_stick_dir = -1;
     play(PG_AUD_NIB_INTRO);
     flash(3, 0.35f);
-    banner("Nibbles 3D", 1.4f);
+    banner(pg_nibbles_titre(), 1.4f);
     g_death_cause = 0;
     apply_speed();
 }
@@ -427,6 +429,7 @@ extern "C" int win_nibbles_mouse(int px, int py, int vw, int vh, const float vie
     g_last_click = now;
     if (g_clicks >= 5) {
         g_clicks = 0;
+        pg_succes_note_ozzy();
         start_game();
     }
     return 1;

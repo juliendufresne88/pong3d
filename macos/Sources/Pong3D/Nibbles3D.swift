@@ -97,6 +97,7 @@ final class Nibbles3D {
         lastOzzyClick = now
         if ozzyClicks >= 5 {
             ozzyClicks = 0
+            pg_succes_note_ozzy()
             start()
         }
         /* Absorbe chaque clic sur Ozzy (1..5) pour ne pas sauter l'intro vers le menu */
