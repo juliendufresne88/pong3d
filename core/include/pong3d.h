@@ -660,6 +660,9 @@ enum {
     PG_AUD_NIB_INTRO = 3  /* jingle d'intro Nibbles */
 };
 void pg_audio_nibbles(PgGame *g, int kind);
+/* Les constantes d'enum ne sont pas des macros : ce drapeau permet aux
+ * clients de détecter l'API (#ifdef) sans redéclarer PG_AUD_NIB_*. */
+#define PG_AUDIO_NIBBLES 1
 
 const char *pg_build_id(void);
 

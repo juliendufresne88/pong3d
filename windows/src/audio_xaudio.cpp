@@ -194,7 +194,7 @@ void submit_one(void) {
     g_audio.slot = (g_audio.slot + 1) % kSlots;
     /* Underrun : pg_audio_read complète par du silence. On soumet toujours 2048 images. */
     (void)pg_audio_read(g_audio.game, buf, kFrames);
-#ifndef PG_AUD_NIB_EAT
+#ifndef PG_AUDIO_NIBBLES
     mix_nibbles(buf, kFrames, g_audio.game);
 #endif
 
@@ -310,7 +310,7 @@ extern "C" void pg_win_audio_pump(void) {
 }
 
 extern "C" void pg_win_audio_nibbles(int kind) {
-#ifdef PG_AUD_NIB_EAT
+#ifdef PG_AUDIO_NIBBLES
     (void)kind;
     return;
 #else

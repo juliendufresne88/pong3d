@@ -16,7 +16,7 @@
 #endif
 #include <windows.h>
 
-#ifdef PG_AUD_NIB_EAT
+#ifdef PG_AUDIO_NIBBLES
 #define WIN_NIB_CORE_SFX 1
 #else
 enum {

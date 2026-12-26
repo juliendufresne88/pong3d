@@ -510,13 +510,7 @@ void join_from_text(PgGame *g) {
 constexpr uint32_t kNibMagic = 0x3142494Eu; /* 'NIB1' little-endian */
 constexpr uint32_t kNib2Magic = 0x3242494Eu; /* 'NIB2' : suite de segments, hors lecteur NIB1 */
 constexpr uint32_t kNetMagic = 0x54334750u; /* 'PG3T', même en-tête que le cœur */
-enum {
-    PG_NIB_NET_UP = 1u << 0,
-    PG_NIB_NET_DOWN = 1u << 1,
-    PG_NIB_NET_LEFT = 1u << 2,
-    PG_NIB_NET_RIGHT = 1u << 3,
-    PG_NIB_NET_ACTION = 1u << 4
-};
+/* PG_NIB_NET_* : fournis par core/include/pg_nibbles.h (même bits que PR #62). */
 
 void wr_u32(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
