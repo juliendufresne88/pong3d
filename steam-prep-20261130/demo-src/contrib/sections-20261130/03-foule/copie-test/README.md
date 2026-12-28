@@ -1,8 +1,8 @@
 # Pong 3D
 
-Squelette d’un Pong en 3D, même cadre que Bloc-Fugeur 3D : cœur C portable, client macOS Swift + Metal, client Windows (ébauche C++ / D3D11), paquet Swift 6.
+Squelette d’un Pong en 3D, même cadre que Bloc Fugère 3D : cœur C portable, client macOS Swift + Metal, client Windows (ébauche C++ / D3D11), paquet Swift 6.
 
-Ce dépôt est **nouveau** et indépendant. Il ne remplace pas et ne modifie pas Bloc-Fugeur 3D.
+Ce dépôt est **nouveau** et indépendant. Il ne remplace pas et ne modifie pas Bloc Fugère 3D.
 
 Le nom d’entreprise affiché à l’intro est **Krackhead Productions**. Le titre est **Pong 3D**.
 

@@ -1,7 +1,7 @@
-# Plan d'intégration de Pong 3D caché dans Bloc-Fugeur 3D (lecture seule, rien implémenté)
+# Plan d'intégration de Pong 3D caché dans Bloc Fugère 3D (lecture seule, rien implémenté)
 
-Cible : ~/BlocFugeur3D-complet-20261130 (le dossier n'existait pas encore à 13 h 10 ; la lecture a été faite
-sur ~/BlocFugeur3D-retouches-20261130, dont il est probablement issu — à revérifier sur la vraie copie).
+Cible : ~/Bloc Fugère 3D-complet-20261130 (le dossier n'existait pas encore à 13 h 10 ; la lecture a été faite
+sur ~/Bloc Fugère 3D-retouches-20261130, dont il est probablement issu — à revérifier sur la vraie copie).
 Déclencheur : easter egg = 5 clics consécutifs sur le bouton VOIX du menu.
 
 ## Où est le bouton VOIX
@@ -29,15 +29,15 @@ Les vars (`voiceClicks`, `lastVoiceClick`, `voiceBefore`) sont à ajouter à la 
 
 ## Lancer Pong 3D embarqué — deux options
 ### Option A (recommandée) : lanceur d'une app embarquée dans le bundle
-- Copier `Pong 3D.app` (ou la WIP validée) dans `Bloc Fugeur 3D.app/Contents/Resources/Pong3D/Pong 3D.app` à la fin du
+- Copier `Pong 3D.app` (ou la WIP validée) dans `Bloc Fugère 3D.app/Contents/Resources/Pong3D/Pong 3D.app` à la fin du
   script de build (build-next.sh / build-staging.sh : `cp -R` ; jamais `rm -rf` sur autre chose que le staging).
 - `launchEmbeddedPong3D()` : `let url = Bundle.main.resourceURL!.appendingPathComponent("Pong3D/Pong 3D.app")` puis
   `NSWorkspace.shared.openApplication(at: url, configuration: cfg)` (cfg.createsNewApplicationInstance = false), message d'erreur discret si absent.
 - Fichiers à toucher : App.swift (compteur + lanceur), build-next.sh et build-staging.sh (copie du bundle), Info.plist
   (rien d'obligatoire ; si signature : re-signer l'app interne puis l'externe avec `codesign --deep`).
 - Avantages : zéro conflit de symboles, deux processus indépendants (Pong garde son plein écran, sa manette, ses prefs
-  `com.crackheads.pong3d`), mise à jour de Pong sans recompiler Bloc-Fugeur, risque minimal. Poids : +~0,5 Mo (binaire) + polices/assets.
-### Option B : lier le code Pong 3D au binaire Bloc-Fugeur
+  `com.crackheads.pong3d`), mise à jour de Pong sans recompiler Bloc Fugère 3D, risque minimal. Poids : +~0,5 Mo (binaire) + polices/assets.
+### Option B : lier le code Pong 3D au binaire Bloc Fugère 3D
 - Package.swift : ajouter les cibles `CPong3D` (core/ de Pong) et le code Swift de Pong (App/Renderer/ExtraRender/Rackets/
   ProcTextures/RegionScenery/Netplay) comme second module ; **collisions de noms** : les deux apps ont `App.swift`,
   `Renderer.swift`, `MetalRenderer`, `AppDelegate`, `main`, `mat4()`, `inst()`… ; il faudrait tout renommer/mettre en
@@ -52,6 +52,6 @@ Les vars (`voiceClicks`, `lastVoiceClick`, `voiceBefore`) sont à ajouter à la 
 3. Taille du bundle et build-next.sh qui fait `rm -rf "$APP"` : la copie du bundle Pong doit être refaite à chaque build.
 4. Faux positifs : la fenêtre de 0,8 s est assez large pour un double-clic humain, assez courte pour ne pas déclencher
    en jouant normalement ; les clics sur VOIX avec la manette/clavier ne comptent pas (seule la souris).
-5. Plein écran : lancer Pong depuis Bloc-Fugeur en plein écran → prévoir de masquer/mettre en arrière Bloc-Fugeur (`NSApp.hide`).
-6. Deux apps ouvrent la manette et l'audio : mettre Bloc-Fugeur en pause musique pendant que Pong tourne.
+5. Plein écran : lancer Pong depuis Bloc Fugère 3D en plein écran → prévoir de masquer/mettre en arrière Bloc Fugère 3D (`NSApp.hide`).
+6. Deux apps ouvrent la manette et l'audio : mettre Bloc Fugère 3D en pause musique pendant que Pong tourne.
 7. Pong 3D (WIP) change encore : figer la version à embarquer (copie datée du .app validé).

@@ -3892,6 +3892,7 @@ static void test_player_rig_wireframe(void) {
     CHECK(wireL >= 40);
     CHECK(cloth >= 3);
     CHECK(skin >= 2);
+    CHECK(hair >= 1);
     nR = pg_player_rig(g, PG_SIDE_RIGHT, 0.4f, 0.8f, parts, PG_RIG_MAX);
     CHECK(nR > 40);
     for (i = 0; i < nR; i++) {
