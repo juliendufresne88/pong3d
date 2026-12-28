@@ -48,6 +48,30 @@
 
 static float pg_soft_clip(float x, float knee, float ceiling);
 
+static void (*g_sfx_event)(int type, int a, int b);
+static void (*g_sfx_ui)(int kind);
+static void (*g_sfx_nibbles)(int kind);
+static unsigned g_sfx_replace;
+
+void pg_audio_set_sfx_hooks(void (*event_fn)(int type, int a, int b),
+                            void (*ui_fn)(int kind),
+                            void (*nibbles_fn)(int kind)) {
+    g_sfx_event = event_fn;
+    g_sfx_ui = ui_fn;
+    g_sfx_nibbles = nibbles_fn;
+}
+
+void pg_audio_set_sfx_replace(int slot, int on) {
+    if (slot < 0 || slot >= PG_SFX_REP_COUNT) return;
+    if (on) g_sfx_replace |= 1u << slot;
+    else g_sfx_replace &= ~(1u << slot);
+}
+
+static int pg_sfx_replaced(int slot) {
+    if (slot < 0 || slot >= PG_SFX_REP_COUNT) return 0;
+    return (g_sfx_replace & (1u << slot)) != 0;
+}
+
 enum { PG_WAVE_SINE = 0, PG_WAVE_SQUARE, PG_WAVE_TRI, PG_WAVE_SAW, PG_WAVE_NOISE, PG_WAVE_HNOISE, PG_WAVE_PULSE };
 enum { PG_ENV_PERC = 0, PG_ENV_PAD = 1, PG_ENV_PLUCK = 2 };
 #define PG_DECK_N (PG_MVOICES / 2)
@@ -265,6 +289,7 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
     float dur;
     (void)b;
     if (!g) return;
+    if (g_sfx_event) g_sfx_event(type, a, b);
     switch (type) {
     case PG_EVT_HIT:
         dur = (g->aud_have && g->aud_speed > 16.0f) ? 0.055f : 0.075f;
@@ -272,10 +297,12 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
             float pan = a == PG_SIDE_LEFT ? -0.55f : 0.55f;
             float f0 = a == PG_SIDE_LEFT ? 210.0f : 240.0f;
             /* Cire concassée : choc sourd + bruit étouffé. Gain d'impact ~0,45. */
-            pg_voice_start(g, PG_WAVE_TRI, f0, f0 * 0.45f, dur, 0.45f, pan);
-            pg_voice_start(g, PG_WAVE_NOISE, 1.0f, 1.0f, dur * 0.7f, 0.16f, pan);
+            if (!pg_sfx_replaced(PG_SFX_REP_HIT_PAD)) {
+                pg_voice_start(g, PG_WAVE_TRI, f0, f0 * 0.45f, dur, 0.45f, pan);
+                pg_voice_start(g, PG_WAVE_NOISE, 1.0f, 1.0f, dur * 0.7f, 0.16f, pan);
+            }
             pg_cry(g, a);
-        } else {
+        } else if (!pg_sfx_replaced(PG_SFX_REP_HIT_WALL)) {
             /* Fracas sur les côtés de l'arène : impact grave + craquement + résonance panoramique. */
             float pan = (g->court_wid > 0.1f) ? (g->ball[0] / (g->court_wid * 0.5f)) : 0.0f;
             if (pan < -0.9f) pan = -0.9f;
@@ -286,7 +313,8 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
         }
         break;
     case PG_EVT_SCORE:
-        pg_voice_start(g, PG_WAVE_TRI, 440.0f, 880.0f, 0.32f, 0.30f, a == PG_SIDE_LEFT ? -0.4f : 0.4f);
+        if (!pg_sfx_replaced(PG_SFX_REP_SCORE))
+            pg_voice_start(g, PG_WAVE_TRI, 440.0f, 880.0f, 0.32f, 0.30f, a == PG_SIDE_LEFT ? -0.4f : 0.4f);
         if (g->aud_have && g->aud_match_point) {
             if (g->crowd_cheer < 0.95f) g->crowd_cheer = 0.95f;
         } else if (g->aud_have && g->aud_game_point) {
@@ -298,8 +326,10 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
         pg_crowd_react(g, a);
         break;
     case PG_EVT_GAMEOVER:
-        pg_voice_start(g, PG_WAVE_SAW, 330.0f, 80.0f, 0.90f, 0.20f, 0.0f);
-        pg_voice_start(g, PG_WAVE_SQUARE, 165.0f, 55.0f, 0.90f, 0.10f, 0.0f);
+        if (!pg_sfx_replaced(PG_SFX_REP_GAMEOVER)) {
+            pg_voice_start(g, PG_WAVE_SAW, 330.0f, 80.0f, 0.90f, 0.20f, 0.0f);
+            pg_voice_start(g, PG_WAVE_SQUARE, 165.0f, 55.0f, 0.90f, 0.10f, 0.0f);
+        }
         g->crowd_cheer = 1.0f;
         pg_ozzy(g, 0.12f);
         pg_crowd_react(g, a);
@@ -311,14 +341,17 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
 
 void pg_audio_nibbles(PgGame *g, int kind) {
     if (!g) return;
+    if (g_sfx_nibbles) g_sfx_nibbles(kind);
     switch (kind) {
     case PG_AUD_NIB_EAT:
+        if (pg_sfx_replaced(PG_SFX_REP_NIB_EAT)) break;
         /* Cri aigu de chauve-souris + petit claquement. */
         pg_voice_start(g, PG_WAVE_SQUARE, 1480.0f, 2360.0f, 0.070f, 0.16f, 0.12f);
         pg_voice_start(g, PG_WAVE_SINE, 2960.0f, 1880.0f, 0.055f, 0.09f, -0.08f);
         pg_voice_start(g, PG_WAVE_HNOISE, 1.0f, 1.0f, 0.040f, 0.10f, 0.0f);
         break;
     case PG_AUD_NIB_DIE:
+        if (pg_sfx_replaced(PG_SFX_REP_NIB_DIE)) break;
         /* Choc sourd, chute, verre du plexiglas. */
         pg_voice_start(g, PG_WAVE_SAW, 220.0f, 48.0f, 0.42f, 0.22f, 0.0f);
         pg_voice_start(g, PG_WAVE_TRI, 140.0f, 36.0f, 0.38f, 0.16f, 0.0f);
@@ -326,6 +359,7 @@ void pg_audio_nibbles(PgGame *g, int kind) {
         pg_voice_start(g, PG_WAVE_SQUARE, 90.0f, 40.0f, 0.28f, 0.08f, -0.12f);
         break;
     case PG_AUD_NIB_LEVEL:
+        if (pg_sfx_replaced(PG_SFX_REP_NIB_LEVEL)) break;
         /* Arpège montant, trois notes, puis octave. */
         pg_voice_start(g, PG_WAVE_TRI, 523.25f, 523.25f, 0.14f, 0.16f, -0.20f);
         pg_voice_start(g, PG_WAVE_TRI, 659.25f, 659.25f, 0.16f, 0.15f, 0.00f);
@@ -347,15 +381,18 @@ void pg_audio_nibbles(PgGame *g, int kind) {
 
 void pg_audio_ui(PgGame *g, int kind) {
     if (!g) return;
+    if (g_sfx_ui) g_sfx_ui(kind);
     switch (kind) {
     case PG_AUD_MENU_MOVE:
         /* Bip d'accent (880 Hz, 40 ms) coupé. Les autres sons d'interface restent. */
         break;
     case PG_AUD_MENU_OK:
-        pg_voice_start(g, PG_WAVE_SQUARE, 660.0f, 880.0f, 0.080f, 0.14f, 0.0f);
+        if (!pg_sfx_replaced(PG_SFX_REP_MENU_OK))
+            pg_voice_start(g, PG_WAVE_SQUARE, 660.0f, 880.0f, 0.080f, 0.14f, 0.0f);
         break;
     case PG_AUD_MENU_BACK:
-        pg_voice_start(g, PG_WAVE_TRI, 440.0f, 330.0f, 0.080f, 0.12f, 0.0f);
+        if (!pg_sfx_replaced(PG_SFX_REP_MENU_BACK))
+            pg_voice_start(g, PG_WAVE_TRI, 440.0f, 330.0f, 0.080f, 0.12f, 0.0f);
         break;
     case PG_AUD_SERVE_3:
         pg_voice_start(g, PG_WAVE_SINE, 523.25f, 523.25f, 0.12f, 0.16f, 0.0f);
@@ -367,8 +404,10 @@ void pg_audio_ui(PgGame *g, int kind) {
         pg_voice_start(g, PG_WAVE_SINE, 659.25f, 659.25f, 0.12f, 0.16f, 0.0f);
         break;
     case PG_AUD_SERVE_GO:
-        pg_voice_start(g, PG_WAVE_SQUARE, 783.99f, 783.99f, 0.22f, 0.18f, 0.0f);
-        pg_voice_start(g, PG_WAVE_SINE, 1046.50f, 1046.50f, 0.22f, 0.10f, 0.0f);
+        if (!pg_sfx_replaced(PG_SFX_REP_SERVE_GO)) {
+            pg_voice_start(g, PG_WAVE_SQUARE, 783.99f, 783.99f, 0.22f, 0.18f, 0.0f);
+            pg_voice_start(g, PG_WAVE_SINE, 1046.50f, 1046.50f, 0.22f, 0.10f, 0.0f);
+        }
         break;
     case PG_AUD_BRIEF:
         pg_voice_start(g, PG_WAVE_TRI, 700.0f, 700.0f, 0.060f, 0.10f, 0.0f);

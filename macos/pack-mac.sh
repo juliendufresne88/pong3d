@@ -94,6 +94,12 @@ Construisez-la d'abord avec : bash macos/build.sh"
     [ -f "$plist" ] || die "Paquet incomplet : $plist"
     [ -f "$exe" ] || die "Paquet incomplet : $exe"
     [ -x "$exe" ] || die "Binaire non exécutable : $exe"
+    if [ -d "$ROOT/assets/audio/sfx" ]; then
+        [ -f "$APP/Contents/Resources/audio/sfx/pong3d/frappe_raquette.wav" ] \
+            || die "Paquet incomplet : Contents/Resources/audio/sfx (SFX ponctuels)"
+        [ -f "$APP/Contents/Resources/audio/manifest.txt" ] \
+            || die "Paquet incomplet : Contents/Resources/audio/manifest.txt"
+    fi
 }
 
 verify_signature() {

@@ -67,6 +67,8 @@ add_executable(Pong3D WIN32
     src/audio_xaudio.cpp
     src/net_win.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../shared/audio/pg_clip.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../shared/audio/pg_sfx.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../shared/audio/pg_audio_fs.c
     ${PG_CORE})
 
 target_include_directories(Pong3D PRIVATE

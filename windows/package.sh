@@ -98,6 +98,11 @@ need_asset "$STAGE/assets/textures-cc0/alu-brosse/albedo.jpg"
 need_asset "$STAGE/assets/textures-cc0/verre-nuit/albedo.jpg"
 need_asset "$STAGE/assets/textures-cc0/onyx/albedo.jpg"
 need_asset "$STAGE/assets/textures-cc0/facade-verre/albedo.jpg"
+need_asset "$STAGE/assets/audio/manifest.txt"
+need_asset "$STAGE/assets/audio/sfx/manifest_sfx.json"
+need_asset "$STAGE/assets/audio/sfx/pong3d/frappe_raquette.wav"
+need_asset "$STAGE/assets/audio/sfx/commun/menu_selection.wav"
+need_asset "$STAGE/assets/audio/sfx/nibbles3d/pomme_collecte.wav"
 cat > "$STAGE/assets/LISEZMOI.txt" << 'EOF'
 Cette version Windows dessine l'arene, les raquettes, la balle, le score
 et les menus a partir du coeur C partage. Le son de base est synthetise

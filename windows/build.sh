@@ -34,5 +34,6 @@ mkdir -p "$BIN/assets"
 if [ -d assets/textures-cc0 ]; then cp -R assets/textures-cc0 "$BIN/assets/"; fi
 if [ -d assets/hdri-cc0 ]; then cp -R assets/hdri-cc0 "$BIN/assets/"; fi
 if [ -d assets/planete ]; then cp -R assets/planete "$BIN/assets/"; fi
+if [ -d assets/audio ]; then cp -R assets/audio "$BIN/assets/"; fi
 echo "Binaire : $(pwd)/windows/build/bin/Pong3D.exe"
 echo "Version : ${VER}+${SHA}"

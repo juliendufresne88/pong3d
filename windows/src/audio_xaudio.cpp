@@ -21,6 +21,7 @@
 #include "platform.h"
 #include "pong3d.h"
 #include "pg_clip.h"
+#include "pg_sfx.h"
 
 #if defined(_MSC_VER)
 #pragma comment(lib, "xaudio2.lib")
@@ -196,6 +197,7 @@ void submit_one(void) {
     /* Underrun : pg_audio_read complète par du silence. On soumet toujours 2048 images. */
     (void)pg_audio_read(g_audio.game, buf, kFrames);
     pg_clip_mix(buf, kFrames, kRate, g_audio.game);
+    pg_sfx_mix(buf, kFrames, kRate, g_audio.game);
 
     std::memset(&xb, 0, sizeof(xb));
     xb.AudioBytes = (UINT32)(kFrames * kChannels * (int)sizeof(float));
@@ -258,6 +260,7 @@ extern "C" void pg_win_audio_stop(void) {
     g_audio.game = nullptr;
     g_audio.slot = 0;
     pg_clip_shutdown();
+    pg_sfx_shutdown();
     xaudio2_unload();
 }
 
@@ -271,6 +274,8 @@ extern "C" int pg_win_audio_start(PgGame *game) {
     if (waveOutGetNumDevs() == 0) return 0;
     g_audio.game = game;
     pg_clip_boot();
+    pg_sfx_attach(game);
+    pg_sfx_boot();
 
     hr = xaudio2_create(&g_audio.xa);
     if (FAILED(hr) || !g_audio.xa) {
@@ -306,6 +311,7 @@ extern "C" int pg_win_audio_start(PgGame *game) {
 
 extern "C" void pg_win_audio_pump(void) {
     if (!g_audio.ok || !g_audio.source || !g_audio.game) return;
+    pg_sfx_tick(g_audio.game);
     submit_one();
     submit_one();
 }

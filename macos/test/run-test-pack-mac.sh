@@ -39,6 +39,9 @@ EOF
 printf '#!/bin/sh\nexit 0\n' > "$APP/Contents/MacOS/Pong-3D"
 chmod +x "$APP/Contents/MacOS/Pong-3D"
 printf 'histoires factices\n' > "$APP/Contents/Resources/text/stories.json"
+mkdir -p "$APP/Contents/Resources/audio/sfx/pong3d"
+printf 'manifeste factice\n' > "$APP/Contents/Resources/audio/manifest.txt"
+printf 'wav factice\n' > "$APP/Contents/Resources/audio/sfx/pong3d/frappe_raquette.wav"
 
 DIST="$WORKDIR/dist"
 PONG3D_DIST="$DIST" bash "$SCRIPT" "$APP"

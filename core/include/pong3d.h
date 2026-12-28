@@ -663,6 +663,26 @@ enum {
 };
 void pg_audio_nibbles(PgGame *g, int kind);
 
+/* Crochets du lecteur WAV ponctuel. NULL = aucun. La synthèse du cœur reste
+ * le repli tant que pg_audio_set_sfx_replace n'a pas marqué le créneau. */
+enum {
+    PG_SFX_REP_HIT_PAD = 0,
+    PG_SFX_REP_HIT_WALL,
+    PG_SFX_REP_SCORE,
+    PG_SFX_REP_GAMEOVER,
+    PG_SFX_REP_MENU_OK,
+    PG_SFX_REP_MENU_BACK,
+    PG_SFX_REP_SERVE_GO,
+    PG_SFX_REP_NIB_EAT,
+    PG_SFX_REP_NIB_DIE,
+    PG_SFX_REP_NIB_LEVEL,
+    PG_SFX_REP_COUNT
+};
+void pg_audio_set_sfx_hooks(void (*event_fn)(int type, int a, int b),
+                            void (*ui_fn)(int kind),
+                            void (*nibbles_fn)(int kind));
+void pg_audio_set_sfx_replace(int slot, int on);
+
 const char *pg_build_id(void);
 
 /* Crochets de test. Les clients n'ont pas à s'en servir. */

@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+python3 tests-assets/test_integrite.py
+cc -std=c11 -Wall -Wextra -Werror -O1 -Icore/include -Ishared/audio \
+    -o /tmp/pong3d-test-wav-pcm \
+    tests-assets/test_wav_pcm.c shared/audio/pg_sfx.c shared/audio/pg_audio_fs.c core/src/audio.c \
+    core/src/game.c core/src/scene.c core/src/paddles.c core/src/ball.c core/src/intro.c \
+    core/src/physics.c core/src/ai.c core/src/menu.c core/src/font.c core/src/math3d.c \
+    core/src/mesh.c core/src/settings.c core/src/world.c core/src/pad.c core/src/characters.c \
+    core/src/net.c core/src/ranking.c core/src/arenas.c core/src/briefing.c core/src/crowd.c \
+    core/src/glass.c core/src/replay.c core/src/tournament.c core/src/noc.c core/src/stands.c \
+    core/src/drinks.c core/src/faces.c core/src/board.c core/src/nibbles.c \
+    core/src/nibbles_textes.c core/src/commentateur.c core/src/succes.c core/src/joual.c \
+    core/src/nibbles_guides.c core/src/player_rig.c -lm -pthread
+/tmp/pong3d-test-wav-pcm

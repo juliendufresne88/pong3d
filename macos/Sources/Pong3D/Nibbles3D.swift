@@ -23,6 +23,8 @@ final class Nibbles3D {
     private var lastCourtHt: Float = 2.8
     private var lastPhase: Int32 = Int32(PG_NIB_OFF.rawValue)
     private var lastScore: Int32 = 0
+    private var lastNibPaused = false
+    private var lastNibRecord = -1
     /// Client LAN : le plateau suit les SNAP NIB1/NIB2 de l'hôte.
     private(set) var followHost = false
     private var haveNib1 = false
@@ -229,6 +231,17 @@ final class Nibbles3D {
         if dying && !wasDying {
             director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_DIE))
         }
+        if phase == Int32(PG_NIB_GAME_OVER.rawValue) && lastPhase != Int32(PG_NIB_GAME_OVER.rawValue) {
+            director.noteNibblesOver()
+        }
+        if comfort.paused && !lastNibPaused {
+            director.noteNibblesPause()
+        }
+        if comfort.highScore > lastNibRecord && lastNibRecord >= 0 {
+            director.noteNibblesRecord()
+        }
+        lastNibPaused = comfort.paused
+        lastNibRecord = comfort.highScore
         lastPhase = phase
         lastScore = state.score
         if phase == Int32(PG_NIB_OFF.rawValue) {

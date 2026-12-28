@@ -5,6 +5,7 @@
 #include "pg_nibbles_guides.h"
 #include "pong3d.h"
 #include "pg_clip.h"
+#include "pg_sfx.h"
 
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
@@ -397,7 +398,10 @@ static void audio_cb(void *userdata, Uint8 *stream, int len) {
     PgGame *g = (PgGame *)userdata;
     int frames = len / (int)(2 * sizeof(float));
     if (!g || pg_audio_read(g, (float *)stream, frames) < frames) memset(stream, 0, (size_t)len);
-    else pg_clip_mix((float *)stream, frames, 48000, g);
+    else {
+        pg_clip_mix((float *)stream, frames, 48000, g);
+        pg_sfx_mix((float *)stream, frames, 48000, g);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -473,6 +477,8 @@ int main(int argc, char **argv) {
     }
 
     pg_clip_boot();
+    pg_sfx_attach(audio_game);
+    pg_sfx_boot();
     pg_nibbles_init(&nib, 0x02271948u);
     pg_nibbles_start(&nib, (uint32_t)SDL_GetTicks() ^ 0x02270227u);
     if (audio_ok) pg_audio_nibbles(audio_game, PG_AUD_NIB_INTRO);
@@ -490,6 +496,8 @@ int main(int argc, char **argv) {
         float dt = (now - tprev) / 1000.0f;
         int prev_phase = nib.phase;
         int prev_score = nib.score;
+        int prev_paused = paused;
+        int prev_record = g_record;
         if (dt > 0.05f) dt = 0.05f;
         tprev = now;
         while (SDL_PollEvent(&e)) {
@@ -523,7 +531,12 @@ int main(int argc, char **argv) {
         if ((nib.phase == PG_NIB_DEAD || nib.phase == PG_NIB_GAME_OVER) &&
             prev_phase != PG_NIB_DEAD && prev_phase != PG_NIB_GAME_OVER)
             pg_audio_nibbles(audio_game, PG_AUD_NIB_DIE);
-        if (nib.phase == PG_NIB_GAME_OVER) record_save(nib.score);
+        if (!prev_paused && paused) pg_sfx_pause();
+        if (nib.phase == PG_NIB_GAME_OVER) {
+            record_save(nib.score);
+            if (g_record > prev_record) pg_sfx_record();
+            if (prev_phase != PG_NIB_GAME_OVER) pg_sfx_play("commun/game_over", 0.85f);
+        }
         if (audio_ok && pg_audio_queued(audio_game) < 6000) pg_audio_render(audio_game, 48000, 2400);
 
         render_nibbles(&nib, w, h);
@@ -581,6 +594,8 @@ int main(int argc, char **argv) {
     }
 
     if (audio_ok) SDL_CloseAudio();
+    pg_sfx_shutdown();
+    pg_clip_shutdown();
     pg_game_destroy(audio_game);
     SDL_GL_DeleteContext(ctx);
     SDL_DestroyWindow(win);

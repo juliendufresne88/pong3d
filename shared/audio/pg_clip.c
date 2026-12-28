@@ -1,5 +1,6 @@
 /* Chargeur WAV/MP3 + manifeste. Voir pg_clip.h. */
 #include "pg_clip.h"
+#include "pg_audio_fs.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -38,26 +39,11 @@ static int ends_with(const char *s, const char *suf) {
 }
 
 static int file_exists(const char *path) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return 0;
-    fclose(f);
-    return 1;
+    return pg_audio_file_exists(path);
 }
 
 static int find_manifest(char *out, int cap) {
-    static const char *cands[] = {
-        "assets/audio/manifest.txt",
-        "../assets/audio/manifest.txt",
-        "../../assets/audio/manifest.txt",
-        "manifest.txt"
-    };
-    int i;
-    for (i = 0; i < (int)(sizeof(cands) / sizeof(cands[0])); i++) {
-        if (file_exists(cands[i])) {
-            snprintf(out, (size_t)cap, "%s", cands[i]);
-            return 1;
-        }
-    }
+    if (pg_audio_find("manifest.txt", out, cap)) return 1;
     return 0;
 }
 

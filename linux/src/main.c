@@ -4,6 +4,7 @@
 #include "internal.h"
 #include "renderer.h"
 #include "pg_clip.h"
+#include "pg_sfx.h"
 
 #include <SDL2/SDL.h>
 #include <errno.h>
@@ -119,6 +120,7 @@ static void audio_cb(void *userdata, Uint8 *stream, int len) {
     if (pg_audio_read(g, (float *)stream, frames) < frames)
         memset(stream, 0, (size_t)len);
     pg_clip_mix((float *)stream, frames, 48000, g);
+    pg_sfx_mix((float *)stream, frames, 48000, g);
 }
 
 static int audio_start(PgGame *g) {
@@ -267,6 +269,8 @@ int main(int argc, char **argv) {
     pg_linux_renderer_resize(rend, w, h);
     if (!cli.noaudio) {
         pg_clip_boot();
+        pg_sfx_attach(g_game);
+        pg_sfx_boot();
         g_audio_ok = audio_start(g_game);
     }
 
@@ -428,6 +432,7 @@ int main(int argc, char **argv) {
 
         if (g_audio_ok) {
             int queued = pg_audio_queued(g_game);
+            pg_sfx_tick(g_game);
             if (queued < 48000 / 8) pg_audio_render(g_game, 48000, 48000 / 20);
         }
 
@@ -443,6 +448,7 @@ int main(int argc, char **argv) {
     prefs_save(g_game);
     if (g_audio_ok) SDL_CloseAudio();
     pg_clip_shutdown();
+    pg_sfx_shutdown();
     pg_linux_renderer_destroy(rend);
     pg_game_destroy(g_game);
     SDL_GL_DeleteContext(ctx);

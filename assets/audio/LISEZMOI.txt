@@ -5,3 +5,11 @@ noms déjà lus par AudioDirector.swift sur Mac (`sfx-hit`, `crowd-bed`,
 Windows et Linux chargent les `.wav` et `.mp3` listés, à côté de l'exécutable
 ou dans `assets/audio` du dépôt. Un fichier manquant n'empêche pas le jeu :
 la synthèse du cœur reste le repli.
+
+Les effets ponctuels ElevenLabs sont sous `sfx/` (`pong3d/`, `nibbles3d/`,
+`commun/`) avec `sfx/manifest_sfx.json`. Ils ne doivent jamais être renommés
+en `sfx-hit.wav`, `crowd-bed.wav` ou `vocal-bus.wav` : ces trois noms du
+manifeste de bus sont des boucles continues. `intro-bed.wav` est une copie
+non bouclée de `sfx/pong3d/intro_pong.wav` pour le bus intro Windows/Linux
+(`loop = 0`). Le Mac ne lit pas `intro-bed` et ne réactive pas la nappe
+d'intro Swift : le cœur synthétise déjà l'intro (`pg_intro_mix`).

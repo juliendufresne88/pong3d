@@ -3,6 +3,7 @@
  * Déclenché par 5 clics sur Ozzy. Plateau sur le plexiglas supérieur. */
 #include "win_parity.h"
 #include "pg_nibbles.h"
+#include "pg_sfx.h"
 #include "pg_succes.h"
 #include "platform.h"
 #include "pg_nibbles_guides.h"
@@ -199,6 +200,7 @@ void note_score(void) {
     if (g_nib.score > g_record) {
         g_record = g_nib.score;
         save_record();
+        pg_sfx_record();
     }
 }
 
@@ -294,7 +296,10 @@ void toggle_pause(void) {
     if (g_nib.phase == PG_NIB_OFF) return;
     if (g_nib.phase == PG_NIB_GAME_OVER) return;
     g_paused = !g_paused;
-    if (g_paused) g_pause_sel = WIN_NIB_PAUSE_RESUME;
+    if (g_paused) {
+        g_pause_sel = WIN_NIB_PAUSE_RESUME;
+        pg_sfx_pause();
+    }
 }
 
 void observe_events(void) {
@@ -306,6 +311,7 @@ void observe_events(void) {
         if (g_nib.phase == PG_NIB_DEAD || g_nib.phase == PG_NIB_GAME_OVER) {
             g_death_cause = infer_death();
             play(PG_AUD_NIB_DIE);
+            if (g_nib.phase == PG_NIB_GAME_OVER) pg_sfx_play("commun/game_over", 0.85f);
             flash(2, 0.55f);
             note_score();
         } else if (g_nib.phase == PG_NIB_LEVEL_CLEAR) {

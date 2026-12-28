@@ -35,6 +35,13 @@ fi
 mkdir -p "$LINUX/dist/bin" "$LINUX/dist/share" "$LINUX/dist/bureau"
 install -m 0755 "$LINUX/build/pong3d" "$LINUX/dist/bin/pong-3d"
 install -m 0644 "$LINUX/icons/pong3d.png" "$LINUX/dist/share/pong-3d.png"
+if [[ -d "$ROOT/assets/audio" ]]; then
+  mkdir -p "$LINUX/build/assets" "$LINUX/dist/bin/assets" "$LINUX/dist/assets"
+  rm -rf "$LINUX/build/assets/audio" "$LINUX/dist/bin/assets/audio" "$LINUX/dist/assets/audio"
+  cp -R "$ROOT/assets/audio" "$LINUX/build/assets/audio"
+  cp -R "$ROOT/assets/audio" "$LINUX/dist/bin/assets/audio"
+  cp -R "$ROOT/assets/audio" "$LINUX/dist/assets/audio"
+fi
 install -m 0644 "$ROOT/assets/fonts/Audiowide-Regular.ttf" "$LINUX/dist/share/" 2>/dev/null || true
 install -m 0644 "$ROOT/assets/fonts/Exo2.ttf" "$LINUX/dist/share/" 2>/dev/null || true
 GIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)"

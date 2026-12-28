@@ -37,6 +37,13 @@ install -m 0644 "$ROOT/assets/fonts/Audiowide-Regular.ttf" "$SHARE_DIR/"
 install -m 0644 "$ROOT/assets/fonts/Exo2.ttf" "$SHARE_DIR/"
 # PhysX est lié en statique dans pong-3d. La licence accompagne le binaire.
 install -m 0644 "$LINUX/third_party/physx/LICENSE.md" "$SHARE_DIR/PHYSX-LICENSE.md"
+if [[ -d "$ROOT/assets/audio" ]]; then
+  mkdir -p "$PREFIX/assets" "$BIN_DIR/assets" "$SHARE_DIR/assets"
+  rm -rf "$PREFIX/assets/audio" "$BIN_DIR/assets/audio" "$SHARE_DIR/assets/audio"
+  cp -R "$ROOT/assets/audio" "$PREFIX/assets/audio"
+  cp -R "$ROOT/assets/audio" "$BIN_DIR/assets/audio"
+  cp -R "$ROOT/assets/audio" "$SHARE_DIR/assets/audio"
+fi
 
 install_game() {
   local bin_name="$1" title="$2" src_bin="$3" icon="$4" icon_name="$5"

@@ -61,6 +61,9 @@ package_resources() {
     copy_tree "$ROOT/assets/planete" "$res/planete"
     copy_tree "$ROOT/assets/drinks" "$res/drinks"
     copy_tree "$ROOT/assets/text" "$res/text"
+    if [ -d "$ROOT/assets/audio" ]; then
+        copy_tree "$ROOT/assets/audio" "$res/audio"
+    fi
     if [ ! -f "$ROOT/assets/icon/AppIcon.icns" ]; then
         printf 'ressource manquante : assets/icon/AppIcon.icns\n' >&2
         exit 1
@@ -95,6 +98,11 @@ package_resources() {
         "$res/drinks/label-sport.png"
         "$res/text/stories.json"
         "$res/text/briefing_fr.txt"
+        "$res/audio/manifest.txt"
+        "$res/audio/sfx/manifest_sfx.json"
+        "$res/audio/sfx/pong3d/frappe_raquette.wav"
+        "$res/audio/sfx/commun/menu_selection.wav"
+        "$res/audio/sfx/nibbles3d/pomme_collecte.wav"
         "$res/intro/hdri-stade/latlong.jpg"
         "$res/intro/hdri-cirque/latlong.jpg"
         "$res/intro/hdri-lutte/latlong.jpg"

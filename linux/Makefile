@@ -53,7 +53,7 @@ CFLAGS := -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -I$(ROOT)/core/includ
 LDFLAGS := $(SDL_LIBS) $(GL_LIBS)
 
 CORE_OBJS := $(patsubst $(ROOT)/core/src/%.c,$(BUILD)/core/%.o,$(CORE_SRCS))
-CLIP_OBJ := $(BUILD)/pg_clip.o
+CLIP_OBJ := $(BUILD)/pg_clip.o $(BUILD)/pg_sfx.o $(BUILD)/pg_audio_fs.o
 
 .PHONY: all pong3d nibbles3d icons clean
 
@@ -101,7 +101,15 @@ $(BUILD)/core/physics_physx.o: $(ROOT)/core/src/physics.c
 	@mkdir -p $(BUILD)/core
 	$(CC) $(CFLAGS) -DPG_HAS_PHYSX -c $< -o $@
 
-$(BUILD)/pg_clip.o: $(ROOT)/shared/audio/pg_clip.c $(ROOT)/shared/audio/pg_clip.h
+$(BUILD)/pg_clip.o: $(ROOT)/shared/audio/pg_clip.c $(ROOT)/shared/audio/pg_clip.h $(ROOT)/shared/audio/pg_audio_fs.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/pg_sfx.o: $(ROOT)/shared/audio/pg_sfx.c $(ROOT)/shared/audio/pg_sfx.h $(ROOT)/shared/audio/pg_audio_fs.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/pg_audio_fs.o: $(ROOT)/shared/audio/pg_audio_fs.c $(ROOT)/shared/audio/pg_audio_fs.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
