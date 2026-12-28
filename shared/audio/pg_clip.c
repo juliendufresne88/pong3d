@@ -200,6 +200,17 @@ void pg_clip_shutdown(void) {
 
 int pg_clip_count(void) { return g_nclips; }
 
+int pg_clip_intro_playing(void) {
+    int i;
+    for (i = 0; i < g_nclips; i++) {
+        if (strcmp(g_clips[i].bus, "intro") == 0 && g_clips[i].mono && g_clips[i].frames > 0) {
+            if (g_clips[i].loop) return 1;
+            return g_clips[i].pos < (double)g_clips[i].frames;
+        }
+    }
+    return 0;
+}
+
 void pg_clip_mix(float *stereo, int frames, int rate, const PgGame *g) {
     int i, k;
     if (!stereo || frames <= 0 || !g) return;

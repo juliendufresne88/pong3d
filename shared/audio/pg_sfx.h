@@ -15,6 +15,7 @@ int pg_sfx_count(void);
 int pg_sfx_have(const char *id);
 void pg_sfx_play(const char *id, float gain);
 void pg_sfx_event(const PgGame *g, int type, int a, int b);
+void pg_sfx_snake_step(void);
 void pg_sfx_ui(int kind);
 void pg_sfx_nibbles(int kind);
 void pg_sfx_pause(void);

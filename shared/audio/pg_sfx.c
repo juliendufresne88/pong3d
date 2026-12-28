@@ -1,6 +1,7 @@
 /* Lecteur PCM WAV ponctuel. Ne touche pas aux boucles sfx-hit / crowd-bed / vocal-bus. */
 #include "pg_sfx.h"
 #include "pg_audio_fs.h"
+#include "pg_clip.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -39,15 +40,20 @@ static int g_last_phase = -1;
 static int g_last_best = -1;
 static int g_intro_played;
 static const PgGame *g_game;
+static unsigned g_snake_gate;
 
 #ifdef _WIN32
 static CRITICAL_SECTION g_lock;
-static int g_lock_ready;
+static INIT_ONCE g_lock_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK sfx_lock_init(PINIT_ONCE once, PVOID param, PVOID *ctx) {
+    (void)once;
+    (void)param;
+    (void)ctx;
+    InitializeCriticalSection(&g_lock);
+    return TRUE;
+}
 static void sfx_lock(void) {
-    if (!g_lock_ready) {
-        InitializeCriticalSection(&g_lock);
-        g_lock_ready = 1;
-    }
+    InitOnceExecuteOnce(&g_lock_once, sfx_lock_init, NULL, NULL);
     EnterCriticalSection(&g_lock);
 }
 static void sfx_unlock(void) { LeaveCriticalSection(&g_lock); }
@@ -210,6 +216,7 @@ static void hook_nibbles(int kind) { pg_sfx_nibbles(kind); }
 static void apply_replace(void) {
     pg_audio_set_sfx_replace(PG_SFX_REP_HIT_PAD, pg_sfx_have("pong3d/frappe_raquette"));
     pg_audio_set_sfx_replace(PG_SFX_REP_HIT_WALL, pg_sfx_have("pong3d/rebond_mur_bande"));
+    pg_audio_set_sfx_replace(PG_SFX_REP_HIT_TABLE, pg_sfx_have("pong3d/rebond_table"));
     pg_audio_set_sfx_replace(PG_SFX_REP_SCORE, pg_sfx_have("pong3d/but_point"));
     pg_audio_set_sfx_replace(PG_SFX_REP_GAMEOVER,
                              pg_sfx_have("pong3d/victoire_match") || pg_sfx_have("commun/game_over"));
@@ -263,7 +270,9 @@ void pg_sfx_shutdown(void) {
     g_last_best = -1;
     g_intro_played = 0;
     g_game = NULL;
+    g_snake_gate = 0;
     sfx_unlock();
+    pg_audio_set_intro_clip_playing(0);
 }
 
 int pg_sfx_count(void) { return g_nclips; }
@@ -271,11 +280,12 @@ int pg_sfx_count(void) { return g_nclips; }
 void pg_sfx_event(const PgGame *g, int type, int a, int b) {
     PgView v;
     int human;
-    (void)b;
     if (!g_booted) pg_sfx_boot();
     if (type == PG_EVT_HIT) {
         if (a == PG_SIDE_LEFT || a == PG_SIDE_RIGHT)
             pg_sfx_play("pong3d/frappe_raquette", 0.90f);
+        else if (b == 1)
+            pg_sfx_play("pong3d/rebond_table", 0.72f);
         else
             pg_sfx_play("pong3d/rebond_mur_bande", 0.80f);
         return;
@@ -290,11 +300,10 @@ void pg_sfx_event(const PgGame *g, int type, int a, int b) {
         if (g) {
             pg_view(g, &v);
             human = (v.winner == pg_human_side(g));
-            if (v.series_over && human) pg_sfx_play("commun/victoire", 0.90f);
         }
+        /* Un seul son de résultat : victoire_match ou game_over. */
         if (human) pg_sfx_play("pong3d/victoire_match", 0.90f);
         else pg_sfx_play("commun/game_over", 0.85f);
-        pg_sfx_play("pong3d/foule_ovation", 0.70f);
     }
 }
 
@@ -310,6 +319,16 @@ void pg_sfx_nibbles(int kind) {
     else if (kind == PG_AUD_NIB_LEVEL) pg_sfx_play("nibbles3d/niveau_nibbles", 0.85f);
 }
 
+void pg_sfx_snake_step(void) {
+    /* Discret, et pas à chaque case si le serpent accélère. */
+    if (g_snake_gate > 0) {
+        g_snake_gate--;
+        return;
+    }
+    g_snake_gate = 2;
+    pg_sfx_play("nibbles3d/deplacement_serpent", 0.22f);
+}
+
 void pg_sfx_pause(void) { pg_sfx_play("commun/pause", 0.75f); }
 void pg_sfx_record(void) { pg_sfx_play("commun/record_nouveau", 0.85f); }
 void pg_sfx_victory(void) { pg_sfx_play("commun/victoire", 0.90f); }
@@ -322,14 +341,13 @@ void pg_sfx_tick(const PgGame *g) {
     pg_view(g, &v);
     if (g_last_phase != PG_PHASE_PAUSE && v.phase == PG_PHASE_PAUSE) pg_sfx_pause();
     if (v.phase == PG_PHASE_INTRO && !g_intro_played) {
-        /* Windows / Linux : intro-bed.wav (copie non bouclée de intro_pong) est déjà
-         * lu par pg_clip. On ne rejoue pas intro_pong ici, pour éviter le doublon.
-         * Le sting commun reste disponible si le bus intro n'a pas de fichier. */
-        if (!pg_audio_have_intro_bed())
-            pg_sfx_play("commun/intro_cinematique_impact", 0.70f);
+        /* intro-bed.wav (copie de intro_pong) est lu par pg_clip, sans boucle.
+         * Le sting commun part une fois, à gain modéré, sur Windows et Linux. */
+        pg_sfx_play("commun/intro_cinematique_impact", 0.55f);
         g_intro_played = 1;
     }
     if (v.phase != PG_PHASE_INTRO) g_intro_played = 0;
+    pg_audio_set_intro_clip_playing(v.phase == PG_PHASE_INTRO && pg_clip_intro_playing());
     if (g_last_best >= 0 && v.best > g_last_best && v.best > 0) pg_sfx_record();
     g_last_best = v.best;
     g_last_phase = v.phase;
@@ -341,12 +359,13 @@ void pg_sfx_mix(float *stereo, int frames, int rate, const PgGame *g) {
     if (!stereo || frames <= 0) return;
     if (!g_booted) pg_sfx_boot();
     if (g) {
-        if (pg_opt_get(g, PG_OPT_MUTE)) return;
-        vol = (float)pg_opt_get(g, PG_OPT_SFX_VOL) / 10.0f;
-        if (vol < 0.0f) vol = 0.0f;
-        if (vol > 1.0f) vol = 1.0f;
+        if (pg_opt_get(g, PG_OPT_MUTE)) vol = 0.0f;
+        else {
+            vol = (float)pg_opt_get(g, PG_OPT_SFX_VOL) / 10.0f;
+            if (vol < 0.0f) vol = 0.0f;
+            if (vol > 1.0f) vol = 1.0f;
+        }
     }
-    if (vol <= 0.0f) return;
     sfx_lock();
     for (i = 0; i < frames; i++) {
         float ml = 0.0f, mr = 0.0f;
@@ -368,13 +387,17 @@ void pg_sfx_mix(float *stereo, int frames, int rate, const PgGame *g) {
             f = (float)(vc->pos - (double)i0);
             s0 = c->pcm[i0 * 2] * (1.0f - f) + c->pcm[i1 * 2] * f;
             s1 = c->pcm[i0 * 2 + 1] * (1.0f - f) + c->pcm[i1 * 2 + 1] * f;
-            ml += s0 * vc->gain * vol;
-            mr += s1 * vc->gain * vol;
+            if (vol > 0.0f) {
+                ml += s0 * vc->gain * vol;
+                mr += s1 * vc->gain * vol;
+            }
             step = (c->rate > 1000 ? (double)c->rate : 44100.0) / (double)(rate > 1000 ? rate : 48000);
             vc->pos += step;
         }
-        stereo[i * 2] += ml;
-        stereo[i * 2 + 1] += mr;
+        if (vol > 0.0f) {
+            stereo[i * 2] += ml;
+            stereo[i * 2 + 1] += mr;
+        }
     }
     sfx_unlock();
 }

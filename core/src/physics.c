@@ -33,7 +33,8 @@
  *
  * Évènements :
  *   PG_EVT_HIT      a = côté de la raquette touchée (PG_SIDE_*),
- *                   a = 2 pour un mur / sol / plafond ; b = 0.
+ *                   a = 2 pour un mur / sol / plafond ; b = 0 bande ou plafond,
+ *                   b = 1 table / sol. a reste 2 pour le protocole LAN PG3T v1.
  *                   (au plus un évènement mur par tick)
  *   PG_EVT_SCORE    a = côté qui marque, b = son nouveau score.
  *   PG_EVT_GAMEOVER a = côté gagnant, b = son score final.
@@ -57,7 +58,9 @@
 
 enum {
     PG_PHYS_DT_CAP_MS = 5000,
-    PG_PHYS_WALL = 2
+    PG_PHYS_WALL = 2,
+    PG_PHYS_SURF_BAND = 0,
+    PG_PHYS_SURF_TABLE = 1
 };
 
 static const float PG_PHYS_SUBSTEP_S = 0.004f;
@@ -210,31 +213,41 @@ static void pg_phys_limit_vel(const PgGame *g, float vel[3]) {
     }
 }
 
-/* Rebonds élastiques murs / sol / plafond. Renvoie 1 s'il y a eu contact.
+/* Rebonds élastiques murs / sol / plafond.
+ * Renvoie 0 sans contact, 1 bande ou plafond, 2 table / sol seulement.
  * record : mémorise le contact de bande latérale (vitre). L'aide de visée
  * passe 0 pour ne pas user la vitre d'un coup qui n'a pas eu lieu. */
 static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad, int record) {
     float hw = g->court_wid * 0.5f, ht = g->court_ht;
     float vy = vel[1], vz = vel[2];
-    int bounced = 0, side = 0;
+    int band = 0, table = 0, side = 0;
     if (pos[0] < -hw + rad) {
         pos[0] = -hw + rad;
         if (vel[0] < 0.0f) vel[0] = -vel[0] * PG_PHYS_RESTITUTION;
         side = -1;
-        bounced = 1;
+        band = 1;
     } else if (pos[0] > hw - rad) {
         pos[0] = hw - rad;
         if (vel[0] > 0.0f) vel[0] = -vel[0] * PG_PHYS_RESTITUTION;
         side = 1;
-        bounced = 1;
+        band = 1;
     }
     /* Le point noté est le centre au contact, avant le rabattement sol/plafond.
      * x est ramené au plan de la bande. g n'est écrit que si record != 0,
      * et seul pg_physics_tick le demande. */
     if (side && record) pg_glass_note((PgGame *)g, side, pos[1], pos[2], vy, vz);
-    if (pos[1] < rad) { pos[1] = rad; if (vel[1] < 0.0f) vel[1] = -vel[1] * PG_PHYS_RESTITUTION; bounced = 1; }
-    else if (pos[1] > ht - rad) { pos[1] = ht - rad; if (vel[1] > 0.0f) vel[1] = -vel[1] * PG_PHYS_RESTITUTION; bounced = 1; }
-    return bounced;
+    if (pos[1] < rad) {
+        pos[1] = rad;
+        if (vel[1] < 0.0f) vel[1] = -vel[1] * PG_PHYS_RESTITUTION;
+        table = 1;
+    } else if (pos[1] > ht - rad) {
+        pos[1] = ht - rad;
+        if (vel[1] > 0.0f) vel[1] = -vel[1] * PG_PHYS_RESTITUTION;
+        band = 1;
+    }
+    if (band) return 1;
+    if (table) return 2;
+    return 0;
 }
 
 static void pg_phys_spin_from_paddle(const PgGame *g, int hit, float spin[2]) {
@@ -332,9 +345,20 @@ void pg_physics_tick(PgGame *g, int dt_ms) {
         int paddle = -1, scorer = -1, wall;
         float dt = remain_s < pg_phys_dt_for(vel) ? remain_s : pg_phys_dt_for(vel);
         remain_s -= dt;
+        {
+        float prev_vx = vel[0], prev_vy = vel[1];
         if (pg_physx_step_ball(g, pos, vel, g->ball_spin, rad, dt)) {
             int hit = -1;
+            float hw = g->court_wid * 0.5f;
             wall = 0;
+            /* PhysX ne passe pas par pg_phys_walls : on reclasse le contact
+             * pour garder a = 2 (LAN) et b = 1 seulement sur la table.
+             * Le front de vitesse évite de rejouer le son tant que la balle reste au contact. */
+            if (pos[1] <= rad + 0.03f && prev_vy < 0.0f && vel[1] > 0.0f) wall = 2;
+            else if ((pos[0] <= -hw + rad + 0.03f && prev_vx < 0.0f && vel[0] > 0.0f) ||
+                     (pos[0] >= hw - rad - 0.03f && prev_vx > 0.0f && vel[0] < 0.0f) ||
+                     (pos[1] >= g->court_ht - rad - 0.03f && prev_vy > 0.0f && vel[1] < 0.0f))
+                wall = 1;
             if (pg_phys_paddle_hit(g, PG_SIDE_LEFT, pos, vel, rad)) hit = PG_SIDE_LEFT;
             else if (pg_phys_paddle_hit(g, PG_SIDE_RIGHT, pos, vel, rad)) hit = PG_SIDE_RIGHT;
             if (hit >= 0) pg_phys_spin_from_paddle(g, hit, g->ball_spin);
@@ -345,8 +369,9 @@ void pg_physics_tick(PgGame *g, int dt_ms) {
         } else {
             wall = pg_phys_substep(g, pos, vel, g->ball_spin, rad, dt, &paddle, &scorer, 1);
         }
+        }
         if (wall && !wall_event) {
-            pg_emit_event(g, PG_EVT_HIT, PG_PHYS_WALL, 0);
+            pg_emit_event(g, PG_EVT_HIT, PG_PHYS_WALL, wall == 2 ? PG_PHYS_SURF_TABLE : PG_PHYS_SURF_BAND);
             wall_event = 1;
         }
         if (paddle >= 0) pg_emit_event(g, PG_EVT_HIT, paddle, 0);

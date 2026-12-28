@@ -462,6 +462,11 @@ int main(int argc, char **argv) {
     SDL_GL_GetDrawableSize(win, &w, &h);
 
     audio_game = pg_game_create(0x4E494232u);
+    /* SDL est déjà initialisé plus haut. Charger les clips avant d'ouvrir
+     * le périphérique, pour que le callback ne mixe pas à vide. */
+    pg_clip_boot();
+    pg_sfx_attach(audio_game);
+    pg_sfx_boot();
     if (!noaudio) {
         SDL_zero(want);
         want.freq = 48000;
@@ -475,10 +480,6 @@ int main(int argc, char **argv) {
             audio_ok = 1;
         }
     }
-
-    pg_clip_boot();
-    pg_sfx_attach(audio_game);
-    pg_sfx_boot();
     pg_nibbles_init(&nib, 0x02271948u);
     pg_nibbles_start(&nib, (uint32_t)SDL_GetTicks() ^ 0x02270227u);
     if (audio_ok) pg_audio_nibbles(audio_game, PG_AUD_NIB_INTRO);
@@ -498,6 +499,7 @@ int main(int argc, char **argv) {
         int prev_score = nib.score;
         int prev_paused = paused;
         int prev_record = g_record;
+        int prev_hx = nib.sx[0], prev_hy = nib.sy[0];
         if (dt > 0.05f) dt = 0.05f;
         tprev = now;
         while (SDL_PollEvent(&e)) {
@@ -525,6 +527,8 @@ int main(int argc, char **argv) {
             }
         }
         if (!paused) pg_nibbles_tick(&nib, dt);
+        if (!paused && nib.phase == PG_NIB_PLAY && (nib.sx[0] != prev_hx || nib.sy[0] != prev_hy))
+            pg_sfx_snake_step();
         if (nib.score > prev_score) pg_audio_nibbles(audio_game, PG_AUD_NIB_EAT);
         if (nib.phase == PG_NIB_LEVEL_CLEAR && prev_phase != PG_NIB_LEVEL_CLEAR)
             pg_audio_nibbles(audio_game, PG_AUD_NIB_LEVEL);

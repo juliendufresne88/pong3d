@@ -676,12 +676,16 @@ enum {
     PG_SFX_REP_NIB_EAT,
     PG_SFX_REP_NIB_DIE,
     PG_SFX_REP_NIB_LEVEL,
+    PG_SFX_REP_HIT_TABLE,
     PG_SFX_REP_COUNT
 };
 void pg_audio_set_sfx_hooks(void (*event_fn)(int type, int a, int b),
                             void (*ui_fn)(int kind),
                             void (*nibbles_fn)(int kind));
 void pg_audio_set_sfx_replace(int slot, int on);
+/* 1 tant que le clip d'intro ElevenLabs joue : coupe pg_intro_mix.
+ * 0 par défaut : les tests du cœur gardent la nappe synthétisée. */
+void pg_audio_set_intro_clip_playing(int on);
 
 const char *pg_build_id(void);
 

@@ -5,7 +5,7 @@ cd "$ROOT"
 python3 tests-assets/test_integrite.py
 cc -std=c11 -Wall -Wextra -Werror -O1 -Icore/include -Ishared/audio \
     -o /tmp/pong3d-test-wav-pcm \
-    tests-assets/test_wav_pcm.c shared/audio/pg_sfx.c shared/audio/pg_audio_fs.c core/src/audio.c \
+    tests-assets/test_wav_pcm.c shared/audio/pg_sfx.c shared/audio/pg_clip.c shared/audio/pg_audio_fs.c core/src/audio.c \
     core/src/game.c core/src/scene.c core/src/paddles.c core/src/ball.c core/src/intro.c \
     core/src/physics.c core/src/ai.c core/src/menu.c core/src/font.c core/src/math3d.c \
     core/src/mesh.c core/src/settings.c core/src/world.c core/src/pad.c core/src/characters.c \

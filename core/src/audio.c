@@ -52,6 +52,7 @@ static void (*g_sfx_event)(int type, int a, int b);
 static void (*g_sfx_ui)(int kind);
 static void (*g_sfx_nibbles)(int kind);
 static unsigned g_sfx_replace;
+static int g_intro_clip_playing;
 
 void pg_audio_set_sfx_hooks(void (*event_fn)(int type, int a, int b),
                             void (*ui_fn)(int kind),
@@ -70,6 +71,10 @@ void pg_audio_set_sfx_replace(int slot, int on) {
 static int pg_sfx_replaced(int slot) {
     if (slot < 0 || slot >= PG_SFX_REP_COUNT) return 0;
     return (g_sfx_replace & (1u << slot)) != 0;
+}
+
+void pg_audio_set_intro_clip_playing(int on) {
+    g_intro_clip_playing = on ? 1 : 0;
 }
 
 enum { PG_WAVE_SINE = 0, PG_WAVE_SQUARE, PG_WAVE_TRI, PG_WAVE_SAW, PG_WAVE_NOISE, PG_WAVE_HNOISE, PG_WAVE_PULSE };
@@ -287,7 +292,6 @@ static void pg_crowd_react(PgGame *g, int side) {
 
 void pg_audio_trigger(PgGame *g, int type, int a, int b) {
     float dur;
-    (void)b;
     if (!g) return;
     if (g_sfx_event) g_sfx_event(type, a, b);
     switch (type) {
@@ -302,7 +306,7 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
                 pg_voice_start(g, PG_WAVE_NOISE, 1.0f, 1.0f, dur * 0.7f, 0.16f, pan);
             }
             pg_cry(g, a);
-        } else if (!pg_sfx_replaced(PG_SFX_REP_HIT_WALL)) {
+        } else if (!(b == 1 ? pg_sfx_replaced(PG_SFX_REP_HIT_TABLE) : pg_sfx_replaced(PG_SFX_REP_HIT_WALL))) {
             /* Fracas sur les côtés de l'arène : impact grave + craquement + résonance panoramique. */
             float pan = (g->court_wid > 0.1f) ? (g->ball[0] / (g->court_wid * 0.5f)) : 0.0f;
             if (pan < -0.9f) pan = -0.9f;
@@ -1116,7 +1120,7 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
             l += mus_l;
             r += mus_r;
         }
-        if (g->phase == PG_PHASE_INTRO) {
+        if (g->phase == PG_PHASE_INTRO && !g_intro_clip_playing) {
             float t = (float)pg_intro_elapsed_ms(g) * 0.001f + (float)i * inv_sr;
             pg_intro_mix(g, t, &l, &r);
         }

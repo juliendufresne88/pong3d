@@ -33,6 +33,8 @@ PgNibbles g_nib;
 int g_ready = 0;
 int g_persist = 1;
 int g_paused = 0;
+int g_prev_hx = 0, g_prev_hy = 0;
+int g_have_head = 0;
 int g_pause_sel = 0;
 int g_record = 0;
 int g_menu_hot = 0;
@@ -307,6 +309,12 @@ void observe_events(void) {
         play(PG_AUD_NIB_EAT);
         flash(1, 0.28f);
     }
+    if (g_nib.phase == PG_NIB_PLAY && g_have_head &&
+        ((int)g_nib.sx[0] != g_prev_hx || (int)g_nib.sy[0] != g_prev_hy))
+        pg_sfx_snake_step();
+    g_prev_hx = (int)g_nib.sx[0];
+    g_prev_hy = (int)g_nib.sy[0];
+    g_have_head = g_nib.phase != PG_NIB_OFF;
     if (g_nib.phase != g_prev_phase) {
         if (g_nib.phase == PG_NIB_DEAD || g_nib.phase == PG_NIB_GAME_OVER) {
             g_death_cause = infer_death();
