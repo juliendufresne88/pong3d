@@ -2145,6 +2145,11 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             sphere_at(r, &L, view.ball[0], 0.05f, view.ball[2], rad * 1.15f,
                       Rgba{0, 0, 0, 0.35f}, 0, 1);
         }
+        /* Raquettes redessinées après le fil de fer pour rester lisibles à 100 %. */
+        {
+            WinSceneApi sapi = {r, cb_box_trs, cb_sphere_trs, cb_cyl_trs, cb_cone_trs, cb_disc_trs};
+            win_draw_rackets(&sapi, game, &view, &pal);
+        }
     }
     if (view.phase == PG_PHASE_PLAY && !win_nibbles_active()) {
         float pts[PG_AIM_MAX][3];
@@ -2203,7 +2208,8 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             text_at(r, 22.f * u, 36.f * u, 32.f * u, line, Rgba{1.f, 0.96f, 0.72f, 1});
             std::snprintf(line, sizeof(line), "Score    Record %d", win_nibbles_record());
             text_at(r, 22.f * u, 70.f * u, 13.f * u, line, Rgba{0.78f, 0.82f, 0.90f, 1});
-            std::snprintf(line, sizeof(line), "Niveau %d", level);
+            std::snprintf(line, sizeof(line), "Niveau %d   Col %d   Rang %d",
+                          level, (int)nb->sx[0] + 1, (int)nb->sy[0] + 1);
             text_c(r, W * 0.5f, 18.f * u, 22.f * u, line, Rgba{0.90f, 0.94f, 1.f, 1});
             if (dir == PG_NIB_DIR_UP) arrow = "^";
             else if (dir == PG_NIB_DIR_DOWN) arrow = "v";

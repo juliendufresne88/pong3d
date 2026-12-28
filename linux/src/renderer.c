@@ -3,6 +3,7 @@
 #include "renderer.h"
 #include "font_atlas.h"
 #include "table_flags.h"
+#include "pg_player_rig.h"
 
 #include <SDL2/SDL.h>
 #include <math.h>
@@ -712,24 +713,34 @@ static void make_glyph_atlas(PgLinuxRenderer *r) {
     (void)i;
 }
 
-static void draw_person(PgLinuxRenderer *r, float x, float y, float z, float yaw, const PgCharInfo *ch,
-                        float hit) {
-    float body[4], accent[4], skin[4] = {0.92f, 0.76f, 0.62f, 1.0f};
-    float h = ch ? ch->body.height : 1.0f;
-    float bulk = ch ? ch->body.bulk : 1.0f;
-    unsigned neon = ch ? ch->neon : 0x00F0FFu;
-    unsigned acc = ch ? ch->accent : 0xFF2BD6u;
-    pg_char_rgb(neon, body);
-    pg_char_rgb(acc, accent);
-    body[3] = accent[3] = 1.0f;
-    if (hit > 0.0f) {
-        body[0] = fminf(1.0f, body[0] + hit);
-        body[1] = fminf(1.0f, body[1] + hit * 0.4f);
+static void draw_box_r(PgLinuxRenderer *r, float x, float y, float z, float rx, float ry, float rz,
+                       float sx, float sy, float sz, const float rgba[4], float glow) {
+    float m[16];
+    pg_mat4_trs(m, x, y, z, rx, ry, rz, sx, sy, sz);
+    draw_mesh(r, g_cube, g_cube_n, m, rgba, glow);
+}
+
+static void draw_wire_players(PgLinuxRenderer *r, PgGame *g) {
+    PgRigPart parts[PG_RIG_MAX];
+    int side, i, n;
+    float t = 0.f;
+    PgView v;
+    pg_view(g, &v);
+    t = v.time_sec;
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    for (side = 0; side < 2; side++) {
+        n = pg_player_rig(g, side, t, pg_char_hit(g, side), parts, PG_RIG_MAX);
+        for (i = 0; i < n; i++) {
+            float rgba[4] = {parts[i].rgba[0], parts[i].rgba[1], parts[i].rgba[2], parts[i].rgba[3]};
+            draw_box_r(r, parts[i].pos[0], parts[i].pos[1], parts[i].pos[2],
+                       parts[i].rot[0], parts[i].rot[1], parts[i].rot[2],
+                       parts[i].size[0], parts[i].size[1], parts[i].size[2], rgba, parts[i].glow);
+        }
     }
-    (void)yaw;
-    draw_box(r, x, y + 0.55f * h, z, 0.28f * bulk, 0.70f * h, 0.22f * bulk, body, 0.15f);
-    draw_sphere(r, x, y + 1.15f * h, z, 0.16f * h, skin, 0.0f);
-    draw_box(r, x, y + 0.18f * h, z, 0.34f * bulk, 0.36f * h, 0.18f, accent, 0.05f);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
 }
 
 static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
@@ -853,14 +864,12 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
     pg_char_rgb(c0 ? c0->paddle_hex : 0x00F0FFu, paddle_l);
     paddle_l[3] = 1;
     draw_paddle_model(r, pos[0], pos[1], pos[2], size, paddle_l, pg_opt_get(g, PG_OPT_PADDLE_MODEL), beat);
-    draw_person(r, pos[0], 0.0f, pos[2] - 1.15f, 0, c0, pg_char_hit(g, PG_SIDE_LEFT));
 
     pg_paddle_get(g, PG_SIDE_RIGHT, pos, size);
     c1 = pg_char_get(pg_char_id(g, PG_SIDE_RIGHT));
     pg_char_rgb(c1 ? c1->paddle_hex : 0xFF2BD6u, paddle_r);
     paddle_r[3] = 1;
     draw_paddle_model(r, pos[0], pos[1], pos[2], size, paddle_r, pg_opt_get(g, PG_OPT_PADDLE_MODEL), beat);
-    draw_person(r, pos[0], 0.0f, pos[2] + 1.15f, 3.14f, c1, pg_char_hit(g, PG_SIDE_RIGHT));
 
     if (pg_opt_get(g, PG_OPT_CAMEO_OZZY)) {
         float oz[4] = {0.08f, 0.08f, 0.10f, 1};
@@ -897,6 +906,22 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
                             tc, 0.4f);
             }
             glDisable(GL_BLEND);
+        }
+    }
+
+    if (v.phase == PG_PHASE_PLAY || v.phase == PG_PHASE_PAUSE || v.phase == PG_PHASE_OVER ||
+        pg_replay_active(g)) {
+        float pos2[3], size2[3];
+        draw_wire_players(r, g);
+        /* Raquettes et balle par-dessus le personnage translucide. */
+        pg_paddle_get(g, PG_SIDE_LEFT, pos2, size2);
+        draw_paddle_model(r, pos2[0], pos2[1], pos2[2], size2, paddle_l, pg_opt_get(g, PG_OPT_PADDLE_MODEL), beat);
+        pg_paddle_get(g, PG_SIDE_RIGHT, pos2, size2);
+        draw_paddle_model(r, pos2[0], pos2[1], pos2[2], size2, paddle_r, pg_opt_get(g, PG_OPT_PADDLE_MODEL), beat);
+        pg_ball_get(g, bpos, bvel, &brad);
+        {
+            float spin[2] = {v.ball_spin[0], v.ball_spin[1]};
+            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin);
         }
     }
 

@@ -40,7 +40,9 @@ set(PG_CORE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/nibbles_textes.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/commentateur.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/succes.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/joual.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/joual.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/nibbles_guides.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/player_rig.c)
 
 set(PG_GEN "${CMAKE_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${PG_GEN}")

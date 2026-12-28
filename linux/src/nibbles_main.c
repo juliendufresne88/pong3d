@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "keys.h"
 #include "pg_nibbles.h"
+#include "pg_nibbles_guides.h"
 #include "pong3d.h"
 #include "pg_clip.h"
 
@@ -230,8 +231,8 @@ static void draw_hud_text_fallback(int w, int h, const PgNibbles *n, int paused)
     char line[128];
     float px = fmaxf(2.0f, h / 260.0f);
     hud_text(22, 16, px * 1.15f, "NIBBLES 3D", 0.35f, 0.95f, 0.45f, w, h);
-    snprintf(line, sizeof(line), "NIVEAU %d   VIES %d   SCORE %d   RECORD %d", n->level, n->lives, n->score,
-             g_record);
+    snprintf(line, sizeof(line), "NIVEAU %d   COL %d   RANG %d   VIES %d   SCORE %d   RECORD %d",
+             n->level, (int)n->sx[0] + 1, (int)n->sy[0] + 1, n->lives, n->score, g_record);
     hud_text(22, 16 + px * 12.0f, px, line, 0.92f, 0.94f, 0.96f, w, h);
     if (n->phase == PG_NIB_INTRO)
         hud_text(22, 16 + px * 24.0f, px, "OZZY PREND LE SERPENT - ENTREE", 0.95f, 0.82f, 0.28f, w, h);
@@ -250,8 +251,8 @@ static void render_nibbles(const PgNibbles *n, int w, int h) {
     float grid[4] = {0.08f, 0.13f, 0.11f, 1};
     float wall[4] = {0.28f, 0.62f, 0.88f, 1};
     float wall_hi[4] = {0.42f, 0.78f, 0.98f, 1};
-    float body[4] = {0.18f, 0.82f, 0.28f, 1};
-    float head[4] = {0.28f, 0.95f, 0.34f, 1};
+    float body[4] = {0.06f, 0.32f, 0.14f, 1};
+    float head[4] = {0.22f, 0.95f, 0.40f, 1};
     float bat[4] = {0.42f, 0.16f, 0.62f, 1};
     float wing[4] = {0.62f, 0.22f, 0.82f, 1};
     float x, y, z;
@@ -287,14 +288,20 @@ static void render_nibbles(const PgNibbles *n, int w, int h) {
 
     /* Un seul plateau sombre, sans dalles coplanaires (évite rayures / z-fight). */
     draw_box(0, topY - 0.18f, 0, PG_COURT_WID + 1.1f, 0.28f, PG_COURT_LEN + 1.1f, board, 0.02f);
-    for (gx = 0; gx <= PG_NIBBLES_W; gx++) {
-        float lx = ((float)gx - (float)PG_NIBBLES_W * 0.5f) * cellW;
-        draw_box(lx, topY + 0.012f, 0, 0.018f, 0.012f, PG_COURT_LEN, grid, 0.0f);
+    if (n->phase != PG_NIB_INTRO) {
+        PgNibGuideBox guides[PG_NIB_GUIDE_MAX];
+        int ng = pg_nibbles_guides(n, PG_COURT_WID, PG_COURT_LEN, PG_COURT_HT, guides, PG_NIB_GUIDE_MAX);
+        int gi;
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        for (gi = 0; gi < ng; gi++) {
+            float rgba[4] = {guides[gi].rgba[0], guides[gi].rgba[1], guides[gi].rgba[2], guides[gi].rgba[3]};
+            draw_box(guides[gi].pos[0], guides[gi].pos[1], guides[gi].pos[2],
+                     guides[gi].size[0], guides[gi].size[1], guides[gi].size[2], rgba, guides[gi].glow);
+        }
+        glDisable(GL_BLEND);
     }
-    for (gy = 0; gy <= PG_NIBBLES_H; gy++) {
-        float lz = ((float)gy - (float)PG_NIBBLES_H * 0.5f) * cellL;
-        draw_box(0, topY + 0.012f, lz, PG_COURT_WID, 0.012f, 0.018f, grid, 0.0f);
-    }
+    (void)grid;
 
     if (n->phase == PG_NIB_INTRO) {
         float u = n->intro_u;
@@ -325,7 +332,11 @@ static void render_nibbles(const PgNibbles *n, int w, int h) {
         cell_pos(n->sx[i], n->sy[i], cube * 0.58f, &x, &y, &z);
         if (i == 0) {
             float eye_c[4] = {0.95f, 0.95f, 0.20f, 1};
-            draw_box(x, y, z, cube * 1.08f, cube * 0.95f, cube * 1.08f, head, 0.45f);
+            draw_box(x, y, z, cube * 1.22f, cube * 1.05f, cube * 1.22f, head, 0.70f);
+            {
+                float ring[4] = {0.95f, 1.0f, 0.55f, 0.85f};
+                draw_box(x, y + cube * 0.55f, z, cube * 1.35f, cube * 0.10f, cube * 1.35f, ring, 0.85f);
+            }
             draw_box(x - cube * 0.22f, y + cube * 0.28f, z + cube * 0.28f, cube * 0.18f, cube * 0.16f, cube * 0.18f,
                      eye_c, 0.8f);
             draw_box(x + cube * 0.22f, y + cube * 0.28f, z + cube * 0.28f, cube * 0.18f, cube * 0.16f, cube * 0.18f,

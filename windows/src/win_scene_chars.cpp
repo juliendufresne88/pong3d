@@ -1,4 +1,5 @@
 #include "win_render_internal.h"
+#include "pg_player_rig.h"
 #include <cmath>
 
 /* Cache des visages : un PgFaceGPU par siège, recalculé seulement au changement de salle. */
@@ -136,50 +137,20 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
         drawn++;
     }
 
-    /* 2. Joueurs 3D détaillés + raquettes 3D (CharacterDetail / Rackets) */
+    /* 2. Joueurs articulés : couleurs / matières du personnage, fil de fer translucide. */
     if (view->phase == PG_PHASE_PLAY || view->phase == PG_PHASE_PAUSE || view->phase == PG_PHASE_OVER ||
         view->phase == PG_PHASE_BRIEFING || view->phase == PG_PHASE_TRANSIT || view->phase == PG_PHASE_ARENA) {
-        float sideOff = (pg_opt_get(game, PG_OPT_CAMERA) == PG_CAM_DERRIERE) ? 1.25f : 0.f;
+        PgRigPart parts[PG_RIG_MAX];
         for (int side = 0; side < 2; side++) {
-            int cid = pg_char_id(game, side);
-            const auto *ch = pg_char_get(cid);
-            if (!ch) continue;
-            float px = (side == 0) ? view->paddle_l[0] : view->paddle_r[0];
-            float pz = (side == 0) ? (view->court_len * 0.5f + 1.6f) : (-view->court_len * 0.5f - 1.6f);
-            if (side == 0 && sideOff > 0.f) px += (px >= 0.f ? -sideOff : sideOff);
-            float faceZ = (side == 0) ? -1.f : 1.f;
-            float h = ch->body.height * 2.2f;
-            float hit = pg_char_hit(game, side);
-            float leg = sinf(tNow * 9.f + (float)cid) * 0.22f;
-            float smash = hit * 0.65f;
-            float arm = sinf(tNow * 5.f + (float)cid) * 0.22f + smash;
-
-            float nr, ng, nb, ar, ag, ab;
-            w_hex_rgb(ch->neon, &nr, &ng, &nb);
-            w_hex_rgb(ch->accent, &ar, &ag, &ab);
-            float y0 = 0.15f + smash * 0.35f;
-
-            /* Torse cylindrique + ceinture + épaules */
-            w_cyl_trs(api, px, y0 + h * 0.56f, pz, 0.f, 0.f, 0.f, 0.46f, 0.50f * h, 0.28f, nr, ng, nb, 1.f, 0.14f);
-            w_cyl_trs(api, px, y0 + h * 0.42f, pz, 0.f, 0.f, 0.f, 0.48f, 0.08f, 0.30f, ar, ag, ab, 1.f, 0.20f);
-            /* Jambes cylindriques + chaussures */
-            w_cyl(api, px - 0.15f, y0 + h * 0.22f, pz + leg, 0.14f, 0.38f * h, nr * 0.85f, ng * 0.85f, nb * 0.85f, 1.f, 0.08f);
-            w_cyl(api, px + 0.15f, y0 + h * 0.22f, pz - leg, 0.14f, 0.38f * h, nr * 0.85f, ng * 0.85f, nb * 0.85f, 1.f, 0.08f);
-            w_box(api, px - 0.15f, y0 + 0.04f, pz + leg + faceZ * 0.05f, 0.15f, 0.08f, 0.22f, ar, ag, ab);
-            w_box(api, px + 0.15f, y0 + 0.04f, pz - leg + faceZ * 0.05f, 0.15f, 0.08f, 0.22f, ar, ag, ab);
-
-            /* Tête sphérique + yeux + coiffure/chapeau */
-            w_sphere(api, px, y0 + h * 0.96f, pz, 0.19f, 0.86f, 0.70f, 0.56f, 1.f, 0.04f);
-            w_sphere(api, px - 0.06f, y0 + h * 0.98f, pz + faceZ * 0.17f, 0.025f, 0.08f, 0.08f, 0.10f);
-            w_sphere(api, px + 0.06f, y0 + h * 0.98f, pz + faceZ * 0.17f, 0.025f, 0.08f, 0.08f, 0.10f);
-            w_cyl_trs(api, px, y0 + h * 1.09f, pz, 0.f, 0.f, 0.f, 0.32f, 0.09f, 0.32f, ar, ag, ab, 1.f, 0.16f);
-
-            /* Bras : la raquette de jeu est dessinée à part selon PG_OPT_PADDLE_MODEL. */
-            float rArmX = px - 0.35f;
-            float rArmY = y0 + h * 0.58f + smash * 0.35f;
-            float rArmZ = pz + arm;
-            w_cyl(api, rArmX, rArmY, rArmZ, 0.11f, 0.40f * h, ar, ag, ab, 1.f, 0.12f);
-            w_cyl(api, px + 0.35f, y0 + h * 0.56f, pz - arm * 0.6f, 0.11f, 0.40f * h, ar, ag, ab, 1.f, 0.12f);
+            int n = pg_player_rig(game, side, tNow, pg_char_hit(game, side), parts, PG_RIG_MAX);
+            for (int i = 0; i < n; i++) {
+                int alpha = parts[i].rgba[3] < 0.98f ? 1 : 0;
+                w_box_trs(api, parts[i].pos[0], parts[i].pos[1], parts[i].pos[2],
+                          parts[i].rot[0], parts[i].rot[1], parts[i].rot[2],
+                          parts[i].size[0], parts[i].size[1], parts[i].size[2],
+                          parts[i].rgba[0], parts[i].rgba[1], parts[i].rgba[2], parts[i].rgba[3],
+                          parts[i].glow, alpha);
+            }
         }
     }
 }

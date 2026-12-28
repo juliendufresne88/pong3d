@@ -29,8 +29,9 @@ final class Nibbles3D {
     private var snapRng: UInt32 = 0
     private var snapLen = 0
     private var heldNet: UInt32 = 0
+    private var heldPadNet: UInt32 = 0
+    private var padPrev: UInt32 = 0
     private var actionPulse = false
-    private var padOkWas = false
 
     var isActive: Bool { state.phase != Int32(PG_NIB_OFF.rawValue) }
     var paused: Bool { comfort.paused }
@@ -111,8 +112,9 @@ final class Nibbles3D {
         snapRng = 0
         snapLen = 0
         heldNet = 0
+        heldPadNet = 0
+        padPrev = 0
         actionPulse = false
-        padOkWas = false
         let seed = UInt32(truncatingIfNeeded: Int(CACurrentMediaTime() * 1000)) ^ 0x02270227
         pg_nibbles_start(&state, seed)
         comfort.resetRun()
@@ -130,8 +132,9 @@ final class Nibbles3D {
         snapRng = 0
         snapLen = 0
         heldNet = 0
+        heldPadNet = 0
+        padPrev = 0
         actionPulse = false
-        padOkWas = false
         pg_nibbles_stop(&state)
         comfort.resetRun()
         fx.reset()
@@ -153,7 +156,7 @@ final class Nibbles3D {
 
     /// Bits INPUT Nibbles (PR #62) : haut, bas, gauche, droite, action.
     func peekNetKeys() -> UInt32 {
-        var k = heldNet
+        var k = heldNet | heldPadNet
         if actionPulse { k |= UInt32(PG_NIB_NET_ACTION) }
         return k
     }
@@ -243,16 +246,24 @@ final class Nibbles3D {
 
     func handlePad(_ mask: UInt32) {
         guard isActive else { return }
-        /* La manette alimente toujours heldNet : le client LAN (#67) envoie ces bits. */
-        var keys: UInt32 = 0
-        if mask & UInt32(PG_KEY_P1_UP | PG_KEY_P2_UP) != 0 { keys |= UInt32(PG_NIB_NET_UP) }
-        if mask & UInt32(PG_KEY_P1_DOWN | PG_KEY_P2_DOWN) != 0 { keys |= UInt32(PG_NIB_NET_DOWN) }
-        if mask & UInt32(PG_KEY_P1_LEFT | PG_KEY_P2_LEFT) != 0 { keys |= UInt32(PG_NIB_NET_LEFT) }
-        if mask & UInt32(PG_KEY_P1_RIGHT | PG_KEY_P2_RIGHT) != 0 { keys |= UInt32(PG_NIB_NET_RIGHT) }
-        heldNet = keys
-        let ok = mask & UInt32(PG_KEY_OK) != 0
-        if ok && !padOkWas { actionPulse = true }
-        padOkWas = ok
+        /* Bits manette séparés : un pad au neutre ne doit pas effacer le clavier. */
+        var padBits: UInt32 = 0
+        if mask & (UInt32(PG_KEY_P1_UP) | UInt32(PG_KEY_P2_UP)) != 0 {
+            padBits |= UInt32(PG_NIB_NET_UP)
+        }
+        if mask & (UInt32(PG_KEY_P1_DOWN) | UInt32(PG_KEY_P2_DOWN)) != 0 {
+            padBits |= UInt32(PG_NIB_NET_DOWN)
+        }
+        if mask & (UInt32(PG_KEY_P1_LEFT) | UInt32(PG_KEY_P2_LEFT)) != 0 {
+            padBits |= UInt32(PG_NIB_NET_LEFT)
+        }
+        if mask & (UInt32(PG_KEY_P1_RIGHT) | UInt32(PG_KEY_P2_RIGHT)) != 0 {
+            padBits |= UInt32(PG_NIB_NET_RIGHT)
+        }
+        heldPadNet = padBits
+        let rising = mask & ~padPrev
+        padPrev = mask
+        if rising & UInt32(PG_KEY_OK) != 0 { actionPulse = true }
         if followHost {
             if mask & UInt32(PG_KEY_BACK) != 0 { stop() }
             return
@@ -476,6 +487,22 @@ extension MetalRenderer {
         let theme = NibblesAssets.theme(level: Int(state.level))
         appendNibblesDecor(opaque: &opaque, glow: &glow, state: state, theme: theme,
                            courtWid: courtWid, courtLen: courtLen, courtHt: courtHt)
+        /* Guides partagés : colonne/rangée, direction, cible, par-dessus le décor. */
+        var guides = [PgNibGuideBox](repeating: PgNibGuideBox(), count: Int(PG_NIB_GUIDE_MAX))
+        let nGuide = guides.withUnsafeMutableBufferPointer { buf -> Int32 in
+            var st = state
+            return pg_nibbles_guides(&st, cw, cl, courtHt, buf.baseAddress, Int32(PG_NIB_GUIDE_MAX))
+        }
+        for i in 0..<Int(nGuide) {
+            let g = guides[i]
+            let col = SIMD3<Float>(g.rgba.0, g.rgba.1, g.rgba.2)
+            let a = g.rgba.3
+            if g.glow > 0.12 || a < 0.85 {
+                glow.append(inst(trs(g.pos.0, g.pos.1, g.pos.2, g.size.0, g.size.1, g.size.2), col, a, glow: g.glow))
+            } else {
+                opaque.append(inst(trs(g.pos.0, g.pos.1, g.pos.2, g.size.0, g.size.1, g.size.2), col, a))
+            }
+        }
         appendNibblesSnake(opaque: &opaque, glow: &glow, state: state, from: nib.poseFrom,
                            alpha: nib.moveAlpha, courtWid: courtWid, courtLen: courtLen, courtHt: courtHt,
                            hitFlash: nib.hitFlash, clearFlash: nib.clearFlash)

@@ -2961,7 +2961,8 @@ final class MetalRenderer {
             appendCameos(&opaqueCubes, &glow, &litSpheres, game: game, bv: bv, time: t,
                          detailed: detailedCast, cast: &charCubes)
             appendCharacters(&glow, &opaqueCubes, game: game, bv: bv, time: t, eyeZ: eye[2],
-                             detailed: detailedCast, cast: &charCubes)
+                             detailed: detailedCast, cast: &charCubes,
+                             trans: &transCubes, charTrans: &charTrans)
         }
         if introOn {
             appendIntroCinema(&opaqueCubes, &glow, &litSpheres, game: game, accent: accent, accent2: accent2)
@@ -3225,6 +3226,15 @@ final class MetalRenderer {
         enc.setDepthStencilState(depthRead)
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rCharT.0 * stride,
                       count: rCharT.1, mesh: cube, meshVerts: cubeCount)
+        /* Raquette et balle redessinées par-dessus le fil de fer translucide. */
+        if playing && !Nibbles3D.shared.isActive {
+            enc.setDepthStencilState(depth)
+            enc.setRenderPipelineState(litPipeline)
+            drawTexturedRackets(enc, game: game, bv: bv, ps: ps, padL: padL, padR: padR,
+                                colL: colL, colR: colR, fx: fx)
+            castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rBall.0 * stride,
+                          count: rBall.1, mesh: sphere, meshVerts: sphereCount)
+        }
         drawGlow(rPlayGlow)
         enc.setRenderPipelineState(glowPipeline)
         drawRange(rCrowdG, sphere, sphereCount)
@@ -3262,7 +3272,6 @@ final class MetalRenderer {
         if fx.flash > 0.01 {
             panel(&ui, 0, 0, W, H, SIMD4<Float>(fx.color, min(fx.flash, 1) * 0.28))
         }
-
         if bv.phase != PG_PHASE_PLAY && bv.phase != PG_PHASE_PAUSE {
             serveCountWasLive = false
             serveGoUntil = -1

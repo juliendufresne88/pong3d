@@ -45,7 +45,9 @@ CORE_SRCS := \
 	$(ROOT)/core/src/nibbles_textes.c \
 	$(ROOT)/core/src/commentateur.c \
 	$(ROOT)/core/src/succes.c \
-	$(ROOT)/core/src/joual.c
+	$(ROOT)/core/src/joual.c \
+	$(ROOT)/core/src/nibbles_guides.c \
+	$(ROOT)/core/src/player_rig.c
 
 CFLAGS := -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -I$(ROOT)/core/include -I$(ROOT)/core/src -I$(LINUX)/src -I$(ROOT)/shared/audio $(SDL_CFLAGS)
 LDFLAGS := $(SDL_LIBS) $(GL_LIBS)

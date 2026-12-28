@@ -25,6 +25,9 @@ extension MetalRenderer {
         textR(&ui, bx + bw - 22 * u, by + 44 * u, 26 * u, "Record \(nib.highScore)", accent, .title)
 
         text(&ui, bx + 22 * u, by + 84 * u, 18 * u, "Vies \(max(0, Int(st.lives)))", SIMD4<Float>(0.95, 0.42, 0.42, 1))
+        textC(&ui, W * 0.5, by + 84 * u, 16 * u,
+              "Colonne \(Int(st.sx.0) + 1)   Rangée \(Int(st.sy.0) + 1)   Cible \(Int(st.bat_x) + 1)/\(Int(st.bat_y) + 1)",
+              SIMD4<Float>(0.55, 0.95, 1.0, 1))
         textR(&ui, bx + bw - 22 * u, by + 84 * u, 16 * u,
               "Chauves-souris \(st.bats_eaten)/\(PG_NIBBLES_BATS_PER_LEVEL)", dim)
 

@@ -5,6 +5,7 @@
  * (vitesses, effets) : ils vérifient des invariants et des contrats. */
 #include "../src/internal.h"
 #include "pg_commentateur.h"
+#include "pg_player_rig.h"
 
 #include <arpa/inet.h>
 #include <math.h>
@@ -3858,6 +3859,63 @@ static void test_paddle_coast(void) {
     pg_game_destroy(g);
 }
 
+static void test_player_rig_wireframe(void) {
+    PgGame *g = new_game(21);
+    PgRigPart parts[PG_RIG_MAX];
+    int nL, nR, i, fillL = 0, fillR = 0, wireL = 0;
+    int cloth = 0, skin = 0, hair = 0;
+    float clothA[3], skinA[3], hairA[3], accA[3];
+    float clothB[3], skinB[3], hairB[3], accB[3];
+    float pad[3], psz[3], best = 1e9f;
+    if (!g) return;
+    pg_char_set(g, PG_SIDE_LEFT, 0);
+    pg_char_set(g, PG_SIDE_RIGHT, 7);
+    pg_debug_begin_play(g);
+    pg_player_rig_palette(0, clothA, skinA, hairA, accA);
+    pg_player_rig_palette(7, clothB, skinB, hairB, accB);
+    CHECK(fabsf(clothA[0] - clothB[0]) + fabsf(clothA[1] - clothB[1]) + fabsf(clothA[2] - clothB[2]) > 0.05f);
+    CHECK(fabsf(skinA[0] - clothA[0]) + fabsf(skinA[1] - clothA[1]) > 0.04f);
+    nL = pg_player_rig(g, PG_SIDE_LEFT, 0.4f, 0.f, parts, PG_RIG_MAX);
+    CHECK(nL > 40);
+    for (i = 0; i < nL; i++) {
+        if (parts[i].kind == PG_RIG_FILL) {
+            fillL++;
+            CHECK(parts[i].rgba[3] > 0.12f && parts[i].rgba[3] < 0.40f);
+            CHECK(parts[i].slice == 0);
+            if (parts[i].region == PG_RIG_REG_CLOTH) cloth++;
+            if (parts[i].region == PG_RIG_REG_SKIN || parts[i].region == PG_RIG_REG_FACE) skin++;
+            if (parts[i].region == PG_RIG_REG_HAIR) hair++;
+        }
+        if (parts[i].kind == PG_RIG_WIRE) wireL++;
+    }
+    CHECK(fillL >= 8);
+    CHECK(wireL >= 40);
+    CHECK(cloth >= 3);
+    CHECK(skin >= 2);
+    nR = pg_player_rig(g, PG_SIDE_RIGHT, 0.4f, 0.8f, parts, PG_RIG_MAX);
+    CHECK(nR > 40);
+    for (i = 0; i < nR; i++) {
+        if (parts[i].kind == PG_RIG_FILL) {
+            fillR++;
+            CHECK(parts[i].slice == 7);
+        }
+    }
+    CHECK(fillR >= 8);
+    pg_paddle_get(g, PG_SIDE_LEFT, pad, psz);
+    nL = pg_player_rig(g, PG_SIDE_LEFT, 0.4f, 1.f, parts, PG_RIG_MAX);
+    for (i = 0; i < nL; i++) {
+        if (parts[i].kind == PG_RIG_JOINT) {
+            float dx = parts[i].pos[0] - pad[0];
+            float dy = parts[i].pos[1] - pad[1];
+            float dz = parts[i].pos[2] - pad[2];
+            float d = sqrtf(dx * dx + dy * dy + dz * dz);
+            if (d < best) best = d;
+        }
+    }
+    CHECK(best < 0.85f);
+    pg_game_destroy(g);
+}
+
 static void test_characters(void) {
     PgGame *g = new_game(77);
     int un = 0, uc = 0, n, i;
@@ -6066,6 +6124,7 @@ int main(void) {
     test_pointer();
     test_paddle_coast();
     test_characters();
+    test_player_rig_wireframe();
     test_net_protocol();
     test_net_join_and_udp();
     test_debug_score_over();
