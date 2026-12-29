@@ -72,7 +72,12 @@ static float4 fouleLit(float3 base, float3 nrm, float rough, float glow, float l
     float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
     float fillL = saturate(dot(n, fouleN(v + float3(0.0, 0.8, 0.0)))) * 0.22;
     float back = saturate(-ndl * 0.45 + 0.28);
-    float3 scatter = base * float3(1.08, 0.46, 0.34);
+    /* Diffusion de peau du visage : teinte d'affichage. Hard as Fuck
+       linéarise une fois avant le produit. base est déjà linéaire.
+       Léger et Moyen gardent le sRGB. */
+    float3 scatterTint = float3(1.08, 0.46, 0.34);
+    if (u.cc0.z > 0.5) scatterTint = pow(max(scatterTint, float3(0.0)), float3(2.2));
+    float3 scatter = base * scatterTint;
     float3 diff = base * (amb * (0.70 + 1.00 * hemi) + lc * wrap * (1.0 - amb * 0.5) + lc * fillL);
     float3 col = diff + scatter * back * 0.50 + spec
                + rim * 0.20 * mix(base, acc, 0.35)
