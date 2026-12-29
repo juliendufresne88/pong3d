@@ -297,7 +297,11 @@ static float4 fouleFaceShade(VOut i, constant Uniforms &u, const device FouleFac
             glassTint = pow(max(glassTint, float3(0.0)), float3(2.2));
         }
         col.rgb += catchTint * eyeCatch;
-        col.rgb += lipHi * lipM * f.lip_gloss * float3(0.22, 0.08, 0.06);
+        /* Reflet des lèvres : teinte d'affichage. Hard as Fuck linéarise une fois.
+           lipHi est déjà linéaire. catchTint reste. Léger et Moyen gardent le sRGB. */
+        float3 lipTint = float3(0.22, 0.08, 0.06);
+        if (u.cc0.z > 0.5) lipTint = pow(max(lipTint, float3(0.0)), float3(2.2));
+        col.rgb += lipHi * lipM * f.lip_gloss * lipTint;
         /* Même couleur de lumière d'affichage. Hard as Fuck linéarise une fois. */
         float3 lcG = u.lightColor.rgb;
         if (u.cc0.z > 0.5) lcG = pow(max(lcG, float3(0.0)), float3(2.2));
