@@ -2,15 +2,16 @@ import Foundation
 
 /// Copie les préférences et les sauvegardes de l'ancien identifiant
 /// `ca.crackheads.pong3d` vers `ca.krackhead.pong3d`.
-/// Aucun fichier ni dossier source n'est effacé. Une valeur déjà présente
-/// dans le nouveau domaine n'est jamais écrasée. Un fichier déjà présent
-/// à destination n'est remplacé que si la source est plus récente.
+/// Aucun fichier ni dossier n'est effacé, ni à la source ni à destination.
+/// Une valeur déjà présente dans le nouveau domaine n'est jamais écrasée.
+/// Un fichier déjà présent à destination n'est jamais remplacé.
 public enum BundleMigration {
     public static let oldBundleID = "ca.crackheads.pong3d"
     public static let newBundleID = "ca.krackhead.pong3d"
     public static let oldWIPBundleID = "com.crackheads.pong3d.wip"
     public static let newWIPBundleID = "ca.krackhead.pong3d.wip"
     public static let flagKey = "pong3d.migratedFrom.ca.crackheads.pong3d"
+    public static let filesFlagKey = "pong3d.migratedFilesFrom.ca.crackheads.pong3d"
     public static let currentSaveFolder = "Pong3D"
     public static let oldAppFolderNames = ["Pong 3D", "Pong3D"]
 
@@ -19,12 +20,20 @@ public enum BundleMigration {
         public var filesCopied: Int
         public var filesSkipped: Int
         public var flagSet: Bool
+        public var filesFlagSet: Bool
 
-        public init(defaultsCopied: Int = 0, filesCopied: Int = 0, filesSkipped: Int = 0, flagSet: Bool = false) {
+        public init(
+            defaultsCopied: Int = 0,
+            filesCopied: Int = 0,
+            filesSkipped: Int = 0,
+            flagSet: Bool = false,
+            filesFlagSet: Bool = false
+        ) {
             self.defaultsCopied = defaultsCopied
             self.filesCopied = filesCopied
             self.filesSkipped = filesSkipped
             self.flagSet = flagSet
+            self.filesFlagSet = filesFlagSet
         }
     }
 
@@ -73,10 +82,12 @@ public enum BundleMigration {
             oldBundleIDs: oldIDs,
             currentBundleID: currentBundleID,
             libraryRoot: libraryRoot,
+            store: store,
             fileManager: fileManager
         )
         report.filesCopied = files.copied
         report.filesSkipped = files.skipped
+        report.filesFlagSet = store.bool(forKey: filesFlagKey)
         return report
     }
 
@@ -102,7 +113,7 @@ public enum BundleMigration {
             )
             for domain in domains {
                 for (key, value) in domain {
-                    if key == flagKey { continue }
+                    if key == flagKey || key == filesFlagKey { continue }
                     if current[key] != nil { continue }
                     if store.object(forKey: key) != nil { continue }
                     store.set(value, forKey: key)
@@ -154,16 +165,20 @@ public enum BundleMigration {
     struct FileTally {
         var copied = 0
         var skipped = 0
+        var errors = 0
     }
 
     /// Recopie les dossiers nommés d'après l'ancien identifiant ou l'ancien nom d'app.
-    /// Les dossiers source restent en place.
+    /// Ne s'exécute qu'une fois. Les dossiers source restent en place.
+    /// Le drapeau est posé après la passe, même si certaines copies ont échoué.
     public static func migrateFiles(
         oldBundleIDs: [String],
         currentBundleID: String,
         libraryRoot: URL,
+        store: DefaultsStore,
         fileManager: FileManager = .default
     ) -> (copied: Int, skipped: Int) {
+        if store.bool(forKey: filesFlagKey) { return (0, 0) }
         var tally = FileTally()
         let support = libraryRoot.appendingPathComponent("Application Support", isDirectory: true)
         let caches = libraryRoot.appendingPathComponent("Caches", isDirectory: true)
@@ -202,19 +217,24 @@ public enum BundleMigration {
                 dest = newSupport
             }
             if source.standardizedFileURL.path == dest.standardizedFileURL.path { continue }
-            copyMissingOrOlder(from: source, to: dest, fileManager: fileManager, tally: &tally)
+            copyMissing(from: source, to: dest, fileManager: fileManager, tally: &tally)
             /* Les sauvegardes actuelles vivent encore dans Application Support/Pong3D. */
             if dest.standardizedFileURL.path != liveSaves.standardizedFileURL.path,
                !path.contains("/Caches/") {
-                copyMissingOrOlder(from: source, to: liveSaves, fileManager: fileManager, tally: &tally)
+                copyMissing(from: source, to: liveSaves, fileManager: fileManager, tally: &tally)
             }
         }
+        if tally.errors > 0 {
+            log("migration fichiers partielle : \(tally.errors) copie(s) en échec, \(tally.copied) copiée(s)")
+        }
+        store.set(true, forKey: filesFlagKey)
         return (tally.copied, tally.skipped)
     }
 
-    /// Copie un fichier seulement si la destination manque, ou si la source est plus récente.
-    /// Ne remplace jamais une destination plus récente. N'efface jamais la source.
-    static func copyMissingOrOlder(
+    /// Copie seulement les fichiers absents à destination, récursivement.
+    /// Un dossier destination déjà présent, même vide, n'empêche pas la copie.
+    /// N'écrase jamais un fichier existant. N'efface rien.
+    static func copyMissing(
         from source: URL,
         to dest: URL,
         fileManager: FileManager,
@@ -226,16 +246,23 @@ public enum BundleMigration {
             var destIsDir: ObjCBool = false
             if fileManager.fileExists(atPath: dest.path, isDirectory: &destIsDir), !destIsDir.boolValue {
                 tally.skipped += 1
+                log("destination déjà occupée par un fichier, dossier ignoré : \(dest.path)")
                 return
             }
-            try? fileManager.createDirectory(at: dest, withIntermediateDirectories: true)
+            do {
+                try fileManager.createDirectory(at: dest, withIntermediateDirectories: true)
+            } catch {
+                tally.errors += 1
+                log("création du dossier impossible, destination inchangée : \(dest.path) (\(error))")
+                return
+            }
             let children = (try? fileManager.contentsOfDirectory(
                 at: source,
-                includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+                includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles]
             )) ?? []
             for child in children {
-                copyMissingOrOlder(
+                copyMissing(
                     from: child,
                     to: dest.appendingPathComponent(child.lastPathComponent),
                     fileManager: fileManager,
@@ -246,19 +273,7 @@ public enum BundleMigration {
         }
 
         if fileManager.fileExists(atPath: dest.path) {
-            let srcDate = modificationDate(source, fileManager: fileManager)
-            let dstDate = modificationDate(dest, fileManager: fileManager)
-            if let srcDate, let dstDate, srcDate > dstDate {
-                do {
-                    try fileManager.removeItem(at: dest)
-                    try fileManager.copyItem(at: source, to: dest)
-                    tally.copied += 1
-                } catch {
-                    tally.skipped += 1
-                }
-            } else {
-                tally.skipped += 1
-            }
+            tally.skipped += 1
             return
         }
 
@@ -267,12 +282,14 @@ public enum BundleMigration {
             try fileManager.copyItem(at: source, to: dest)
             tally.copied += 1
         } catch {
+            tally.errors += 1
             tally.skipped += 1
+            log("copie impossible, destination inchangée : \(source.path) -> \(dest.path) (\(error))")
         }
     }
 
-    static func modificationDate(_ url: URL, fileManager: FileManager) -> Date? {
-        (try? fileManager.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
+    static func log(_ message: String) {
+        fputs("BundleMigration: \(message)\n", stderr)
     }
 }
 

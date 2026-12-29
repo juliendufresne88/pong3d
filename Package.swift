@@ -11,6 +11,8 @@ let package = Package(
         .target(
             name: "CPong3D",
             path: "core",
+            /* physx_ball.cpp : le Mac n'a pas PhysX. Hors PG_HAS_PHYSX ce fichier
+               redéfinit pg_physx_* déjà fournis par physics.c, d'où des symboles en double. */
             exclude: ["tests", "Makefile", "backup", "build", "src/lb_countries.inc", "src/physx_ball.cpp"],
             sources: ["src"],
             publicHeadersPath: "include",

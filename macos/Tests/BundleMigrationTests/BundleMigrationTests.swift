@@ -104,8 +104,9 @@ final class BundleMigrationTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: plist.path))
     }
 
-    func testCopiesMissingSaveFilesAndKeepsNewerDestination() throws {
+    func testCopiesMissingSaveFilesAndKeepsExistingDestination() throws {
         let lib = temporaryLibrary()
+        let store = MemoryDefaults()
         let fm = FileManager.default
         let oldDir = lib.appendingPathComponent("Application Support/\(BundleMigration.oldBundleID)", isDirectory: true)
         let liveDir = lib.appendingPathComponent("Application Support/Pong3D", isDirectory: true)
@@ -116,23 +117,26 @@ final class BundleMigrationTests: XCTestCase {
         try "old-board".write(to: oldSave, atomically: true, encoding: .utf8)
         try "old-tour".write(to: oldDir.appendingPathComponent("tournoi.txt"), atomically: true, encoding: .utf8)
         try "new-board".write(to: liveSave, atomically: true, encoding: .utf8)
-        try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 100)], ofItemAtPath: oldSave.path)
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 300)], ofItemAtPath: oldSave.path)
         try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 200)], ofItemAtPath: liveSave.path)
 
         let tally = BundleMigration.migrateFiles(
             oldBundleIDs: [BundleMigration.oldBundleID],
             currentBundleID: BundleMigration.newBundleID,
-            libraryRoot: lib
+            libraryRoot: lib,
+            store: store
         )
         XCTAssertGreaterThanOrEqual(tally.copied, 1)
         XCTAssertEqual(try String(contentsOf: liveSave, encoding: .utf8), "new-board")
         XCTAssertEqual(try String(contentsOf: liveDir.appendingPathComponent("tournoi.txt"), encoding: .utf8), "old-tour")
         XCTAssertEqual(try String(contentsOf: oldSave, encoding: .utf8), "old-board")
         XCTAssertTrue(fm.fileExists(atPath: oldDir.path))
+        XCTAssertTrue(store.bool(forKey: BundleMigration.filesFlagKey))
     }
 
-    func testCopiesOlderDestinationWhenSourceIsNewer() throws {
+    func testKeepsExistingDestinationEvenWhenSourceIsNewer() throws {
         let lib = temporaryLibrary()
+        let store = MemoryDefaults()
         let fm = FileManager.default
         let oldDir = lib.appendingPathComponent("Application Support/Pong 3D", isDirectory: true)
         let liveDir = lib.appendingPathComponent("Application Support/Pong3D", isDirectory: true)
@@ -141,21 +145,49 @@ final class BundleMigrationTests: XCTestCase {
         let src = oldDir.appendingPathComponent("classement.json")
         let dst = liveDir.appendingPathComponent("classement.json")
         try "newer-old-name".write(to: src, atomically: true, encoding: .utf8)
-        try "stale".write(to: dst, atomically: true, encoding: .utf8)
+        try "kept".write(to: dst, atomically: true, encoding: .utf8)
         try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 50)], ofItemAtPath: dst.path)
         try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 80)], ofItemAtPath: src.path)
 
         _ = BundleMigration.migrateFiles(
             oldBundleIDs: [BundleMigration.oldBundleID],
             currentBundleID: BundleMigration.newBundleID,
-            libraryRoot: lib
+            libraryRoot: lib,
+            store: store
         )
-        XCTAssertEqual(try String(contentsOf: dst, encoding: .utf8), "newer-old-name")
+        XCTAssertEqual(try String(contentsOf: dst, encoding: .utf8), "kept")
         XCTAssertEqual(try String(contentsOf: src, encoding: .utf8), "newer-old-name")
+        XCTAssertTrue(fm.fileExists(atPath: dst.path))
+        XCTAssertTrue(fm.fileExists(atPath: src.path))
+    }
+
+    func testEmptyDestinationFolderDoesNotBlockMissingFiles() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults()
+        let fm = FileManager.default
+        let oldDir = lib.appendingPathComponent("Application Support/\(BundleMigration.oldBundleID)", isDirectory: true)
+        let liveDir = lib.appendingPathComponent("Application Support/Pong3D", isDirectory: true)
+        try fm.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: liveDir, withIntermediateDirectories: true)
+        try "from-old".write(to: oldDir.appendingPathComponent("classement.json"), atomically: true, encoding: .utf8)
+
+        let tally = BundleMigration.migrateFiles(
+            oldBundleIDs: [BundleMigration.oldBundleID],
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertGreaterThanOrEqual(tally.copied, 1)
+        XCTAssertEqual(
+            try String(contentsOf: liveDir.appendingPathComponent("classement.json"), encoding: .utf8),
+            "from-old"
+        )
+        XCTAssertTrue(fm.fileExists(atPath: oldDir.appendingPathComponent("classement.json").path))
     }
 
     func testCopiesContainerCachesWithoutDeletingThem() throws {
         let lib = temporaryLibrary()
+        let store = MemoryDefaults()
         let fm = FileManager.default
         let oldCache = lib.appendingPathComponent(
             "Containers/\(BundleMigration.oldBundleID)/Data/Library/Caches/\(BundleMigration.oldBundleID)",
@@ -167,11 +199,50 @@ final class BundleMigrationTests: XCTestCase {
         _ = BundleMigration.migrateFiles(
             oldBundleIDs: [BundleMigration.oldBundleID],
             currentBundleID: BundleMigration.newBundleID,
-            libraryRoot: lib
+            libraryRoot: lib,
+            store: store
         )
         let copied = lib.appendingPathComponent("Caches/\(BundleMigration.newBundleID)/shader.bin")
         XCTAssertEqual(try String(contentsOf: copied, encoding: .utf8), "cached")
         XCTAssertTrue(fm.fileExists(atPath: oldCache.appendingPathComponent("shader.bin").path))
+    }
+
+    func testSecondLaunchDoesNotRerunFileMigration() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults()
+        let fm = FileManager.default
+        let oldDir = lib.appendingPathComponent("Application Support/\(BundleMigration.oldBundleID)", isDirectory: true)
+        let liveDir = lib.appendingPathComponent("Application Support/Pong3D", isDirectory: true)
+        try fm.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        try "first".write(to: oldDir.appendingPathComponent("classement.json"), atomically: true, encoding: .utf8)
+
+        let first = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertGreaterThanOrEqual(first.filesCopied, 1)
+        XCTAssertTrue(first.filesFlagSet)
+        XCTAssertEqual(
+            try String(contentsOf: liveDir.appendingPathComponent("classement.json"), encoding: .utf8),
+            "first"
+        )
+
+        try "later".write(to: oldDir.appendingPathComponent("tournoi.txt"), atomically: true, encoding: .utf8)
+        let second = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertEqual(second.filesCopied, 0)
+        XCTAssertEqual(second.filesSkipped, 0)
+        XCTAssertFalse(fm.fileExists(atPath: liveDir.appendingPathComponent("tournoi.txt").path))
+        XCTAssertTrue(fm.fileExists(atPath: oldDir.appendingPathComponent("tournoi.txt").path))
+        XCTAssertTrue(fm.fileExists(atPath: oldDir.appendingPathComponent("classement.json").path))
+        XCTAssertEqual(
+            try String(contentsOf: liveDir.appendingPathComponent("classement.json"), encoding: .utf8),
+            "first"
+        )
     }
 
     func testWIPIdentifiersStaySeparate() {
