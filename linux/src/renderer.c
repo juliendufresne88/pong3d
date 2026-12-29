@@ -97,6 +97,7 @@ static PFNGLUNIFORM3FPROC glUniform3f;
 static PFNGLUNIFORM1FPROC glUniform1f;
 static PFNGLUNIFORM1IPROC glUniform1i;
 static PFNGLUNIFORM2FPROC glUniform2f;
+static PFNGLGENERATEMIPMAPPROC glGenerateMipmap;
 
 static int load_gl(void) {
     LOAD(glCreateShader, PFNGLCREATESHADERPROC);
@@ -128,6 +129,7 @@ static int load_gl(void) {
     LOAD(glUniform1f, PFNGLUNIFORM1FPROC);
     LOAD(glUniform1i, PFNGLUNIFORM1IPROC);
     LOAD(glUniform2f, PFNGLUNIFORM2FPROC);
+    LOAD(glGenerateMipmap, PFNGLGENERATEMIPMAPPROC);
     return 1;
 }
 
@@ -754,11 +756,13 @@ static int ensure_flag_atlas(PgLinuxRenderer *r) {
     }
     glGenTextures(1, &r->flag_tex);
     glBindTexture(GL_TEXTURE_2D, r->flag_tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, aw, ah, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    pg_flag_atlas_release();
     r->flag_ready = 1;
     return 1;
 }
@@ -766,16 +770,20 @@ static int ensure_flag_atlas(PgLinuxRenderer *r) {
 static void draw_flag_quad(PgLinuxRenderer *r, float x, float y, float z,
                            float sx, float sy, float sz, int noc) {
     float model[16], uv[4];
+    /* Face +Z du Mac : u croît vers +X. Miroir demandé sur les faces +X et +Z. */
     float q[6 * 5] = {
-        -0.5f, -0.5f, 0.f, 0.f, 0.f,
-         0.5f, -0.5f, 0.f, 1.f, 0.f,
-         0.5f,  0.5f, 0.f, 1.f, 1.f,
-        -0.5f, -0.5f, 0.f, 0.f, 0.f,
-         0.5f,  0.5f, 0.f, 1.f, 1.f,
-        -0.5f,  0.5f, 0.f, 0.f, 1.f,
+        -0.5f, -0.5f, 0.f, 1.f, 0.f,
+         0.5f, -0.5f, 0.f, 0.f, 0.f,
+         0.5f,  0.5f, 0.f, 0.f, 1.f,
+        -0.5f, -0.5f, 0.f, 1.f, 0.f,
+         0.5f,  0.5f, 0.f, 0.f, 1.f,
+        -0.5f,  0.5f, 0.f, 1.f, 1.f,
     };
+    float yaw;
+    GLboolean cull_was;
     if (!ensure_flag_atlas(r) || !pg_flag_uv(noc, uv)) return;
-    pg_mat4_trs(model, x, y, z, 0.f, 0.f, 0.f, sx, sy, sz);
+    yaw = atan2f(r->eye[0] - x, r->eye[2] - z);
+    pg_mat4_trs(model, x, y, z, 0.f, yaw, 0.f, sx, sy, sz);
     glUseProgram(r->flag_prog);
     glUniformMatrix4fv(r->f_mvp, 1, GL_FALSE, r->vp);
     glUniformMatrix4fv(r->f_model, 1, GL_FALSE, model);
@@ -783,6 +791,7 @@ static void draw_flag_quad(PgLinuxRenderer *r, float x, float y, float z,
     glUniform1i(r->f_atlas, 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, r->flag_tex);
+    cull_was = glIsEnabled(GL_CULL_FACE);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -790,7 +799,8 @@ static void draw_flag_quad(PgLinuxRenderer *r, float x, float y, float z,
     glBindBuffer(GL_ARRAY_BUFFER, r->flag_vbo);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof(q), q, GL_STREAM_DRAW);
     glDrawArrays(GL_TRIANGLES, 0, 6);
-    glEnable(GL_CULL_FACE);
+    if (cull_was) glEnable(GL_CULL_FACE);
+    else glDisable(GL_CULL_FACE);
     glDisable(GL_BLEND);
     glUseProgram(r->prog);
 }
@@ -854,11 +864,19 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
         rgba[3] = 1.0f;
         draw_box(r, seat.foot_x, seat.foot_y + 0.55f + bob, seat.foot_z, 0.28f, 0.70f, 0.22f, rgba, 0.0f);
         draw_sphere(r, seat.foot_x, seat.foot_y + 1.05f + bob, seat.foot_z, 0.13f, rgba, 0.0f);
-        if ((i % 13) == 0 && gfx != PG_GFX_LIGHT) {
-            int noc = pg_flag_index_for_slot((unsigned)pg_arena_seed(pg_arena_current(g)), i);
-            float aspect = pg_flag_aspect(noc);
-            float fh = 0.12f, fw;
+    }
+    /* Mêmes sièges porte-drapeaux que le Mac, y compris au palier Léger. */
+    {
+        unsigned seed = (unsigned)pg_arena_seed(pg_arena_current(g));
+        for (i = 0; i < nseat; i++) {
+            int noc = -1;
+            float bob, aspect, fh, fw;
             float pole[4] = {0.55f, 0.55f, 0.58f, 1.f};
+            if (!pg_stand_seat(i, &seat)) continue;
+            if (!pg_crowd_seat_flag(seed, seat.index, &noc)) continue;
+            bob = 0.04f * sinf(beat * 6.2831853f + (float)i * 0.37f);
+            aspect = pg_flag_aspect(noc);
+            fh = 0.18f;
             if (aspect < 0.05f) aspect = 1.5f;
             fw = fh * aspect;
             draw_box(r, seat.foot_x + 0.20f, seat.foot_y + 0.78f + bob, seat.foot_z + 0.04f, 0.025f, 0.42f, 0.025f, pole, 0.f);
@@ -1376,6 +1394,9 @@ PgLinuxRenderer *pg_linux_renderer_create(int w, int h) {
         snprintf(r->err, sizeof(r->err), "%s", g_err);
         pg_linux_renderer_destroy(r);
         return NULL;
+    }
+    if (!r->flag_prog) {
+        fprintf(stderr, "Drapeaux Linux : nuanceur indisponible (%s)\n", g_err[0] ? g_err : "erreur inconnue");
     }
     r->u_mvp = glGetUniformLocation(r->prog, "uMVP");
     r->u_model = glGetUniformLocation(r->prog, "uModel");

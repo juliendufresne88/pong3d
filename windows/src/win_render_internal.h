@@ -42,7 +42,7 @@ struct WinSceneApi {
                      float glow, int alpha, int matKind);
     /* Quad texturé de l'atlas pg_flag_*. 1 si le drapeau a été dessiné. */
     int (*flag_quad)(void *r, float x, float y, float z,
-                     float sx, float sy, float sz, int noc);
+                     float sx, float sy, float sz, float yaw, int noc);
 };
 
 inline float w_clamp(float v, float a, float b) {
@@ -103,9 +103,9 @@ inline void w_cone_trs(const WinSceneApi *api, float x, float y, float z,
 }
 
 inline int w_flag(const WinSceneApi *api, float x, float y, float z,
-                  float sx, float sy, float sz, int noc) {
+                  float sx, float sy, float sz, float yaw, int noc) {
     if (!api || !api->flag_quad) return 0;
-    return api->flag_quad(api->r, x, y, z, sx, sy, sz, noc);
+    return api->flag_quad(api->r, x, y, z, sx, sy, sz, yaw, noc);
 }
 
 inline void w_disc_trs(const WinSceneApi *api, float x, float y, float z,

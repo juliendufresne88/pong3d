@@ -949,31 +949,44 @@ static int ensure_flag_atlas(PgWinRenderer *r) {
     D3D11_SUBRESOURCE_DATA init = {};
     td.Width = (UINT)aw;
     td.Height = (UINT)ah;
-    td.MipLevels = 1;
+    td.MipLevels = 0;
     td.ArraySize = 1;
     td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     td.SampleDesc.Count = 1;
-    td.Usage = D3D11_USAGE_IMMUTABLE;
-    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    init.pSysMem = rgba;
-    init.SysMemPitch = (UINT)aw * 4u;
-    if (FAILED(r->dev->CreateTexture2D(&td, &init, &r->flagTex)) || !r->flagTex ||
-        FAILED(r->dev->CreateShaderResourceView(r->flagTex, nullptr, &r->flagSRV)) || !r->flagSRV) {
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    if (FAILED(r->dev->CreateTexture2D(&td, nullptr, &r->flagTex)) || !r->flagTex) {
         r->flagReady = -1;
         return 0;
     }
+    r->ctx->UpdateSubresource(r->flagTex, 0, nullptr, rgba, (UINT)aw * 4u, 0);
+    {
+        D3D11_SHADER_RESOURCE_VIEW_DESC srvd = {};
+        srvd.Format = td.Format;
+        srvd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        srvd.Texture2D.MostDetailedMip = 0;
+        srvd.Texture2D.MipLevels = (UINT)-1;
+        if (FAILED(r->dev->CreateShaderResourceView(r->flagTex, &srvd, &r->flagSRV)) || !r->flagSRV) {
+            r->flagReady = -1;
+            return 0;
+        }
+        r->ctx->GenerateMips(r->flagSRV);
+    }
+    (void)init;
+    pg_flag_atlas_release();
     r->flagReady = 1;
     return 1;
 }
 
 static void draw_flag_quad(PgWinRenderer *r, float x, float y, float z,
-                           float sx, float sy, float sz, int noc) {
+                           float sx, float sy, float sz, float yaw, int noc) {
     if (!r || !r->vsFlag || !r->psFlag || !r->ilFlag || !r->flagVB || !r->flagCB) return;
     if (!ensure_flag_atlas(r)) return;
     float uv[4];
     if (!pg_flag_uv(noc, uv)) return;
     float world[16];
-    pg_mat4_trs(world, x, y, z, 0.f, 0.f, 0.f, sx, sy, sz);
+    pg_mat4_trs(world, x, y, z, 0.f, yaw, 0.f, sx, sy, sz);
     FlagCB cb;
     std::memset(&cb, 0, sizeof(cb));
     std::memcpy(cb.viewProj, r->viewProj, sizeof(cb.viewProj));
@@ -1000,13 +1013,15 @@ static void draw_flag_quad(PgWinRenderer *r, float x, float y, float z,
     r->ctx->VSSetConstantBuffers(0, 1, &r->meshCB);
     r->ctx->PSSetConstantBuffers(0, 1, &r->meshCB);
     r->ctx->RSSetState(r->rsCull);
+    r->ctx->OMSetBlendState(r->bsOpaque, nullptr, 0xFFFFFFFFu);
+    r->ctx->OMSetDepthStencilState(r->dsWrite, 0);
 }
 
 static int cb_flag_quad_draw(void *vr, float x, float y, float z,
-                             float sx, float sy, float sz, int noc) {
+                             float sx, float sy, float sz, float yaw, int noc) {
     PgWinRenderer *r = (PgWinRenderer *)vr;
     if (!r || !ensure_flag_atlas(r)) return 0;
-    draw_flag_quad(r, x, y, z, sx, sy, sz, noc);
+    draw_flag_quad(r, x, y, z, sx, sy, sz, yaw, noc);
     return r->flagReady == 1;
 }
 
@@ -1679,8 +1694,8 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
     if (FAILED(hr) || !r->psFlag) { pg_win_renderer_destroy(r); return nullptr; }
     {
         FlagVert quad[6] = {
-            {-0.5f, -0.5f, 0.f, 0.f, 0.f}, {0.5f, -0.5f, 0.f, 1.f, 0.f}, {0.5f, 0.5f, 0.f, 1.f, 1.f},
-            {-0.5f, -0.5f, 0.f, 0.f, 0.f}, {0.5f, 0.5f, 0.f, 1.f, 1.f}, {-0.5f, 0.5f, 0.f, 0.f, 1.f},
+            {-0.5f, -0.5f, 0.f, 1.f, 0.f}, {0.5f, -0.5f, 0.f, 0.f, 0.f}, {0.5f, 0.5f, 0.f, 0.f, 1.f},
+            {-0.5f, -0.5f, 0.f, 1.f, 0.f}, {0.5f, 0.5f, 0.f, 0.f, 1.f}, {-0.5f, 0.5f, 0.f, 1.f, 1.f},
         };
         D3D11_BUFFER_DESC bd = {};
         D3D11_SUBRESOURCE_DATA init = {};

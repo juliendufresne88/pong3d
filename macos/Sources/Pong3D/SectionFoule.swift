@@ -132,6 +132,7 @@ private struct FoulePerson {
     var faceIndex: Int = 0
     var nod: UInt8 = 0
     var flagId: UInt8 = 0
+    var seatIndex: Int = 0
 }
 
 private enum FouleKind {
@@ -306,7 +307,7 @@ extension SectionFoule {
                 hat: wearHat ? look.hat : 0,
                 phase: fouleU(h0 &+ 99) * 6.28318,
                 hasOuter: fouleU(h2 &+ 8) < look.outerChance && kind != FouleKind.sleeper,
-                hasFlag: u2 > 0.78 && seat.lod <= 2 && kind != FouleKind.sleeper && kind != FouleKind.child,
+                hasFlag: pg_crowd_seat_flag(c.seed, seat.index, nil) != 0,
                 hasSign: u2 > 0.94 && seat.lod == 0,
                 hasScarf: fouleU(h0 &+ 4) < look.scarfChance && kind != FouleKind.sleeper && kind != FouleKind.child,
                 lod: Int(seat.lod),
@@ -338,6 +339,7 @@ extension SectionFoule {
                     person.hasSign = false
                 }
             }
+            person.seatIndex = Int(seat.index)
             let idx = people.count
             people.append(person)
             if person.nod == FouleNod.Nod.pass.rawValue, passN < passIds.count {
@@ -541,9 +543,10 @@ extension SectionFoule {
             addPlain(&b, c, fx, headY + 0.05, p.z + 0.10 * s, 0.02, poleH, 0.02, SIMD3(0.25, 0.2, 0.12))
             let fy = headY + 0.05 + poleH * 0.35
             if NationFlags.isReady {
-                emitAtlasFlag(Int(pg_flag_index_for_slot(c.seed, Int32(flagSerial))),
-                              fx: fx, fy: fy, fz: p.z + 0.10 * s, wave: waveF, s: s, big: false)
-                flagSerial += 1
+                var noc: Int32 = -1
+                if pg_crowd_seat_flag(c.seed, Int32(p.seatIndex), &noc) != 0 {
+                    emitAtlasFlag(Int(noc), fx: fx, fy: fy, fz: p.z + 0.10 * s, wave: waveF, s: s, big: false, eye: c.eye)
+                }
             } else {
                 let fc = campColor[p.fan == 0 ? 0 : 1]
                 addGlow(&b, c, fx + 0.08 + waveF * 0.03, fy, p.z + 0.10 * s, 0.18 * s, 0.14 * s, 0.03, fc, 0.35 + 0.4 * (p.fan == cheerSide ? cheer : 0))
@@ -940,11 +943,13 @@ extension SectionFoule {
         return nil
     }
 
-    private func emitAtlasFlag(_ noc: Int, fx: Float, fy: Float, fz: Float, wave: Float, s: Float, big: Bool) {
+    private func emitAtlasFlag(_ noc: Int, fx: Float, fy: Float, fz: Float, wave: Float, s: Float, big: Bool, eye: SIMD3<Float>) {
         let aspect = max(pg_flag_aspect(Int32(noc)), Float(0.05))
         let fh: Float = (big ? 0.26 : 0.18) * max(s, 0.7)
         let fw = fh * aspect
-        let model = trsMatrix(fx + fw * 0.5 + wave * 0.02, fy, fz, 0, 0, 0, fw, fh, 0.01)
+        let x = fx + fw * 0.5 + wave * 0.02
+        let yaw = atan2(eye.x - x, eye.z - fz)
+        let model = trsMatrix(x, fy, fz, 0, yaw, 0, fw, fh, 0.01)
         if let q = NationFlags.quad(noc: noc, model: model, alpha: 1) {
             flagQuads.append(q)
         }
@@ -960,7 +965,7 @@ extension SectionFoule {
         let fz = p.z + 0.08 * s
         addPlain(&b, c, fx, fy - h * 0.15, fz - w * 0.55, 0.018, h + 0.22, 0.018, SIMD3(0.28, 0.20, 0.12))
         if NationFlags.isReady, let noc = nocIndex(forFouleFlag: id) {
-            emitAtlasFlag(noc, fx: fx, fy: fy, fz: fz, wave: wave, s: s, big: big)
+            emitAtlasFlag(noc, fx: fx, fy: fy, fz: fz, wave: wave, s: s, big: big, eye: c.eye)
             return
         }
         let white = SIMD3<Float>(0.95, 0.95, 0.93)

@@ -8,6 +8,15 @@
 #include <zlib.h>
 #include <stdint.h>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
 typedef struct { uint16_t x, y, w, h; float aspect; } PgFlagGeom;
 
 extern const unsigned char pg_flag_png[];
@@ -17,10 +26,48 @@ extern const int pg_flag_geom_count;
 
 static unsigned char *atlas;
 static int atlas_w, atlas_h;
-static int atlas_state; /* 0 inconnu, 1 prêt, -1 échec */
+static int atlas_state; /* 0 vide ou libéré, 1 pixels prêts */
+
+#ifdef _WIN32
+static CRITICAL_SECTION flag_lock;
+static INIT_ONCE flag_lock_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK flag_lock_init(PINIT_ONCE once, PVOID param, PVOID *ctx) {
+    (void)once;
+    (void)param;
+    (void)ctx;
+    InitializeCriticalSection(&flag_lock);
+    return TRUE;
+}
+
+static void flag_mutex_lock(void) {
+    InitOnceExecuteOnce(&flag_lock_once, flag_lock_init, NULL, NULL);
+    EnterCriticalSection(&flag_lock);
+}
+
+static void flag_mutex_unlock(void) {
+    LeaveCriticalSection(&flag_lock);
+}
+#else
+static pthread_mutex_t flag_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void flag_mutex_lock(void) {
+    pthread_mutex_lock(&flag_lock);
+}
+
+static void flag_mutex_unlock(void) {
+    pthread_mutex_unlock(&flag_lock);
+}
+#endif
 
 static uint32_t be32(const unsigned char *p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+
+static int chunk_crc_ok(const unsigned char *type, uint32_t len, const unsigned char *crc_bytes) {
+    uLong crc = crc32(0L, Z_NULL, 0);
+    crc = crc32(crc, type, (uInt)(4u + len));
+    return (uint32_t)crc == be32(crc_bytes);
 }
 
 static int paeth(int a, int b, int c) {
@@ -56,16 +103,16 @@ static int unfilter(unsigned char *dst, const unsigned char *src, int w, int h) 
     return 1;
 }
 
-static int decode(void) {
+/* Appelé sous le mutex. Un échec laisse l'état vide : l'appel suivant réessaie. */
+static int decode_locked(void) {
     const unsigned char *p, *end, *sig = (const unsigned char *)"\x89PNG\r\n\x1a\n";
-    unsigned char *idat = NULL, *raw = NULL;
+    unsigned char *idat = NULL, *raw = NULL, *pixels = NULL;
     size_t idat_len = 0, idat_cap = 0, raw_len;
     int w = 0, h = 0, bit = 0, ctype = 0, inter = 0;
     z_stream strm;
     int zinit = 0, rc;
 
-    if (atlas_state == 1) return 1;
-    if (atlas_state < 0) return 0;
+    if (atlas_state == 1 && atlas) return 1;
     if (pg_flag_png_len < 8 || memcmp(pg_flag_png, sig, 8) != 0) goto fail;
     p = pg_flag_png + 8;
     end = pg_flag_png + pg_flag_png_len;
@@ -75,6 +122,7 @@ static int decode(void) {
         const unsigned char *data;
         if (len > 48u * 1024u * 1024u) goto fail;
         if (p + 12 + len > end) goto fail;
+        if (!chunk_crc_ok(type, len, p + 8 + len)) goto fail;
         data = p + 8;
         if (memcmp(type, "IHDR", 4) == 0) {
             if (len < 13) goto fail;
@@ -109,8 +157,8 @@ static int decode(void) {
     if (w < 1 || h < 1 || !idat) goto fail;
     raw_len = (size_t)h * ((size_t)w * 4u + 1u);
     raw = (unsigned char *)malloc(raw_len);
-    atlas = (unsigned char *)malloc((size_t)w * (size_t)h * 4u);
-    if (!raw || !atlas) goto fail;
+    pixels = (unsigned char *)malloc((size_t)w * (size_t)h * 4u);
+    if (!raw || !pixels) goto fail;
     memset(&strm, 0, sizeof strm);
     if (inflateInit(&strm) != Z_OK) goto fail;
     zinit = 1;
@@ -122,9 +170,11 @@ static int decode(void) {
     if (rc != Z_STREAM_END || strm.total_out != raw_len) goto fail;
     inflateEnd(&strm);
     zinit = 0;
-    if (!unfilter(atlas, raw, w, h)) goto fail;
+    if (!unfilter(pixels, raw, w, h)) goto fail;
     free(raw);
     free(idat);
+    free(atlas);
+    atlas = pixels;
     atlas_w = w;
     atlas_h = h;
     atlas_state = 1;
@@ -133,10 +183,17 @@ fail:
     if (zinit) inflateEnd(&strm);
     free(raw);
     free(idat);
-    free(atlas);
-    atlas = NULL;
-    atlas_state = -1;
+    free(pixels);
+    atlas_state = 0;
     return 0;
+}
+
+static int flag_rect_in_atlas(const PgFlagGeom *g) {
+    if (!g || atlas_w < 1 || atlas_h < 1) return 0;
+    if (g->w < 1 || g->h < 1) return 0;
+    if ((int)g->x + (int)g->w > atlas_w) return 0;
+    if ((int)g->y + (int)g->h > atlas_h) return 0;
+    return 1;
 }
 
 int pg_flag_count(void) { return pg_flag_geom_count; }
@@ -148,11 +205,26 @@ float pg_flag_aspect(int i) {
 
 int pg_flag_uv(int i, float uv[4]) {
     float u0, v0, u1, v1;
-    if (!uv || i < 0 || i >= pg_flag_geom_count || !decode()) return 0;
-    u0 = (float)pg_flag_geom[i].x / (float)atlas_w;
-    v0 = (float)pg_flag_geom[i].y / (float)atlas_h;
-    u1 = (float)(pg_flag_geom[i].x + pg_flag_geom[i].w) / (float)atlas_w;
-    v1 = (float)(pg_flag_geom[i].y + pg_flag_geom[i].h) / (float)atlas_h;
+    int w, h;
+    if (!uv || i < 0 || i >= pg_flag_geom_count) return 0;
+    flag_mutex_lock();
+    if (atlas_w < 1 || atlas_h < 1) {
+        if (!decode_locked()) {
+            flag_mutex_unlock();
+            return 0;
+        }
+    }
+    w = atlas_w;
+    h = atlas_h;
+    if (!flag_rect_in_atlas(&pg_flag_geom[i])) {
+        flag_mutex_unlock();
+        return 0;
+    }
+    flag_mutex_unlock();
+    u0 = (float)pg_flag_geom[i].x / (float)w;
+    v0 = (float)pg_flag_geom[i].y / (float)h;
+    u1 = (float)(pg_flag_geom[i].x + pg_flag_geom[i].w) / (float)w;
+    v1 = (float)(pg_flag_geom[i].y + pg_flag_geom[i].h) / (float)h;
     uv[0] = u0;
     uv[1] = v0;
     uv[2] = u1;
@@ -179,18 +251,71 @@ int pg_flag_size(int i, int *w, int *h) {
 int pg_flag_pixel(int i, int x, int y, unsigned char rgba[4]) {
     const PgFlagGeom *g;
     size_t off;
-    if (!rgba || i < 0 || i >= pg_flag_geom_count || !decode()) return 0;
+    if (!rgba || i < 0 || i >= pg_flag_geom_count) return 0;
+    flag_mutex_lock();
+    if (!decode_locked()) {
+        flag_mutex_unlock();
+        return 0;
+    }
     g = &pg_flag_geom[i];
-    if (x < 0 || y < 0 || x >= g->w || y >= g->h) return 0;
+    if (!flag_rect_in_atlas(g) || x < 0 || y < 0 || x >= g->w || y >= g->h) {
+        flag_mutex_unlock();
+        return 0;
+    }
     off = ((size_t)(g->y + y) * (size_t)atlas_w + (size_t)(g->x + x)) * 4u;
     memcpy(rgba, atlas + off, 4);
+    flag_mutex_unlock();
     return 1;
 }
 
 int pg_flag_atlas(int *w, int *h, const unsigned char **rgba) {
-    if (!decode()) return 0;
+    flag_mutex_lock();
+    if (!decode_locked()) {
+        flag_mutex_unlock();
+        return 0;
+    }
     if (w) *w = atlas_w;
     if (h) *h = atlas_h;
     if (rgba) *rgba = atlas;
+    flag_mutex_unlock();
+    return 1;
+}
+
+void pg_flag_atlas_release(void) {
+    flag_mutex_lock();
+    free(atlas);
+    atlas = NULL;
+    atlas_state = 0;
+    flag_mutex_unlock();
+}
+
+/* Même hachage que SectionFoule sur Mac : le siège, pas un compteur de dessin. */
+static uint32_t crowd_flag_hash(uint32_t a, uint32_t b) {
+    uint32_t x = a + b * 0x9E3779B9u;
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x;
+}
+
+static float crowd_flag_u(uint32_t h) {
+    return (float)(h & 0x00FFFFFFu) / (float)0x01000000u;
+}
+
+int pg_crowd_seat_flag(unsigned seed, int seat_index, int *noc) {
+    PgStandSeat seat;
+    uint32_t h0, h2;
+    float u0, u2;
+    if (noc) *noc = -1;
+    if (!pg_stand_seat(seat_index, &seat)) return 0;
+    h0 = crowd_flag_hash(seed, (uint32_t)(seat.global_row * 4096 + seat.slot * 17 + seat.section * 257));
+    h2 = crowd_flag_hash(h0, 0xEE11u);
+    u0 = crowd_flag_u(h0);
+    u2 = crowd_flag_u(h2);
+    /* enfant u0 < 0,10 ; dormeur 0,42 ≤ u0 < 0,50 ; lod > 2 trop loin. */
+    if (!(u2 > 0.78f && seat.lod <= 2 && !(u0 < 0.10f) && !(u0 >= 0.42f && u0 < 0.50f))) return 0;
+    if (noc) *noc = pg_flag_index_for_slot(seed, seat.index);
     return 1;
 }

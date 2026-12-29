@@ -4501,6 +4501,11 @@ static void test_flags(void) {
         CHECK(kinds >= 2); /* pas une plage vide ni un aplat unique */
     }
     CHECK(pg_flag_pixel(0, -1, 0, p) == 0);
+    CHECK(pg_flag_size(0, &w, &h) == 1);
+    CHECK(pg_flag_pixel(0, w, 0, p) == 0);
+    CHECK(pg_flag_pixel(0, 0, h, p) == 0);
+    CHECK(pg_flag_pixel(0, w + 8, h + 8, p) == 0);
+    CHECK(pg_flag_pixel(0, 100000, 100000, p) == 0);
     memset(seen, 0, sizeof seen);
     for (i = 0; i < n; i++) seen[pg_flag_index_for_slot(0, i)]++;
     for (i = 0; i < n; i++) CHECK(seen[i] == 1);
@@ -4508,6 +4513,36 @@ static void test_flags(void) {
     for (i = 0; i < n; i++) seen[pg_flag_index_for_slot(123456u, i)]++;
     for (i = 0; i < n; i++) CHECK(seen[i] == 1);
     CHECK(pg_flag_index_for_slot(7u, 0) == pg_flag_index_for_slot(7u, 0));
+    {
+        int seats = pg_stand_seat_count(), held = 0, i, noc = -1, noc2 = -1;
+        int seen_noc[128];
+        CHECK(seats > 100);
+        memset(seen_noc, 0, sizeof seen_noc);
+        for (i = 0; i < seats; i++) {
+            int a = pg_crowd_seat_flag(42u, i, &noc);
+            int b = pg_crowd_seat_flag(42u, i, &noc2);
+            CHECK(a == b && noc == noc2);
+            if (a) {
+                PgStandSeat seat;
+                CHECK(pg_stand_seat(i, &seat) == 1);
+                CHECK(seat.lod <= 2);
+                CHECK(noc >= 0 && noc < pg_flag_count());
+                CHECK(noc == pg_flag_index_for_slot(42u, seat.index));
+                seen_noc[noc] = 1;
+                held++;
+            } else {
+                CHECK(noc < 0);
+            }
+        }
+        CHECK(held > 20);
+        CHECK(pg_crowd_seat_flag(42u, -1, &noc) == 0);
+        CHECK(pg_crowd_seat_flag(42u, seats, &noc) == 0);
+        {
+            int distinct = 0;
+            for (i = 0; i < pg_flag_count(); i++) distinct += seen_noc[i];
+            CHECK(distinct >= 8); /* plusieurs des 109, pas un seul index */
+        }
+    }
 
     /* Canada : bandes rouges, feuille rouge au centre, blanc autour. Ratio 2:1. */
     i = flag_code("CAN");

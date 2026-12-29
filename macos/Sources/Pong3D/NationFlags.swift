@@ -62,6 +62,8 @@ enum NationFlags {
         float sx = length(it.model[0].xyz);
         float sz = length(it.model[2].xyz);
         float along = (sx >= sz) ? (in.pos.x + 0.5) : (in.pos.z + 0.5);
+        /* Faces +X et +Z du cube : le sens de parcours inverse le drapeau. */
+        if (in.nrm.x > 0.5 || in.nrm.z > 0.5) along = 1.0 - along;
         float up = in.pos.y + 0.5;
         o.uv = float2(mix(it.extra.x, it.extra.z, along), mix(it.extra.w, it.extra.y, up));
         o.color = it.color;
@@ -103,7 +105,9 @@ enum NationFlags {
             enc.generateMipmaps(for: tex)
             enc.endEncoding()
             blit.commit()
+            blit.waitUntilCompleted()
         }
+        pg_flag_atlas_release()
         let lib: MTLLibrary
         do {
             lib = try k.device.makeLibrary(source: shader, options: MTLCompileOptions())
