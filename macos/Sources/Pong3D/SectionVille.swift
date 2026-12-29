@@ -605,7 +605,11 @@ enum VilleTowerPass {
         /* Brouillard atténué : la silhouette reste lisible, les fenêtres percent. */
         float d = length(u.camera.xyz - i.world);
         float ff = saturate(1.0 - exp(-u.fog.w * 0.35 * max(d - 8.0, 0.0)));
-        col = mix(col, u.fog.rgb, ff * 0.55 * (1.0 - 0.6 * saturate(emis + rimK)));
+        /* Brouillard : teinte d'affichage. Hard as Fuck linéarise une fois.
+           La densité u.fog.w reste. Léger et Moyen gardent le sRGB. */
+        float3 fogC = u.fog.rgb;
+        if (u.cc0.z > 0.5) fogC = pow(max(fogC, float3(0.0)), float3(2.2));
+        col = mix(col, fogC, ff * 0.55 * (1.0 - 0.6 * saturate(emis + rimK)));
         col *= villeShadow(i.world, u, shadowMap, shadowSamp);
         return float4(col, 1.0);
     }

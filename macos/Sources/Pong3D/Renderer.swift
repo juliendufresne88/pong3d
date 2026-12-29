@@ -183,7 +183,9 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     col *= krackheadShadow(i.world, u, shadowMap, shadowSamp);
     float d = length(u.camera.xyz - i.world);
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
-    col = mix(col, u.fog.rgb, f * (1.0 - saturate(glow * 0.85)));
+    /* Brouillard : teinte d'affichage. Hard as Fuck linéarise une fois.
+       La densité u.fog.w reste. Léger et Moyen gardent le sRGB. */
+    col = mix(col, bgLin(u.fog.rgb, u), f * (1.0 - saturate(glow * 0.85)));
     if (u.ballRgb.w > 0.5) {
         col = satLift(col, 1.18);
         col += ballPoint(n, i.world, v, base, rough, 0.08, u);
@@ -346,7 +348,9 @@ fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     col *= krackheadShadow(i.world, u, shadowMap, shadowSamp);
     float d = length(u.camera.xyz - i.world);
     float f = saturate(1.0 - exp(-u.fog.w * max(d - 6.0, 0.0)));
-    col = mix(col, u.fog.rgb, f * (1.0 - saturate(glow * 0.85)));
+    /* Brouillard : teinte d'affichage. Hard as Fuck linéarise une fois.
+       La densité u.fog.w reste. Léger et Moyen gardent le sRGB. */
+    col = mix(col, bgLin(u.fog.rgb, u), f * (1.0 - saturate(glow * 0.85)));
     if (u.ballRgb.w > 0.5) {
         col = satLift(col, 1.48);
         col += ballPoint(n, i.world, v, base, rough, kind > 2.5 ? 0.25 : 0.04, u);
@@ -686,7 +690,9 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     col *= krackheadShadow(i.world, u, shadowMap, shadowSamp);
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
-    col = mix(col, u.fog.rgb, fogA * (1.0 - saturate(glow * 0.85)));
+    /* Brouillard : teinte d'affichage. Hard as Fuck linéarise une fois.
+       La densité u.fog.w reste. Léger et Moyen gardent le sRGB. */
+    col = mix(col, bgLin(u.fog.rgb, u), fogA * (1.0 - saturate(glow * 0.85)));
     if (u.ballRgb.w > 0.5) {
         float varnish = role > 2.5 ? 0.92 : (role > 1.5 ? 0.82 : 0.38);
         float sharp = role < 1.5 ? min(rough, 0.16) : rough;

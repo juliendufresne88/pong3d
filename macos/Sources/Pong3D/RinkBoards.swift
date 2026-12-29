@@ -161,7 +161,11 @@ fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
     }
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
-    col = mix(col, u.fog.rgb, fogA * 0.35);
+    /* Brouillard : teinte d'affichage. Hard as Fuck linéarise une fois.
+       La densité u.fog.w reste. Léger et Moyen gardent le sRGB. */
+    float3 fogC = u.fog.rgb;
+    if (u.cc0.z > 0.5) fogC = pow(max(fogC, float3(0.0)), float3(2.2));
+    col = mix(col, fogC, fogA * 0.35);
     col *= rinkShadow(i.world, u, shadowMap, shadowSamp);
     return float4(max(col, float3(0.0)), alpha);
 }

@@ -230,7 +230,11 @@ fragment float4 castPS(VOut i [[stage_in]],
     col *= castShadow(i.world, u, shadowMap, shadowSamp);
     float dist = length(u.camera.xyz - i.world);
     float fogA = saturate(1.0 - exp(-u.fog.w * max(dist - 6.0, 0.0)));
-    col = mix(col, u.fog.rgb, fogA * (1.0 - glow));
+    /* Brouillard : teinte d'affichage. Hard as Fuck linéarise une fois.
+       La densité u.fog.w reste. Léger et Moyen gardent le sRGB. */
+    float3 fogC = u.fog.rgb;
+    if (u.cc0.z > 0.5) fogC = pow(max(fogC, float3(0.0)), float3(2.2));
+    col = mix(col, fogC, fogA * (1.0 - glow));
     if (!ball && u.ballRgb.w > 0.5) {
         col += castBallPoint(n, i.world, v, base, rough, metalness, u);
     }
