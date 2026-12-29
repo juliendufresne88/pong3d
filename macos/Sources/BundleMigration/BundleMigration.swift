@@ -292,6 +292,11 @@ public enum BundleMigration {
                 log("boucle de liens ignorée : \(source.path)")
                 return
             }
+            if pathsOverlap(source, dest) {
+                tally.errors += 1
+                log("destination contenue dans la source, ou l'inverse : \(source.path) -> \(dest.path)")
+                return
+            }
             visiting.insert(resolved)
             defer { visiting.remove(resolved) }
 
@@ -361,9 +366,15 @@ public enum BundleMigration {
             break
         }
 
+        if pathsOverlap(source, dest) {
+            tally.errors += 1
+            log("destination contenue dans la source, ou l'inverse : \(source.path) -> \(dest.path)")
+            return
+        }
+
         do {
             try fileManager.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try copyRegularFile(from: source, to: dest)
+            try copyRegularFile(from: source, to: dest, fileManager: fileManager)
             tally.copied += 1
         } catch {
             tally.errors += 1
@@ -372,11 +383,28 @@ public enum BundleMigration {
         }
     }
 
-    /// Copie les octets de la cible. N'utilise pas copyItem, qui recopierait le lien.
-    static func copyRegularFile(from source: URL, to dest: URL) throws {
+    /// Copie la cible déjà résolue. copyItem sur le lien recopierait le lien ;
+    /// sur le fichier réel, il conserve les permissions POSIX et n'exige pas
+    /// de charger tout le fichier en mémoire.
+    static func copyRegularFile(from source: URL, to dest: URL, fileManager: FileManager) throws {
         let resolved = source.resolvingSymlinksInPath()
-        let data = try Data(contentsOf: resolved)
-        try data.write(to: dest, options: .withoutOverwriting)
+        try fileManager.copyItem(at: resolved, to: dest)
+    }
+
+    /// Vrai si l'un des chemins résolus est l'autre, ou est contenu dedans.
+    static func pathsOverlap(_ source: URL, _ dest: URL) -> Bool {
+        let a = resolvedPath(source)
+        let b = resolvedPath(dest)
+        return a == b || isInside(a, parent: b) || isInside(b, parent: a)
+    }
+
+    static func resolvedPath(_ url: URL) -> String {
+        url.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    static func isInside(_ path: String, parent: String) -> Bool {
+        let prefix = parent.hasSuffix("/") ? parent : parent + "/"
+        return path.hasPrefix(prefix)
     }
 
     enum PathPresence {

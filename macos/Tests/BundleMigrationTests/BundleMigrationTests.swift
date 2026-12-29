@@ -475,12 +475,70 @@ final class BundleMigrationTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: plist, encoding: .utf8), "ceci n'est pas un plist")
     }
 
+    func testCopiedFilesKeepPOSIXPermissions() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults()
+        let fm = FileManager.default
+        let oldDir = lib.appendingPathComponent("Application Support/\(BundleMigration.oldBundleID)", isDirectory: true)
+        let liveDir = lib.appendingPathComponent("Application Support/Pong3D", isDirectory: true)
+        try fm.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        let secret = oldDir.appendingPathComponent("secret.json")
+        let tool = oldDir.appendingPathComponent("outil")
+        try "secret".write(to: secret, atomically: true, encoding: .utf8)
+        try "outil".write(to: tool, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: secret.path)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+
+        let report = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertGreaterThanOrEqual(report.filesCopied, 2)
+        XCTAssertTrue(report.filesFlagSet)
+        XCTAssertEqual(posixMode(liveDir.appendingPathComponent("secret.json")), 0o600)
+        XCTAssertEqual(posixMode(liveDir.appendingPathComponent("outil")), 0o755)
+        XCTAssertEqual(posixMode(secret), 0o600)
+        XCTAssertEqual(posixMode(tool), 0o755)
+    }
+
+    func testDestinationInsideSourceIsRefused() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults()
+        let fm = FileManager.default
+        let support = lib.appendingPathComponent("Application Support", isDirectory: true)
+        let oldLink = support.appendingPathComponent(BundleMigration.oldBundleID, isDirectory: true)
+        try fm.createDirectory(at: support, withIntermediateDirectories: true)
+        try "garde".write(to: support.appendingPathComponent("deja.txt"), atomically: true, encoding: .utf8)
+        try fm.createSymbolicLink(at: oldLink, withDestinationURL: support)
+
+        let report = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertEqual(report.filesCopied, 0)
+        XCTAssertFalse(report.filesFlagSet)
+        XCTAssertFalse(store.bool(forKey: BundleMigration.filesFlagKey))
+        XCTAssertEqual(try String(contentsOf: support.appendingPathComponent("deja.txt"), encoding: .utf8), "garde")
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: oldLink.path), support.path)
+        let nested = support.appendingPathComponent("Pong3D/Pong3D")
+        XCTAssertFalse(fm.fileExists(atPath: nested.path))
+        let created = (try? fm.contentsOfDirectory(atPath: support.path)) ?? []
+        XCTAssertLessThan(created.count, 20)
+    }
+
     func testWIPIdentifiersStaySeparate() {
         XCTAssertEqual(
             BundleMigration.oldIdentifiers(for: BundleMigration.newWIPBundleID),
             [BundleMigration.oldWIPBundleID, BundleMigration.oldBundleID + ".wip"]
         )
         XCTAssertEqual(BundleMigration.oldIdentifiers(for: BundleMigration.newBundleID), [BundleMigration.oldBundleID])
+    }
+
+    private func posixMode(_ url: URL) -> Int {
+        let raw = (try? FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions]) as? NSNumber
+        return raw?.intValue ?? -1
     }
 
     private func temporaryLibrary() -> URL {
