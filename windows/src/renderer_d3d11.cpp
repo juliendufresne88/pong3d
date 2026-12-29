@@ -1254,6 +1254,14 @@ void draw_hud(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, fl
         std::snprintf(buf, sizeof(buf), "%s %d", pg_ui(PG_UI_RALLY), v->rally);
         text_at(r, 18.f * u, H - 36.f * u, 16.f * u, buf, dim);
     }
+    if (v->phase == PG_PHASE_PLAY) {
+        const char *tension = pg_tension_text(pg_tension_flags(g));
+        const char *culture = pg_culture_name(pg_arena_culture(pg_arena_current(g)));
+        if (tension && tension[0])
+            text_at(r, 18.f * u, H - 56.f * u, 16.f * u, tension, Rgba{1.f, 0.82f, 0.35f, 1});
+        if (culture && culture[0])
+            text_at(r, 18.f * u, H - 74.f * u, 14.f * u, culture, dim);
+    }
     text_r(r, W - 18.f * u, H - 36.f * u, 15.f * u, pg_ui(PG_UI_PLAY_HINT), dim);
     if (v->serve_ms > 0) {
         int n = (v->serve_ms + 666) / 667;
@@ -1265,7 +1273,6 @@ void draw_hud(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, fl
     }
     if (r->version[0])
         text_at(r, 12.f * u, H - 22.f * u, 12.f * u, r->version, Rgba{0.55f, 0.58f, 0.66f, 1});
-    (void)g;
 }
 
 void draw_quit(PgWinRenderer *r, float W, float H, float u, const PgPalette *pal) {
@@ -2083,8 +2090,15 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             r->ballRotX += (view.ball_spin[1] * 2.8f + view.ball_vel[2] * invR * 0.55f) * dt_sec;
             r->ballRotY += (view.ball_spin[0] * 3.0f + view.ball_vel[0] * invR * 0.45f) * dt_sec;
             r->ballRotZ += (-view.ball_vel[0] * invR * 0.45f + view.ball_spin[0] * 1.1f) * dt_sec;
-            Rgba ball = Rgba{0.96f, 0.96f, 0.96f, 1.f};
-            Rgba stripe = kBallStripeColors[r->ballStripeIndex % 7];
+            float tint[3], fx[3];
+            int arena = pg_arena_current(game);
+            pg_ball_country_tint(arena, tint);
+            pg_ball_fx_tint(arena, fx);
+            Rgba ball = Rgba{0.96f * 0.72f + tint[0] * 0.28f, 0.96f * 0.72f + tint[1] * 0.28f,
+                             0.96f * 0.72f + tint[2] * 0.28f, 1.f};
+            Rgba stripe0 = kBallStripeColors[r->ballStripeIndex % 7];
+            Rgba stripe = Rgba{stripe0.r * 0.45f + tint[0] * 0.55f, stripe0.g * 0.45f + tint[1] * 0.55f,
+                               stripe0.b * 0.45f + tint[2] * 0.55f, 1.f};
             /* Balle blanche non lumineuse (glow = 0) avec rotation 3D réelle, bandes et 6 repères colorés (touche B). */
             float mBall[16];
             pg_mat4_trs(mBall, view.ball[0], view.ball[1], view.ball[2],
@@ -2126,7 +2140,8 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                     float ts = rad * ((1.45f - f * 0.12f > 0.28f) ? (1.45f - f * 0.12f) : 0.28f);
                     float ta = (0.36f - f * 0.028f) * (0.5f + 0.5f * speedK);
                     sphere_at(r, &L, view.ball[0] - dx * dist, view.ball[1] - dy * dist, view.ball[2] - dz * dist,
-                              ts * 0.5f, Rgba{stripe.r, stripe.g, stripe.b, (ta > 0.04f ? ta : 0.04f)}, glowT, 1);
+                              ts * 0.5f, Rgba{fx[0] * 0.55f + tint[0] * 0.45f, fx[1] * 0.55f + tint[1] * 0.45f,
+                                              fx[2] * 0.55f + tint[2] * 0.45f, (ta > 0.04f ? ta : 0.04f)}, glowT, 1);
                 }
             }
             float spinMag = sqrtf(view.ball_spin[0] * view.ball_spin[0] + view.ball_spin[1] * view.ball_spin[1]);

@@ -121,6 +121,7 @@ static void audio_cb(void *userdata, Uint8 *stream, int len) {
         memset(stream, 0, (size_t)len);
     pg_clip_mix((float *)stream, frames, 48000, g);
     pg_sfx_mix((float *)stream, frames, 48000, g);
+    pg_dust_hiss_mix(g, (float *)stream, frames, 48000);
 }
 
 static int audio_start(PgGame *g) {

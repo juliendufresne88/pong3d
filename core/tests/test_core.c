@@ -4905,6 +4905,89 @@ static void test_menus_nav_20261130(void) {
     pg_game_destroy(g);
 }
 
+/* Port de la PR #9 : profils d'arène, tension, usure des parois, teinte, souffle. */
+static void test_pr9_port(void) {
+    PgGame *g = new_game(7);
+    float pos[3], vel[3], tint_us[3], tint_mx[3], tint_ru[3], tint_ca[3], fx[3];
+    float peak_l, peak_r;
+    int i, wear, rose;
+    for (i = 0; i < PG_ARENA_COUNT; i++) {
+        int mood = pg_arena_mood(i), cult = pg_arena_culture(i), bfx = pg_arena_ball_fx(i);
+        CHECK(mood >= 0 && mood < PG_MOOD_COUNT && pg_mood_name(mood)[0] != 0);
+        CHECK(cult >= 0 && cult < PG_CULTURE_COUNT && pg_culture_name(cult)[0] != 0);
+        CHECK(bfx >= 0 && bfx < PG_BALLFX_COUNT && pg_ball_fx_name(bfx)[0] != 0);
+    }
+    CHECK(pg_arena_mood(-1) == PG_MOOD_WARM);
+    CHECK(pg_arena_culture(3) == PG_CULTURE_FOOTBALL); /* Texas */
+    CHECK(pg_arena_ball_fx(1) == PG_BALLFX_DUST);      /* Arizona */
+    CHECK(pg_arena_mood(9) == PG_MOOD_FRENZIED);       /* Jalisco */
+    CHECK(pg_culture_name(-1)[0] == 0 && pg_ball_fx_name(99)[0] == 0);
+    pg_ball_country_tint(0, tint_us);
+    pg_ball_country_tint(8, tint_mx);
+    pg_ball_country_tint(13, tint_ru);
+    pg_ball_country_tint(18, tint_ca);
+    CHECK(tint_us[2] > tint_us[0] && tint_us[2] > 0.5f);
+    CHECK(tint_mx[1] > tint_mx[0] && tint_mx[1] > 0.4f);
+    CHECK(tint_ru[0] > tint_ru[1] && tint_ru[0] > 0.6f);
+    CHECK(tint_ca[0] > tint_ca[1] && tint_ca[0] > 0.6f);
+    CHECK(tint_us[0] != tint_ca[0] || tint_us[2] != tint_ca[2]);
+    pg_ball_fx_tint(1, fx);
+    CHECK(fx[0] > 0.7f && fx[1] > 0.5f);
+    pg_ball_country_tint(-1, tint_us);
+    CHECK(tint_us[0] > 0.8f);
+
+    pg_debug_begin_play(g);
+    CHECK(pg_dust_hiss_gain(g) > 0.0f);
+    pg_opt_set(g, PG_OPT_MUTE, 1);
+    CHECK(pg_dust_hiss_gain(g) == 0.0f);
+    pg_opt_set(g, PG_OPT_MUTE, 0);
+
+    pos[0] = PG_COURT_WID * 0.5f - 0.20f; pos[1] = 1.2f; pos[2] = 0.0f;
+    vel[0] = 40.0f; vel[1] = 0.0f; vel[2] = 3.0f;
+    pg_ball_set(g, pos, vel);
+    pg_game_tick(g, 0, 40);
+    wear = pg_wall_wear(g, PG_WALL_SIDE_R);
+    CHECK(wear > 0);
+    CHECK(pg_wall_wear(g, PG_WALL_SIDE_L) == 0);
+    pg_wall_wear_reset(g);
+    CHECK(pg_wall_wear(g, PG_WALL_SIDE_R) == 0);
+    CHECK(pg_wall_wear(NULL, 0) == 0 && pg_tension_flags(NULL) == 0 && pg_tension_take(NULL) == 0);
+    CHECK(pg_tension_text(0)[0] == 0);
+    CHECK(strcmp(pg_tension_text(PG_TENSION_MATCH_BALL), "Balle de match") == 0);
+
+    g->score_l = 6;
+    g->score_r = 6;
+    g->rally = 8;
+    pg_game_tick(g, 0, 1);
+    rose = pg_tension_take(g);
+    CHECK((pg_tension_flags(g) & PG_TENSION_TIED) != 0);
+    CHECK((pg_tension_flags(g) & PG_TENSION_LONG_RALLY) != 0);
+    CHECK((pg_tension_flags(g) & PG_TENSION_MATCH_BALL) != 0);
+    CHECK((rose & PG_TENSION_TIED) != 0);
+    CHECK(pg_tension_take(g) == 0);
+    CHECK(strcmp(pg_tension_text(pg_tension_flags(g)), "Balle de match") == 0);
+
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    {
+        float hiss[64];
+        int k;
+        memset(hiss, 0, sizeof(hiss));
+        pg_dust_hiss_mix(g, hiss, 32, 48000);
+        peak_l = peak_r = 0.0f;
+        for (k = 0; k < 32; k++) {
+            if (fabsf(hiss[k * 2]) > peak_l) peak_l = fabsf(hiss[k * 2]);
+            if (fabsf(hiss[k * 2 + 1]) > peak_r) peak_r = fabsf(hiss[k * 2 + 1]);
+        }
+        CHECK(peak_l > 0.0f || peak_r > 0.0f);
+        CHECK(peak_l < 0.08f && peak_r < 0.08f);
+    }
+    pg_game_destroy(g);
+
+    g = new_game(8);
+    CHECK(pg_dust_hiss_gain(g) == 0.0f); /* menu : silence du souffle */
+    pg_game_destroy(g);
+}
+
 /* Un son d'interface, puis extinction : silence exact (phase intro, pas de musique). */
 static void ui_blip_then_silence(PgGame *g, int kind) {
     float pl, pr;
@@ -6146,6 +6229,7 @@ int main(void) {
     test_crowd_drinks();
     test_unique_faces();
     test_leaderboard();
+    test_pr9_port();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;

@@ -61,6 +61,7 @@ final class SpeakerAudio: @unchecked Sendable {
         if Bench.enabled, Int(pg_audio_queued(game)) < n { Bench.noteUnderrun() }
         let got = Int(pg_audio_read(game, ptr, Int32(n)))
         if got > 0 { director.mix(into: ptr, frames: got) }
+        if got > 0 { pg_dust_hiss_mix(game, ptr, Int32(got), Int32(rate)) }
         if recover > 0 && got > 0 {
             let m = min(recover, got)
             var k = 0

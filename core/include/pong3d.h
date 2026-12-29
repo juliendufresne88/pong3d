@@ -952,6 +952,41 @@ void pg_crowd_local_mix(int host, int arena_l, int arena_r, float share_l, float
 void pg_audio_set_crowd_sides(PgGame *g, int host, int arena_l, int arena_r);
 int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
 
+/* Profils d'arène (port de la PR #9, adaptés aux 27 salles actuelles). */
+enum { PG_MOOD_CALM = 0, PG_MOOD_WARM = 1, PG_MOOD_LOUD = 2, PG_MOOD_FRENZIED = 3, PG_MOOD_COUNT = 4 };
+enum {
+    PG_CULTURE_HOCKEY = 0, PG_CULTURE_BASEBALL, PG_CULTURE_FOOTBALL, PG_CULTURE_BASKET,
+    PG_CULTURE_SOCCER, PG_CULTURE_BOXING, PG_CULTURE_TENNIS, PG_CULTURE_SKI,
+    PG_CULTURE_RODEO, PG_CULTURE_COUNT
+};
+enum {
+    PG_BALLFX_NEON = 0, PG_BALLFX_DUST, PG_BALLFX_ICE, PG_BALLFX_FIRE,
+    PG_BALLFX_OCEAN, PG_BALLFX_GOLD, PG_BALLFX_SNOW, PG_BALLFX_PALM, PG_BALLFX_COUNT
+};
+enum { PG_WALL_SIDE_L = 0, PG_WALL_SIDE_R = 1, PG_WALL_FLOOR = 2, PG_WALL_CEIL = 3, PG_WALL_COUNT = 4 };
+/* Tension d'échange. Bits, hors de la file pg_poll_event. */
+enum {
+    PG_TENSION_NONE = 0,
+    PG_TENSION_LONG_RALLY = 1,
+    PG_TENSION_TIED = 2,
+    PG_TENSION_MATCH_BALL = 4
+};
+int pg_arena_mood(int arena);                 /* PG_MOOD_* */
+int pg_arena_culture(int arena);              /* PG_CULTURE_* */
+int pg_arena_ball_fx(int arena);              /* PG_BALLFX_* */
+const char *pg_mood_name(int id);
+const char *pg_culture_name(int id);
+const char *pg_ball_fx_name(int id);
+void pg_ball_country_tint(int arena, float rgb[3]); /* teinte de balle selon le pays de la salle */
+void pg_ball_fx_tint(int arena, float rgb[3]);      /* teinte de traînée selon l'effet de salle */
+int pg_wall_wear(const PgGame *g, int wall);  /* impacts cumulés, 0 si inconnu */
+void pg_wall_wear_reset(PgGame *g);
+int pg_tension_flags(const PgGame *g);        /* bits PG_TENSION_* en cours */
+int pg_tension_take(PgGame *g);               /* fronts montés depuis le dernier take, puis 0 */
+const char *pg_tension_text(int flags);       /* libellé HUD, "" si aucun */
+float pg_dust_hiss_gain(const PgGame *g);     /* 0 hors jeu / sourdine ; plus fort en salle poussière */
+void pg_dust_hiss_mix(PgGame *g, float *stereo, int frames, int rate);
+
 /* ---------- Gradins ----------
  * Même grille pour Léger, Moyen et Hard as Fuck.
  * Chaque rang est une marche plane. Les rangs reculent de PG_STAND_ROW_DEPTH

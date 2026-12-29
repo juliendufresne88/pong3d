@@ -1636,8 +1636,14 @@ final class MetalRenderer {
             }
         }
         let R = rot3D(rotX, rotY, rotZ)
-        let stripeCol = Self.ballStripeColors[ballStripeIndex % Self.ballStripeColors.count]
-        let whiteBall = SIMD3<Float>(0.96, 0.96, 0.96)
+        var tintRGB: [Float] = [0.86, 0.10, 0.13]
+        tintRGB.withUnsafeMutableBufferPointer { buf in
+            pg_ball_country_tint(Int32(arena), buf.baseAddress)
+        }
+        let country = SIMD3<Float>(tintRGB[0], tintRGB[1], tintRGB[2])
+        let stripeBase = Self.ballStripeColors[ballStripeIndex % Self.ballStripeColors.count]
+        let stripeCol = stripeBase * 0.45 + country * 0.55
+        let whiteBall = SIMD3<Float>(0.96, 0.96, 0.96) * 0.72 + country * 0.28
         if detailed {
             shell.append(castInst(trs3D(ball, SIMD3<Float>(repeating: rad * 2), R),
                                   whiteBall, 1, region: CharacterDetail.regBall,
@@ -2836,18 +2842,29 @@ final class MetalRenderer {
         if !scriptedBall && trail.count > 2 {
             if detailedCast {
                 let st = CharacterDetail.ballStyle(arena: arenaNow)
+                var fxRGB: [Float] = [0.65, 0.35, 1]
+                var cRGB: [Float] = [0.86, 0.10, 0.13]
+                fxRGB.withUnsafeMutableBufferPointer { pg_ball_fx_tint(Int32(arenaNow), $0.baseAddress) }
+                cRGB.withUnsafeMutableBufferPointer { pg_ball_country_tint(Int32(arenaNow), $0.baseAddress) }
+                let trailTint = SIMD3<Float>(fxRGB[0], fxRGB[1], fxRGB[2]) * 0.55
+                    + SIMD3<Float>(cRGB[0], cRGB[1], cRGB[2]) * 0.45
                 let mul: Float = hardFrame ? (2.6 + 4.2 * ballSpeed01) : 1
                 for k in 1..<trail.count {
                     for s in CharacterDetail.trailStamps(style: st, index: k, count: trail.count, radius: rad) where !s.gap {
-                        appendStreak(&glow, trail[k], trail[k - 1], s.thick, s.color * mul, s.alpha)
+                        appendStreak(&glow, trail[k], trail[k - 1], s.thick, (s.color * 0.40 + trailTint * 0.60) * mul, s.alpha)
                         if hardFrame {
-                            appendStreak(&glow, trail[k], trail[k - 1], s.thick * 2.4, s.color * mul * 0.42, s.alpha * 0.55)
+                            appendStreak(&glow, trail[k], trail[k - 1], s.thick * 2.4, (s.color * 0.40 + trailTint * 0.60) * mul * 0.42, s.alpha * 0.55)
                         }
                     }
                 }
             } else {
                 let n = Float(trail.count)
-                let ballCol = v3(pal.ball)
+                var fxRGB: [Float] = [0.65, 0.35, 1]
+                var cRGB: [Float] = [0.86, 0.10, 0.13]
+                fxRGB.withUnsafeMutableBufferPointer { pg_ball_fx_tint(Int32(arenaNow), $0.baseAddress) }
+                cRGB.withUnsafeMutableBufferPointer { pg_ball_country_tint(Int32(arenaNow), $0.baseAddress) }
+                let ballCol = SIMD3<Float>(fxRGB[0], fxRGB[1], fxRGB[2]) * 0.55
+                    + SIMD3<Float>(cRGB[0], cRGB[1], cRGB[2]) * 0.45
                 for k in 1..<trail.count {
                     let f = 1 - Float(k) / n
                     let c = accent * (1 - f) + ballCol * f
@@ -3325,6 +3342,17 @@ final class MetalRenderer {
             if bv.rally >= 2 {
                 let pulse = 1 + 0.08 * beat
                 text(&ui, 30 * u, H - 90 * u, 34 * u * pulse, "\(cstr(pg_ui(Int32(PG_UI_RALLY)))) \(bv.rally)", B4, .title)
+            }
+            if bv.phase == PG_PHASE_PLAY {
+                let arena = Int(pg_arena_current(game))
+                let tension = cstr(pg_tension_text(pg_tension_flags(game)))
+                let culture = cstr(pg_culture_name(pg_arena_culture(Int32(arena))))
+                if !tension.isEmpty {
+                    text(&ui, 30 * u, H - 128 * u, 22 * u, tension, SIMD4<Float>(1.0, 0.82, 0.35, 1), .title)
+                }
+                if !culture.isEmpty {
+                    text(&ui, 30 * u, H - 154 * u, 16 * u, culture, dimText)
+                }
             }
             if pg_replay_active(game) != 0 {
                 let rbw = 640 * u

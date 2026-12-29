@@ -198,6 +198,7 @@ void submit_one(void) {
     (void)pg_audio_read(g_audio.game, buf, kFrames);
     pg_clip_mix(buf, kFrames, kRate, g_audio.game);
     pg_sfx_mix(buf, kFrames, kRate, g_audio.game);
+    pg_dust_hiss_mix(g_audio.game, buf, kFrames, kRate);
 
     std::memset(&xb, 0, sizeof(xb));
     xb.AudioBytes = (UINT32)(kFrames * kChannels * (int)sizeof(float));

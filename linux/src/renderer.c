@@ -344,9 +344,16 @@ static void draw_sphere_rot(PgLinuxRenderer *r, float x, float y, float z, float
 }
 
 static void draw_pingpong_ball(PgLinuxRenderer *r, float x, float y, float z, float rad, float dt,
-                               const float vel[3], const float spin[2]) {
-    float white[4] = {0.96f, 0.96f, 0.94f, 1};
+                               const float vel[3], const float spin[2], int arena) {
+    float tint[3], white[4] = {0.96f, 0.96f, 0.94f, 1};
     float mark[4] = {0.86f, 0.18f, 0.16f, 1};
+    pg_ball_country_tint(arena, tint);
+    white[0] = white[0] * 0.72f + tint[0] * 0.28f;
+    white[1] = white[1] * 0.72f + tint[1] * 0.28f;
+    white[2] = white[2] * 0.72f + tint[2] * 0.28f;
+    mark[0] = mark[0] * 0.40f + tint[0] * 0.60f;
+    mark[1] = mark[1] * 0.40f + tint[1] * 0.60f;
+    mark[2] = mark[2] * 0.40f + tint[2] * 0.60f;
     float inv = 1.0f / fmaxf(rad, 0.05f);
     int k;
     static const float axes[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
@@ -888,10 +895,13 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
         pg_replay_active(g)) {
         {
             float spin[2] = {v.ball_spin[0], v.ball_spin[1]};
-            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin);
+            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin, pg_arena_current(g));
         }
         (void)ballc;
         if (pg_opt_get(g, PG_OPT_TRAIL)) {
+            float fx[3], ct[3];
+            pg_ball_fx_tint(pg_arena_current(g), fx);
+            pg_ball_country_tint(pg_arena_current(g), ct);
             r->trail[r->trail_i][0] = bpos[0];
             r->trail[r->trail_i][1] = bpos[1];
             r->trail[r->trail_i][2] = bpos[2];
@@ -901,7 +911,8 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
             for (i = 0; i < r->trail_n; i++) {
                 int idx = (r->trail_i - 1 - i + TRAIL * 2) % TRAIL;
                 float a = 1.0f - (float)i / (float)TRAIL;
-                float tc[4] = {pal.accent[0], pal.accent[1], pal.accent[2], 0.15f + 0.45f * a};
+                float tc[4] = {fx[0] * 0.55f + ct[0] * 0.45f, fx[1] * 0.55f + ct[1] * 0.45f,
+                               fx[2] * 0.55f + ct[2] * 0.45f, 0.15f + 0.45f * a};
                 draw_sphere(r, r->trail[idx][0], r->trail[idx][1], r->trail[idx][2], brad * (0.35f + 0.5f * a),
                             tc, 0.4f);
             }
@@ -921,7 +932,7 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
         pg_ball_get(g, bpos, bvel, &brad);
         {
             float spin[2] = {v.ball_spin[0], v.ball_spin[1]};
-            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin);
+            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin, pg_arena_current(g));
         }
     }
 
@@ -1023,6 +1034,14 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
         menu_body(r, (r->w - ttf_width(PG_FONT_BODY, 32.0f, line)) * 0.5f, 14, 32.0f, line, 1, 1, 1, 1);
         snprintf(line, sizeof(line), "Manche %d-%d   Echange %d", v.games_l, v.games_r, v.rally);
         menu_body(r, 20, 50, 20.0f, line, 0.75f, 0.85f, 1, 1);
+        if (v.phase == PG_PHASE_PLAY) {
+            const char *tension = pg_tension_text(pg_tension_flags(g));
+            const char *culture = pg_culture_name(pg_arena_culture(pg_arena_current(g)));
+            if (tension && tension[0])
+                menu_body(r, 20, 74, 18.0f, tension, 1.0f, 0.82f, 0.35f, 1);
+            if (culture && culture[0])
+                menu_body(r, 20, 96, 16.0f, culture, 0.75f, 0.80f, 0.90f, 1);
+        }
     }
 
     if (v.serve_ms > 0 && v.phase == PG_PHASE_PLAY) {

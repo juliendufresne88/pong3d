@@ -140,7 +140,82 @@ void pg_match_start(PgGame *g, int new_series) {
     g->rally = 0;
     g->phase = PG_PHASE_PLAY;
     pg_glass_wear_reset(g);
+    pg_wall_wear_reset(g);
+    g->tension_flags = 0;
+    g->tension_rise = 0;
     pg_commentateur_match_start(g);
+}
+
+void pg_wall_note(PgGame *g, int wall) {
+    if (!g || wall < 0 || wall >= PG_WALL_COUNT) return;
+    if (g->wall_wear[wall] < 1000000) g->wall_wear[wall]++;
+}
+
+int pg_wall_wear(const PgGame *g, int wall) {
+    if (!g || wall < 0 || wall >= PG_WALL_COUNT) return 0;
+    return g->wall_wear[wall];
+}
+
+void pg_wall_wear_reset(PgGame *g) {
+    int i;
+    if (!g) return;
+    for (i = 0; i < PG_WALL_COUNT; i++) g->wall_wear[i] = 0;
+}
+
+void pg_tension_update(PgGame *g) {
+    int flags = 0, target, sl, sr, d, rose;
+    if (!g) return;
+    if (g->phase != PG_PHASE_PLAY) {
+        g->tension_flags = 0;
+        return;
+    }
+    target = pg_rules_target(g);
+    if (target < 1) target = 1;
+    sl = g->score_l;
+    sr = g->score_r;
+    if (g->rally >= 8) flags |= PG_TENSION_LONG_RALLY;
+    if (sl > 0 && sl == sr) flags |= PG_TENSION_TIED;
+    d = sl - sr;
+    if (d < 0) d = -d;
+    if (d <= 1 && (sl >= target - 1 || sr >= target - 1) && (sl > 0 || sr > 0))
+        flags |= PG_TENSION_MATCH_BALL;
+    rose = flags & ~g->tension_flags;
+    g->tension_flags = flags;
+    g->tension_rise |= rose;
+}
+
+int pg_tension_flags(const PgGame *g) { return g ? g->tension_flags : 0; }
+
+int pg_tension_take(PgGame *g) {
+    int r;
+    if (!g) return 0;
+    r = g->tension_rise;
+    g->tension_rise = 0;
+    return r;
+}
+
+const char *pg_tension_text(int flags) {
+    if (flags & PG_TENSION_MATCH_BALL) return "Balle de match";
+    if (flags & PG_TENSION_TIED) return "Égalité";
+    if (flags & PG_TENSION_LONG_RALLY) return "Long échange";
+    return "";
+}
+
+float pg_dust_hiss_gain(const PgGame *g) {
+    int arena, fx, gfx;
+    float gain;
+    if (!g) return 0.0f;
+    if (g->phase != PG_PHASE_PLAY && g->phase != PG_PHASE_PAUSE) return 0.0f;
+    if (pg_opt_get(g, PG_OPT_MUTE) || pg_opt_get(g, PG_OPT_SFX_VOL) <= 0) return 0.0f;
+    arena = pg_arena_current(g);
+    fx = pg_arena_ball_fx(arena);
+    gfx = pg_opt_get(g, PG_OPT_GFX);
+    gain = 0.012f;
+    if (fx == PG_BALLFX_DUST) gain = 0.035f;
+    if (gfx >= PG_GFX_HARD) gain += 0.008f;
+    if (g->phase == PG_PHASE_PAUSE) gain *= 0.45f;
+    gain *= (float)pg_opt_get(g, PG_OPT_SFX_VOL) / 10.0f;
+    return gain;
 }
 
 #define PG_MOVE_P1 (PG_KEY_P1_LEFT | PG_KEY_P1_RIGHT | PG_KEY_P1_UP | PG_KEY_P1_DOWN)
@@ -281,6 +356,7 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
             }
             if (g->players == 1) pg_ai_limit(g);
             pg_physics_tick(g, dt_ms);
+            pg_tension_update(g);
             /* Le ralenti remet la phase à PLAY pour dessiner l'échange. La manche
              * gagnante est déjà décidée : on la compte tout de suite, sur la phase
              * gardée, sinon la série ne se ferme pas tant que l'orbite tourne. */
