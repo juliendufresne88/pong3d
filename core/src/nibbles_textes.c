@@ -47,16 +47,16 @@ static const char *const kClear[] = {
 };
 static const char *const kClearJ[] = {
     "Serpent en feu, calvaire, niveau suivant sacrament !",
-    "T'as toute mange, le plexiglas est vide !",
+    "T'as toute mangé, le plexiglas est vide !",
 };
 static const char *const kMur[] = {
     "Face contre le plexiglas, champion !",
-    "Le mur était pas en sucre, aie !",
+    "Le mur était pas en sucre, aïe !",
     "T'as foncé dans la bande, ouvre les yeux !",
 };
 static const char *const kMurJ[] = {
-    "T'as frappe le mur comme un cave, calvaire !",
-    "Le plexiglas t'a rince, sacrament !",
+    "T'as frappé le mur comme un cave, calvaire !",
+    "Le plexiglas t'a rincé, sacrament !",
 };
 static const char *const kQueue[] = {
     "T'as mangé ton propre bout de queue, champion !",
@@ -64,7 +64,7 @@ static const char *const kQueue[] = {
     "Ta queue était dans le chemin, mon homme !",
 };
 static const char *const kQueueJ[] = {
-    "T'as mange ta propre queue, sacrament de champion !",
+    "T'as mangé ta propre queue, sacrament de champion !",
     "Calvaire, le serpent s'est mordu tout seul !",
 };
 static const char *const kObs[] = {
@@ -73,7 +73,7 @@ static const char *const kObs[] = {
     "Coin mortel, le serpent a pas passé !",
 };
 static const char *const kObsJ[] = {
-    "L'obstacle t'a rince, t'avais juste à swigner !",
+    "L'obstacle t'a rincé, t'avais juste à swigner !",
 };
 static const char *const kOver[] = {
     "Fin de partie ! Le serpent retourne dans sa tanière.",

@@ -119,6 +119,9 @@ static void test_nibbles_textes(void) {
     CHECK(strcmp(pg_nibbles_titre(), "Nibbles 3D") == 0);
     utf8_ok(pg_nibbles_slogan());
     utf8_ok(pg_nibbles_controles());
+    CHECK(strstr(pg_nibbles_controles(), "Flèches") != NULL);
+    CHECK(strstr(pg_nibbles_controles(), "Entrée") != NULL);
+    CHECK(strstr(pg_nibbles_controles(), "Échap") != NULL);
     r = pg_nibbles_replique(&n);
     CHECK(r[0] != 0);
     utf8_ok(r);
