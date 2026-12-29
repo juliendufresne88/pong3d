@@ -528,9 +528,16 @@ fragment float4 introSkyPS(BgOut i [[stage_in]], constant Uniforms &u [[buffer(1
         : envMap.sample(equirectSampler, equirectUV(dir)).rgb;
     float luma = max(dot(env, float3(0.2126, 0.7152, 0.0722)), 0.05);
     float3 rel = clamp(env / luma, 0.25, 2.4);
-    float3 grade = mix(u.bgBottom.rgb, u.bgTop.rgb, saturate(uv.y));
+    /* Palette d'intro : affichage. Hard as Fuck linéarise ces uniformes
+       une fois avant le mix. Le HDRI Hard est déjà linéaire. Léger et
+       Moyen gardent le sRGB. */
+    float3 bot = bgLin(u.bgBottom.rgb, u);
+    float3 top = bgLin(u.bgTop.rgb, u);
+    float3 acc = bgLin(u.accent.rgb, u);
+    float3 acc2 = bgLin(u.accent2.rgb, u);
+    float3 grade = mix(bot, top, saturate(uv.y));
     float3 tinted = grade * rel;
-    tinted = mix(tinted, tinted * 0.65 + u.accent.rgb * 0.22 + u.accent2.rgb * 0.13, 0.28);
+    tinted = mix(tinted, tinted * 0.65 + acc * 0.22 + acc2 * 0.13, 0.28);
     float3 col = mix(grade, tinted, 0.78);
     float2 vq = uv - 0.5;
     col *= 1.0 - dot(vq, vq) * 0.45;
