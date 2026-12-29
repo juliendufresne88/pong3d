@@ -38,6 +38,10 @@ for line in out.splitlines():
     if not line.startswith("DLL Name:"):
         continue
     name = line.split(":", 1)[1].strip()
+    # Pong3D.exe reste lié en statique : pong3d_core.dll est un SDK séparé,
+    # hors zip et hors installeur.
+    if name.lower() == "pong3d_core.dll":
+        continue
     if name.lower() in system or name.lower().startswith("api-ms-"):
         continue
     found = None
@@ -58,6 +62,11 @@ for line in out.splitlines():
     shutil.copy2(found, stage / found.name)
     print("DLL", found.name)
 PY
+
+if [ -e "$STAGE/pong3d_core.dll" ]; then
+    echo "paquet refusé : pong3d_core.dll ne doit pas entrer dans le zip tant que Pong3D.exe est lié en statique" >&2
+    exit 1
+fi
 
 printf '%s\n' "$VER" > "$STAGE/VERSION.txt"
 cp windows/README.md "$STAGE/LISEZMOI.md"

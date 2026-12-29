@@ -1,5 +1,6 @@
 #ifndef PG_NIBBLES_HEADER_H
 #define PG_NIBBLES_HEADER_H
+#include "pg_api.h"
 
 #include <stdint.h>
 
@@ -60,24 +61,24 @@ typedef struct {
     int death_cause;        /* PgNibblesDeath, dernier choc */
 } PgNibbles;
 
-void pg_nibbles_init(PgNibbles *n, uint32_t seed);
-void pg_nibbles_start(PgNibbles *n, uint32_t seed);
-void pg_nibbles_stop(PgNibbles *n);
-void pg_nibbles_set_dir(PgNibbles *n, int dir);
-void pg_nibbles_action(PgNibbles *n); /* Espace / Entrée : passer intro ou rejouer */
-int  pg_nibbles_wall_at(int level, int x, int y);
-void pg_nibbles_tick(PgNibbles *n, float dt);
+PG_API void pg_nibbles_init(PgNibbles *n, uint32_t seed);
+PG_API void pg_nibbles_start(PgNibbles *n, uint32_t seed);
+PG_API void pg_nibbles_stop(PgNibbles *n);
+PG_API void pg_nibbles_set_dir(PgNibbles *n, int dir);
+PG_API void pg_nibbles_action(PgNibbles *n); /* Espace / Entrée : passer intro ou rejouer */
+PG_API int  pg_nibbles_wall_at(int level, int x, int y);
+PG_API void pg_nibbles_tick(PgNibbles *n, float dt);
 
 /* Textes d'interface (français québécois, UTF-8). Jamais NULL. */
-const char *pg_nibbles_titre(void);
-const char *pg_nibbles_slogan(void);
-const char *pg_nibbles_controles(void);
-const char *pg_nibbles_replique(const PgNibbles *n);
-void pg_nibbles_hud_lignes(const PgNibbles *n, char *l1, int c1, char *l2, int c2, char *l3, int c3);
-void pg_nibbles_hud_rafraichir(const PgNibbles *n);
-const char *pg_nibbles_hud_l1(void);
-const char *pg_nibbles_hud_l2(void);
-const char *pg_nibbles_hud_l3(void);
+PG_API const char *pg_nibbles_titre(void);
+PG_API const char *pg_nibbles_slogan(void);
+PG_API const char *pg_nibbles_controles(void);
+PG_API const char *pg_nibbles_replique(const PgNibbles *n);
+PG_API void pg_nibbles_hud_lignes(const PgNibbles *n, char *l1, int c1, char *l2, int c2, char *l3, int c3);
+PG_API void pg_nibbles_hud_rafraichir(const PgNibbles *n);
+PG_API const char *pg_nibbles_hud_l1(void);
+PG_API const char *pg_nibbles_hud_l2(void);
+PG_API const char *pg_nibbles_hud_l3(void);
 
 /* SNAP LAN Nibbles : même charge 'NIB1' que le client Windows (PR #59).
  * En-tête PG3T / version 1 / type 4 / port 47474 inchangés.
@@ -93,16 +94,16 @@ enum {
 };
 #define PG_NIB2_MAX_COUNT 122
 
-int pg_nibbles_payload_max_len(void);
-int pg_nibbles_pack_snap(uint8_t *out, int cap, const PgNibbles *n);
-int pg_nibbles_is_snap(const uint8_t *p, int n);
-int pg_nibbles_unpack_snap(const uint8_t *p, int n, PgNibbles *dst);
-int pg_nibbles_ext_max_count(void);
-int pg_nibbles_pack_ext(uint8_t *out, int cap, const PgNibbles *n, int offset, int count);
-int pg_nibbles_is_ext(const uint8_t *p, int n);
+PG_API int pg_nibbles_payload_max_len(void);
+PG_API int pg_nibbles_pack_snap(uint8_t *out, int cap, const PgNibbles *n);
+PG_API int pg_nibbles_is_snap(const uint8_t *p, int n);
+PG_API int pg_nibbles_unpack_snap(const uint8_t *p, int n, PgNibbles *dst);
+PG_API int pg_nibbles_ext_max_count(void);
+PG_API int pg_nibbles_pack_ext(uint8_t *out, int cap, const PgNibbles *n, int offset, int count);
+PG_API int pg_nibbles_is_ext(const uint8_t *p, int n);
 /* have_nib1 = 0 : NIB2 arrivé avant son NIB1, le plateau n'est pas modifié. */
-int pg_nibbles_unpack_ext(const uint8_t *p, int n, PgNibbles *dst, int have_nib1, uint32_t nib_rng, int nib_len);
-void pg_nibbles_apply_net_keys(PgNibbles *n, uint32_t keys);
+PG_API int pg_nibbles_unpack_ext(const uint8_t *p, int n, PgNibbles *dst, int have_nib1, uint32_t nib_rng, int nib_len);
+PG_API void pg_nibbles_apply_net_keys(PgNibbles *n, uint32_t keys);
 
 #ifdef __cplusplus
 }

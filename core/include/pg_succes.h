@@ -2,6 +2,7 @@
  * Sauvegarde locale simple (chaîne texte). Notification à l'écran. */
 #ifndef PG_SUCCES_H
 #define PG_SUCCES_H
+#include "pg_api.h"
 
 #include "pg_nibbles.h"
 #include "pong3d.h"
@@ -28,29 +29,29 @@ enum {
     PG_SUC_COUNT
 };
 
-void pg_succes_reset(void);
-int pg_succes_count(void);
-int pg_succes_debloque(int id);
-const char *pg_succes_nom(int id);
-const char *pg_succes_desc(int id);
-int pg_succes_total(void);
+PG_API void pg_succes_reset(void);
+PG_API int pg_succes_count(void);
+PG_API int pg_succes_debloque(int id);
+PG_API const char *pg_succes_nom(int id);
+PG_API const char *pg_succes_desc(int id);
+PG_API int pg_succes_total(void);
 
 /* 1 si le succès vient d'être débloqué. */
-int pg_succes_unlock(int id);
+PG_API int pg_succes_unlock(int id);
 
-void pg_succes_note_ozzy(void);
-void pg_succes_note_joual(void);
-void pg_succes_observe_pong(PgGame *g);
-void pg_succes_observe_nibbles(const PgNibbles *n);
+PG_API void pg_succes_note_ozzy(void);
+PG_API void pg_succes_note_joual(void);
+PG_API void pg_succes_observe_pong(PgGame *g);
+PG_API void pg_succes_observe_nibbles(const PgNibbles *n);
 
 /* Notification : "" s'il n'y en a pas. */
-const char *pg_succes_toast(void);
-void pg_succes_toast_tick(float dt);
+PG_API const char *pg_succes_toast(void);
+PG_API void pg_succes_toast_tick(float dt);
 
-int pg_succes_save(char *buf, int cap);     /* longueur, -1 si trop petit */
-int pg_succes_load(const char *text);       /* nombre d'entrées lues */
-int pg_succes_dirty(void);
-void pg_succes_clear_dirty(void);
+PG_API int pg_succes_save(char *buf, int cap);     /* longueur, -1 si trop petit */
+PG_API int pg_succes_load(const char *text);       /* nombre d'entrées lues */
+PG_API int pg_succes_dirty(void);
+PG_API void pg_succes_clear_dirty(void);
 
 #ifdef __cplusplus
 }

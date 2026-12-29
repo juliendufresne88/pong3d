@@ -14,9 +14,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Outils
-        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64 cmake zip wine xvfb x11-utils python3 mesa-utils libgl1-mesa-dri
+        run: sudo apt-get update && sudo apt-get install -y gcc g++-mingw-w64-x86-64 cmake zip wine xvfb x11-utils python3 mesa-utils libgl1-mesa-dri
+      - name: dll_smoke Linux
+        run: make -C core test-dll
       - name: Paquet
         run: bash windows/package.sh
+      - name: dll_smoke Wine
+        run: |
+          export WINEPREFIX="${WINEPREFIX:-/tmp/pong3d-dll-wine}"
+          export WINEDEBUG="${WINEDEBUG:--all}"
+          wine windows/build/bin/pong3d_dll_smoke.exe "$(pwd)/windows/build/bin/pong3d_core.dll"
       - name: Wine
         run: bash windows/smoke.sh
       - uses: actions/upload-artifact@v4

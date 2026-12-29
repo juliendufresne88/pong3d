@@ -37,12 +37,13 @@ if [ -d assets/planete ]; then cp -R assets/planete "$BIN/assets/"; fi
 if [ -d assets/audio ]; then cp -R assets/audio "$BIN/assets/"; fi
 echo "Binaire : $(pwd)/windows/build/bin/Pong3D.exe"
 echo "Version : ${VER}+${SHA}"
-if [ -f windows/build/bin/pong3d_core.dll ]; then
-    echo "DLL : $(pwd)/windows/build/bin/pong3d_core.dll"
-else
-    echo "pong3d_core.dll absente après le build MinGW" >&2
+if [ ! -f windows/build/bin/pong3d_core.dll ]; then
+    echo "Échec du build MinGW : pong3d_core.dll est absente de windows/build/bin." >&2
     exit 1
 fi
-if [ -f windows/build/bin/pong3d_dll_smoke.exe ]; then
-    echo "Smoke : $(pwd)/windows/build/bin/pong3d_dll_smoke.exe"
+if [ ! -f windows/build/bin/pong3d_dll_smoke.exe ]; then
+    echo "Échec du build MinGW : pong3d_dll_smoke.exe est absent de windows/build/bin." >&2
+    exit 1
 fi
+echo "DLL : $(pwd)/windows/build/bin/pong3d_core.dll"
+echo "Smoke : $(pwd)/windows/build/bin/pong3d_dll_smoke.exe"

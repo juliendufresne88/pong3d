@@ -1,49 +1,19 @@
 # Cœur C portable en bibliothèque partagée pong3d_core :
 # pong3d_core.dll sous Windows, libpong3d_core.so sous Linux,
 # libpong3d_core.dylib sous macOS. Les clients gardent leur lien statique.
+# Pong3D.exe reste lié en statique : pong3d_core est un livrable SDK séparé.
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     cmake_minimum_required(VERSION 3.24)
     project(pong3d_core LANGUAGES C)
 endif()
 
-set(PG_CORE_SRCS
-    src/game.c
-    src/scene.c
-    src/paddles.c
-    src/ball.c
-    src/intro.c
-    src/physics.c
-    src/ai.c
-    src/menu.c
-    src/font.c
-    src/math3d.c
-    src/mesh.c
-    src/audio.c
-    src/settings.c
-    src/world.c
-    src/pad.c
-    src/characters.c
-    src/net.c
-    src/ranking.c
-    src/arenas.c
-    src/briefing.c
-    src/tournament.c
-    src/noc.c
-    src/crowd.c
-    src/glass.c
-    src/replay.c
-    src/stands.c
-    src/drinks.c
-    src/faces.c
-    src/board.c
-    src/nibbles.c
-    src/nibbles_textes.c
-    src/commentateur.c
-    src/succes.c
-    src/joual.c
-    src/nibbles_guides.c
-    src/player_rig.c)
+file(GLOB PG_CORE_SRCS CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c)
+file(GLOB PG_PUBLIC_HEADERS CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/*.h)
+list(SORT PG_CORE_SRCS)
+list(SORT PG_PUBLIC_HEADERS)
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
@@ -57,14 +27,7 @@ add_custom_command(
     COMMAND ${Python3_EXECUTABLE} ${PG_EXPORT_SCRIPT} --format map --headers ${CMAKE_CURRENT_SOURCE_DIR}/include --output ${PG_EXPORT_MAP}
     COMMAND ${Python3_EXECUTABLE} ${PG_EXPORT_SCRIPT} --format def --headers ${CMAKE_CURRENT_SOURCE_DIR}/include --output ${PG_EXPORT_DEF}
     COMMAND ${Python3_EXECUTABLE} ${PG_EXPORT_SCRIPT} --format exp --headers ${CMAKE_CURRENT_SOURCE_DIR}/include --output ${PG_EXPORT_LIST}
-    DEPENDS ${PG_EXPORT_SCRIPT}
-            ${CMAKE_CURRENT_SOURCE_DIR}/include/pong3d.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/include/pg_nibbles.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/include/pg_nibbles_guides.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/include/pg_player_rig.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/include/pg_commentateur.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/include/pg_succes.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/include/pg_joual.h
+    DEPENDS ${PG_EXPORT_SCRIPT} ${PG_PUBLIC_HEADERS}
     COMMENT "Liste des symboles publics de pong3d_core"
     VERBATIM)
 
@@ -74,7 +37,8 @@ add_dependencies(pong3d_core pong3d_core_exports)
 
 set_target_properties(pong3d_core PROPERTIES
     OUTPUT_NAME pong3d_core
-    C_VISIBILITY_PRESET default
+    C_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
     POSITION_INDEPENDENT_CODE ON)
 # MinGW préfixe « lib » par défaut. Le fichier livré est pong3d_core.dll.
 if(WIN32)
@@ -86,6 +50,7 @@ target_include_directories(pong3d_core
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 target_compile_features(pong3d_core PUBLIC c_std_11)
+target_compile_definitions(pong3d_core PRIVATE PG_BUILD_DLL)
 
 if(NOT MSVC)
     target_compile_options(pong3d_core PRIVATE -Wall -Wextra -Werror)
@@ -99,12 +64,19 @@ if(WIN32)
     target_sources(pong3d_core PRIVATE ${PG_EXPORT_DEF})
     if(MINGW)
         target_link_options(pong3d_core PRIVATE -static-libgcc)
+        # pong3d_core est en C seulement : pas de physx_ball.cpp ni de PhysX.
+        # -static-libstdc++ serait ajouté si la DLL contenait du C++.
     endif()
 elseif(APPLE)
+    set_target_properties(pong3d_core PROPERTIES
+        MACOSX_RPATH ON
+        INSTALL_NAME_DIR "@rpath"
+        BUILD_WITH_INSTALL_NAME_DIR ON)
     target_link_options(pong3d_core PRIVATE
         "LINKER:-exported_symbols_list,${PG_EXPORT_LIST}")
 else()
     target_link_options(pong3d_core PRIVATE
+        "LINKER:-soname,libpong3d_core.so.1"
         "LINKER:--version-script=${PG_EXPORT_MAP}")
 endif()
 
@@ -124,8 +96,15 @@ if(WIN32)
     if(MINGW)
         target_link_options(pong3d_dll_smoke PRIVATE -static-libgcc)
     endif()
-elseif(NOT APPLE)
+elseif(APPLE)
+    target_link_options(pong3d_dll_smoke PRIVATE
+        "LINKER:-rpath,@loader_path"
+        "LINKER:-rpath,@executable_path")
+else()
     target_link_libraries(pong3d_dll_smoke PRIVATE ${CMAKE_DL_LIBS})
+    set_target_properties(pong3d_dll_smoke PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN")
 endif()
 add_dependencies(pong3d_dll_smoke pong3d_core)
 add_custom_command(TARGET pong3d_dll_smoke POST_BUILD

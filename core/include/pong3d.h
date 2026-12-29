@@ -11,6 +11,7 @@
  */
 #ifndef PONG3D_H
 #define PONG3D_H
+#include "pg_api.h"
 
 #include <stdint.h>
 
@@ -169,25 +170,25 @@ typedef struct PgVert {
     float nx, ny, nz;
 } PgVert;
 
-PgGame *pg_game_create(uint32_t seed);
-void pg_game_destroy(PgGame *g);
+PG_API PgGame *pg_game_create(uint32_t seed);
+PG_API void pg_game_destroy(PgGame *g);
 
 /* keys = masque maintenu (pas un évènement). dt_ms plafonné à 5000. */
-void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms);
+PG_API void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms);
 /* Mémorise le masque sans le traiter comme une touche nouvelle (pas de skip). */
-void pg_keys_latch(PgGame *g, uint32_t keys);
-void pg_view(const PgGame *g, PgView *out);
+PG_API void pg_keys_latch(PgGame *g, uint32_t keys);
+PG_API void pg_view(const PgGame *g, PgView *out);
 
-int pg_poll_event(PgGame *g);
-int pg_event_type(const PgGame *g);
-int pg_event_a(const PgGame *g);
-int pg_event_b(const PgGame *g);
+PG_API int pg_poll_event(PgGame *g);
+PG_API int pg_event_type(const PgGame *g);
+PG_API int pg_event_a(const PgGame *g);
+PG_API int pg_event_b(const PgGame *g);
 
 /* --- Scène (La Tannante) --- */
-void pg_scene_init(PgGame *g);
-void pg_scene_camera(const PgGame *g, float eye[3], float target[3], float up[3], float *fov_deg);
-void pg_scene_light(const PgGame *g, float dir[3], float color[3], float *ambient);
-void pg_scene_court(const PgGame *g, float *length, float *width, float *height);
+PG_API void pg_scene_init(PgGame *g);
+PG_API void pg_scene_camera(const PgGame *g, float eye[3], float target[3], float up[3], float *fov_deg);
+PG_API void pg_scene_light(const PgGame *g, float dir[3], float color[3], float *ambient);
+PG_API void pg_scene_court(const PgGame *g, float *length, float *width, float *height);
 
 /* Boîtes décoratives du terrain (plancher, ligne centrale, bandes, buts),
  * en unités du terrain : centre pos, dimensions size, couleur rgba.
@@ -199,7 +200,7 @@ typedef struct PgSceneBox {
     float rgba[4];
     float glow; /* 0 = mat, > 0 = lumineux (néon) */
 } PgSceneBox;
-int pg_scene_boxes(const PgGame *g, PgSceneBox *out, int cap);
+PG_API int pg_scene_boxes(const PgGame *g, PgSceneBox *out, int cap);
 
 /* Bandes style aréna (LNH) et carte d'usure de vitre.
  * Hauteurs en mètres, face intérieure alignée sur x = ±largeur/2 (le plan
@@ -228,62 +229,62 @@ typedef struct PgGlassHit {
 } PgGlassHit;
 
 /* Impacts de bande latérale du dernier pg_physics_tick (pas l'aide de visée). */
-int pg_glass_hit_count(const PgGame *g);
-int pg_glass_hit_at(const PgGame *g, int index, PgGlassHit *out);
+PG_API int pg_glass_hit_count(const PgGame *g);
+PG_API int pg_glass_hit_at(const PgGame *g, int index, PgGlassHit *out);
 
 /* UV 0..1 d'un point sur une vitre latérale. 0 si le point n'est pas sur la vitre
  * (bandeau, sol, fond de but). g == NULL : terrain par défaut. */
-int pg_glass_uv(const PgGame *g, float x, float y, float z, float *u, float *v);
+PG_API int pg_glass_uv(const PgGame *g, float x, float y, float z, float *u, float *v);
 
 /* Carte R8, PG_GLASS_MAP² octets, ligne majeure. NULL si l'allocation a échoué. */
-const uint8_t *pg_glass_wear_map(const PgGame *g);
-int pg_glass_wear_dirty(const PgGame *g);
-void pg_glass_wear_dirty_rect(const PgGame *g, int *x, int *y, int *w, int *h);
-void pg_glass_wear_clear_dirty(PgGame *g);
-void pg_glass_wear_reset(PgGame *g);
+PG_API const uint8_t *pg_glass_wear_map(const PgGame *g);
+PG_API int pg_glass_wear_dirty(const PgGame *g);
+PG_API void pg_glass_wear_dirty_rect(const PgGame *g, int *x, int *y, int *w, int *h);
+PG_API void pg_glass_wear_clear_dirty(PgGame *g);
+PG_API void pg_glass_wear_reset(PgGame *g);
 /* 0..255 au texel du point, ou -1 hors vitre. */
-int pg_glass_wear_at(const PgGame *g, float x, float y, float z);
+PG_API int pg_glass_wear_at(const PgGame *g, float x, float y, float z);
 
 /* --- Raquettes (Mousse de nombril) --- */
-void pg_paddles_init(PgGame *g);
-void pg_paddles_reset(PgGame *g);
-void pg_paddles_tick(PgGame *g, uint32_t keys, int dt_ms);
-void pg_paddles_follow(PgGame *g, int side, float x, float y, int dt_ms);
-void pg_paddle_get(const PgGame *g, int side, float pos[3], float size[3]);
+PG_API void pg_paddles_init(PgGame *g);
+PG_API void pg_paddles_reset(PgGame *g);
+PG_API void pg_paddles_tick(PgGame *g, uint32_t keys, int dt_ms);
+PG_API void pg_paddles_follow(PgGame *g, int side, float x, float y, int dt_ms);
+PG_API void pg_paddle_get(const PgGame *g, int side, float pos[3], float size[3]);
 
 /* --- Balle (Mardàmanger) --- */
-void pg_ball_init(PgGame *g);
-void pg_ball_reset(PgGame *g, int toward_side);
-void pg_ball_get(const PgGame *g, float pos[3], float vel[3], float *radius);
-void pg_ball_set(PgGame *g, const float pos[3], const float vel[3]);
+PG_API void pg_ball_init(PgGame *g);
+PG_API void pg_ball_reset(PgGame *g, int toward_side);
+PG_API void pg_ball_get(const PgGame *g, float pos[3], float vel[3], float *radius);
+PG_API void pg_ball_set(PgGame *g, const float pos[3], const float vel[3]);
 
 /* Replay 3 s : anneau fixe, déclenché sur un point, saut après 250 ms. */
-int pg_replay_active(const PgGame *g);
-int pg_replay_count(const PgGame *g);
-float pg_replay_orbit(const PgGame *g);
-int pg_replay_spark(const PgGame *g);
-void pg_replay_seed(PgGame *g);
+PG_API int pg_replay_active(const PgGame *g);
+PG_API int pg_replay_count(const PgGame *g);
+PG_API float pg_replay_orbit(const PgGame *g);
+PG_API int pg_replay_spark(const PgGame *g);
+PG_API void pg_replay_seed(PgGame *g);
 
 /* --- Intro (Madame Proprette Kosinski) --- */
-void pg_intro_start(PgGame *g);
-void pg_intro_tick(PgGame *g, int dt_ms);
-int pg_intro_done(const PgGame *g);
+PG_API void pg_intro_start(PgGame *g);
+PG_API void pg_intro_tick(PgGame *g, int dt_ms);
+PG_API int pg_intro_done(const PgGame *g);
 /* Saute l'intro (n'importe quelle touche). Renvoie 1 si l'intro était en cours, sinon 0. */
-int pg_intro_skip(PgGame *g);
-int pg_intro_line(const PgGame *g);
-float pg_intro_zoom(const PgGame *g);
-float pg_intro_spin(const PgGame *g);
-const char *pg_intro_text(const PgGame *g);
-const char *pg_intro_title(void);
-const char *pg_intro_company(void);
+PG_API int pg_intro_skip(PgGame *g);
+PG_API int pg_intro_line(const PgGame *g);
+PG_API float pg_intro_zoom(const PgGame *g);
+PG_API float pg_intro_spin(const PgGame *g);
+PG_API const char *pg_intro_text(const PgGame *g);
+PG_API const char *pg_intro_title(void);
+PG_API const char *pg_intro_company(void);
 /* Cinématique 114 s, 20 plans (p01–p20). Voir assets/text/intro_timeline.json. */
-int pg_intro_duration_ms(void);
-int pg_intro_shot_count(void);
-int pg_intro_elapsed_ms(const PgGame *g);
-float pg_intro_shot_unit(const PgGame *g); /* 0..1 dans le plan courant */
-const char *pg_intro_subtitle(const PgGame *g);
-const char *pg_intro_act(const PgGame *g);
-const char *pg_intro_shot_id(const PgGame *g);
+PG_API int pg_intro_duration_ms(void);
+PG_API int pg_intro_shot_count(void);
+PG_API int pg_intro_elapsed_ms(const PgGame *g);
+PG_API float pg_intro_shot_unit(const PgGame *g); /* 0..1 dans le plan courant */
+PG_API const char *pg_intro_subtitle(const PgGame *g);
+PG_API const char *pg_intro_act(const PgGame *g);
+PG_API const char *pg_intro_shot_id(const PgGame *g);
 
 /* Décors des 20 plans. Le rendu Mac lit ces drapeaux : une arène, des
  * personnages, le globe, la ville de nuit. Les voitures volantes restent
@@ -315,73 +316,73 @@ enum {
     PG_INTRO_CITY_URBAN = 1, /* p07, arènes de nuit */
     PG_INTRO_CITY_MENU = 2   /* p20, même ville que le menu */
 };
-const char *pg_intro_scene_id(int line);
-int pg_intro_mode(int line);
-int pg_intro_night_city(int line);
-int pg_intro_flying_cars(int line);
-int pg_intro_lighthouse(int line);
-int pg_intro_globe(int line);
-int pg_intro_crowd(int line);
-int pg_intro_ozzy(int line);
-int pg_intro_logo(int line);
-int pg_intro_menu_settle(int line);
-int pg_intro_trails(int line);
-int pg_intro_sparks(int line);
-int pg_intro_wax(int line);
-int pg_intro_nation_lights(int line);
-int pg_intro_arena_markers(int line);
-int pg_intro_decor_cap(int line);
-int pg_intro_shell_on(int line, float unit);
-int pg_intro_section_enabled(int line, float unit, const char *section_id);
-int pg_intro_arena_at(int line, float unit, int fallback);
-int pg_intro_satellite_count(int line);
-int pg_intro_satellite(int line, int index);
-int pg_intro_cast(int line, float unit, int *out, int cap);
+PG_API const char *pg_intro_scene_id(int line);
+PG_API int pg_intro_mode(int line);
+PG_API int pg_intro_night_city(int line);
+PG_API int pg_intro_flying_cars(int line);
+PG_API int pg_intro_lighthouse(int line);
+PG_API int pg_intro_globe(int line);
+PG_API int pg_intro_crowd(int line);
+PG_API int pg_intro_ozzy(int line);
+PG_API int pg_intro_logo(int line);
+PG_API int pg_intro_menu_settle(int line);
+PG_API int pg_intro_trails(int line);
+PG_API int pg_intro_sparks(int line);
+PG_API int pg_intro_wax(int line);
+PG_API int pg_intro_nation_lights(int line);
+PG_API int pg_intro_arena_markers(int line);
+PG_API int pg_intro_decor_cap(int line);
+PG_API int pg_intro_shell_on(int line, float unit);
+PG_API int pg_intro_section_enabled(int line, float unit, const char *section_id);
+PG_API int pg_intro_arena_at(int line, float unit, int fallback);
+PG_API int pg_intro_satellite_count(int line);
+PG_API int pg_intro_satellite(int line, int index);
+PG_API int pg_intro_cast(int line, float unit, int *out, int cap);
 /* 0 = stylo (pen-hold), 1 = shakehand classique. Ozzy joue en shakehand. */
-int pg_intro_racket_model(int index);
-int pg_intro_ozzy_racket(void);
-void pg_intro_camera_delta(int line, float unit, float eye[3], float target[3], float *fov);
-int pg_intro_script_ball(int line, float unit, float out[3]);
-int pg_intro_toss(int line, float unit, float *u);
-float pg_intro_light_weight(int line, float unit);
-void pg_intro_light_tint(int line, float rgb[3], float *ambient);
+PG_API int pg_intro_racket_model(int index);
+PG_API int pg_intro_ozzy_racket(void);
+PG_API void pg_intro_camera_delta(int line, float unit, float eye[3], float target[3], float *fov);
+PG_API int pg_intro_script_ball(int line, float unit, float out[3]);
+PG_API int pg_intro_toss(int line, float unit, float *u);
+PG_API float pg_intro_light_weight(int line, float unit);
+PG_API void pg_intro_light_tint(int line, float rgb[3], float *ambient);
 /* 1 si le plan remplace le voile du monde (néon violet) par une lumière de décor. */
-int pg_intro_grade_on(int line);
-void pg_intro_grade_colors(int line, float bg_top[3], float bg_bottom[3],
+PG_API int pg_intro_grade_on(int line);
+PG_API void pg_intro_grade_colors(int line, float bg_top[3], float bg_bottom[3],
                            float accent[3], float accent2[3], float fog[3], float light[3],
                            float *fog_density, float *ambient);
-void pg_intro_trail_rgb(int index, float rgb[3]);
+PG_API void pg_intro_trail_rgb(int index, float rgb[3]);
 
 /* --- Adversaire ordinateur (démo solo) ---
  * Mode 1 joueur (défaut) : la raquette droite est pilotée par l'ordinateur ;
  * les touches flèches pilotent alors aussi la raquette gauche.
  * Mode 2 joueurs : W A S D (gauche) et flèches (droite). */
-int pg_players(const PgGame *g);
-void pg_set_players(PgGame *g, int players); /* 1 ou 2 ; autre valeur : ignorée */
-void pg_ai_reset(PgGame *g);
-uint32_t pg_ai_keys(PgGame *g, int dt_ms);   /* masque PG_KEY_P2_* à appliquer */
-void pg_ai_limit(PgGame *g);                 /* plafonne la vitesse de la raquette */
+PG_API int pg_players(const PgGame *g);
+PG_API void pg_set_players(PgGame *g, int players); /* 1 ou 2 ; autre valeur : ignorée */
+PG_API void pg_ai_reset(PgGame *g);
+PG_API uint32_t pg_ai_keys(PgGame *g, int dt_ms);   /* masque PG_KEY_P2_* à appliquer */
+PG_API void pg_ai_limit(PgGame *g);                 /* plafonne la vitesse de la raquette */
 
 /* --- Physique (Priorités du jour) --- */
-void pg_physics_init(PgGame *g);
-void pg_physics_tick(PgGame *g, int dt_ms);
+PG_API void pg_physics_init(PgGame *g);
+PG_API void pg_physics_tick(PgGame *g, int dt_ms);
 
 /* --- Menu (Monsieur Bonheur) --- */
-const char *pg_ui(int id);
-int pg_menu_handle(PgGame *g, uint32_t edges);
+PG_API const char *pg_ui(int id);
+PG_API int pg_menu_handle(PgGame *g, uint32_t edges);
 
 /* Glyphes 5x7 dans 8 rangées (bit 0 = gauche, rangée 0 = haut).
  * Minuscules et capitales ASCII ont des dessins distincts (hauteur d'x,
  * hampes, jambages). Accents français (é è ê ë à â ç ô û ù î ï et
  * capitales) : glyphe dédié, casse conservée. Les autres diacritiques
  * restent repliés vers leur lettre de base. */
-uint32_t pg_utf8_next(const char **ps);
-int pg_glyph_rows(uint32_t cp, uint8_t rows[8]);
+PG_API uint32_t pg_utf8_next(const char **ps);
+PG_API int pg_glyph_rows(uint32_t cp, uint8_t rows[8]);
 /* Replie un point de code vers un caractère ASCII affichable (32..126) :
  * ASCII inchangé ; lettres latines accentuées vers leur lettre de base (casse
  * conservée : é->e, É->E, ç->c, ô->o, ù->u...) ; guillemets / tirets typographiques
  * vers leur équivalent ASCII ; tout le reste donne '?'. */
-uint32_t pg_glyph_fold(uint32_t cp);
+PG_API uint32_t pg_glyph_fold(uint32_t cp);
 
 /* ====================== v2 : options, règles, mondes, touches ====================== */
 
@@ -421,26 +422,26 @@ enum {
     PG_OPT_COUNT
 };
 enum { PG_GFX_LIGHT = 0, PG_GFX_MEDIUM = 1, PG_GFX_HARD = 2 };
-int pg_opt_get(const PgGame *g, int opt);
-int pg_opt_set(PgGame *g, int opt, int value);   /* 1 si la valeur est permise (et appliquée) */
-int pg_opt_step(PgGame *g, int opt, int dir);    /* valeur suivante / précédente ; renvoie la nouvelle */
-int pg_opt_default(int opt);
-const char *pg_opt_name(int opt);
-const char *pg_opt_text(int opt, int value);     /* "" si valeur non permise */
+PG_API int pg_opt_get(const PgGame *g, int opt);
+PG_API int pg_opt_set(PgGame *g, int opt, int value);   /* 1 si la valeur est permise (et appliquée) */
+PG_API int pg_opt_step(PgGame *g, int opt, int dir);    /* valeur suivante / précédente ; renvoie la nouvelle */
+PG_API int pg_opt_default(int opt);
+PG_API const char *pg_opt_name(int opt);
+PG_API const char *pg_opt_text(int opt, int value);     /* "" si valeur non permise */
 
 /* Règles et séries */
-int pg_rules_target(const PgGame *g);
-int pg_rules_is_win(const PgGame *g, int score, int other);
-float pg_rules_serve_speed(const PgGame *g);
-float pg_rules_max_speed(const PgGame *g);
-float pg_rules_speedup(const PgGame *g);
-float pg_rules_paddle_scale(const PgGame *g);
+PG_API int pg_rules_target(const PgGame *g);
+PG_API int pg_rules_is_win(const PgGame *g, int score, int other);
+PG_API float pg_rules_serve_speed(const PgGame *g);
+PG_API float pg_rules_max_speed(const PgGame *g);
+PG_API float pg_rules_speedup(const PgGame *g);
+PG_API float pg_rules_paddle_scale(const PgGame *g);
 /* Frein des raquettes : temps caractéristique (s), typiquement 30 ms.
  * Même constante pour le clavier, la souris et la manette. */
-float pg_paddle_coast_tau(void);
-int pg_series_needed(const PgGame *g);
-int pg_series_over(const PgGame *g);
-void pg_match_start(PgGame *g, int new_series); /* lance une manche (nouvelle série si new_series) */
+PG_API float pg_paddle_coast_tau(void);
+PG_API int pg_series_needed(const PgGame *g);
+PG_API int pg_series_over(const PgGame *g);
+PG_API void pg_match_start(PgGame *g, int new_series); /* lance une manche (nouvelle série si new_series) */
 
 /* Mondes (couleurs, décor, musique) */
 typedef struct PgPalette {
@@ -456,35 +457,35 @@ typedef struct PgPalette {
     float glow;     /* intensité des néons */
     int backdrop;   /* style du décor = monde */
 } PgPalette;
-const char *pg_world_name(int world);
-void pg_world_palette(int world, PgPalette *out);
-float pg_world_bpm(int world);
+PG_API const char *pg_world_name(int world);
+PG_API void pg_world_palette(int world, PgPalette *out);
+PG_API float pg_world_bpm(int world);
 
 /* Touches (codes du client : codes clavier macOS par défaut). Action i = bit i de PG_KEY_*. */
 enum { PG_ACT_COUNT = 12, PG_BIND_SLOTS = 3 };
 #define PG_KEYCODE_NONE 0xFFFF
-void pg_bind_defaults(PgGame *g);
-int pg_bind_get(const PgGame *g, int action, int slot);
+PG_API void pg_bind_defaults(PgGame *g);
+PG_API int pg_bind_get(const PgGame *g, int action, int slot);
 /* Assigne keycode ; l'enlève des autres actions. Refusé (0) si « Valider » perdrait sa dernière touche. */
-int pg_bind_set(PgGame *g, int action, int slot, int keycode);
-uint32_t pg_bind_mask(const PgGame *g, const uint16_t *held, int count); /* + PG_KEY_ANY si count > 0 */
-const char *pg_action_name(int action);
-int pg_bind_capturing(const PgGame *g);
-void pg_bind_capture_start(PgGame *g, int action);
-int pg_bind_capture_key(PgGame *g, int keycode);
-void pg_bind_capture_cancel(PgGame *g);
+PG_API int pg_bind_set(PgGame *g, int action, int slot, int keycode);
+PG_API uint32_t pg_bind_mask(const PgGame *g, const uint16_t *held, int count); /* + PG_KEY_ANY si count > 0 */
+PG_API const char *pg_action_name(int action);
+PG_API int pg_bind_capturing(const PgGame *g);
+PG_API void pg_bind_capture_start(PgGame *g, int action);
+PG_API int pg_bind_capture_key(PgGame *g, int keycode);
+PG_API void pg_bind_capture_cancel(PgGame *g);
 
 /* Statistiques (sauvegardées avec les préférences) */
 enum { PG_STAT_GAMES = 0, PG_STAT_WINS, PG_STAT_LOSSES, PG_STAT_SERIES_WON, PG_STAT_SERIES_LOST, PG_STAT_BEST_RALLY, PG_STAT_COUNT };
-int pg_stat_get(const PgGame *g, int stat);
-const char *pg_stat_name(int stat);
-void pg_stats_reset(PgGame *g);
+PG_API int pg_stat_get(const PgGame *g, int stat);
+PG_API const char *pg_stat_name(int stat);
+PG_API void pg_stats_reset(PgGame *g);
 
 /* Préférences : texte « clé=valeur; » (options, touches, statistiques). */
-int pg_prefs_save(const PgGame *g, char *buf, int cap); /* longueur écrite, -1 si cap trop petit */
-int pg_prefs_load(PgGame *g, const char *text);         /* nombre d'entrées appliquées */
-int pg_prefs_dirty(const PgGame *g);
-void pg_prefs_clear_dirty(PgGame *g);
+PG_API int pg_prefs_save(const PgGame *g, char *buf, int cap); /* longueur écrite, -1 si cap trop petit */
+PG_API int pg_prefs_load(PgGame *g, const char *text);         /* nombre d'entrées appliquées */
+PG_API int pg_prefs_dirty(const PgGame *g);
+PG_API void pg_prefs_clear_dirty(PgGame *g);
 
 /* Menus à pages (écran titre) */
 enum { PG_PAGE_MAIN = 0, PG_PAGE_MODE, PG_PAGE_RULES, PG_PAGE_WORLD, PG_PAGE_CONTROLS, PG_PAGE_OPTIONS, PG_PAGE_STATS, PG_PAGE_NET, PG_PAGE_PADDLE, PG_PAGE_CAMEOS, PG_PAGE_RANKING, PG_PAGE_ARENA, PG_PAGE_BOARD, PG_PAGE_IDENTITY, PG_PAGE_COUNT };
@@ -511,63 +512,63 @@ typedef struct PgLbSubmit {
     int score, won, sets_won, sets_lost, points_for, points_against, duration_ms;
     long long ts;
 } PgLbSubmit;
-int pg_lb_name_ok(const char *name);
-int pg_lb_country_ok(const char *code);
-int pg_lb_country_count(void);
-const char *pg_lb_country_code(int i);
-const char *pg_lb_country_label(int i);
-const char *pg_lb_name(const PgGame *g);
-const char *pg_lb_country(const PgGame *g);
-const char *pg_lb_country_name(const PgGame *g);
-const char *pg_lb_glyph(const PgGame *g);
-const char *pg_lb_hint(const PgGame *g);
-const char *pg_lb_formula(void);
-int pg_lb_score(int points_for, int players, int ai_level, int sets_won);
-int pg_lb_offer(PgGame *g, const char *name, const char *country,
+PG_API int pg_lb_name_ok(const char *name);
+PG_API int pg_lb_country_ok(const char *code);
+PG_API int pg_lb_country_count(void);
+PG_API const char *pg_lb_country_code(int i);
+PG_API const char *pg_lb_country_label(int i);
+PG_API const char *pg_lb_name(const PgGame *g);
+PG_API const char *pg_lb_country(const PgGame *g);
+PG_API const char *pg_lb_country_name(const PgGame *g);
+PG_API const char *pg_lb_glyph(const PgGame *g);
+PG_API const char *pg_lb_hint(const PgGame *g);
+PG_API const char *pg_lb_formula(void);
+PG_API int pg_lb_score(int points_for, int players, int ai_level, int sets_won);
+PG_API int pg_lb_offer(PgGame *g, const char *name, const char *country,
                 int score, int won, int sets_won, int sets_lost,
                 int points_for, int points_against, int duration_ms);
-int pg_lb_local_count(const PgGame *g);
-int pg_lb_remote_count(const PgGame *g);
-int pg_lb_local_at(const PgGame *g, int i, PgLbSlot *out);
-int pg_lb_view_is_remote(const PgGame *g);
-int pg_lb_view_count(const PgGame *g);
-int pg_lb_view_at(const PgGame *g, int i, PgLbSlot *out);
-int pg_lb_view_fields(const PgGame *g, int i, const char **name, const char **country,
+PG_API int pg_lb_local_count(const PgGame *g);
+PG_API int pg_lb_remote_count(const PgGame *g);
+PG_API int pg_lb_local_at(const PgGame *g, int i, PgLbSlot *out);
+PG_API int pg_lb_view_is_remote(const PgGame *g);
+PG_API int pg_lb_view_count(const PgGame *g);
+PG_API int pg_lb_view_at(const PgGame *g, int i, PgLbSlot *out);
+PG_API int pg_lb_view_fields(const PgGame *g, int i, const char **name, const char **country,
                       int *score, int *wins, int *losses, int *played);
-void pg_lb_remote_begin(PgGame *g);
-int pg_lb_remote_add(PgGame *g, const char *name, const char *country,
+PG_API void pg_lb_remote_begin(PgGame *g);
+PG_API int pg_lb_remote_add(PgGame *g, const char *name, const char *country,
                      int score, int wins, int losses, int played, int sets);
-void pg_lb_remote_end(PgGame *g);
-int pg_lb_pending(const PgGame *g);
-int pg_lb_take_pending(PgGame *g, PgLbSubmit *out);
-int pg_lb_dirty(const PgGame *g);
-void pg_lb_clear_dirty(PgGame *g);
-int pg_lb_ident_step(PgGame *g, int what, int dir);
-int pg_lb_name_row(const PgGame *g);
-int pg_lb_name_edit(PgGame *g, int ch);
-int pg_lb_ident_activate(PgGame *g, int what);
-int pg_lb_canonical(const PgLbSubmit *s, char *buf, int cap);
-int pg_lb_hmac_hex(const char *key, const char *msg, char *hex, int cap);
-int pg_lb_pack(const PgLbSubmit *s, const char *key, char *json, int jcap, char *hex, int hcap);
-int pg_lb_export(const PgGame *g, char *buf, int cap);
-int pg_lb_import(PgGame *g, const char *text);
-int pg_lb_sha256_selftest(void);
-int pg_menu_page(const PgGame *g);
-const char *pg_menu_page_title(int page);
-int pg_menu_count(const PgGame *g);
-int pg_menu_cursor(const PgGame *g);
-int pg_menu_kind(const PgGame *g, int i);
-int pg_menu_arg(const PgGame *g, int i);
-const char *pg_menu_label(const PgGame *g, int i);
-const char *pg_menu_value(PgGame *g, int i); /* tampon interne, valide jusqu'au prochain appel pour i */
+PG_API void pg_lb_remote_end(PgGame *g);
+PG_API int pg_lb_pending(const PgGame *g);
+PG_API int pg_lb_take_pending(PgGame *g, PgLbSubmit *out);
+PG_API int pg_lb_dirty(const PgGame *g);
+PG_API void pg_lb_clear_dirty(PgGame *g);
+PG_API int pg_lb_ident_step(PgGame *g, int what, int dir);
+PG_API int pg_lb_name_row(const PgGame *g);
+PG_API int pg_lb_name_edit(PgGame *g, int ch);
+PG_API int pg_lb_ident_activate(PgGame *g, int what);
+PG_API int pg_lb_canonical(const PgLbSubmit *s, char *buf, int cap);
+PG_API int pg_lb_hmac_hex(const char *key, const char *msg, char *hex, int cap);
+PG_API int pg_lb_pack(const PgLbSubmit *s, const char *key, char *json, int jcap, char *hex, int hcap);
+PG_API int pg_lb_export(const PgGame *g, char *buf, int cap);
+PG_API int pg_lb_import(PgGame *g, const char *text);
+PG_API int pg_lb_sha256_selftest(void);
+PG_API int pg_menu_page(const PgGame *g);
+PG_API const char *pg_menu_page_title(int page);
+PG_API int pg_menu_count(const PgGame *g);
+PG_API int pg_menu_cursor(const PgGame *g);
+PG_API int pg_menu_kind(const PgGame *g, int i);
+PG_API int pg_menu_arg(const PgGame *g, int i);
+PG_API const char *pg_menu_label(const PgGame *g, int i);
+PG_API const char *pg_menu_value(PgGame *g, int i); /* tampon interne, valide jusqu'au prochain appel pour i */
 
 /* Adversaire : réglages par niveau (exposés pour les tests). */
-int pg_ai_side(const PgGame *g);
-void pg_ai_params(int level, int *react_ms, float *vmax, float *err, int *predict);
+PG_API int pg_ai_side(const PgGame *g);
+PG_API void pg_ai_params(int level, int *react_ms, float *vmax, float *err, int *predict);
 
 /* Musique procédurale (originale, synthétisée) et pulsation pour l'image. */
-float pg_audio_beat(PgGame *g);          /* 0..1, 1 au moment du temps fort */
-float pg_audio_bpm(const PgGame *g);     /* tempo du monde courant, 120 si g est nul */
+PG_API float pg_audio_beat(PgGame *g);          /* 0..1, 1 au moment du temps fort */
+PG_API float pg_audio_bpm(const PgGame *g);     /* tempo du monde courant, 120 si g est nul */
 
 /* Photo du point, prise avant la remise à zéro de l'échange. */
 typedef struct PgPointSnap {
@@ -577,12 +578,12 @@ typedef struct PgPointSnap {
     int match_point;
     int comeback;
 } PgPointSnap;
-void pg_point_snap(const PgGame *g, PgPointSnap *out);
-int pg_audio_music_on(const PgGame *g);
+PG_API void pg_point_snap(const PgGame *g, PgPointSnap *out);
+PG_API int pg_audio_music_on(const PgGame *g);
 /* Tempo du monde courant (A13). Déclaration plus haut. */
 /* 1 : le client (AudioDirector macOS) joue la musique. Le cœur garde le tempo pour pg_audio_beat
  * et n'écrit plus le bus musique (pas de double avec les platines). 0 : musique du cœur. */
-void pg_audio_set_external_music(PgGame *g, int on);
+PG_API void pg_audio_set_external_music(PgGame *g, int on);
 
 /* ====================== Manette et souris (v2) ====================== */
 /* Manette (DualSense ou autre « extended gamepad ») : état brut -> masque d'actions.
@@ -593,52 +594,52 @@ void pg_audio_set_external_music(PgGame *g, int on);
 enum { PG_PAD_UP = 1, PG_PAD_DOWN = 2, PG_PAD_LEFT = 4, PG_PAD_RIGHT = 8,
        PG_PAD_A = 16, PG_PAD_B = 32, PG_PAD_MENU = 64 };
 #define PG_PAD_DEADZONE 0.2f
-uint32_t pg_pad_mask(const PgGame *g, float stick_x, float stick_y, unsigned buttons);
+PG_API uint32_t pg_pad_mask(const PgGame *g, float stick_x, float stick_y, unsigned buttons);
 
 /* Souris / trackpad : cible de la raquette du joueur 1 en coordonnées du terrain
  * (x, y sur le plan de la raquette). on = 0 : la souris ne pilote plus. La raquette
  * suit la cible à la vitesse normale (mêmes touches virtuelles que le clavier) ;
  * une touche de direction tenue a priorité. */
-void pg_pointer_set(PgGame *g, int on, float x, float y);
-int pg_pointer_active(const PgGame *g);
-int pg_human_side(const PgGame *g); /* raquette du joueur 1 (solo : option ; à 2 : gauche) */
+PG_API void pg_pointer_set(PgGame *g, int on, float x, float y);
+PG_API int pg_pointer_active(const PgGame *g);
+PG_API int pg_human_side(const PgGame *g); /* raquette du joueur 1 (solo : option ; à 2 : gauche) */
 /* Menu à la souris : le survol choisit la ligne (ignoré pendant une capture). */
-int pg_menu_set_cursor(PgGame *g, int i);
+PG_API int pg_menu_set_cursor(PgGame *g, int i);
 /* Menu de pause (Échap en jeu) : Reprendre / Menu principal / Quitter le jeu.
  * Haut/Bas ou Gauche/Droite : choisir ; Entrée : valider ; Échap ou P : reprendre.
  * « Quitter le jeu » ne quitte pas : il lève une demande que le client lit
  * (pg_pause_take_quit_request) pour ouvrir la confirmation de sortie. */
 enum { PG_PAUSE_RESUME = 0, PG_PAUSE_MAIN, PG_PAUSE_QUIT, PG_PAUSE_COUNT };
-int pg_pause_cursor(const PgGame *g);
-int pg_pause_set_cursor(PgGame *g, int i);
-const char *pg_pause_label(int i);
-int pg_menu_take_tournament_request(PgGame *g); /* 1 une seule fois quand « Tournoi des nations » est validé au menu principal */
-int pg_pause_take_quit_request(PgGame *g); /* 1 une seule fois par demande (pause ou bouton « Quitter » du menu) */
+PG_API int pg_pause_cursor(const PgGame *g);
+PG_API int pg_pause_set_cursor(PgGame *g, int i);
+PG_API const char *pg_pause_label(int i);
+PG_API int pg_menu_take_tournament_request(PgGame *g); /* 1 une seule fois quand « Tournoi des nations » est validé au menu principal */
+PG_API int pg_pause_take_quit_request(PgGame *g); /* 1 une seule fois par demande (pause ou bouton « Quitter » du menu) */
 
 /* NULL : nombre de sommets d'une sphère UV (stacks x slices). */
-int pg_mesh_sphere(PgVert *out, int cap, int stacks, int slices);
+PG_API int pg_mesh_sphere(PgVert *out, int cap, int stacks, int slices);
 
 /* Aide de visée : points de la trajectoire prévue après le coup du joueur
  * (rebonds murs / raquette adverse, sans aller jusqu'au but, au plus 2 rebonds).
  * 0 si l'option est off, si la balle ne s'approche pas, ou si elle raterait. */
 enum { PG_AIM_MAX = 48 };
-int pg_aim_path(const PgGame *g, float out[][3], int cap);
+PG_API int pg_aim_path(const PgGame *g, float out[][3], int cap);
 
 
 /* Matrices colonne-majeur. Perspective : NDC z dans [0, 1] (Metal et D3D). */
-void pg_mat4_perspective(float m[16], float fov_deg, float aspect, float znear, float zfar);
-void pg_mat4_look_at(float m[16], const float eye[3], const float target[3], const float up[3]);
-void pg_mat4_mul(float out[16], const float a[16], const float b[16]);
-void pg_mat4_trs(float m[16], float tx, float ty, float tz,
+PG_API void pg_mat4_perspective(float m[16], float fov_deg, float aspect, float znear, float zfar);
+PG_API void pg_mat4_look_at(float m[16], const float eye[3], const float target[3], const float up[3]);
+PG_API void pg_mat4_mul(float out[16], const float a[16], const float b[16]);
+PG_API void pg_mat4_trs(float m[16], float tx, float ty, float tz,
                  float rot_x, float rot_y, float rot_z,
                  float sx, float sy, float sz);
 
 /* NULL : renvoie le nombre de sommets requis. Triangles CCW, cube centré, demi-taille 0.5. */
-int pg_mesh_cube(PgVert *out, int cap);
+PG_API int pg_mesh_cube(PgVert *out, int cap);
 
-void pg_audio_render(PgGame *g, int sample_rate, int frames);
-int pg_audio_read(PgGame *g, float *interleaved_stereo, int frames);
-int pg_audio_queued(PgGame *g);
+PG_API void pg_audio_render(PgGame *g, int sample_rate, int frames);
+PG_API int pg_audio_read(PgGame *g, float *interleaved_stereo, int frames);
+PG_API int pg_audio_queued(PgGame *g);
 
 /* Sons d'interface et de service, synthétisés. N'enfile pas pg_poll_event. */
 enum {
@@ -651,7 +652,7 @@ enum {
     PG_AUD_SERVE_GO  = 6,
     PG_AUD_BRIEF     = 7  /* page de briefing, feuilletage d'arène */
 };
-void pg_audio_ui(PgGame *g, int kind);
+PG_API void pg_audio_ui(PgGame *g, int kind);
 
 /* Sons synthétisés de Nibbles 3D. N'enfile pas pg_poll_event.
  * Même contrat que pg_audio_ui : sourdine et SFX_VOL, jeu nul ignoré. */
@@ -661,7 +662,7 @@ enum {
     PG_AUD_NIB_LEVEL = 2, /* niveau terminé */
     PG_AUD_NIB_INTRO = 3  /* jingle d'intro Nibbles */
 };
-void pg_audio_nibbles(PgGame *g, int kind);
+PG_API void pg_audio_nibbles(PgGame *g, int kind);
 
 /* Crochets du lecteur WAV ponctuel. NULL = aucun. La synthèse du cœur reste
  * le repli tant que pg_audio_set_sfx_replace n'a pas marqué le créneau. */
@@ -679,24 +680,24 @@ enum {
     PG_SFX_REP_HIT_TABLE,
     PG_SFX_REP_COUNT
 };
-void pg_audio_set_sfx_hooks(void (*event_fn)(int type, int a, int b),
+PG_API void pg_audio_set_sfx_hooks(void (*event_fn)(int type, int a, int b),
                             void (*ui_fn)(int kind),
                             void (*nibbles_fn)(int kind));
-void pg_audio_set_sfx_replace(int slot, int on);
+PG_API void pg_audio_set_sfx_replace(int slot, int on);
 /* 1 tant que le clip d'intro ElevenLabs joue : coupe pg_intro_mix.
  * 0 par défaut : les tests du cœur gardent la nappe synthétisée. */
-void pg_audio_set_intro_clip_playing(int on);
+PG_API void pg_audio_set_intro_clip_playing(int on);
 
-const char *pg_build_id(void);
+PG_API const char *pg_build_id(void);
 
 /* Crochets de test. Les clients n'ont pas à s'en servir. */
-void pg_debug_begin_play(PgGame *g);
+PG_API void pg_debug_begin_play(PgGame *g);
 /* Arme le compte à rebours de service (comme après un point). Crochet de test. */
-void pg_debug_arm_serve(PgGame *g, int toward);
-void pg_debug_set_phase(PgGame *g, int phase);
-int pg_debug_check(const PgGame *g);
-void pg_debug_force_score(PgGame *g, int side);
-void pg_debug_force_over(PgGame *g);
+PG_API void pg_debug_arm_serve(PgGame *g, int toward);
+PG_API void pg_debug_set_phase(PgGame *g, int phase);
+PG_API int pg_debug_check(const PgGame *g);
+PG_API void pg_debug_force_score(PgGame *g, int side);
+PG_API void pg_debug_force_over(PgGame *g);
 
 /* Personnages jouables (30) — source : design/characters/characters.json.
  * Le client Mac « Hard as Fuck » les habille avec une texture2DArray (une tranche chacun). */
@@ -715,22 +716,22 @@ typedef struct PgCharInfo {
     float view_yaw;
     unsigned neon, accent, paddle_hex;
 } PgCharInfo;
-int pg_char_count(void);
-const PgCharInfo *pg_char_get(int index);
-const char *pg_char_name(int index);
-void pg_char_rgb(unsigned hex, float out[3]);
-int pg_char_id(const PgGame *g, int side);
-int pg_char_cursor(const PgGame *g);
-int pg_char_picking(const PgGame *g);
-int pg_char_set_cursor(PgGame *g, int i);
-void pg_char_set(PgGame *g, int side, int index);
-void pg_char_begin_select(PgGame *g);
-int pg_char_confirm(PgGame *g);
-int pg_char_handle(PgGame *g, uint32_t edges);
-int pg_debug_cycle_chars(PgGame *g, int *unique_names, int *unique_colors);
-float pg_char_hit(const PgGame *g, int side);
-const char *pg_paddle_model_name(int model);
-const char *pg_paddle_model_stats(int model); /* tampon court, stats affichées */
+PG_API int pg_char_count(void);
+PG_API const PgCharInfo *pg_char_get(int index);
+PG_API const char *pg_char_name(int index);
+PG_API void pg_char_rgb(unsigned hex, float out[3]);
+PG_API int pg_char_id(const PgGame *g, int side);
+PG_API int pg_char_cursor(const PgGame *g);
+PG_API int pg_char_picking(const PgGame *g);
+PG_API int pg_char_set_cursor(PgGame *g, int i);
+PG_API void pg_char_set(PgGame *g, int side, int index);
+PG_API void pg_char_begin_select(PgGame *g);
+PG_API int pg_char_confirm(PgGame *g);
+PG_API int pg_char_handle(PgGame *g, uint32_t edges);
+PG_API int pg_debug_cycle_chars(PgGame *g, int *unique_names, int *unique_colors);
+PG_API float pg_char_hit(const PgGame *g, int side);
+PG_API const char *pg_paddle_model_name(int model);
+PG_API const char *pg_paddle_model_stats(int model); /* tampon court, stats affichées */
 
 /* Réseau (protocole hôte-autorité, pas de serveur public) */
 enum { PG_NET_OFF = 0, PG_NET_HOST = 1, PG_NET_CLIENT = 2, PG_NET_VERSION = 1, PG_NET_PORT_DEFAULT = 47474 };
@@ -757,121 +758,121 @@ typedef struct PgNetWelcome {
     int side, char_id, paddle_model, ok;
     int opt[32];
 } PgNetWelcome;
-int pg_net_pack_hello(uint8_t *out, int cap, uint32_t feat);
-int pg_net_unpack_hello(const uint8_t *p, int n, uint32_t *feat);
-int pg_net_pack_welcome(uint8_t *out, int cap, const PgNetWelcome *w);
-int pg_net_unpack_welcome(const uint8_t *p, int n, PgNetWelcome *w);
-int pg_net_pack_input(uint8_t *out, int cap, const PgNetInput *in);
-int pg_net_unpack_input(const uint8_t *p, int n, PgNetInput *in);
-int pg_net_pack_snap(uint8_t *out, int cap, const PgNetSnap *s);
-int pg_net_unpack_snap(const uint8_t *p, int n, PgNetSnap *s);
-int pg_net_pack_ping(uint8_t *out, int cap, uint32_t t_ms, int pong);
-int pg_net_unpack_ping(const uint8_t *p, int n, uint32_t *t_ms, int *pong);
-int pg_net_pack_bye(uint8_t *out, int cap);
-int pg_net_is_bye(const uint8_t *p, int n);
-int pg_net_pkt_type(const uint8_t *p, int n);
-int pg_net_room_encode(const char *ipv4, int port, char *out, int cap);
-int pg_net_room_decode(const char *code, char *ip, int ip_cap, int *port);
-void pg_net_capture_snap(const PgGame *g, PgNetSnap *s);
-void pg_net_apply_snap(PgGame *g, const PgNetSnap *s);
-void pg_net_set_remote_input(PgGame *g, const PgNetInput *in);
+PG_API int pg_net_pack_hello(uint8_t *out, int cap, uint32_t feat);
+PG_API int pg_net_unpack_hello(const uint8_t *p, int n, uint32_t *feat);
+PG_API int pg_net_pack_welcome(uint8_t *out, int cap, const PgNetWelcome *w);
+PG_API int pg_net_unpack_welcome(const uint8_t *p, int n, PgNetWelcome *w);
+PG_API int pg_net_pack_input(uint8_t *out, int cap, const PgNetInput *in);
+PG_API int pg_net_unpack_input(const uint8_t *p, int n, PgNetInput *in);
+PG_API int pg_net_pack_snap(uint8_t *out, int cap, const PgNetSnap *s);
+PG_API int pg_net_unpack_snap(const uint8_t *p, int n, PgNetSnap *s);
+PG_API int pg_net_pack_ping(uint8_t *out, int cap, uint32_t t_ms, int pong);
+PG_API int pg_net_unpack_ping(const uint8_t *p, int n, uint32_t *t_ms, int *pong);
+PG_API int pg_net_pack_bye(uint8_t *out, int cap);
+PG_API int pg_net_is_bye(const uint8_t *p, int n);
+PG_API int pg_net_pkt_type(const uint8_t *p, int n);
+PG_API int pg_net_room_encode(const char *ipv4, int port, char *out, int cap);
+PG_API int pg_net_room_decode(const char *code, char *ip, int ip_cap, int *port);
+PG_API void pg_net_capture_snap(const PgGame *g, PgNetSnap *s);
+PG_API void pg_net_apply_snap(PgGame *g, const PgNetSnap *s);
+PG_API void pg_net_set_remote_input(PgGame *g, const PgNetInput *in);
 /* Entrée du client réseau : touches (bits J2), pointeur, personnage et modèle de raquette. seq : à renseigner par l'appelant. */
-void pg_net_local_input(const PgGame *g, uint32_t keys, PgNetInput *in);
-void pg_net_set_role(PgGame *g, int role);
-int pg_net_role(const PgGame *g);
-int pg_net_ping_ms(const PgGame *g);
-void pg_net_set_ping(PgGame *g, int ms);
-void pg_net_set_peer(PgGame *g, int ok);
-int pg_net_peer_ok(const PgGame *g);
-int pg_net_loopback_test(int duration_ms, int latency_ms, int loss_pct, char *err, int err_cap);
+PG_API void pg_net_local_input(const PgGame *g, uint32_t keys, PgNetInput *in);
+PG_API void pg_net_set_role(PgGame *g, int role);
+PG_API int pg_net_role(const PgGame *g);
+PG_API int pg_net_ping_ms(const PgGame *g);
+PG_API void pg_net_set_ping(PgGame *g, int ms);
+PG_API void pg_net_set_peer(PgGame *g, int ok);
+PG_API int pg_net_peer_ok(const PgGame *g);
+PG_API int pg_net_loopback_test(int duration_ms, int latency_ms, int loss_pct, char *err, int err_cap);
 /* 0 = en-tête acceptable, 1 = trop court, 2 = magie, 3 = version, 4 = longueur. */
-int pg_net_header_problem(const uint8_t *p, int n);
+PG_API int pg_net_header_problem(const uint8_t *p, int n);
 /* Texte saisi (code ou IP). ch > 0 ajoute, 8 ou 127 efface, 0 vide le champ. */
-int pg_net_join_edit(PgGame *g, int ch);
+PG_API int pg_net_join_edit(PgGame *g, int ch);
 /* 1 si le curseur est sur « Rejoindre par code ou IP ». */
-int pg_net_code_row(const PgGame *g);
+PG_API int pg_net_code_row(const PgGame *g);
 /* Décode un code, « a.b.c.d » ou « a.b.c.d:port ». Message français si err != NULL. */
-int pg_net_join_target(const char *text, char *ip, int ip_cap, int *port, char *err, int err_cap);
-void pg_net_set_status(PgGame *g, const char *text);
-const char *pg_net_status(const PgGame *g);
-void pg_net_set_public(PgGame *g, const char *ip);
-const char *pg_net_public(const PgGame *g);
-void pg_net_apply_welcome(PgGame *g, const PgNetWelcome *w);
+PG_API int pg_net_join_target(const char *text, char *ip, int ip_cap, int *port, char *err, int err_cap);
+PG_API void pg_net_set_status(PgGame *g, const char *text);
+PG_API const char *pg_net_status(const PgGame *g);
+PG_API void pg_net_set_public(PgGame *g, const char *ip);
+PG_API const char *pg_net_public(const PgGame *g);
+PG_API void pg_net_apply_welcome(PgGame *g, const PgNetWelcome *w);
 
 /* Classement mondial (Elo) */
-void pg_rank_init(PgGame *g);
-void pg_rank_sort(PgGame *g);
-void pg_rank_record_match(PgGame *g, int char_index, int player_won);
-int pg_rank_apply_elo(int elo, int opp, int win, int k);
-int pg_rank_elo_expected_i(int elo, int opp);
-int pg_rank_of_char(const PgGame *g, int index);
-int pg_rank_of_player(const PgGame *g);
-int pg_rank_player_elo(const PgGame *g);
-int pg_rank_player_points(const PgGame *g);
-int pg_rank_player_delta(const PgGame *g);
-int pg_rank_opp_delta(const PgGame *g);
-int pg_rank_char_elo(const PgGame *g, int index);
-int pg_rank_char_points(const PgGame *g, int index);
-int pg_rank_entry(const PgGame *g, int pos, int *is_player, int *char_index, int *elo, int *points);
-int pg_rank_view_entry(const PgGame *g, int pos, int *is_player, int *char_index, int *elo, int *points);
-void pg_rank_set_player_elo(PgGame *g, int elo);
-void pg_rank_set_char_elo(PgGame *g, int index, int elo);
+PG_API void pg_rank_init(PgGame *g);
+PG_API void pg_rank_sort(PgGame *g);
+PG_API void pg_rank_record_match(PgGame *g, int char_index, int player_won);
+PG_API int pg_rank_apply_elo(int elo, int opp, int win, int k);
+PG_API int pg_rank_elo_expected_i(int elo, int opp);
+PG_API int pg_rank_of_char(const PgGame *g, int index);
+PG_API int pg_rank_of_player(const PgGame *g);
+PG_API int pg_rank_player_elo(const PgGame *g);
+PG_API int pg_rank_player_points(const PgGame *g);
+PG_API int pg_rank_player_delta(const PgGame *g);
+PG_API int pg_rank_opp_delta(const PgGame *g);
+PG_API int pg_rank_char_elo(const PgGame *g, int index);
+PG_API int pg_rank_char_points(const PgGame *g, int index);
+PG_API int pg_rank_entry(const PgGame *g, int pos, int *is_player, int *char_index, int *elo, int *points);
+PG_API int pg_rank_view_entry(const PgGame *g, int pos, int *is_player, int *char_index, int *elo, int *points);
+PG_API void pg_rank_set_player_elo(PgGame *g, int elo);
+PG_API void pg_rank_set_char_elo(PgGame *g, int index, int elo);
 enum { PG_RANK_SORT_RANK = 0, PG_RANK_SORT_ELO, PG_RANK_SORT_POINTS, PG_RANK_SORT_NAME };
-void pg_rank_set_sort(PgGame *g, int mode);
+PG_API void pg_rank_set_sort(PgGame *g, int mode);
 
 /* Arènes de ligue (27 régions). */
 enum { PG_ARENA_COUNT = 27 };
-int pg_arena_count(void);
-const char *pg_arena_name(int i);
-const char *pg_arena_region(int i);
-const char *pg_arena_country(int i);
-const char *pg_arena_flag(int i);
-const char *pg_arena_style(int i);
-const char *pg_arena_condition(int i);
-const char *pg_arena_lore(int i);
-unsigned pg_arena_seed(int i);
-int pg_arena_kit(int i);
+PG_API int pg_arena_count(void);
+PG_API const char *pg_arena_name(int i);
+PG_API const char *pg_arena_region(int i);
+PG_API const char *pg_arena_country(int i);
+PG_API const char *pg_arena_flag(int i);
+PG_API const char *pg_arena_style(int i);
+PG_API const char *pg_arena_condition(int i);
+PG_API const char *pg_arena_lore(int i);
+PG_API unsigned pg_arena_seed(int i);
+PG_API int pg_arena_kit(int i);
 /* Usure d'entretien 0..1 : pays riches plus bas, pays en développement plus haut. */
-float pg_arena_wear(int arena);
+PG_API float pg_arena_wear(int arena);
 /* 1 si ce tick a intégré la balle avec NVIDIA PhysX, 0 si le cœur a simulé. */
-int pg_physx_active(void);
+PG_API int pg_physx_active(void);
 /* Démarre PhysX tout de suite. 1 si le moteur processeur est prêt. */
-int pg_physx_boot(void);
-int pg_arena_for_char(int index);
-int pg_arena_choice(const PgGame *g);
-void pg_arena_set_choice(PgGame *g, int sel); /* -1 = auto (région de l'adversaire) */
-int pg_arena_current(const PgGame *g);
-void pg_arena_begin_pick(PgGame *g);
-int pg_arena_cursor(const PgGame *g);
-void pg_arena_step(PgGame *g, int dir);
-void pg_arena_goto(PgGame *g, int cursor); /* 0 = auto, 1..27 (tests / captures) */
-void pg_menu_open_arena(PgGame *g); /* ouvre la page « Choisir l'arène » du menu (aussi pour les tests) */ /* -1 / +1, 0=auto puis 1..27 */
-void pg_briefing_begin(PgGame *g);
-void pg_transit_begin(PgGame *g);
-void pg_briefing_finish(PgGame *g);
-int pg_briefing_handle(PgGame *g, uint32_t edges);
-void pg_briefing_tick(PgGame *g, int dt_ms);
-int pg_briefing_pages(void);
-int pg_briefing_page_index(const PgGame *g);
-const char *pg_briefing_title(int page);
-const char *pg_briefing_page(int page);
-const char *pg_briefing_match_text(PgGame *g);
-int pg_transit_ms(const PgGame *g);
+PG_API int pg_physx_boot(void);
+PG_API int pg_arena_for_char(int index);
+PG_API int pg_arena_choice(const PgGame *g);
+PG_API void pg_arena_set_choice(PgGame *g, int sel); /* -1 = auto (région de l'adversaire) */
+PG_API int pg_arena_current(const PgGame *g);
+PG_API void pg_arena_begin_pick(PgGame *g);
+PG_API int pg_arena_cursor(const PgGame *g);
+PG_API void pg_arena_step(PgGame *g, int dir);
+PG_API void pg_arena_goto(PgGame *g, int cursor); /* 0 = auto, 1..27 (tests / captures) */
+PG_API void pg_menu_open_arena(PgGame *g); /* ouvre la page « Choisir l'arène » du menu (aussi pour les tests) */ /* -1 / +1, 0=auto puis 1..27 */
+PG_API void pg_briefing_begin(PgGame *g);
+PG_API void pg_transit_begin(PgGame *g);
+PG_API void pg_briefing_finish(PgGame *g);
+PG_API int pg_briefing_handle(PgGame *g, uint32_t edges);
+PG_API void pg_briefing_tick(PgGame *g, int dt_ms);
+PG_API int pg_briefing_pages(void);
+PG_API int pg_briefing_page_index(const PgGame *g);
+PG_API const char *pg_briefing_title(int page);
+PG_API const char *pg_briefing_page(int page);
+PG_API const char *pg_briefing_match_text(PgGame *g);
+PG_API int pg_transit_ms(const PgGame *g);
 enum { PG_TRANSIT_DURATION_MS = 3500 };
-int pg_rank_sort_mode(const PgGame *g);
+PG_API int pg_rank_sort_mode(const PgGame *g);
 
 /* Actions menu réseau */
 enum { PG_NET_ACT_HOST = 0, PG_NET_ACT_LAN, PG_NET_ACT_CODE, PG_NET_ACT_CANCEL, PG_NET_ACT_PASTE, PG_NET_ACT_JOIN };
-void pg_net_menu_set_host_info(PgGame *g, const char *ip, int port, const char *code);
-void pg_net_menu_set_lan(PgGame *g, int index, const char *name, const char *addr);
-void pg_net_menu_clear_lan(PgGame *g);
-int pg_net_lan_count(const PgGame *g);
-const char *pg_net_lan_addr(const PgGame *g, int index);
-const char *pg_net_host_code(const PgGame *g);
-void pg_net_set_join_text(PgGame *g, const char *text);
-const char *pg_net_join_text(const PgGame *g);
-int pg_net_menu_action(const PgGame *g); /* dernière action choisie, -1 sinon */
-void pg_net_menu_ack(PgGame *g);
+PG_API void pg_net_menu_set_host_info(PgGame *g, const char *ip, int port, const char *code);
+PG_API void pg_net_menu_set_lan(PgGame *g, int index, const char *name, const char *addr);
+PG_API void pg_net_menu_clear_lan(PgGame *g);
+PG_API int pg_net_lan_count(const PgGame *g);
+PG_API const char *pg_net_lan_addr(const PgGame *g, int index);
+PG_API const char *pg_net_host_code(const PgGame *g);
+PG_API void pg_net_set_join_text(PgGame *g, const char *text);
+PG_API const char *pg_net_join_text(const PgGame *g);
+PG_API int pg_net_menu_action(const PgGame *g); /* dernière action choisie, -1 sinon */
+PG_API void pg_net_menu_ack(PgGame *g);
 
 
 /* ---------- Tournoi inter-pays (séries façon LNH) ---------- */
@@ -892,29 +893,29 @@ typedef struct {
     PgTourSeries s[4][8];
     int champion;      /* tête de série championne, -1 en cours */
 } PgTour;
-void pg_tour_init(PgTour *t, int size, int wins_needed, const int *arenas, int player_seed, unsigned seed);
-int pg_tour_series_count(const PgTour *t, int round);
-int pg_tour_game_host(const PgTour *t, int round, int k, int game_no); /* tête de série qui reçoit le match n (1..) */
-int pg_tour_next_host(const PgTour *t, int round, int k);
-int pg_tour_player_series(const PgTour *t);   /* série du joueur dans la ronde courante, -1 si aucune */
-int pg_tour_player_alive(const PgTour *t);
-int pg_tour_record(PgTour *t, int round, int k, int hi_won); /* 1 si la série se termine */
-int pg_tour_sim_game(const PgTour *t, int round, int k);     /* 1 si le mieux classé gagnerait (déterministe) */
-void pg_tour_sim_round(PgTour *t);  /* simule les séries IA contre IA de la ronde courante */
-int pg_tour_round_done(const PgTour *t);
-int pg_tour_advance(PgTour *t);
-void pg_tour_sim_all(PgTour *t);
+PG_API void pg_tour_init(PgTour *t, int size, int wins_needed, const int *arenas, int player_seed, unsigned seed);
+PG_API int pg_tour_series_count(const PgTour *t, int round);
+PG_API int pg_tour_game_host(const PgTour *t, int round, int k, int game_no); /* tête de série qui reçoit le match n (1..) */
+PG_API int pg_tour_next_host(const PgTour *t, int round, int k);
+PG_API int pg_tour_player_series(const PgTour *t);   /* série du joueur dans la ronde courante, -1 si aucune */
+PG_API int pg_tour_player_alive(const PgTour *t);
+PG_API int pg_tour_record(PgTour *t, int round, int k, int hi_won); /* 1 si la série se termine */
+PG_API int pg_tour_sim_game(const PgTour *t, int round, int k);     /* 1 si le mieux classé gagnerait (déterministe) */
+PG_API void pg_tour_sim_round(PgTour *t);  /* simule les séries IA contre IA de la ronde courante */
+PG_API int pg_tour_round_done(const PgTour *t);
+PG_API int pg_tour_advance(PgTour *t);
+PG_API void pg_tour_sim_all(PgTour *t);
 /* Sérialisation texte du tableau (PGT1). save : octets écrits, -1 si trop petit.
  * load : 1 si le tampon décrit un tournoi cohérent. */
-int pg_tour_save(const PgTour *t, char *buf, int cap);
-int pg_tour_load(PgTour *t, const char *text);
+PG_API int pg_tour_save(const PgTour *t, char *buf, int cap);
+PG_API int pg_tour_load(PgTour *t, const char *text);
 
 /* ---------- CNO du tennis de table olympique (1988-2024), pour le pongiste du menu Échap ---------- */
-int pg_noc_count(void);
-const char *pg_noc_code(int i);
-const char *pg_noc_name(int i);
-int pg_noc_colors(int i, unsigned out[3]); /* renvoie 2 ou 3 */
-int pg_noc_pick(unsigned *state, int prev); /* jamais prev deux fois de suite */
+PG_API int pg_noc_count(void);
+PG_API const char *pg_noc_code(int i);
+PG_API const char *pg_noc_name(int i);
+PG_API int pg_noc_colors(int i, unsigned out[3]); /* renvoie 2 ou 3 */
+PG_API int pg_noc_pick(unsigned *state, int prev); /* jamais prev deux fois de suite */
 
 /* ---------- Soutien de la foule (crowdSupport) ---------- */
 enum { PG_DISC_PINGPONG = 0, PG_DISC_TENNIS, PG_DISC_PADEL, PG_DISC_PLAGE, PG_DISC_BADMINTON, PG_DISC_COUNT };
@@ -931,26 +932,26 @@ typedef struct PgCrowdOut {
     float intensity;  /* ferveur 0…1 */
     float popularity; /* popularité de la discipline dans la salle hôte */
 } PgCrowdOut;
-int pg_crowd_discipline_for_model(int model);
-float pg_crowd_popularity(int arena, int disc);
-float pg_crowd_popularity_country(const char *cc, int disc);
-float pg_crowd_affinity(int host, int arena);
-const char *pg_arena_country_code(int arena);         /* « US », « MX », « RU », « CA » ; "" si inconnue */
-float pg_crowd_host_popularity(int arena, int disc);  /* 75 % région + 25 % pays hôte */
-void pg_crowd_compute(const PgCrowdIn *in, PgCrowdOut *out);
+PG_API int pg_crowd_discipline_for_model(int model);
+PG_API float pg_crowd_popularity(int arena, int disc);
+PG_API float pg_crowd_popularity_country(const char *cc, int disc);
+PG_API float pg_crowd_affinity(int host, int arena);
+PG_API const char *pg_arena_country_code(int arena);         /* « US », « MX », « RU », « CA » ; "" si inconnue */
+PG_API float pg_crowd_host_popularity(int arena, int disc);  /* 75 % région + 25 % pays hôte */
+PG_API void pg_crowd_compute(const PgCrowdIn *in, PgCrowdOut *out);
 /* Facultatif : le client pousse le PgCrowdOut déjà calculé (tournoi).
  * NULL retire la surcharge : le cœur reprend la branche hors tournoi.
  * Sans appel, le cœur calcule lui-même (arènes des personnages, série, score). */
-void pg_audio_set_crowd(PgGame *g, const PgCrowdOut *out);
-int pg_crowd_fan_side(unsigned seed, int index, float base_l);
+PG_API void pg_audio_set_crowd(PgGame *g, const PgCrowdOut *out);
+PG_API int pg_crowd_fan_side(unsigned seed, int index, float base_l);
 /* La foule locale (affinité stricte avec la salle) est 1,35× plus agitée
  * et plus bruyante que l'adversaire. Site neutre : 1 des deux côtés. */
 #define PG_CROWD_LOCAL_AGITATION 1.35f
-float pg_crowd_local_agitation(int host, int arena_l, int arena_r, int side);
-void pg_crowd_local_mix(int host, int arena_l, int arena_r, float share_l, float *loud, float *pan_share);
+PG_API float pg_crowd_local_agitation(int host, int arena_l, int arena_r, int side);
+PG_API void pg_crowd_local_mix(int host, int arena_l, int arena_r, float share_l, float *loud, float *pan_share);
 /* Le client (tournoi compris) dit quel camp est à la maison pour le lit audio. */
-void pg_audio_set_crowd_sides(PgGame *g, int host, int arena_l, int arena_r);
-int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
+PG_API void pg_audio_set_crowd_sides(PgGame *g, int host, int arena_l, int arena_r);
+PG_API int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
 
 /* ---------- Gradins ----------
  * Même grille pour Léger, Moyen et Hard as Fuck.
@@ -1033,24 +1034,24 @@ typedef struct PgStandBox {
     int section;
 } PgStandBox;
 
-int pg_stand_row_count(void);
-int pg_stand_row(int index, PgStandRow *out);
-float pg_stand_riser(void);
-float pg_stand_rake_deg(int tier);
+PG_API int pg_stand_row_count(void);
+PG_API int pg_stand_row(int index, PgStandRow *out);
+PG_API float pg_stand_riser(void);
+PG_API float pg_stand_rake_deg(int tier);
 /* Plus petit dégagement vertical (m) entre la ligne de vue d'un œil
  * (PG_STAND_EYE_H au-dessus du giron) vers le bord proche du terrain
  * et la tête du même file, un rang devant. */
-float pg_stand_min_clearance(void);
-int pg_stand_seat_count(void);
-int pg_stand_seat(int index, PgStandSeat *out);
-int pg_stand_foot_on_tread(float x, float y, float z);
-int pg_stand_box_count(void);
-int pg_stand_box(int index, PgStandBox *out);
-float pg_stand_wall_x(void);
-float pg_stand_inner_x(void);
-float pg_stand_front_nosing(void);
-void pg_stand_roof(float *cx, float *sx, float *sz);
-void pg_stand_floor_extra(float *cx, float *sx);
+PG_API float pg_stand_min_clearance(void);
+PG_API int pg_stand_seat_count(void);
+PG_API int pg_stand_seat(int index, PgStandSeat *out);
+PG_API int pg_stand_foot_on_tread(float x, float y, float z);
+PG_API int pg_stand_box_count(void);
+PG_API int pg_stand_box(int index, PgStandBox *out);
+PG_API float pg_stand_wall_x(void);
+PG_API float pg_stand_inner_x(void);
+PG_API float pg_stand_front_nosing(void);
+PG_API void pg_stand_roof(float *cx, float *sx, float *sz);
+PG_API void pg_stand_floor_extra(float *cx, float *sx);
 
 /* ---------- Boissons dans les gradins (Hard as Fuck) ----------
  * Répartition déterministe par siège. L'identifiant est celui des gradins plats :
@@ -1097,13 +1098,13 @@ typedef struct PgDrinkRest {
     int visible;   /* 0 si le rang est trop loin pour un accessoire */
 } PgDrinkRest;
 
-int pg_crowd_seat_index(int row, int file, int slot);
-void pg_crowd_drink(unsigned seed, int row, int file, int slot, int spec_kind, PgCrowdDrink *out);
-float pg_crowd_drink_height(int kind);
-int pg_crowd_drink_rest(const PgCrowdDrink *d, int row, int file, int slot, PgDrinkRest *out);
-int pg_crowd_cooler_count(void);
+PG_API int pg_crowd_seat_index(int row, int file, int slot);
+PG_API void pg_crowd_drink(unsigned seed, int row, int file, int slot, int spec_kind, PgCrowdDrink *out);
+PG_API float pg_crowd_drink_height(int kind);
+PG_API int pg_crowd_drink_rest(const PgCrowdDrink *d, int row, int file, int slot, PgDrinkRest *out);
+PG_API int pg_crowd_cooler_count(void);
 /* y est le plancher (PG_STAND_FLOOR_TOP). x est côté terrain du garde-corps avant du bloc. */
-int pg_crowd_cooler(int i, float *x, float *y, float *z);
+PG_API int pg_crowd_cooler(int i, float *x, float *y, float *z);
 
 /* Visages de foule : un paramétrage par spectateur (salle × siège), unique sur
  * les 27 salles. Le tampon GPU est PgFaceGPU (160 octets, que des flottants).
@@ -1141,18 +1142,18 @@ typedef struct PgFaceStats {
     double milliseconds;
 } PgFaceStats;
 
-int pg_face_slots_per_file(void);
-int pg_face_seats_per_arena(void);
-int pg_face_max_simultaneous(void);
-int pg_face_spectator_count(void);
-void pg_face_make(int arena, int seat, PgFace *out);
-uint64_t pg_face_key(const PgFace *f);
-int pg_face_distance(const PgFace *a, const PgFace *b);
-int pg_face_audit(PgFaceStats *st);      /* 1 si 0 collision et distance min ≥ 4 */
-int pg_face_rejection_probe(void);       /* 1 si une collision forcée change la clé */
-float pg_face_mean_skin_luma(int arena);
+PG_API int pg_face_slots_per_file(void);
+PG_API int pg_face_seats_per_arena(void);
+PG_API int pg_face_max_simultaneous(void);
+PG_API int pg_face_spectator_count(void);
+PG_API void pg_face_make(int arena, int seat, PgFace *out);
+PG_API uint64_t pg_face_key(const PgFace *f);
+PG_API int pg_face_distance(const PgFace *a, const PgFace *b);
+PG_API int pg_face_audit(PgFaceStats *st);      /* 1 si 0 collision et distance min ≥ 4 */
+PG_API int pg_face_rejection_probe(void);       /* 1 si une collision forcée change la clé */
+PG_API float pg_face_mean_skin_luma(int arena);
 /* variant 0 : grille (arena, siège) variés. variant 1 : gros plans. PPM binaire. */
-int pg_face_write_sheet(const char *path, int cols, int rows, int cell, int variant);
+PG_API int pg_face_write_sheet(const char *path, int cols, int rows, int cell, int variant);
 
 #ifdef __cplusplus
 }

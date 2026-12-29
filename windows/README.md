@@ -37,6 +37,12 @@ cmake --build windows/build --parallel
 
 Le binaire est `windows/build/bin/Pong3D.exe`.
 
+`bash windows/build.sh` produit aussi `pong3d_core.dll` et `pong3d_dll_smoke.exe`.
+La DLL est un livrable SDK séparé. Tant que `Pong3D.exe` reste lié en statique,
+`pong3d_core.dll` n'entre ni dans le zip ni dans l'installeur. Lier l'exécutable
+à la DLL se fera plus tard, dans une autre PR. `dll_smoke` charge la DLL avec
+`LoadLibrary` pour vérifier l'API publique.
+
 Paquet zip (exe, DLL d'execution MinGW, `VERSION.txt`, installeur) :
 
 ```bash
