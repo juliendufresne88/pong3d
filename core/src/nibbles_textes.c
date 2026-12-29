@@ -137,7 +137,7 @@ static const char *const kRecordJ[] = {
 };
 static const char *const kSlogan[] = {
     "Le serpent d'Ozzy sur le plexiglas !",
-    "Nibbles 3D : neuf bouchées, zéro niaisage !",
+    "Neuf bouchées, zéro niaisage !",
     "Le serpent possédé veut tout le salon !",
     "Chauves-souris au menu, queue à éviter !",
     "Plexiglas chaud, virages serrés, cœur solide !",
@@ -150,7 +150,7 @@ static const char *const kSlogan[] = {
 };
 static const char *const kSloganJ[] = {
     "Serpent de taverne, joual en feu !",
-    "Nibbles 3D de fond de cour, joual au micro !",
+    "Fond de cour, joual au micro !",
     "Le serpent de taverne veut toute la table !",
     "Chauves-souris, joual, et pas de niaisage !",
     "Plexiglas de taverne, virages croches, cœur solide !",
@@ -214,7 +214,8 @@ void pg_nibbles_hud_lignes(const PgNibbles *n, char *l1, int c1, char *l2, int c
     if (l2 && c2 > 0) l2[0] = 0;
     if (l3 && c3 > 0) l3[0] = 0;
     if (!n || n->phase == PG_NIB_OFF) return;
-    g_slogan_salt = spin_of(n) + (unsigned)(n->time_sec * 3.0f);
+    /* Rotation lisible : le slogan tient environ 10 s, puis change avec le palier. */
+    g_slogan_salt = (unsigned)n->level + (unsigned)(n->time_sec / 10.0f);
     if (l1 && c1 > 0)
         snprintf(l1, (size_t)c1, "%s  ·  %s", pg_nibbles_titre(), pg_nibbles_slogan());
     if (l2 && c2 > 0)

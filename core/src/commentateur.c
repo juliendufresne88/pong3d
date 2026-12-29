@@ -78,7 +78,7 @@ static const char *const kWinP1[] = {
 };
 static const char *const kWinP1J[] = {
     "Joueur 1 a toute scrappe, tabarnak !",
-    "Le 1 a ferme la shop, l'autre est dans le dash !",
+    "Le 1 a fermé la shop, l'autre est dans le dash !",
     "Joueur 1 a sacré ça, la taverne est debout !",
 };
 static const char *const kWinP2[] = {
@@ -172,7 +172,7 @@ static const char *const kSerP2[] = {
     "Série au joueur 2, la table a parlé !",
 };
 static const char *const kSerP2J[] = {
-    "Série au joueur 2, la taverne est a lui !",
+    "Série au joueur 2, la taverne est à lui !",
     "Série au joueur 2, payez donc la traite !",
 };
 
@@ -333,7 +333,7 @@ static const char *const kAmbianceJ[] = {
     "Pong 3D de taverne, Krackhead Productions au micro !",
     "Les chaises craquent, la gang veut du spectacle !",
     "Palette levée, joual au micro, que ça brasse !",
-    "Bienvenue dans fond de cour, champion de cuisine !",
+    "Bienvenue dans le fond de cour, champion de cuisine !",
 };
 static const char *const kShut[] = {
     "Blanchissage ! Pas un point pour l'autre bord !",

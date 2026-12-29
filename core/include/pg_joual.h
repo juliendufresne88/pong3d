@@ -14,6 +14,7 @@ void pg_joual_reset(void);
 int pg_joual_feed(int ch);
 int pg_joual_actif(void);
 void pg_joual_set(int on);
+void pg_joual_tick(float dt); /* durée des bandeaux CABANE / OZZY */
 const char *pg_joual_bandeau(void); /* "" si inactif */
 
 #ifdef __cplusplus

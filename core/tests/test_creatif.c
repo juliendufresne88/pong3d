@@ -78,6 +78,33 @@ static void test_joual(void) {
     CHECK(pg_joual_feed('Z') == 0);
     CHECK(pg_joual_feed('Y') == 1);
     CHECK(pg_joual_bandeau()[0] == 0);
+
+    /* Durée : le bandeau tient comme un toast, puis s'éteint. */
+    CHECK(pg_joual_feed('C') == 0);
+    CHECK(pg_joual_feed('A') == 0);
+    CHECK(pg_joual_feed('B') == 0);
+    CHECK(pg_joual_feed('A') == 0);
+    CHECK(pg_joual_feed('N') == 0);
+    CHECK(pg_joual_feed('E') == 1);
+    CHECK(strstr(pg_joual_bandeau(), "CABANE") != NULL);
+    pg_joual_tick(2.0f);
+    CHECK(strstr(pg_joual_bandeau(), "CABANE") != NULL);
+    pg_joual_tick(2.0f);
+    CHECK(pg_joual_bandeau()[0] == 0);
+
+    /* JOUAL actif : CABANE passe devant, puis JOUAL revient. */
+    pg_joual_set(1);
+    CHECK(strstr(pg_joual_bandeau(), "JOUAL") != NULL);
+    CHECK(pg_joual_feed('C') == 0);
+    CHECK(pg_joual_feed('A') == 0);
+    CHECK(pg_joual_feed('B') == 0);
+    CHECK(pg_joual_feed('A') == 0);
+    CHECK(pg_joual_feed('N') == 0);
+    CHECK(pg_joual_feed('E') == 1);
+    CHECK(strstr(pg_joual_bandeau(), "CABANE") != NULL);
+    CHECK(pg_joual_actif() == 1);
+    pg_joual_tick(4.0f);
+    CHECK(strstr(pg_joual_bandeau(), "JOUAL") != NULL);
     pg_joual_reset();
 }
 
@@ -151,7 +178,7 @@ static void test_commentateur(void) {
 static void test_nibbles_textes(void) {
     PgNibbles n;
     char l1[96], l2[160], l3[160];
-    const char *r;
+    const char *r, *a;
     pg_joual_reset();
     pg_nibbles_start(&n, 42);
     CHECK(strcmp(pg_nibbles_titre(), "Nibbles 3D") == 0);
@@ -226,6 +253,24 @@ static void test_nibbles_textes(void) {
     n.phase = PG_NIB_GAME_OVER;
     utf8_ok(pg_nibbles_replique(&n));
     texte_court(pg_nibbles_replique(&n), 62);
+
+    /* Slogan : stable sous 10 s, rotation ensuite, sans répéter le titre. */
+    pg_nibbles_start(&n, 7);
+    n.level = 1;
+    n.time_sec = 0.0f;
+    pg_nibbles_hud_rafraichir(&n);
+    a = pg_nibbles_slogan();
+    CHECK(strstr(a, "Nibbles 3D") == NULL);
+    n.time_sec = 0.33f;
+    pg_nibbles_hud_rafraichir(&n);
+    CHECK(strcmp(a, pg_nibbles_slogan()) == 0);
+    n.time_sec = 9.9f;
+    pg_nibbles_hud_rafraichir(&n);
+    CHECK(strcmp(a, pg_nibbles_slogan()) == 0);
+    n.time_sec = 10.0f;
+    pg_nibbles_hud_rafraichir(&n);
+    CHECK(strcmp(a, pg_nibbles_slogan()) != 0);
+    CHECK(strstr(pg_nibbles_hud_l1(), "Nibbles 3D  ·  Nibbles 3D") == NULL);
 }
 
 static void test_succes(void) {
@@ -326,6 +371,7 @@ static void test_lot2_succes(void) {
     g->score_l = 6;
     g->score_r = 6;
     pg_succes_observe_pong(g);
+    CHECK(pg_succes_debloque(PG_SUC_REMONT5) == 0); /* égalité : pas encore une victoire */
     g->score_l = 7;
     g->score_r = 6;
     g->phase = PG_PHASE_OVER;
@@ -337,6 +383,21 @@ static void test_lot2_succes(void) {
     CHECK(pg_succes_debloque(PG_SUC_EGALITE));
     CHECK(pg_succes_debloque(PG_SUC_REMONT5));
     CHECK(pg_succes_debloque(PG_SUC_BLANC_SERIE));
+
+    /* Mode 2 joueurs : la remontée de cinq points reste un succès solo. */
+    pg_succes_reset();
+    pg_set_players(g, 2);
+    pg_match_start(g, 1);
+    pg_succes_observe_pong(g);
+    g->score_l = 0;
+    g->score_r = 5;
+    pg_succes_observe_pong(g);
+    g->score_l = 7;
+    g->score_r = 5;
+    g->phase = PG_PHASE_OVER;
+    pg_succes_observe_pong(g);
+    CHECK(pg_succes_debloque(PG_SUC_REMONT5) == 0);
+    pg_set_players(g, 1);
 
     pg_succes_reset();
     pg_match_start(g, 1);

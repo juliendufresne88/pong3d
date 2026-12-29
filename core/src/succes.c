@@ -132,6 +132,7 @@ const char *pg_succes_toast(void) { return g_toast_t > 0.0f ? g_toast : ""; }
 
 void pg_succes_toast_tick(float dt) {
     if (dt < 0.0f) dt = 0.0f;
+    pg_joual_tick(dt);
     if (g_toast_t > 0.0f) {
         g_toast_t -= dt;
         if (g_toast_t <= 0.0f) {
@@ -201,7 +202,9 @@ void pg_succes_observe_pong(PgGame *g) {
         if (g->pt_rally >= 20) (void)pg_succes_unlock(PG_SUC_RALLY20);
         if (g->players == 1 && winner == hs && g_trail_h >= 3 && mine >= theirs)
             (void)pg_succes_unlock(PG_SUC_REMONTEE);
-        if (winner == hs && g_trail_h >= 5 && mine >= theirs)
+        /* Solo, comme la remontée de 3 points : vrai retard de 5, puis victoire. */
+        if (g->players == 1 && winner == hs && g_trail_h >= 5 &&
+            g->phase == PG_PHASE_OVER && mine > theirs)
             (void)pg_succes_unlock(PG_SUC_REMONT5);
         if (g->phase == PG_PHASE_OVER && g->pt_match) (void)pg_succes_unlock(PG_SUC_BALLE);
         if (g->phase == PG_PHASE_OVER) {

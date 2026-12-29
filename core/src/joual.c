@@ -5,14 +5,18 @@
 
 #include <string.h>
 
+#define PG_JOUAL_EGG_HOLD 3.6f /* même durée que le toast de succès */
+
 static int g_on;
 static int g_egg; /* 0 aucun, 1 cabane, 2 ozzy */
+static float g_egg_t;
 static char g_buf[8];
 static int g_n;
 
 void pg_joual_reset(void) {
     g_on = 0;
     g_egg = 0;
+    g_egg_t = 0.0f;
     g_n = 0;
     g_buf[0] = 0;
 }
@@ -24,10 +28,22 @@ void pg_joual_set(int on) {
     if (g_on) pg_succes_note_joual();
 }
 
+void pg_joual_tick(float dt) {
+    if (dt < 0.0f) dt = 0.0f;
+    if (g_egg_t > 0.0f) {
+        g_egg_t -= dt;
+        if (g_egg_t <= 0.0f) {
+            g_egg_t = 0.0f;
+            g_egg = 0;
+        }
+    }
+}
+
 const char *pg_joual_bandeau(void) {
+    /* File simple : le bandeau farfelu passe devant JOUAL le temps de son affichage. */
+    if (g_egg == 1 && g_egg_t > 0.0f) return "CABANE À SUCRE — sirop sur la table, gang !";
+    if (g_egg == 2 && g_egg_t > 0.0f) return "OZZY A FAIM — le serpent demande un biscuit !";
     if (g_on) return "JOUAL EN FEU — commentateur de taverne";
-    if (g_egg == 1) return "CABANE À SUCRE — sirop sur la table, gang !";
-    if (g_egg == 2) return "OZZY A FAIM — le serpent demande un biscuit !";
     return "";
 }
 
@@ -35,6 +51,16 @@ static int finit_par(const char *mot) {
     int m = (int)strlen(mot);
     if (g_n < m) return 0;
     return memcmp(g_buf + (g_n - m), mot, (size_t)m) == 0;
+}
+
+static void allumer_egg(int egg) {
+    if (g_egg == egg && g_egg_t > 0.0f) {
+        g_egg = 0;
+        g_egg_t = 0.0f;
+        return;
+    }
+    g_egg = egg;
+    g_egg_t = PG_JOUAL_EGG_HOLD;
 }
 
 int pg_joual_feed(int ch) {
@@ -56,13 +82,13 @@ int pg_joual_feed(int ch) {
         return 1;
     }
     if (finit_par("CABANE")) {
-        g_egg = (g_egg == 1) ? 0 : 1;
+        allumer_egg(1);
         g_n = 0;
         g_buf[0] = 0;
         return 1;
     }
     if (finit_par("OZZY")) {
-        g_egg = (g_egg == 2) ? 0 : 2;
+        allumer_egg(2);
         g_n = 0;
         g_buf[0] = 0;
         return 1;
