@@ -3370,14 +3370,12 @@ final class MetalRenderer {
                 let arena = Int(pg_arena_current(game))
                 let tension = cstr(pg_tension_text(pg_tension_flags(game)))
                 let culture = cstr(pg_culture_name(pg_arena_culture(Int32(arena))))
-                /* Le bandeau replay occupe H-108…H-68 : la tension reste au-dessus. */
-                let tensionY = pg_replay_active(game) != 0 ? H - 176 * u : H - 128 * u
-                let cultureY = pg_replay_active(game) != 0 ? H - 200 * u : H - 154 * u
-                if !tension.isEmpty {
-                    text(&ui, 30 * u, tensionY, 22 * u, tension, SIMD4<Float>(1.0, 0.82, 0.35, 1), .title)
+                /* Pendant le replay, le HUD de tension est masqué. Il revient à la fin. */
+                if pg_replay_active(game) == 0 && !tension.isEmpty {
+                    text(&ui, 30 * u, H - 128 * u, 22 * u, tension, SIMD4<Float>(1.0, 0.82, 0.35, 1), .title)
                 }
                 if !culture.isEmpty {
-                    text(&ui, 30 * u, cultureY, 16 * u, culture, dimText)
+                    text(&ui, 30 * u, H - 154 * u, 16 * u, culture, dimText)
                 }
             }
             if pg_replay_active(game) != 0 {
