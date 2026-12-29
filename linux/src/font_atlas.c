@@ -102,9 +102,16 @@ static int load_ttf(const char *file, unsigned char **ttf) {
         snprintf(share, sizeof(share), "%s/../../assets/fonts", exe);
         if (try_font(share, file, ttf)) return 1;
     }
+    if (exe[0]) {
+        char share[576];
+        snprintf(share, sizeof(share), "%s/assets/fonts", exe);
+        if (try_font(share, file, ttf)) return 1;
+    }
     if (try_font("assets/fonts", file, ttf)) return 1;
     if (try_font("../assets/fonts", file, ttf)) return 1;
+    if (try_font("linux/build/assets/fonts", file, ttf)) return 1;
     if (try_font("linux/dist/share", file, ttf)) return 1;
+    if (try_font("linux/dist/bin/assets/fonts", file, ttf)) return 1;
     if (home && home[0]) {
         char share[576];
         snprintf(share, sizeof(share), "%s/.local/share/krackhead-productions/share", home);

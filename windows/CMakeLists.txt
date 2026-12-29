@@ -55,6 +55,7 @@ add_executable(Pong3D WIN32
     src/main.cpp
     src/win_cli.c
     src/renderer_d3d11.cpp
+    src/win_font_ttf.c
     src/win_scene_arenas.cpp
     src/win_scene_chars.cpp
     src/win_scene_fx.cpp

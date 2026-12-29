@@ -28,12 +28,8 @@ cmake -S windows -B windows/build \
     -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY
 
 cmake --build windows/build --parallel "${NPROC:-$(nproc)}"
-# Les JPEG CC0 / HDRI / planète sont lus à côté de l'exe (repli : racine du dépôt).
+# Polices OFL, JPEG CC0 / HDRI / planète : lus à côté de l'exe (repli : racine du dépôt).
 BIN="windows/build/bin"
-mkdir -p "$BIN/assets"
-if [ -d assets/textures-cc0 ]; then cp -R assets/textures-cc0 "$BIN/assets/"; fi
-if [ -d assets/hdri-cc0 ]; then cp -R assets/hdri-cc0 "$BIN/assets/"; fi
-if [ -d assets/planete ]; then cp -R assets/planete "$BIN/assets/"; fi
-if [ -d assets/audio ]; then cp -R assets/audio "$BIN/assets/"; fi
+bash windows/stage-assets.sh "$BIN"
 echo "Binaire : $(pwd)/windows/build/bin/Pong3D.exe"
 echo "Version : ${VER}+${SHA}"

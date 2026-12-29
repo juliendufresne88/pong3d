@@ -25,6 +25,7 @@
 #include "win_render_internal.h"
 #include "win_parity.h"
 #include "win_tour.h"
+#include "win_font_ttf.h"
 
 namespace {
 
@@ -105,8 +106,23 @@ const char *kMeshHlsl =
     "SamplerState smp0 : register(s0);\n"
     "struct Vin { float3 pos : POSITION; float3 nrm : NORMAL; };\n"
     "struct Vout { float4 pos : SV_Position; float3 nrm : TEXCOORD0; float3 wp : TEXCOORD1; float2 uv : TEXCOORD2; };\n"
+    "float atan2_sm4(float y, float x) {\n"
+    "  float ax = abs(x), ay = abs(y);\n"
+    "  float a = min(ax, ay) / max(max(ax, ay), 1e-8);\n"
+    "  float s = a * a;\n"
+    "  float r = ((-0.0464964749 * s + 0.15931422) * s - 0.327622764) * s * a + a;\n"
+    "  if (ay > ax) r = 1.57079637 - r;\n"
+    "  if (x < 0.0) r = 3.14159274 - r;\n"
+    "  if (y < 0.0) r = -r;\n"
+    "  return r;\n"
+    "}\n"
+    "float acos_sm4(float x) {\n"
+    "  float ax = abs(x);\n"
+    "  float r = sqrt(max(0.0, 1.0 - ax)) * (1.57079637 + ax * (-0.213300989 + ax * (0.077980478 + ax * -0.02164095)));\n"
+    "  return x < 0.0 ? 3.14159265 - r : r;\n"
+    "}\n"
     "float2 sky_uv(float3 d) {\n"
-    "  return float2(atan2(d.z, d.x) * (0.5 / 3.14159265) + 0.5, acos(clamp(d.y, -1.0, 1.0)) / 3.14159265);\n"
+    "  return float2(atan2_sm4(d.z, d.x) * (0.5 / 3.14159265) + 0.5, acos_sm4(clamp(d.y, -1.0, 1.0)) / 3.14159265);\n"
     "}\n"
     "Vout vs_main(Vin i) {\n"
     "  Vout o;\n"
@@ -322,6 +338,9 @@ struct PgWinRenderer {
     ID3D11RasterizerState *rsNone = nullptr;
     ID3D11Texture2D *font = nullptr;
     ID3D11ShaderResourceView *fontSRV = nullptr;
+    ID3D11Texture2D *ttfAtlas = nullptr;
+    ID3D11ShaderResourceView *ttfSRV = nullptr;
+    int ttfReady = 0;
     ID3D11SamplerState *samp = nullptr;
     ID3D11Texture2D *staging = nullptr;
     int cubeN = 0;
@@ -402,6 +421,23 @@ int compile_shader(const char *src, const char *entry, const char *profile, ID3D
     HRESULT hr = D3DCompile(src, strlen(src), entry, nullptr, nullptr, entry, profile,
                             0, 0, blob, &err);
     if (FAILED(hr)) {
+        /* Wine D3DCompile vs_4_0 n'a pas atan2 ; le profil 5.0 le fournit. */
+        const char *alt = nullptr;
+        if (profile && std::strcmp(profile, "vs_4_0") == 0) alt = "vs_5_0";
+        else if (profile && std::strcmp(profile, "ps_4_0") == 0) alt = "ps_5_0";
+        if (err) {
+            std::fwrite(err->GetBufferPointer(), 1, err->GetBufferSize(), stderr);
+            std::fputc('\n', stderr);
+            err->Release();
+            err = nullptr;
+        }
+        if (alt) {
+            hr = D3DCompile(src, strlen(src), entry, nullptr, nullptr, entry, alt, 0, 0, blob, &err);
+            if (SUCCEEDED(hr)) {
+                if (err) err->Release();
+                return 1;
+            }
+        }
         if (err) {
             std::fwrite(err->GetBufferPointer(), 1, err->GetBufferSize(), stderr);
             std::fputc('\n', stderr);
@@ -467,7 +503,20 @@ void quad(PgWinRenderer *r, float x, float y, float w, float h,
     push_vert(r, x, y + h, u0, v1, c);
 }
 
+void upload_ttf(PgWinRenderer *r) {
+    int sz;
+    if (!r->ttfReady || !r->ttfAtlas || !win_font_dirty()) return;
+    sz = win_font_atlas_size();
+    r->ctx->UpdateSubresource(r->ttfAtlas, 0, nullptr, win_font_pixels(), (UINT)sz, 0);
+    win_font_clear_dirty();
+}
+
 void solid(PgWinRenderer *r, float x, float y, float w, float h, Rgba c) {
+    if (r->ttfReady) {
+        float u = ((float)WIN_FONT_ATLAS - 0.5f) / (float)WIN_FONT_ATLAS;
+        quad(r, x, y, w, h, u, u, u, u, c);
+        return;
+    }
     float u = ((float)kAtlasW - 0.5f) / (float)kAtlasW;
     float v = ((float)kAtlasH - 0.5f) / (float)kAtlasH;
     quad(r, x, y, w, h, u, v, u, v, c);
@@ -486,7 +535,8 @@ void add_hit(PgWinRenderer *r, int kind, int id, float x, float y, float w, floa
     r->hits.push_back(Hit{kind, id, x, y, w, h});
 }
 
-float measure(const char *s, float size) {
+float measure_kind(const char *s, float size, int kind) {
+    if (win_font_ready()) return win_font_measure(kind, size, s);
     float w = 0, line = 0;
     const char *p = s ? s : "";
     uint32_t cp;
@@ -501,8 +551,92 @@ float measure(const char *s, float size) {
     return line > w ? line : w;
 }
 
-void text_at(PgWinRenderer *r, float x, float y, float size, const char *s, Rgba c) {
+float measure(const char *s, float size) {
+    return measure_kind(s, size, WIN_FONT_BODY);
+}
+
+void text_arrow_fallback(PgWinRenderer *r, float x, float y, float size, uint32_t cp, Rgba c) {
+    float s = size * 0.72f;
+    float t = size * 0.10f;
+    float cx = x + size * 0.28f, cy = y + size * 0.55f;
+    if (t < 1.4f) t = 1.4f;
+    if (cp == 0x2191) {
+        solid(r, cx - t * 0.5f, cy - s * 0.10f, t, s * 0.48f, c);
+        solid(r, cx - s * 0.22f, cy - s * 0.28f, s * 0.22f, t, c);
+        solid(r, cx, cy - s * 0.28f, s * 0.22f, t, c);
+        solid(r, cx - s * 0.10f, cy - s * 0.42f, s * 0.20f, t, c);
+    } else if (cp == 0x2193) {
+        solid(r, cx - t * 0.5f, cy - s * 0.38f, t, s * 0.48f, c);
+        solid(r, cx - s * 0.22f, cy + s * 0.16f, s * 0.22f, t, c);
+        solid(r, cx, cy + s * 0.16f, s * 0.22f, t, c);
+        solid(r, cx - s * 0.10f, cy + s * 0.30f, s * 0.20f, t, c);
+    } else if (cp == 0x2190) {
+        solid(r, cx - s * 0.10f, cy - t * 0.5f, s * 0.48f, t, c);
+        solid(r, cx - s * 0.28f, cy - s * 0.22f, t, s * 0.22f, c);
+        solid(r, cx - s * 0.28f, cy, t, s * 0.22f, c);
+        solid(r, cx - s * 0.42f, cy - s * 0.10f, t, s * 0.20f, c);
+    } else {
+        solid(r, cx - s * 0.38f, cy - t * 0.5f, s * 0.48f, t, c);
+        solid(r, cx + s * 0.16f, cy - s * 0.22f, t, s * 0.22f, c);
+        solid(r, cx + s * 0.16f, cy, t, s * 0.22f, c);
+        solid(r, cx + s * 0.30f, cy - s * 0.10f, t, s * 0.20f, c);
+    }
+}
+
+void text_bitmap_fallback(PgWinRenderer *r, float x, float y, float size, uint32_t cp, Rgba c) {
+    uint8_t rows[8];
+    int row, col;
+    float px = size / 9.f;
+    if (cp >= 0x2190 && cp <= 0x2193) {
+        text_arrow_fallback(r, x, y, size, cp, c);
+        return;
+    }
+    float u = r->ttfReady ? ((float)WIN_FONT_ATLAS - 0.5f) / (float)WIN_FONT_ATLAS
+                          : ((float)kAtlasW - 0.5f) / (float)kAtlasW;
+    float v = r->ttfReady ? u : ((float)kAtlasH - 0.5f) / (float)kAtlasH;
+    if (px < 1.4f) px = 1.4f;
+    pg_glyph_rows(cp, rows);
+    for (row = 0; row < 8; row++) {
+        for (col = 0; col < 5; col++) {
+            if (rows[row] & (1u << col))
+                quad(r, x + col * px, y + row * px, px, px, u, v, u, v, c);
+        }
+    }
+}
+
+void text_at_kind(PgWinRenderer *r, float x, float y, float size, const char *s, Rgba c, int kind) {
     if (!s) return;
+    if (r->ttfReady && win_font_ready()) {
+        float x0 = x;
+        const char *p = s;
+        uint32_t cp;
+        float k = size / (float)WIN_FONT_PX;
+        while ((cp = pg_utf8_next(&p)) != 0) {
+            WinGlyph g;
+            int used = kind;
+            if (cp == '\n') { y += size * 1.15f; x = x0; continue; }
+            if (!win_font_glyph(kind, cp, &g)) continue;
+            if (g.w < 0.5f && cp != ' ') {
+                WinGlyph b;
+                if (kind != WIN_FONT_BODY && win_font_glyph(WIN_FONT_BODY, cp, &b) && b.w > 0.5f) {
+                    g = b;
+                    used = WIN_FONT_BODY;
+                } else {
+                    text_bitmap_fallback(r, x, y + size * 0.12f, size, cp, c);
+                    x += size * 0.62f;
+                    continue;
+                }
+            }
+            if (g.w > 0.5f) {
+                float base = y + win_font_ascent(used) * k;
+                float xg = x + g.bx * k;
+                float yg = base - g.top * k;
+                quad(r, xg, yg, g.w * k, g.h * k, g.u0, g.v0, g.u1, g.v1, c);
+            }
+            x += g.adv * k;
+        }
+        return;
+    }
     float x0 = x;
     const char *p = s;
     uint32_t cp;
@@ -535,6 +669,10 @@ void text_at(PgWinRenderer *r, float x, float y, float size, const char *s, Rgba
     }
 }
 
+void text_at(PgWinRenderer *r, float x, float y, float size, const char *s, Rgba c) {
+    text_at_kind(r, x, y, size, s, c, WIN_FONT_BODY);
+}
+
 void text_c(PgWinRenderer *r, float cx, float y, float size, const char *s, Rgba c) {
     float w = measure(s, size);
     text_at(r, cx - w * 0.5f, y, size, s, c);
@@ -543,6 +681,38 @@ void text_c(PgWinRenderer *r, float cx, float y, float size, const char *s, Rgba
 void text_r(PgWinRenderer *r, float rx, float y, float size, const char *s, Rgba c) {
     float w = measure(s, size);
     text_at(r, rx - w, y, size, s, c);
+}
+
+void text_c_title(PgWinRenderer *r, float cx, float y, float size, const char *s, Rgba c) {
+    float w = measure_kind(s, size, WIN_FONT_TITLE);
+    text_at_kind(r, cx - w * 0.5f, y, size, s, c, WIN_FONT_TITLE);
+}
+
+void glow_title(PgWinRenderer *r, float cx, float y, float size, const char *s, Rgba accent, Rgba accent2, float beat) {
+    float w = measure_kind(s, size, WIN_FONT_TITLE);
+    float x = cx - w * 0.5f;
+    float rad = size * (0.035f + 0.02f * beat);
+    Rgba halo = {accent.r, accent.g, accent.b, 0.22f};
+    Rgba core = {accent2.r * 0.35f + 0.65f, accent2.g * 0.35f + 0.65f, accent2.b * 0.35f + 0.65f, 1};
+    text_at_kind(r, x - rad, y, size, s, halo, WIN_FONT_TITLE);
+    text_at_kind(r, x + rad, y, size, s, halo, WIN_FONT_TITLE);
+    text_at_kind(r, x, y - rad, size, s, halo, WIN_FONT_TITLE);
+    text_at_kind(r, x, y + rad, size, s, halo, WIN_FONT_TITLE);
+    text_at_kind(r, x, y, size, s, core, WIN_FONT_TITLE);
+}
+
+void nav_hint(PgWinRenderer *r, float W, float H, float u, const char *s) {
+    float fs = 16.f * u;
+    float maxW = W * 0.62f;
+    float w = measure(s, fs);
+    float pad, x, y;
+    Rgba hint = {0.80f, 0.84f, 0.92f, 1};
+    if (w > maxW && w > 1.f) { fs *= maxW / w; w = maxW; }
+    pad = 10.f * u;
+    x = W - 18.f * u - w - pad * 2.f;
+    y = H - 18.f * u - fs - pad * 1.2f;
+    solid(r, x, y, w + pad * 2.f, fs + pad * 1.2f, Rgba{0, 0, 0, 0.45f});
+    text_r(r, W - 18.f * u - pad, y + pad * 0.45f, fs, s, hint);
 }
 
 void draw_block(PgWinRenderer *r, float x, float y, float size, const char *s, Rgba col, int cols, int maxLines) {
@@ -957,137 +1127,130 @@ float rnd(PgWinRenderer *r) {
 void draw_menu(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, float u, const PgPalette *pal) {
     Rgba accent = rgb3(pal->accent, 1);
     Rgba accent2 = rgb3(pal->accent2, 1);
-    Rgba soft = {0.90f, 0.92f, 0.96f, 1};
-    Rgba dim = {0.70f, 0.74f, 0.82f, 1};
-    Rgba panel = {0.04f, 0.03f, 0.08f, 0.90f};
+    Rgba soft = {0.88f, 0.90f, 0.96f, 1};
+    Rgba dim = {0.66f, 0.70f, 0.80f, 1};
+    Rgba panel = {pal->bg_bottom[0] * 0.6f, pal->bg_bottom[1] * 0.6f, pal->bg_bottom[2] * 0.6f, 0.78f};
     float beat = pg_audio_beat(g);
     int page = pg_menu_page(g);
     int n = pg_menu_count(g);
     int cur = pg_menu_cursor(g);
-    float rowH, top, avail, pw, px, ph, py, fs;
-    int vis, first, shown, k;
-    (void)v;
+    float rowH, pw, px, ph, py, fs;
+    int k;
+    char title[32];
+    const char *src = pg_ui(PG_UI_TITLE);
+    int ti;
     if (n < 0) n = 0;
     if (cur < 0) cur = 0;
     if (n > 0 && cur >= n) cur = n - 1;
 
-    text_c(r, W * 0.5f, 28.f * u, 56.f * u * (1.f + 0.04f * beat), pg_ui(PG_UI_TITLE), accent);
-    text_c(r, W * 0.5f, 96.f * u, 20.f * u, pg_ui(PG_UI_COMPANY), accent2);
-
-    rowH = (n > 10 ? 32.f : 40.f) * u;
-    top = 140.f * u;
-    avail = H - top - 70.f * u;
-    vis = (int)(avail / rowH);
-    if (vis < 1) vis = 1;
-    first = 0;
-    if (n > vis) {
-        first = cur - vis / 2;
-        if (first < 0) first = 0;
-        if (first > n - vis) first = n - vis;
+    for (ti = 0; src[ti] && ti < 31; ti++) {
+        char c = src[ti];
+        title[ti] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
     }
-    shown = n - first;
-    if (shown > vis) shown = vis;
-    pw = 880.f * u;
-    if (pw > W - 32.f) pw = W - 32.f;
+    title[ti] = 0;
+    glow_title(r, W * 0.5f, 46.f * u, 118.f * u, title, accent, accent2, beat);
+    text_c(r, W * 0.5f, 186.f * u, 26.f * u, pg_ui(PG_UI_COMPANY), accent2);
+
+    py = (n > 9 ? 232.f : 250.f) * u;
+    rowH = (n > 9 ? 40.f : 50.f) * u;
+    if (n > 0) {
+        float cap = (H - 62.f * u - py - 96.f * u) / (float)n;
+        if (cap < rowH) rowH = cap;
+    }
+    pw = 840.f * u;
     px = (W - pw) * 0.5f;
-    ph = 58.f * u + (shown > 0 ? shown : 1) * rowH + 14.f * u;
-    py = top;
-    frame_box(r, px, py, pw, ph, panel, accent, 2.f * u);
-    text_at(r, px + 22.f * u, py + 14.f * u, 24.f * u,
-            page == PG_PAGE_MAIN ? "Menu" : pg_menu_page_title(page), accent);
+    ph = 76.f * u + (float)n * rowH + 20.f * u;
+    frame_box(r, px, py, pw, ph, panel, Rgba{accent.r, accent.g, accent.b, 0.85f}, 3.f * u);
+    text_at_kind(r, px + 30.f * u, py + 18.f * u, 34.f * u,
+                 page == PG_PAGE_MAIN ? "Menu" : pg_menu_page_title(page), accent, WIN_FONT_TITLE);
     if (page != PG_PAGE_MAIN) {
-        float bw = 150.f * u, bh = 30.f * u;
-        float bx = px + pw - bw - 14.f * u, by = py + 12.f * u;
-        frame_box(r, bx, by, bw, bh, panel, accent2, 1.5f * u);
-        text_c(r, bx + bw * 0.5f, by + 6.f * u, 16.f * u, "< Retour", soft);
+        float bw = 150.f * u, bh = 38.f * u;
+        float bx = px + pw - bw - 22.f * u, by = py + 18.f * u;
+        frame_box(r, bx, by, bw, bh, panel, Rgba{accent.r, accent.g, accent.b, 0.7f}, 1.5f * u);
+        text_c(r, bx + bw * 0.5f, by + 8.f * u, 19.f * u, "‹ Retour", soft);
         add_hit(r, 4, 1003, bx, by, bw, bh);
     }
-    fs = (n > 10 ? 16.f : 20.f) * u;
-    for (k = 0; k < shown; k++) {
-        int i = first + k;
-        float y = py + 52.f * u + k * rowH;
-        int sel = (i == cur);
-        int kind = pg_menu_kind(g, i);
+    fs = (n > 9 ? 23.f : 27.f) * u;
+    for (k = 0; k < n; k++) {
+        float y = py + 76.f * u + (float)k * rowH;
+        int sel = (k == cur);
+        int kind = pg_menu_kind(g, k);
+        int arg = pg_menu_arg(g, k);
         Rgba lc = sel ? Rgba{1, 1, 1, 1} : soft;
         char value[160];
         const char *label;
+        float lx = px + 36.f * u;
         value[0] = 0;
+        add_hit(r, 1, k, px + 14.f * u, y - 4.f * u, pw - 28.f * u, rowH - 4.f * u);
         if (sel) {
-            frame_box(r, px + 12.f * u, y - 2.f * u, pw - 24.f * u, rowH - 6.f * u,
-                      Rgba{accent.r, accent.g, accent.b, 0.28f}, accent2, 1.5f * u);
+            float a = 0.22f + 0.10f * beat;
+            frame_box(r, px + 14.f * u, y - 4.f * u, pw - 28.f * u, rowH - 6.f * u,
+                      Rgba{accent.r, accent.g, accent.b, a}, accent2, 2.f * u);
+            solid(r, px + 14.f * u, y - 4.f * u, 6.f * u, rowH - 6.f * u, accent2);
+        } else {
+            frame_box(r, px + 14.f * u, y - 4.f * u, pw - 28.f * u, rowH - 6.f * u,
+                      Rgba{0, 0, 0, 0.18f}, Rgba{accent.r, accent.g, accent.b, 0.28f}, 1.f * u);
         }
-        add_hit(r, 1, i, px + 12.f * u, y - 2.f * u, pw - 24.f * u, rowH - 6.f * u);
-        label = pg_menu_label(g, i);
-        text_at(r, px + 28.f * u, y, fs, label ? label : "", lc);
+        label = pg_menu_label(g, k);
+        if (kind == PG_ITEM_WORLD) {
+            PgPalette wp;
+            pg_world_palette(arg, &wp);
+            solid(r, lx, y + 4.f * u, 14.f * u, fs * 0.9f, Rgba{wp.accent[0], wp.accent[1], wp.accent[2], 1});
+            solid(r, lx + 16.f * u, y + 4.f * u, 14.f * u, fs * 0.9f, Rgba{wp.accent2[0], wp.accent2[1], wp.accent2[2], 1});
+            lx += 42.f * u;
+        }
+        if (kind == PG_ITEM_PLAY) {
+            text_at_kind(r, lx, y - 3.f * u, fs * 1.15f, label ? label : "", sel ? accent2 : soft, WIN_FONT_TITLE);
+        } else {
+            text_at(r, lx, y, fs, label ? label : "", lc);
+        }
         if (kind == PG_ITEM_BIND) {
-            int arg = pg_menu_arg(g, i);
-            if (pg_bind_capturing(g) == arg) std::snprintf(value, sizeof(value), "...");
+            if (v && v->bind_capture == arg) std::snprintf(value, sizeof(value), "…");
             else format_bind(g, arg, value, (int)sizeof(value));
         } else {
-            const char *mv = pg_menu_value(g, i);
+            const char *mv = pg_menu_value(g, k);
             if (mv) std::snprintf(value, sizeof(value), "%s", mv);
         }
-        if (kind == PG_ITEM_PAGE && std::strlen(value) + 4 < sizeof(value)) std::strcat(value, "  >");
+        if (kind == PG_ITEM_PAGE && std::strlen(value) + 8 < sizeof(value))
+            std::strcat(value, value[0] ? "  ›" : "›");
         if (sel && (kind == PG_ITEM_OPTION || kind == PG_ITEM_PLAY) && value[0]) {
             char tmp[160];
-            std::snprintf(tmp, sizeof(tmp), "<  %s  >", value);
+            std::snprintf(tmp, sizeof(tmp), "‹  %s  ›", value);
             std::snprintf(value, sizeof(value), "%s", tmp);
         }
-        if (value[0]) text_r(r, px + pw - 28.f * u, y, fs, value, sel ? accent2 : dim);
+        if (value[0]) text_r(r, px + pw - 36.f * u, y, fs, value, sel ? accent2 : dim);
     }
-    if (pg_bind_capturing(g) >= 0) {
-        text_r(r, W - 20.f * u, H - 32.f * u, 15.f * u, pg_ui(PG_UI_CAPTURE), dim);
-    } else if (page == PG_PAGE_MAIN) {
-        text_r(r, W - 20.f * u, H - 32.f * u, 15.f * u, "^v Choisir   Entree OK   Echap Quitter", dim);
-    } else {
-        text_r(r, W - 20.f * u, H - 32.f * u, 15.f * u, pg_ui(PG_UI_MENU_HINT), dim);
-    }
-    if (page == PG_PAGE_MAIN) {
-        float bw = 280.f * u, bh = 40.f * u;
-        float bx = W - bw - 28.f * u, by = H - 92.f * u;
-        int hot = win_nibbles_menu_hot();
-        char rec[64];
-        frame_box(r, bx, by, bw, bh,
-                  hot ? Rgba{0.12f, 0.42f, 0.22f, 0.92f} : Rgba{0.05f, 0.16f, 0.10f, 0.88f},
-                  Rgba{0.35f, 0.95f, 0.45f, 1}, 2.f * u);
-        text_c(r, bx + bw * 0.5f, by + 8.f * u, 18.f * u, "NIBBLES 3D", Rgba{0.85f, 1.f, 0.88f, 1});
-        add_hit(r, 5, 50, bx, by, bw, bh);
-        std::snprintf(rec, sizeof(rec), "N ou Y : lancer    Record %d", win_nibbles_record());
-        text_c(r, bx + bw * 0.5f, by + bh + 6.f * u, 13.f * u, rec, Rgba{0.70f, 0.86f, 0.74f, 1});
-        {
-            float ow = 280.f * u, oh = 32.f * u;
-            float ox = bx, oy = by - oh - 8.f * u;
-            frame_box(r, ox, oy, ow, oh, Rgba{0.05f, 0.10f, 0.08f, 0.88f},
-                      Rgba{0.35f, 0.95f, 0.45f, 0.85f}, 1.5f * u);
-            text_c(r, ox + ow * 0.5f, oy + 6.f * u, 15.f * u, "Options Nibbles  (O)",
-                   Rgba{0.82f, 0.96f, 0.86f, 1});
-            add_hit(r, 5, 51, ox, oy, ow, oh);
+    {
+        int curKind = n > 0 ? pg_menu_kind(g, cur) : 0;
+        if (pg_bind_capturing(g) >= 0) {
+            nav_hint(r, W, H, u, "Appuyez sur la touche · Échap : annuler");
+        } else if (page == PG_PAGE_CONTROLS && curKind == PG_ITEM_BIND) {
+            nav_hint(r, W, H, u, "↑↓ Choisir · Entrée : touche · Échap Retour");
+        } else if (pg_net_code_row(g)) {
+            nav_hint(r, W, H, u, "Tapez le code ou l'IP · Entrée : rejoindre · ⌫ efface");
+        } else if (page == PG_PAGE_NET && pg_net_role(g) == PG_NET_HOST) {
+            nav_hint(r, W, H, u, "Partagez le code ou l'IP · Échap : menu (l'écoute continue)");
+        } else if (page == PG_PAGE_MAIN) {
+            nav_hint(r, W, H, u, "↑↓ Choisir · Entrée OK · Échap Quitter");
+        } else if (page == PG_PAGE_IDENTITY) {
+            nav_hint(r, W, H, u, "↑↓ Choisir · ←→ Lettre ou pays · Entrée OK · Échap Retour");
+        } else {
+            nav_hint(r, W, H, u, pg_ui(PG_UI_MENU_HINT));
         }
     }
     if (page == PG_PAGE_NET && r->note[0])
         text_at(r, px, py + ph + 10.f * u, 15.f * u, r->note, accent2);
     if (page == PG_PAGE_BOARD && r->lbStatus[0])
         text_at(r, px, py + ph + 10.f * u, 15.f * u, r->lbStatus, accent2);
-    if (page == PG_PAGE_RANKING) {
-        int pos, row = 0;
-        float ry = py + ph + 16.f * u;
-        for (pos = 0; pos < 24 && row < 12; pos++) {
-            int is_player = 0, idx = 0, elo = 0, pts = 0;
-            char line[96];
-            const char *nm;
-            if (!pg_rank_view_entry(g, pos, &is_player, &idx, &elo, &pts)) break;
-            nm = is_player ? "Vous" : pg_char_name(idx);
-            std::snprintf(line, sizeof(line), "%2d  %s   %d", pos + 1, nm ? nm : "?", elo);
-            text_at(r, px + 8.f * u, ry + row * 18.f * u, 15.f * u, line, is_player ? accent2 : dim);
-            row++;
-        }
-    }
     if (pg_bind_capturing(g) >= 0) {
-        float cw = 680.f * u, ch = 150.f * u;
+        float cw = 900.f * u, ch = 230.f * u;
         solid(r, 0, 0, W, H, Rgba{0, 0, 0, 0.55f});
-        frame_box(r, (W - cw) * 0.5f, (H - ch) * 0.5f, cw, ch, panel, accent2, 2.f * u);
-        text_c(r, W * 0.5f, (H - ch) * 0.5f + 28.f * u, 22.f * u, pg_action_name(pg_bind_capturing(g)), accent);
-        text_c(r, W * 0.5f, (H - ch) * 0.5f + 78.f * u, 16.f * u, pg_ui(PG_UI_CAPTURE), soft);
+        frame_box(r, (W - cw) * 0.5f, (H - ch) * 0.5f, cw, ch, panel, accent2, 3.f * u);
+        text_c_title(r, W * 0.5f, (H - ch) * 0.5f + 34.f * u, 40.f * u, pg_action_name(pg_bind_capturing(g)), accent);
+        text_c(r, W * 0.5f, (H - ch) * 0.5f + 120.f * u, 25.f * u, pg_ui(PG_UI_CAPTURE), soft);
+        text_c(r, W * 0.5f, (H - ch) * 0.5f + 166.f * u, 19.f * u,
+               "Mode modification : lettres, chiffres et flèches acceptés",
+               Rgba{accent2.r, accent2.g, accent2.b, 0.6f + 0.4f * beat});
     }
 }
 
@@ -1357,7 +1520,10 @@ void bind_ui(PgWinRenderer *r) {
     r->ctx->IASetInputLayout(r->ilUi);
     r->ctx->VSSetConstantBuffers(0, 1, &r->uiCB);
     r->ctx->PSSetConstantBuffers(0, 1, &r->uiCB);
-    r->ctx->PSSetShaderResources(0, 1, &r->fontSRV);
+    {
+        ID3D11ShaderResourceView *srv = (r->ttfReady && r->ttfSRV) ? r->ttfSRV : r->fontSRV;
+        r->ctx->PSSetShaderResources(0, 1, &srv);
+    }
     r->ctx->PSSetSamplers(0, 1, &r->samp);
     r->ctx->RSSetState(r->rsNone);
     r->ctx->OMSetBlendState(r->bsAlpha, nullptr, 0xFFFFFFFFu);
@@ -1448,7 +1614,7 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
     D3D_FEATURE_LEVEL got = D3D_FEATURE_LEVEL_10_0;
     HRESULT hr;
     RECT rc;
-    int w = 1280, h = 720;
+    int w = 1280, h = 800;
     ID3DBlob *blob = nullptr;
     PgVert *cube = nullptr;
     PgVert *sphere = nullptr;
@@ -1663,6 +1829,29 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
     delete[] atlas;
     if (FAILED(hr) || !r->fontSRV) { pg_win_renderer_destroy(r); return nullptr; }
 
+    if (win_font_init()) {
+        D3D11_TEXTURE2D_DESC td = {};
+        D3D11_SUBRESOURCE_DATA init = {};
+        int sz = win_font_atlas_size();
+        td.Width = (UINT)sz; td.Height = (UINT)sz; td.MipLevels = 1; td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        init.pSysMem = win_font_pixels();
+        init.SysMemPitch = (UINT)sz;
+        hr = r->dev->CreateTexture2D(&td, &init, &r->ttfAtlas);
+        if (SUCCEEDED(hr)) hr = r->dev->CreateShaderResourceView(r->ttfAtlas, nullptr, &r->ttfSRV);
+        if (SUCCEEDED(hr) && r->ttfSRV) {
+            r->ttfReady = 1;
+            win_font_clear_dirty();
+        } else {
+            rel(r->ttfSRV); rel(r->ttfAtlas);
+            win_font_shutdown();
+            hr = S_OK;
+        }
+    }
+
     {
         D3D11_SAMPLER_DESC s = {};
         s.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -1738,7 +1927,8 @@ extern "C" void pg_win_renderer_destroy(PgWinRenderer *r) {
     rel(r->courtAo);  rel(r->courtRgh); rel(r->courtNrm); rel(r->courtSRV);
     rel(r->planetNight); rel(r->planetSRV);
     rel(r->wrapSamp);
-    rel(r->samp); rel(r->fontSRV); rel(r->font);
+    rel(r->samp); rel(r->ttfSRV); rel(r->ttfAtlas); rel(r->fontSRV); rel(r->font);
+    win_font_shutdown();
     rel(r->uiVB); rel(r->uiCB); rel(r->meshCB);
     rel(r->disc); rel(r->cone); rel(r->cyl);
     rel(r->sphere); rel(r->cube);
@@ -1932,9 +2122,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     W = (float)r->vw;
     H = (float)r->vh;
     aspect = W / H;
-    u = W / 1280.f;
-    if (H / 720.f < u) u = H / 720.f;
-    if (u < 0.55f) u = 0.55f;
+    u = H / 900.f;
     pg_mat4_perspective(proj, fov, aspect, 0.08f, 250.f);
     pg_mat4_look_at(look, eye, tgt, up);
     pg_mat4_mul(r->viewProj, proj, look);
@@ -1978,6 +2166,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     r->ctx->ClearRenderTargetView(r->rtv, clearc);
     r->ctx->ClearDepthStencilView(r->dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);
 
+    upload_ttf(r);
     bind_ui(r);
     if (!r->ui.empty()) {
         D3D11_MAPPED_SUBRESOURCE map;
@@ -2424,6 +2613,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     else if (view.phase != PG_PHASE_PLAY && view.phase != PG_PHASE_PAUSE && view.phase != PG_PHASE_OVER)
         text_at(r, 12.f * u, H - 20.f * u, 12.f * u, r->version, Rgba{0.62f, 0.66f, 0.74f, 1});
 
+    upload_ttf(r);
     bind_ui(r);
     if (!r->ui.empty()) {
         D3D11_MAPPED_SUBRESOURCE map;

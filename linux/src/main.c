@@ -146,7 +146,7 @@ static void parse_cli(int argc, char **argv, Cli *c) {
     c->menu_page = -1;
     c->arena = -1;
     c->win_w = 1280;
-    c->win_h = 720;
+    c->win_h = 800;
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--no-intro")) c->no_intro = 1;
         else if (!strcmp(argv[i], "--fullscreen")) c->fullscreen = 1;
@@ -179,7 +179,7 @@ int main(int argc, char **argv) {
     SDL_GLContext ctx;
     PgLinuxRenderer *rend;
     Uint32 tprev, seed;
-    int running = 1, frame = 0, w = 1280, h = 720;
+    int running = 1, frame = 0, w = 1280, h = 800;
     int fs = 0, quit_open = 0, quit_sel = 1;
     uint16_t held[32];
     int nheld = 0;
@@ -390,12 +390,18 @@ int main(int argc, char **argv) {
 
         SDL_GetMouseState(&mx, &my);
         pg_view(g_game, &view);
-        if (view.phase == PG_PHASE_TITLE || view.phase == PG_PHASE_PAUSE) {
+        if (!cli.shot && (view.phase == PG_PHASE_TITLE || view.phase == PG_PHASE_PAUSE)) {
             int kind = 0, id = 0;
             if (pg_linux_renderer_hit(rend, mx, my, &kind, &id)) {
-                if (view.phase == PG_PHASE_TITLE) pg_menu_set_cursor(g_game, id);
-                else pg_pause_set_cursor(g_game, id);
-                if (click) keys |= PG_KEY_OK | PG_KEY_ANY;
+                if (kind == 4) {
+                    if (click) keys |= PG_KEY_BACK | PG_KEY_ANY;
+                } else if (view.phase == PG_PHASE_TITLE) {
+                    pg_menu_set_cursor(g_game, id);
+                    if (click) keys |= PG_KEY_OK | PG_KEY_ANY;
+                } else {
+                    pg_pause_set_cursor(g_game, id);
+                    if (click) keys |= PG_KEY_OK | PG_KEY_ANY;
+                }
             }
         } else if (view.phase == PG_PHASE_PLAY && mouse_down) {
             float px, py;
