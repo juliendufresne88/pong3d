@@ -179,14 +179,20 @@ fragment float4 racketPS(TOut i [[stage_in]],
     col += (env + soft * lc) * Fe * (1.0 - rough * 0.85) * (0.35 + 0.65 * metal);
 
     float rim = pow(saturate(1.0 - ndv), 3.0);
-    col += rim * p.rim.rgb * p.rim.w;
+    /* Liseré (pal.paddle_l / pal.paddle_r) : affichage. Hard as Fuck
+       linéarise une fois avant les deux ajouts. p.rim.w reste.
+       L'albédo, la teinte, la lumière, la palette et le brouillard
+       sont déjà linéaires. Léger et Moyen gardent le sRGB. */
+    float3 rimC = p.rim.rgb;
+    if (u.cc0.z > 0.5) rimC = pow(max(rimC, float3(0.0)), float3(2.2));
+    col += rim * rimC * p.rim.w;
     col += base * p.fx.x * 0.55;
     if (u.ballRgb.w > 0.5) {
         float y = dot(base, float3(0.2126, 0.7152, 0.0722));
         base = mix(float3(y), base, metal > 0.5 ? 1.15 : 1.55);
         col = mix(float3(dot(col, float3(0.2126, 0.7152, 0.0722))), col, 1.22);
         col += spec * (metal * 1.15);
-        col += p.rim.rgb * p.fx.x * 5.0;
+        col += rimC * p.fx.x * 5.0;
         float3 toL = u.ballPos.xyz - i.world;
         float d2 = max(dot(toL, toL), 0.05);
         float3 L = toL * rsqrt(d2);
