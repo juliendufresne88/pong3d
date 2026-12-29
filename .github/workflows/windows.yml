@@ -29,7 +29,9 @@ jobs:
           curl -fsSL -o /tmp/innosetup-6.7.4.exe \
             https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
           export WINEDEBUG=-all
-          wine /tmp/innosetup-6.7.4.exe /VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP-
+          wineboot -u
+          # L'installeur Inno est un PE32 GUI : sans ecran, Wine quitte avec 1.
+          xvfb-run -a wine /tmp/innosetup-6.7.4.exe /VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP-
           test -f "$HOME/.wine/drive_c/Program Files (x86)/Inno Setup 6/ISCC.exe"
       - name: Pack portable et installeur
         run: |
