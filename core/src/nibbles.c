@@ -81,8 +81,8 @@ static void reset_snake(PgNibbles *n) {
     }
     n->step_accum = 0.0f;
     /* Moitié moins vite que le premier jet (0,135 s/case au niveau 1). */
-    float p = 0.270f - 0.024f * (float)(n->level - 1);
-    n->step_period = p < 0.130f ? 0.130f : p;
+    float p = PG_NIB_STEP_L1 - PG_NIB_STEP_DEC * (float)(n->level - 1);
+    n->step_period = p < PG_NIB_STEP_MIN ? PG_NIB_STEP_MIN : p;
     spawn_bat(n);
 }
 
@@ -93,7 +93,7 @@ void pg_nibbles_init(PgNibbles *n, uint32_t seed) {
     n->phase = PG_NIB_OFF;
     n->level = 1;
     n->lives = 3;
-    n->step_period = 0.270f;
+    n->step_period = PG_NIB_STEP_L1;
     n->death_cause = PG_NIB_DIE_NONE;
 }
 
@@ -230,6 +230,7 @@ void pg_nibbles_tick(PgNibbles *n, float dt) {
             n->step_accum -= n->step_period;
             step_snake(n);
         }
+        pg_succes_observe_nibbles(n);
     }
 }
 

@@ -23,7 +23,7 @@ static const char *const kNom[PG_SUC_COUNT] = {
     "Mur de brique",
     "Remontée de fin de 3e période",
     "Serpent glouton",
-    "Mordu par sa propre queue",
+    "Queue fantôme",
     "5 clics sur Ozzy",
     "Smash de taverne",
     "Joual en feu",
@@ -40,7 +40,7 @@ static const char *const kDesc[PG_SUC_COUNT] = {
     "Tenir un échange de 16 renvois ou plus.",
     "Gagner après avoir été mené de 3 points.",
     "Manger les 9 chauves-souris d'un niveau Nibbles.",
-    "Le serpent d'Ozzy se mord la queue.",
+    "Croiser sa propre queue sans perdre de vie.",
     "Réveiller Nibbles 3D en tapant Ozzy cinq fois.",
     "Marquer sur une balle vraiment trop vite.",
     "Activer le commentateur de taverne.",
@@ -193,6 +193,15 @@ void pg_succes_observe_pong(PgGame *g) {
     g_prev_phase = g->phase;
 }
 
+static int nib_tete_croise_corps(const PgNibbles *n) {
+    int i;
+    if (!n || n->len < 2) return 0;
+    for (i = 1; i < n->len && i < PG_NIBBLES_MAX_LEN; i++) {
+        if (n->sx[i] == n->sx[0] && n->sy[i] == n->sy[0]) return 1;
+    }
+    return 0;
+}
+
 void pg_succes_observe_nibbles(const PgNibbles *n) {
     if (!n) return;
     if (n->phase == PG_NIB_OFF) {
@@ -201,13 +210,15 @@ void pg_succes_observe_nibbles(const PgNibbles *n) {
     }
     if (n->phase == PG_NIB_PLAY && n->bats_eaten >= PG_NIBBLES_BATS_PER_LEVEL)
         (void)pg_succes_unlock(PG_SUC_GLOUTON);
+    /* Plus de mort par la queue : le trophée se gagne en croisant son corps. */
+    if (n->phase == PG_NIB_PLAY && nib_tete_croise_corps(n))
+        (void)pg_succes_unlock(PG_SUC_QUEUE);
     if (n->phase == PG_NIB_LEVEL_CLEAR && g_nib_phase != PG_NIB_LEVEL_CLEAR) {
         (void)pg_succes_unlock(PG_SUC_NIVEAU);
         (void)pg_succes_unlock(PG_SUC_GLOUTON);
     }
     if ((n->phase == PG_NIB_DEAD || n->phase == PG_NIB_GAME_OVER) &&
         g_nib_phase != PG_NIB_DEAD && g_nib_phase != PG_NIB_GAME_OVER) {
-        if (n->death_cause == PG_NIB_DIE_QUEUE) (void)pg_succes_unlock(PG_SUC_QUEUE);
         if (n->death_cause == PG_NIB_DIE_MUR || n->death_cause == PG_NIB_DIE_OBSTACLE)
             (void)pg_succes_unlock(PG_SUC_PLEXI);
         if (n->phase == PG_NIB_DEAD) (void)pg_succes_unlock(PG_SUC_SURVIE);

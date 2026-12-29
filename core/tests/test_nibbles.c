@@ -211,6 +211,66 @@ static void test_nib2_long_snake(void) {
     CHECK(pg_nibbles_pack_ext(pkt, (int)sizeof(pkt), &src, first, 123) < 0);
 }
 
+/* Contrôle LAN : l'hôte avance au rythme du cœur, le client recopie le SNAP. */
+static void test_lan_hote_client(void) {
+    PgNibbles host, client;
+    uint8_t pkt[512];
+    int n, hx0;
+
+    pg_nibbles_start(&host, 0xC0FFEEu);
+    host.phase = PG_NIB_PLAY;
+    host.step_accum = 0.0f;
+    hx0 = host.sx[0];
+    CHECK(host.step_period > 0.26f && host.step_period < 0.28f);
+
+    pg_nibbles_tick(&host, 0.08f);
+    pg_nibbles_tick(&host, 0.08f);
+    CHECK(host.sx[0] == hx0);
+
+    pg_nibbles_tick(&host, 0.08f);
+    pg_nibbles_tick(&host, 0.08f);
+    CHECK(host.sx[0] != hx0);
+
+    n = pg_nibbles_pack_snap(pkt, (int)sizeof(pkt), &host);
+    CHECK(n > 0);
+    CHECK(pkt[0] == 'P' && pkt[1] == 'G' && pkt[2] == '3' && pkt[3] == 'T');
+    CHECK(pkt[4] == 1);
+    CHECK(pkt[5] == 4);
+    CHECK(pkt[8] == 'N' && pkt[9] == 'I' && pkt[10] == 'B' && pkt[11] == '1');
+
+    pg_nibbles_init(&client, 1);
+    CHECK(pg_nibbles_unpack_snap(pkt, n, &client));
+    CHECK(client.sx[0] == host.sx[0] && client.sy[0] == host.sy[0]);
+    CHECK(client.len == host.len);
+    CHECK(client.phase == host.phase);
+    CHECK(client.score == host.score);
+    CHECK(client.bat_x == host.bat_x && client.bat_y == host.bat_y);
+
+    host.len = 6;
+    host.grow = 0;
+    host.sx[0] = 10; host.sy[0] = 8;
+    host.sx[1] = 10; host.sy[1] = 9;
+    host.sx[2] = 11; host.sy[2] = 9;
+    host.sx[3] = 11; host.sy[3] = 8;
+    host.sx[4] = 11; host.sy[4] = 7;
+    host.sx[5] = 10; host.sy[5] = 7;
+    host.dir = PG_NIB_DIR_RIGHT;
+    host.next_dir = PG_NIB_DIR_RIGHT;
+    host.step_accum = 0.0f;
+    host.bat_x = 20;
+    host.bat_y = 20;
+    step_once(&host);
+    CHECK(host.phase == PG_NIB_PLAY);
+    CHECK(host.sx[0] == 11 && host.sy[0] == 8);
+
+    n = pg_nibbles_pack_snap(pkt, (int)sizeof(pkt), &host);
+    CHECK(n > 0);
+    CHECK(pg_nibbles_unpack_snap(pkt, n, &client));
+    CHECK(client.sx[0] == 11 && client.sy[0] == 8);
+    CHECK(client.phase == PG_NIB_PLAY);
+    CHECK(client.len == host.len);
+}
+
 static void test_nib_net_keys(void) {
     PgNibbles n;
     pg_nibbles_start(&n, 42);
@@ -324,6 +384,7 @@ int main(void) {
     test_nib1_roundtrip();
     test_nib2_long_snake();
     test_nib_net_keys();
+    test_lan_hote_client();
 
     /* Guides : colonne / rangée de la tête, direction, cible. */
     {

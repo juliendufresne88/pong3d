@@ -57,15 +57,6 @@ static const char *const kMurJ[] = {
     "T'as frappe le mur comme un cave, calvaire !",
     "Le plexiglas t'a rince, sacrament !",
 };
-static const char *const kQueue[] = {
-    "T'as mangé ton propre bout de queue, champion !",
-    "Le serpent s'est mordu, ça goûte le regret !",
-    "Ta queue était dans le chemin, mon homme !",
-};
-static const char *const kQueueJ[] = {
-    "T'as mange ta propre queue, sacrament de champion !",
-    "Calvaire, le serpent s'est mordu tout seul !",
-};
 static const char *const kObs[] = {
     "Obstacle en pleine face, fallait tourner !",
     "Le bloc t'attendait, t'as pas swigné !",
@@ -84,7 +75,7 @@ static const char *const kOverJ[] = {
     "Fin de la run, la taverne paye même pas la traite !",
 };
 static const char *const kPlay[] = {
-    "Mange les chauves-souris, évite ta queue !",
+    "Mange les chauves-souris, seuls les murs tuent !",
     "WASD ou flèches : le serpent t'écoute.",
     "Neuf bouchées et le niveau est à toi !",
 };
@@ -103,7 +94,6 @@ const char *pg_nibbles_controles(void) {
 static const char *mort_ligne(const PgNibbles *n, int joual) {
     unsigned s = spin_of(n);
     if (!n) return kMur[0];
-    if (n->death_cause == PG_NIB_DIE_QUEUE) return pick(joual ? kQueueJ : kQueue, joual ? 2 : 3, s);
     if (n->death_cause == PG_NIB_DIE_OBSTACLE) return pick(joual ? kObsJ : kObs, joual ? 1 : 3, s);
     return pick(joual ? kMurJ : kMur, joual ? 2 : 3, s);
 }

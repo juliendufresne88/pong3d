@@ -124,12 +124,12 @@ void apply_volumes(void) {
 void apply_speed(void) {
     float base, p;
     if (g_nib.phase == PG_NIB_OFF) return;
-    /* Aligné sur le cœur : 0,270 s/case au niveau 1, options lente/normale/rapide doublées. */
-    if (g_opt_speed <= 0) base = 0.340f;
-    else if (g_opt_speed >= 2) base = 0.210f;
-    else base = 0.270f;
-    p = base - 0.024f * (float)(g_nib.level - 1);
-    if (p < 0.120f) p = 0.120f;
+    /* Aligné sur le cœur : PG_NIB_STEP_* ; options Windows lente / normale / rapide. */
+    if (g_opt_speed <= 0) base = PG_NIB_STEP_L1 + 0.070f;
+    else if (g_opt_speed >= 2) base = PG_NIB_STEP_L1 - 0.060f;
+    else base = PG_NIB_STEP_L1;
+    p = base - PG_NIB_STEP_DEC * (float)(g_nib.level - 1);
+    if (p < PG_NIB_STEP_MIN) p = PG_NIB_STEP_MIN;
     g_nib.step_period = p;
 }
 
@@ -221,7 +221,6 @@ void banner(const char *s, float dur) {
 int infer_death(void) {
     int nx = (int)g_nib.sx[0];
     int ny = (int)g_nib.sy[0];
-    int i, tail;
     if (g_nib.dir == PG_NIB_DIR_RIGHT) nx++;
     else if (g_nib.dir == PG_NIB_DIR_LEFT) nx--;
     else if (g_nib.dir == PG_NIB_DIR_DOWN) ny++;
@@ -232,11 +231,6 @@ int infer_death(void) {
         return 1;
     if (pg_nibbles_wall_at(g_nib.level, nx, ny))
         return 3;
-    tail = g_nib.grow > 0 ? g_nib.len : g_nib.len - 1;
-    for (i = 0; i < tail; i++) {
-        if ((int)g_nib.sx[i] == nx && (int)g_nib.sy[i] == ny)
-            return 2;
-    }
     return 1;
 }
 
