@@ -2,6 +2,7 @@
  * Compilé seulement si PG_HAS_PHYSX. Le cœur reste la référence Mac
  * (PhysX 5 officiel ne cible pas macOS) et le repli si PhysX est absent.
  * Gravité 7,2 et restitution 0,94 : mêmes constantes que physics.c. */
+#ifdef PG_HAS_PHYSX
 #include <math.h>
 
 struct PgGame;
@@ -9,7 +10,6 @@ extern "C" {
 /* Déclarations minimales : le cœur C++ ne doit pas inclure internal.h. */
 }
 
-#ifdef PG_HAS_PHYSX
 #include "PxPhysicsAPI.h"
 #include "extensions/PxRigidActorExt.h"
 #include "pong3d.h"
@@ -106,17 +106,5 @@ extern "C" int pg_physx_step_ball(PgGame *g, float pos[3], float vel[3], float s
         vel[2] += PG_BALL_MAGNUS * (spin[1] * vel[1] - spin[0] * vel[0]) * dt;
     }
     return 1;
-}
-#else
-extern "C" int pg_physx_active(void) { return 0; }
-extern "C" int pg_physx_boot(void) { return 0; }
-extern "C" int pg_physx_step_ball(PgGame *g, float pos[3], float vel[3], float spin[2], float rad, float dt) {
-    (void)g;
-    (void)pos;
-    (void)vel;
-    (void)spin;
-    (void)rad;
-    (void)dt;
-    return 0;
 }
 #endif
