@@ -41,8 +41,8 @@ Le script :
 2. vérifie que `Pong3D.exe` est un PE32+ AMD64 ;
 3. lit les imports avec `objdump` et refuse le paquet si une DLL MinGW manque ;
 4. indique si libgcc, libstdc++ et winpthread sont liés en dynamique ou en statique ;
-5. copie **tout ce que `windows/package.sh` met dans le zip CI** : exe, DLL, `LISEZMOI.md` (`windows/README.md`), `installer.bat`, licences, textures CC0, HDRI, polices, planète, drinks, et **`assets/audio` au complet** (`sfx/`, `manifest_sfx.json`, `intro-bed.wav`, `manifest.txt`) ;
-6. refuse le paquet si un fichier exigé par `package.sh` manque, ou si un fichier du pack audio n’a pas été copié ;
+5. copie **tout ce que `windows/package.sh` met dans le zip CI**, via le script commun `windows/stage-assets.sh` : exe, DLL, `LISEZMOI.md` (`windows/README.md`), `installer.bat`, licences, textures CC0, HDRI, polices, planète, drinks, et **`assets/audio` au complet** (`manifest.txt`, `intro-bed.wav`, `sfx/` avec ses 21 WAV et `manifest_sfx.json`) à côté de l’exe, là où `pg_audio_fs.c` le cherche ;
+6. refuse le paquet si `assets/audio` manque, si un des 21 WAV SFX manque, ou si un fichier exigé par `package.sh` est absent ;
 7. ajoute le manifeste DPI, l’icône, `INSTALLATEUR.md` et `Nibbles 3D.cmd` ;
 8. écrit `windows/dist/Pong3D-Nibbles3D-portable-<version>.zip` et le fichier `.sha256`.
 
@@ -113,6 +113,7 @@ Désinstallation : Paramètres Windows → Applications → **Pong 3D + Nibbles 
 ## Fichiers de ce chantier
 
 - `windows/pack-windows.sh` — pack portable + contrôles PE + audio complet
+- `windows/stage-assets.sh` — copie et vérification des assets, partagée avec `package.sh`
 - `windows/installer.iss` — script Inno Setup 6
 - `windows/app.manifest` — manifeste High-DPI / Windows 10-11
 - `windows/INSTALLER-README.md` — ce document

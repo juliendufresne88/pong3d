@@ -252,91 +252,14 @@ fi
 if [ -f LICENCES.md ]; then
     cp LICENCES.md "$STAGE/LICENCES.md"
 fi
-if [ -f assets/LICENCES-textures.txt ]; then
-    mkdir -p "$STAGE/assets"
-    cp assets/LICENCES-textures.txt "$STAGE/assets/LICENCES-textures.txt"
-fi
+# Copie + verification communes avec package.sh, dont assets/audio au complet
+# a cote de l'exe (pg_audio_fs.c cherche {dossier_exe}/assets/audio).
+bash windows/stage-assets.sh "$STAGE"
 
-copy_asset_dir() {
-    local src="$1"
-    local dest="$2"
-    if [ -d "$src" ]; then
-        mkdir -p "$(dirname "$dest")"
-        rm -rf "$dest"
-        cp -R "$src" "$dest"
-        echo "Assets copies : $src"
-    else
-        echo "Assets absents (ignore) : $src"
-    fi
-}
-
-copy_asset_dir assets/textures-cc0 "$STAGE/assets/textures-cc0"
-copy_asset_dir assets/hdri-cc0 "$STAGE/assets/hdri-cc0"
-copy_asset_dir assets/fonts "$STAGE/assets/fonts"
-copy_asset_dir assets/drinks "$STAGE/assets/drinks"
-copy_asset_dir assets/planete "$STAGE/assets/planete"
-copy_asset_dir assets/icon "$STAGE/assets/icon"
-# Pack audio ElevenLabs au complet, a cote de l'exe : pg_audio_fs.c
-# cherche {dossier_exe}/assets/audio au lancement.
-copy_asset_dir assets/audio "$STAGE/assets/audio"
-
-need_asset() {
-    if [ ! -e "$1" ]; then
-        printf 'paquet incomplet : %s\n' "$1" >&2
-        exit 1
-    fi
-}
-
-need_asset "$STAGE/assets/fonts/Audiowide-Regular.ttf"
-need_asset "$STAGE/assets/fonts/Exo2.ttf"
-need_asset "$STAGE/assets/fonts/OFL-Audiowide.txt"
-need_asset "$STAGE/assets/fonts/OFL-Exo2.txt"
-need_asset "$STAGE/assets/planete/terre-2048.jpg"
-need_asset "$STAGE/assets/planete/terre-3840.jpg"
-need_asset "$STAGE/assets/planete/lumieres-nuit-2048.jpg"
-need_asset "$STAGE/assets/drinks/label-gatorade.png"
-need_asset "$STAGE/assets/drinks/label-sport.png"
-need_asset "$STAGE/assets/hdri-cc0/hdri-stade/latlong.jpg"
-need_asset "$STAGE/assets/hdri-cc0/hdri-cirque/latlong.jpg"
-need_asset "$STAGE/assets/hdri-cc0/hdri-lutte/latlong.jpg"
-need_asset "$STAGE/assets/hdri-cc0/hdri-orlando/latlong.jpg"
-need_asset "$STAGE/assets/textures-cc0/parquet-gymnase/albedo.jpg"
-need_asset "$STAGE/assets/textures-cc0/asphalte-piste/albedo.jpg"
-need_asset "$STAGE/assets/textures-cc0/piste-bleue/albedo.jpg"
-need_asset "$STAGE/assets/textures-cc0/caoutchouc-gym/albedo.jpg"
-need_asset "$STAGE/assets/textures-cc0/acier-brosse/albedo.jpg"
-need_asset "$STAGE/assets/textures-cc0/acier-brosse-argent/albedo.jpg"
-need_asset "$STAGE/assets/textures-cc0/alu-brosse/albedo.jpg"
-need_asset "$STAGE/assets/textures-cc0/verre-nuit/albedo.jpg"
-need_asset "$STAGE/assets/textures-cc0/onyx/albedo.jpg"
-need_asset "$STAGE/assets/textures-cc0/facade-verre/albedo.jpg"
-need_asset "$STAGE/assets/audio/manifest.txt"
-need_asset "$STAGE/assets/audio/intro-bed.wav"
-need_asset "$STAGE/assets/audio/sfx/manifest_sfx.json"
-need_asset "$STAGE/assets/audio/sfx/pong3d/frappe_raquette.wav"
-need_asset "$STAGE/assets/audio/sfx/commun/menu_selection.wav"
-need_asset "$STAGE/assets/audio/sfx/nibbles3d/pomme_collecte.wav"
-
-# Le zip CI et le pack portable doivent contenir le meme arbre audio.
-if [ -d assets/audio ]; then
-    python3 - "$STAGE/assets/audio" << 'PY'
-import os
-import sys
-from pathlib import Path
-
-src = Path("assets/audio")
-dst = Path(sys.argv[1])
-missing = []
-for dirpath, _, filenames in os.walk(src):
-    rel = Path(dirpath).relative_to(src)
-    for name in filenames:
-        cand = dst / rel / name
-        if not cand.is_file():
-            missing.append(str(Path("assets/audio") / rel / name))
-if missing:
-    raise SystemExit("audio incomplet dans le paquet : " + ", ".join(missing))
-print("Audio complet :", sum(1 for _ in dst.rglob("*") if _.is_file()), "fichiers sous assets/audio")
-PY
+if [ -d assets/icon ]; then
+    rm -rf "$STAGE/assets/icon"
+    cp -R assets/icon "$STAGE/assets/icon"
+    echo "Assets copies : assets/icon"
 fi
 
 cat > "$STAGE/Nibbles 3D.cmd" << 'EOF'
@@ -347,28 +270,6 @@ if exist "%~dp0Nibbles3D.exe" (
 ) else (
   start "" "%~dp0Pong3D.exe" --game nibbles
 )
-EOF
-
-cat > "$STAGE/assets/LISEZMOI.txt" << 'EOF'
-Cette version Windows dessine l'arene, les raquettes, la balle, le score
-et les menus a partir du coeur C partage. Le son de base est synthetise
-(XAudio2). Les fichiers WAV et MP3 du manifeste assets/audio sont charges
-s'ils sont presents : voix et effets ElevenLabs, memes noms que sur Mac.
-
-Le client charge les 10 materiaux CC0 du pack PBR (parquet-gymnase,
-asphalte-piste, piste-bleue, caoutchouc-gym, acier-brosse,
-acier-brosse-argent, alu-brosse, verre-nuit, onyx, facade-verre) et les
-4 HDRI (hdri-stade, hdri-cirque, hdri-lutte, hdri-orlando) depuis ce
-dossier assets, a cote de Pong3D.exe. Si un fichier manque, le rendu
-retombe sur les couleurs unies du coeur.
-
-Ce paquet embarque aussi les polices OFL Audiowide et Exo 2, les textures
-de la planete (terre et lumieres de nuit) et les deux etiquettes de
-boissons de la foule (assets/drinks).
-
-Le pack audio (sfx/, manifest_sfx.json, intro-bed.wav, manifest.txt) est
-dans assets/audio, a cote de Pong3D.exe. pg_audio_fs.c le cherche dans
-le dossier de l'executable au lancement.
 EOF
 
 mkdir -p "$DIST"

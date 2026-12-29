@@ -36,6 +36,15 @@
 #ifnexist StageDir + "\assets\audio\sfx\pong3d\frappe_raquette.wav"
   #error Stage incomplet : assets\audio\sfx\pong3d\frappe_raquette.wav absent
 #endif
+#ifnexist StageDir + "\assets\audio\sfx\commun\menu_selection.wav"
+  #error Stage incomplet : assets\audio\sfx\commun\menu_selection.wav absent
+#endif
+#ifnexist StageDir + "\assets\audio\sfx\nibbles3d\pomme_collecte.wav"
+  #error Stage incomplet : assets\audio\sfx\nibbles3d\pomme_collecte.wav absent
+#endif
+#ifnexist StageDir + "\assets\audio\sfx\pong3d\victoire_match.wav"
+  #error Stage incomplet : assets\audio\sfx\pong3d\victoire_match.wav absent
+#endif
 #ifnexist StageDir + "\assets\fonts\Audiowide-Regular.ttf"
   #error Stage incomplet : assets\fonts\Audiowide-Regular.ttf absent
 #endif
