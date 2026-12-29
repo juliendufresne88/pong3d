@@ -47,6 +47,7 @@ struct PgLinuxRenderer {
     char note[192];
     char err[256];
     int menu_x, menu_y, menu_w, menu_h, menu_row_h, menu_count, menu_first, menu_rows_y;
+    int back_on, back_x, back_y, back_w, back_h;
     float ball_rx, ball_ry, ball_rz;
 };
 
@@ -487,15 +488,90 @@ static void hud_text(PgLinuxRenderer *r, float x, float y, float px, const char 
                      float cb, float ca);
 static float text_width(const char *s, float px);
 
+static int ttf_pick(int kind, uint32_t cp, PgGlyph *g, int *used) {
+    if (pg_font_glyph(kind, cp, g) && (g->w > 0.5f || cp == (uint32_t)' ')) {
+        if (used) *used = kind;
+        return 1;
+    }
+    if (kind != PG_FONT_BODY && pg_font_glyph(PG_FONT_BODY, cp, g) && g->w > 0.5f) {
+        if (used) *used = PG_FONT_BODY;
+        return 1;
+    }
+    return 0;
+}
+
 static float ttf_width(int kind, float size, const char *s) {
+    const char *p = s ? s : "";
+    float k, w = 0;
     if (!pg_font_ready()) return text_width(s, size / 8.0f);
-    return pg_font_measure(kind, size, s);
+    k = size / (float)PG_FONT_PX;
+    while (*p) {
+        uint32_t cp = pg_utf8_next(&p);
+        PgGlyph g;
+        int used = kind;
+        if (cp == 0) break;
+        if (ttf_pick(kind, cp, &g, &used)) w += g.adv * k;
+        else w += size * 0.62f;
+    }
+    return w;
+}
+
+static void ttf_arrow_fallback(PgLinuxRenderer *r, float x, float y, float size, uint32_t cp,
+                               float cr, float cg, float cb, float ca) {
+    float s = size * 0.72f;
+    float t = fmaxf(1.4f, size * 0.10f);
+    float cx = x + size * 0.28f, cy = y + size * 0.55f;
+    hud_flush(r, 1);
+    if (cp == 0x2191) {
+        hud_rect(r, cx - t * 0.5f, cy - s * 0.10f, t, s * 0.48f, cr, cg, cb, ca);
+        hud_rect(r, cx - s * 0.22f, cy - s * 0.28f, s * 0.22f, t, cr, cg, cb, ca);
+        hud_rect(r, cx, cy - s * 0.28f, s * 0.22f, t, cr, cg, cb, ca);
+        hud_rect(r, cx - s * 0.10f, cy - s * 0.42f, s * 0.20f, t, cr, cg, cb, ca);
+    } else if (cp == 0x2193) {
+        hud_rect(r, cx - t * 0.5f, cy - s * 0.38f, t, s * 0.48f, cr, cg, cb, ca);
+        hud_rect(r, cx - s * 0.22f, cy + s * 0.16f, s * 0.22f, t, cr, cg, cb, ca);
+        hud_rect(r, cx, cy + s * 0.16f, s * 0.22f, t, cr, cg, cb, ca);
+        hud_rect(r, cx - s * 0.10f, cy + s * 0.30f, s * 0.20f, t, cr, cg, cb, ca);
+    } else if (cp == 0x2190) {
+        hud_rect(r, cx - s * 0.10f, cy - t * 0.5f, s * 0.48f, t, cr, cg, cb, ca);
+        hud_rect(r, cx - s * 0.28f, cy - s * 0.22f, t, s * 0.22f, cr, cg, cb, ca);
+        hud_rect(r, cx - s * 0.28f, cy, t, s * 0.22f, cr, cg, cb, ca);
+        hud_rect(r, cx - s * 0.42f, cy - s * 0.10f, t, s * 0.20f, cr, cg, cb, ca);
+    } else {
+        hud_rect(r, cx - s * 0.38f, cy - t * 0.5f, s * 0.48f, t, cr, cg, cb, ca);
+        hud_rect(r, cx + s * 0.16f, cy - s * 0.22f, t, s * 0.22f, cr, cg, cb, ca);
+        hud_rect(r, cx + s * 0.16f, cy, t, s * 0.22f, cr, cg, cb, ca);
+        hud_rect(r, cx + s * 0.30f, cy - s * 0.10f, t, s * 0.20f, cr, cg, cb, ca);
+    }
+    hud_flush(r, 0);
+}
+
+static void ttf_bitmap_fallback(PgLinuxRenderer *r, float x, float y, float size, uint32_t cp,
+                                float cr, float cg, float cb, float ca) {
+    uint8_t rows[8];
+    int row, col;
+    float px = fmaxf(1.6f, size / 9.0f);
+    if (cp >= 0x2190 && cp <= 0x2193) {
+        ttf_arrow_fallback(r, x, y, size, cp, cr, cg, cb, ca);
+        return;
+    }
+    hud_flush(r, 1);
+    pg_glyph_rows(cp, rows);
+    for (row = 0; row < 8; row++) {
+        for (col = 0; col < 5; col++) {
+            if (rows[row] & (1u << col)) {
+                hud_quad(r, x + col * px, y + row * px, px, px, 0, 0, 0.19f, 0.12f, cr, cg, cb, ca);
+            }
+        }
+    }
+    hud_flush(r, 0);
 }
 
 static void ttf_text(PgLinuxRenderer *r, float x, float y, float size, const char *s, int kind,
                      float cr, float cg, float cb, float ca) {
     const char *p = s ? s : "";
     float k, pen, base;
+    int cur = kind;
     if (!pg_font_ready()) {
         hud_text(r, x, y, fmaxf(2.0f, size / 8.0f), s, cr, cg, cb, ca);
         return;
@@ -508,8 +584,20 @@ static void ttf_text(PgLinuxRenderer *r, float x, float y, float size, const cha
     while (*p) {
         uint32_t cp = pg_utf8_next(&p);
         PgGlyph g;
+        int used = kind;
         if (cp == 0) break;
-        if (!pg_font_glyph(kind, cp, &g)) continue;
+        if (!ttf_pick(kind, cp, &g, &used)) {
+            ttf_bitmap_fallback(r, pen, y + size * 0.12f, size, cp, cr, cg, cb, ca);
+            r->hud_tex = pg_font_tex(cur);
+            pen += size * 0.62f;
+            continue;
+        }
+        if (used != cur) {
+            hud_flush(r, 1);
+            cur = used;
+            r->hud_tex = pg_font_tex(cur);
+            base = y + pg_font_ascent(cur) * k;
+        }
         if (g.w > 0.5f) {
             float x0 = pen + g.bx * k;
             float y0 = base - g.top * k;
@@ -519,6 +607,68 @@ static void ttf_text(PgLinuxRenderer *r, float x, float y, float size, const cha
     }
     hud_flush(r, 1);
     r->hud_tex = 0;
+}
+
+static void hud_frame(PgLinuxRenderer *r, float x, float y, float w, float h,
+                      float fr, float fg, float fb, float fa,
+                      float er, float eg, float eb, float ea, float t) {
+    hud_rect(r, x, y, w, h, fr, fg, fb, fa);
+    hud_rect(r, x, y, w, t, er, eg, eb, ea);
+    hud_rect(r, x, y + h - t, w, t, er, eg, eb, ea);
+    hud_rect(r, x, y, t, h, er, eg, eb, ea * 0.6f);
+    hud_rect(r, x + w - t, y, t, h, er, eg, eb, ea * 0.6f);
+}
+
+static void linux_action_keys(PgGame *g, int action, char *out, int cap) {
+    static const char *names[] = {
+        "A","S","D","F","H","G","Z","X","C","V","?","B","Q","W","E","R",
+        "Y","T","1","2","3","4","6","5","=","9","7","-","8","0","]","O",
+        "U","[","I","P","?","L","J","'","K",";","\\",",","/","N","M",".",
+        "?","?","`"};
+    int n = 0, s;
+    if (cap < 2) return;
+    out[0] = 0;
+    for (s = 0; s < PG_BIND_SLOTS; s++) {
+        int k = pg_bind_get(g, action, s);
+        const char *nm = "-";
+        int L;
+        if (k == (int)PG_KEYCODE_NONE || k < 0) continue;
+        if (k >= 0 && k < (int)(sizeof(names) / sizeof(names[0])) && names[k][0] != '?') nm = names[k];
+        else if (k == 36) nm = "Entrée";
+        else if (k == 49) nm = "Espace";
+        else if (k == 53) nm = "Échap";
+        else if (k == 123) nm = "Flèche ←";
+        else if (k == 124) nm = "Flèche →";
+        else if (k == 125) nm = "Flèche ↓";
+        else if (k == 126) nm = "Flèche ↑";
+        L = (int)strlen(nm);
+        if (n && n + 3 < cap) {
+            memcpy(out + n, " / ", 3);
+            n += 3;
+        }
+        if (n + L >= cap) break;
+        memcpy(out + n, nm, (size_t)L);
+        n += L;
+        out[n] = 0;
+    }
+    if (!out[0]) snprintf(out, (size_t)cap, "-");
+}
+
+static void nav_hint(PgLinuxRenderer *r, float u, const char *s) {
+    float fs = 16.0f * u;
+    float maxW = (float)r->w * 0.62f;
+    float w = ttf_width(PG_FONT_BODY, fs, s);
+    float pad, x, y;
+    if (w > maxW && w > 1.0f) {
+        fs *= maxW / w;
+        w = maxW;
+    }
+    pad = 10.0f * u;
+    x = (float)r->w - 18.0f * u - w - pad * 2.0f;
+    y = (float)r->h - 18.0f * u - fs - pad * 1.2f;
+    hud_rect(r, x, y, w + pad * 2.0f, fs + pad * 1.2f, 0, 0, 0, 0.45f);
+    hud_flush(r, 0);
+    ttf_text(r, x + pad, y + pad * 0.45f, fs, s, PG_FONT_BODY, 0.80f, 0.84f, 0.92f, 1);
 }
 
 static void spectacular_title(PgLinuxRenderer *r, float cx, float y, float size, const char *s,
@@ -1041,13 +1191,13 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
         v.phase == PG_PHASE_BRIEFING || v.phase == PG_PHASE_OVER) {
         if (v.phase == PG_PHASE_TITLE) {
             int page = pg_menu_page(g);
-            n = pg_menu_count(g);
-            if (page == PG_PAGE_ARENA) n = 4;
             PgPalette pal;
             float u = (float)r->h / 900.0f;
+            float beat = pg_audio_beat(g);
             char title[32];
             const char *src = pg_ui(PG_UI_TITLE);
             int ti;
+            r->back_on = 0;
             pg_world_palette(v.world, &pal);
             for (ti = 0; src[ti] && ti < 31; ti++) {
                 char c = src[ti];
@@ -1060,70 +1210,168 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
             ttf_text(r, (r->w - ttf_width(PG_FONT_BODY, 26.0f * u, pg_ui(PG_UI_COMPANY))) * 0.5f,
                      186.0f * u, 26.0f * u, pg_ui(PG_UI_COMPANY), PG_FONT_BODY,
                      pal.accent2[0], pal.accent2[1], pal.accent2[2], 1);
-            menu_layout(r, n > 0 ? n : 1, page == PG_PAGE_ARENA ? 0 : pg_menu_cursor(g));
-            hud_rect(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, (float)r->menu_h,
-                     pal.bg_bottom[0] * 0.6f, pal.bg_bottom[1] * 0.6f, pal.bg_bottom[2] * 0.6f, 0.78f);
-            hud_flush(r, 0);
-            ttf_text(r, r->menu_x + 30.0f * u, r->menu_y + 18.0f * u, 34.0f * u,
-                     page == PG_PAGE_MAIN ? "Menu" : pg_menu_page_title(page), PG_FONT_TITLE,
-                     pal.accent[0], pal.accent[1], pal.accent[2], 1);
             if (page == PG_PAGE_ARENA) {
                 int ac = pg_arena_cursor(g);
                 const char *name = (ac <= 0) ? "Automatique (adversaire)" : pg_arena_name(ac - 1);
+                n = 4;
+                menu_layout(r, n, 0);
+                hud_frame(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, (float)r->menu_h,
+                          pal.bg_bottom[0] * 0.6f, pal.bg_bottom[1] * 0.6f, pal.bg_bottom[2] * 0.6f, 0.78f,
+                          pal.accent[0], pal.accent[1], pal.accent[2], 0.85f, 3.0f * u);
+                hud_flush(r, 0);
+                ttf_text(r, r->menu_x + 30.0f * u, r->menu_y + 18.0f * u, 34.0f * u,
+                         pg_menu_page_title(page), PG_FONT_TITLE,
+                         pal.accent[0], pal.accent[1], pal.accent[2], 1);
                 menu_body(r, r->menu_x + 28, (float)r->menu_rows_y + 10, 26.0f * u, name, 1, 1, 1, 1);
                 if (ac > 0)
                     menu_body(r, r->menu_x + 28, (float)r->menu_rows_y + 10 + 28.0f * u, 20.0f * u,
                               pg_arena_region(ac - 1), 0.75f, 0.85f, 0.95f, 1);
-                menu_body(r, r->menu_x + 28, (float)r->menu_rows_y + 10 + 56.0f * u, 18.0f * u,
-                          "Gauche / Droite puis Entree    Echap : retour", 0.75f, 0.8f, 0.9f, 1);
+                nav_hint(r, u, "Gauche / Droite puis Entrée    Échap : retour");
                 r->menu_count = 0;
             } else {
-                int visible = r->menu_row_h > 0 ? (r->menu_h - (r->menu_rows_y - r->menu_y) - 8) / r->menu_row_h : 0;
-                if (visible < 1) visible = 1;
-                for (i = 0; i < visible; i++) {
-                    int idx = r->menu_first + i;
-                    char labfit[96], valfit[96];
-                    const char *lab, *val;
-                    int sel;
-                    float y, lab_max, val_w, val_x;
-                    if (idx >= n) break;
-                    lab = pg_menu_label(g, idx);
-                    val = pg_menu_value(g, idx);
-                    if (pg_menu_kind(g, idx) == PG_ITEM_INFO) {
-                        int arg = pg_menu_arg(g, idx);
-                        if (arg == 210 || arg == 211) val = "";
-                    }
-                    sel = (idx == pg_menu_cursor(g));
-                    y = (float)(r->menu_rows_y + i * r->menu_row_h + (r->menu_row_h - (int)(px * 8)) / 2);
+                float py, rowH, pw, pxm, ph, fs;
+                int cur, kind, arg, sel;
+                n = pg_menu_count(g);
+                cur = pg_menu_cursor(g);
+                if (n < 0) n = 0;
+                py = (n > 9 ? 232.0f : 250.0f) * u;
+                rowH = (n > 9 ? 40.0f : 50.0f) * u;
+                if (n > 0) {
+                    float cap = ((float)r->h - 62.0f * u - py - 96.0f * u) / (float)n;
+                    if (cap < rowH) rowH = cap;
+                }
+                pw = 840.0f * u;
+                pxm = ((float)r->w - pw) * 0.5f;
+                ph = 76.0f * u + (float)n * rowH + 20.0f * u;
+                r->menu_x = (int)pxm;
+                r->menu_y = (int)py;
+                r->menu_w = (int)pw;
+                r->menu_h = (int)ph;
+                r->menu_row_h = (int)rowH;
+                r->menu_count = n;
+                r->menu_first = 0;
+                r->menu_rows_y = (int)(py + 76.0f * u);
+                hud_frame(r, pxm, py, pw, ph,
+                          pal.bg_bottom[0] * 0.6f, pal.bg_bottom[1] * 0.6f, pal.bg_bottom[2] * 0.6f, 0.78f,
+                          pal.accent[0], pal.accent[1], pal.accent[2], 0.85f, 3.0f * u);
+                hud_flush(r, 0);
+                ttf_text(r, pxm + 30.0f * u, py + 18.0f * u, 34.0f * u,
+                         page == PG_PAGE_MAIN ? "Menu" : pg_menu_page_title(page), PG_FONT_TITLE,
+                         pal.accent[0], pal.accent[1], pal.accent[2], 1);
+                if (page != PG_PAGE_MAIN) {
+                    float bw = 150.0f * u, bh = 38.0f * u;
+                    float bx = pxm + pw - bw - 22.0f * u, by = py + 18.0f * u;
+                    hud_frame(r, bx, by, bw, bh,
+                              pal.bg_bottom[0] * 0.6f, pal.bg_bottom[1] * 0.6f, pal.bg_bottom[2] * 0.6f, 0.78f,
+                              pal.accent[0], pal.accent[1], pal.accent[2], 0.7f, 1.5f * u);
+                    hud_flush(r, 0);
+                    ttf_text(r, bx + (bw - ttf_width(PG_FONT_BODY, 19.0f * u, "‹ Retour")) * 0.5f,
+                             by + 8.0f * u, 19.0f * u, "‹ Retour", PG_FONT_BODY, 0.88f, 0.90f, 0.96f, 1);
+                    r->back_on = 1;
+                    r->back_x = (int)bx;
+                    r->back_y = (int)by;
+                    r->back_w = (int)bw;
+                    r->back_h = (int)bh;
+                }
+                fs = (n > 9 ? 23.0f : 27.0f) * u;
+                for (i = 0; i < n; i++) {
+                    float y = py + 76.0f * u + (float)i * rowH;
+                    float lx = pxm + 36.0f * u;
+                    const char *lab;
+                    char value[160];
+                    kind = pg_menu_kind(g, i);
+                    arg = pg_menu_arg(g, i);
+                    sel = (i == cur);
                     if (sel) {
-                        hud_rect(r, r->menu_x + 12, (float)(r->menu_rows_y + i * r->menu_row_h + 2),
-                                 r->menu_w - 24, (float)r->menu_row_h - 4, 0.15f, 0.45f, 0.75f, 0.55f);
-                        hud_flush(r, 0);
+                        float a = 0.22f + 0.10f * beat;
+                        hud_frame(r, pxm + 14.0f * u, y - 4.0f * u, pw - 28.0f * u, rowH - 6.0f * u,
+                                  pal.accent[0], pal.accent[1], pal.accent[2], a,
+                                  pal.accent2[0], pal.accent2[1], pal.accent2[2], 1, 2.0f * u);
+                        hud_rect(r, pxm + 14.0f * u, y - 4.0f * u, 6.0f * u, rowH - 6.0f * u,
+                                 pal.accent2[0], pal.accent2[1], pal.accent2[2], 1);
+                    } else {
+                        hud_frame(r, pxm + 14.0f * u, y - 4.0f * u, pw - 28.0f * u, rowH - 6.0f * u,
+                                  0, 0, 0, 0.18f, pal.accent[0], pal.accent[1], pal.accent[2], 0.28f, 1.0f * u);
                     }
-                    {
-                        float body = 22.0f * u;
-                        y = (float)(r->menu_rows_y + i * r->menu_row_h + (r->menu_row_h - (int)body) / 2);
-                        val_w = (val && val[0]) ? ttf_width(PG_FONT_BODY, body, val) : 0;
-                        lab_max = (float)r->menu_w - 56.0f - (val_w > 0 ? val_w + 16.0f : 0);
-                        if (lab_max < 120.0f) lab_max = (float)r->menu_w * 0.48f;
-                        menu_fit(labfit, (int)sizeof(labfit), lab, body, lab_max);
-                        menu_body(r, r->menu_x + 28, y, body, labfit, sel ? 1 : 0.85f, sel ? 1 : 0.88f, 1, 1);
-                        if (val && val[0]) {
-                            float remain = (float)(r->menu_x + r->menu_w - 28) -
-                                           (r->menu_x + 28 + ttf_width(PG_FONT_BODY, body, labfit) + 16.0f);
-                            menu_fit(valfit, (int)sizeof(valfit), val, body, remain);
-                            val_x = (float)(r->menu_x + r->menu_w - 28) - ttf_width(PG_FONT_BODY, body, valfit);
-                            if (val_x < r->menu_x + 28 + ttf_width(PG_FONT_BODY, body, labfit) + 12.0f)
-                                val_x = r->menu_x + 28 + ttf_width(PG_FONT_BODY, body, labfit) + 12.0f;
-                            menu_body(r, val_x, y, body, valfit, 0.7f, 0.95f, 0.8f, 1);
-                        }
+                    hud_flush(r, 0);
+                    lab = pg_menu_label(g, i);
+                    if (kind == PG_ITEM_WORLD) {
+                        PgPalette wp;
+                        pg_world_palette(arg, &wp);
+                        hud_rect(r, lx, y + 4.0f * u, 14.0f * u, fs * 0.9f, wp.accent[0], wp.accent[1], wp.accent[2], 1);
+                        hud_rect(r, lx + 16.0f * u, y + 4.0f * u, 14.0f * u, fs * 0.9f,
+                                 wp.accent2[0], wp.accent2[1], wp.accent2[2], 1);
+                        hud_flush(r, 0);
+                        lx += 42.0f * u;
+                    }
+                    if (kind == PG_ITEM_PLAY) {
+                        ttf_text(r, lx, y - 3.0f * u, fs * 1.15f, lab ? lab : "", PG_FONT_TITLE,
+                                 sel ? pal.accent2[0] : 0.88f, sel ? pal.accent2[1] : 0.90f,
+                                 sel ? pal.accent2[2] : 0.96f, 1);
+                    } else {
+                        ttf_text(r, lx, y, fs, lab ? lab : "", PG_FONT_BODY,
+                                 sel ? 1.0f : 0.88f, sel ? 1.0f : 0.90f, sel ? 1.0f : 0.96f, 1);
+                    }
+                    value[0] = 0;
+                    if (kind == PG_ITEM_BIND) {
+                        if (v.bind_capture == arg) snprintf(value, sizeof(value), "…");
+                        else linux_action_keys(g, arg, value, (int)sizeof(value));
+                    } else {
+                        const char *mv = pg_menu_value(g, i);
+                        if (kind == PG_ITEM_INFO && (arg == 210 || arg == 211)) mv = "";
+                        if (mv) snprintf(value, sizeof(value), "%s", mv);
+                    }
+                    if (kind == PG_ITEM_PAGE) {
+                        size_t L = strlen(value);
+                        if (L + 8 < sizeof(value)) strcat(value, L ? "  ›" : "›");
+                    }
+                    if (sel && (kind == PG_ITEM_OPTION || kind == PG_ITEM_PLAY) && value[0]) {
+                        char tmp[160];
+                        snprintf(tmp, sizeof(tmp), "‹  %s  ›", value);
+                        snprintf(value, sizeof(value), "%s", tmp);
+                    }
+                    if (value[0]) {
+                        float vw = ttf_width(PG_FONT_BODY, fs, value);
+                        ttf_text(r, pxm + pw - 36.0f * u - vw, y, fs, value, PG_FONT_BODY,
+                                 sel ? pal.accent2[0] : 0.66f, sel ? pal.accent2[1] : 0.70f,
+                                 sel ? pal.accent2[2] : 0.80f, 1);
                     }
                 }
-                if (r->menu_first > 0)
-                    hud_text(r, r->menu_x + r->menu_w - 48, r->menu_y + 12, px, "^", 0.8f, 0.85f, 1, 1);
-                if (r->menu_first + visible < n)
-                    hud_text(r, r->menu_x + r->menu_w - 48, r->menu_y + r->menu_h - px * 12, px, "v", 0.8f, 0.85f,
-                             1, 1);
+                kind = n > 0 ? pg_menu_kind(g, cur) : 0;
+                if (v.bind_capture >= 0) {
+                    nav_hint(r, u, "Appuyez sur la touche · Échap : annuler");
+                } else if (page == PG_PAGE_CONTROLS && kind == PG_ITEM_BIND) {
+                    nav_hint(r, u, "↑↓ Choisir · Entrée : touche · Échap Retour");
+                } else if (pg_net_code_row(g)) {
+                    nav_hint(r, u, "Tapez le code ou l'IP · Entrée : rejoindre · ⌫ efface");
+                } else if (page == PG_PAGE_NET && pg_net_role(g) == PG_NET_HOST) {
+                    nav_hint(r, u, "Partagez le code ou l'IP · Échap : menu (l'écoute continue)");
+                } else if (page == PG_PAGE_MAIN) {
+                    nav_hint(r, u, "↑↓ Choisir · Entrée OK · Échap Quitter");
+                } else if (page == PG_PAGE_IDENTITY) {
+                    nav_hint(r, u, "↑↓ Choisir · ←→ Lettre ou pays · Entrée OK · Échap Retour");
+                } else {
+                    nav_hint(r, u, pg_ui(PG_UI_MENU_HINT));
+                }
+                if (v.bind_capture >= 0) {
+                    float cw = 900.0f * u, ch = 230.0f * u;
+                    float cx = ((float)r->w - cw) * 0.5f, cy = ((float)r->h - ch) * 0.5f;
+                    hud_rect(r, 0, 0, (float)r->w, (float)r->h, 0, 0, 0, 0.55f);
+                    hud_frame(r, cx, cy, cw, ch,
+                              pal.bg_bottom[0] * 0.6f, pal.bg_bottom[1] * 0.6f, pal.bg_bottom[2] * 0.6f, 0.78f,
+                              pal.accent2[0], pal.accent2[1], pal.accent2[2], 1, 3.0f * u);
+                    hud_flush(r, 0);
+                    ttf_text(r, ((float)r->w - ttf_width(PG_FONT_TITLE, 40.0f * u, pg_action_name(v.bind_capture))) * 0.5f,
+                             cy + 34.0f * u, 40.0f * u, pg_action_name(v.bind_capture), PG_FONT_TITLE,
+                             pal.accent[0], pal.accent[1], pal.accent[2], 1);
+                    ttf_text(r, ((float)r->w - ttf_width(PG_FONT_BODY, 25.0f * u, pg_ui(PG_UI_CAPTURE))) * 0.5f,
+                             cy + 120.0f * u, 25.0f * u, pg_ui(PG_UI_CAPTURE), PG_FONT_BODY, 0.88f, 0.90f, 0.96f, 1);
+                    ttf_text(r, ((float)r->w - ttf_width(PG_FONT_BODY, 19.0f * u,
+                             "Mode modification : lettres, chiffres et flèches acceptés")) * 0.5f,
+                             cy + 166.0f * u, 19.0f * u,
+                             "Mode modification : lettres, chiffres et flèches acceptés", PG_FONT_BODY,
+                             pal.accent2[0], pal.accent2[1], pal.accent2[2], 0.6f + 0.4f * beat);
+                }
             }
         } else if (v.phase == PG_PHASE_SELECT) {
             n = pg_char_count();
@@ -1181,7 +1429,8 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
         }
         if (r->note[0])
             hud_text(r, r->menu_x + 24, (float)(r->menu_y + r->menu_h + 8), px, r->note, 0.7f, 0.9f, 0.7f, 1);
-        menu_body(r, 24, r->h - 36.0f, 22.0f, "Krackhead Productions", 1, 0.82f, 0.28f, 1);
+        if (v.phase != PG_PHASE_TITLE)
+            menu_body(r, 24, r->h - 36.0f, 22.0f, "Krackhead Productions", 1, 0.82f, 0.28f, 1);
     }
 
     if (v.phase == PG_PHASE_PAUSE) {
@@ -1275,7 +1524,7 @@ PgLinuxRenderer *pg_linux_renderer_create(int w, int h) {
     r = (PgLinuxRenderer *)calloc(1, sizeof(*r));
     if (!r) return NULL;
     r->w = w > 0 ? w : 1280;
-    r->h = h > 0 ? h : 720;
+    r->h = h > 0 ? h : 800;
     r->prog = link_prog(VS, FS);
     r->hud_prog = link_prog(HVS, HFS);
     if (!r->prog || !r->hud_prog) {
@@ -1410,7 +1659,14 @@ int pg_linux_renderer_frame(PgLinuxRenderer *r, PgGame *game, float dt_sec, cons
 
 int pg_linux_renderer_hit(const PgLinuxRenderer *r, int x, int y, int *kind, int *id) {
     int row, idx;
-    if (!r || r->menu_count <= 0 || r->menu_row_h <= 0) return 0;
+    if (!r) return 0;
+    if (r->back_on && x >= r->back_x && x <= r->back_x + r->back_w &&
+        y >= r->back_y && y <= r->back_y + r->back_h) {
+        if (kind) *kind = 4;
+        if (id) *id = 1003;
+        return 1;
+    }
+    if (r->menu_count <= 0 || r->menu_row_h <= 0) return 0;
     if (x < r->menu_x || x > r->menu_x + r->menu_w) return 0;
     row = (y - r->menu_rows_y) / r->menu_row_h;
     idx = r->menu_first + row;

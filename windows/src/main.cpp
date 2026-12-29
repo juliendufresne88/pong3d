@@ -484,15 +484,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         wcscpy(title, L"Pong 3D  ");
         wcsncat(title, ver, 120);
     }
-    hwnd = CreateWindowExW(0, L"Pong3DWindow", title, WS_OVERLAPPEDWINDOW,
-                            CW_USEDEFAULT, CW_USEDEFAULT, 1280, 720,
-                            nullptr, nullptr, inst, nullptr);
+    {
+        RECT wr = {0, 0, 1280, 800};
+        AdjustWindowRect(&wr, WS_OVERLAPPEDWINDOW, FALSE);
+        hwnd = CreateWindowExW(0, L"Pong3DWindow", title, WS_OVERLAPPEDWINDOW,
+                                CW_USEDEFAULT, CW_USEDEFAULT, wr.right - wr.left, wr.bottom - wr.top,
+                                nullptr, nullptr, inst, nullptr);
+    }
     if (!hwnd) {
         char err[80];
         std::snprintf(err, sizeof(err), "CreateWindow a echoue (erreur %lu)", (unsigned long)GetLastError());
         log_msg(err);
         hwnd = CreateWindowExW(0, L"Pong3DWindow", title, WS_POPUP | WS_VISIBLE,
-                                40, 40, 1280, 720,
+                                40, 40, 1280, 800,
                                 nullptr, nullptr, inst, nullptr);
     }
     if (!hwnd) {

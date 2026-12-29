@@ -44,6 +44,17 @@ if [[ -d "$ROOT/assets/audio" ]]; then
 fi
 install -m 0644 "$ROOT/assets/fonts/Audiowide-Regular.ttf" "$LINUX/dist/share/" 2>/dev/null || true
 install -m 0644 "$ROOT/assets/fonts/Exo2.ttf" "$LINUX/dist/share/" 2>/dev/null || true
+install -m 0644 "$ROOT/assets/fonts/OFL-Audiowide.txt" "$LINUX/dist/share/" 2>/dev/null || true
+install -m 0644 "$ROOT/assets/fonts/OFL-Exo2.txt" "$LINUX/dist/share/" 2>/dev/null || true
+mkdir -p "$LINUX/build/assets/fonts" "$LINUX/dist/bin/assets/fonts"
+install -m 0644 "$ROOT/assets/fonts/Audiowide-Regular.ttf" "$LINUX/build/assets/fonts/" 2>/dev/null || true
+install -m 0644 "$ROOT/assets/fonts/Exo2.ttf" "$LINUX/build/assets/fonts/" 2>/dev/null || true
+install -m 0644 "$ROOT/assets/fonts/OFL-Audiowide.txt" "$LINUX/build/assets/fonts/" 2>/dev/null || true
+install -m 0644 "$ROOT/assets/fonts/OFL-Exo2.txt" "$LINUX/build/assets/fonts/" 2>/dev/null || true
+install -m 0644 "$ROOT/assets/fonts/Audiowide-Regular.ttf" "$LINUX/dist/bin/assets/fonts/" 2>/dev/null || true
+install -m 0644 "$ROOT/assets/fonts/Exo2.ttf" "$LINUX/dist/bin/assets/fonts/" 2>/dev/null || true
+install -m 0644 "$ROOT/assets/fonts/OFL-Audiowide.txt" "$LINUX/dist/bin/assets/fonts/" 2>/dev/null || true
+install -m 0644 "$ROOT/assets/fonts/OFL-Exo2.txt" "$LINUX/dist/bin/assets/fonts/" 2>/dev/null || true
 GIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)"
 printf '1.0.0-linux+%s\nKrackhead Productions\nPong 3D\n' "$GIT" > "$LINUX/dist/share/pong-3d.VERSION.txt"
 

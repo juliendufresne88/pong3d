@@ -63,12 +63,7 @@ printf '%s\n' "$VER" > "$STAGE/VERSION.txt"
 cp windows/README.md "$STAGE/LISEZMOI.md"
 cp windows/install.bat "$STAGE/installer.bat"
 if [ -f LICENCES.md ]; then cp LICENCES.md "$STAGE/LICENCES.md"; fi
-if [ -d assets/textures-cc0 ]; then cp -R assets/textures-cc0 "$STAGE/assets/textures-cc0"; fi
-if [ -d assets/hdri-cc0 ]; then cp -R assets/hdri-cc0 "$STAGE/assets/hdri-cc0"; fi
-if [ -d assets/fonts ]; then cp -R assets/fonts "$STAGE/assets/fonts"; fi
-if [ -d assets/planete ]; then cp -R assets/planete "$STAGE/assets/planete"; fi
-if [ -d assets/drinks ]; then cp -R assets/drinks "$STAGE/assets/drinks"; fi
-if [ -d assets/audio ]; then cp -R assets/audio "$STAGE/assets/audio"; fi
+bash windows/stage-assets.sh "$STAGE"
 need_asset() {
     if [ ! -e "$1" ]; then
         printf 'paquet incomplet : %s\n' "$1" >&2

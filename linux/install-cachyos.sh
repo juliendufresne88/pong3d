@@ -35,6 +35,8 @@ mkdir -p "$BIN_DIR" "$SHARE_DIR" "$HOME/.local/share/applications" \
   "$HOME/.local/share/icons/hicolor/256x256/apps"
 install -m 0644 "$ROOT/assets/fonts/Audiowide-Regular.ttf" "$SHARE_DIR/"
 install -m 0644 "$ROOT/assets/fonts/Exo2.ttf" "$SHARE_DIR/"
+install -m 0644 "$ROOT/assets/fonts/OFL-Audiowide.txt" "$SHARE_DIR/"
+install -m 0644 "$ROOT/assets/fonts/OFL-Exo2.txt" "$SHARE_DIR/"
 # PhysX est lié en statique dans pong-3d. La licence accompagne le binaire.
 install -m 0644 "$LINUX/third_party/physx/LICENSE.md" "$SHARE_DIR/PHYSX-LICENSE.md"
 if [[ -d "$ROOT/assets/audio" ]]; then

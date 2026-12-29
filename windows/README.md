@@ -5,7 +5,7 @@ Direct3D 11 dessine l'arene, les raquettes, la balle, le score et les menus.
 XAudio2 joue la musique et les effets synthetises par le coeur.
 XInput lit la manette. Aucun CUDA, aucun pilote NVIDIA.
 
-Fenetre par defaut : 1280x720, redimensionnable. Plein ecran sans bord
+Fenetre par defaut : 1280x800, redimensionnable. Plein ecran sans bord
 (F11 ou Alt+Entree, aussi l'option du menu). Alt+F4 et la croix ferment
 le processus. Sur une Surface avec une Iris Xe, la scene tient dans le
 budget d'une puce integree (quelques milliers de triangles, vsync 60 Hz).
