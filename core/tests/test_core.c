@@ -5406,22 +5406,26 @@ static void test_ozzy_match_ticks(void) {
         pg_game_tick(g, 0, 16);
     CHECK(g->ozzy_whistle_n == 1);
 
-    /* Fin de manche : sifflet une fois, succès de série une seule fois. */
+    /* Fin de manche : sifflet une fois, succès de série une seule fois.
+     * Sans ralenti, la phase reste OVER et observe_pong voit le blanchissage. */
     bits0 = pg_succes_total();
+    CHECK(!pg_succes_debloque(PG_SUC_CABANE) && !pg_succes_debloque(PG_SUC_SERIE));
+    g->replay_count = 0;
+    g->replay_head = 0;
+    g->replay_on = 0;
     g->score_l = 4;
     g->score_r = 0;
     g->serve_ms = 0;
     put_ball(g, 0.0f, 1.4f, g->court_len * 0.5f + 0.2f, 0.0f, 0.0f, 8.0f);
     pg_game_tick(g, 0, 16);
-    CHECK(phase_of(g) == PG_PHASE_OVER || pg_replay_active(g));
-    guard = 0;
-    while (pg_replay_active(g) && guard++ < 4000)
-        pg_game_tick(g, 0, 16);
     CHECK(phase_of(g) == PG_PHASE_OVER);
     CHECK(g->ozzy_whistle_n == 2);
     bits1 = pg_succes_total();
-    CHECK(bits1 >= bits0);
-    CHECK(pg_succes_debloque(PG_SUC_SERIE) || pg_succes_debloque(PG_SUC_CABANE) || bits1 == bits0);
+    CHECK(bits1 > bits0);
+    CHECK(pg_succes_debloque(PG_SUC_CABANE));
+    CHECK(pg_succes_debloque(PG_SUC_SERIE));
+    CHECK(pg_succes_unlock(PG_SUC_CABANE) == 0);
+    CHECK(pg_succes_unlock(PG_SUC_SERIE) == 0);
     for (i = 0; i < 30; i++) pg_game_tick(g, 0, 16);
     CHECK(pg_succes_total() == bits1);
     CHECK(g->ozzy_whistle_n == 2);

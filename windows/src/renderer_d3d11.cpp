@@ -2087,14 +2087,21 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             Rgba stripe = kBallStripeColors[r->ballStripeIndex % 7];
             /* Balle blanche non lumineuse (glow = 0) avec rotation 3D réelle, bandes et 6 repères colorés (touche B). */
             float mBall[16];
-            pg_mat4_trs(mBall, view.ball[0], view.ball[1], view.ball[2],
+            float bx = view.ball[0], by = view.ball[1], bz = view.ball[2];
+            {
+                PgOzzy ozst;
+                if (pg_ozzy_state(game, &ozst) && ozst.tossing) {
+                    bx = ozst.toss[0]; by = ozst.toss[1]; bz = ozst.toss[2];
+                }
+            }
+            pg_mat4_trs(mBall, bx, by, bz,
                         r->ballRotX, r->ballRotY, r->ballRotZ, rad * 2.f, rad * 2.f, rad * 2.f);
             draw_lit(r, &L, r->sphere, r->sphereN, mBall, ball, 0.f, 0);
             float mBand1[16], mBand2[16];
-            pg_mat4_trs(mBand1, view.ball[0], view.ball[1], view.ball[2],
+            pg_mat4_trs(mBand1, bx, by, bz,
                         r->ballRotX, r->ballRotY, r->ballRotZ, rad * 0.22f, rad * 2.10f, rad * 2.10f);
             draw_lit(r, &L, r->sphere, r->sphereN, mBand1, stripe, 0.f, 0);
-            pg_mat4_trs(mBand2, view.ball[0], view.ball[1], view.ball[2],
+            pg_mat4_trs(mBand2, bx, by, bz,
                         r->ballRotX, r->ballRotY, r->ballRotZ, rad * 2.10f, rad * 0.18f, rad * 2.10f);
             draw_lit(r, &L, r->sphere, r->sphereN, mBand2, stripe, 0.f, 0);
             static const float kAxes[6][3] = {
