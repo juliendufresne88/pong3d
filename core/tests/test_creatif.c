@@ -45,7 +45,8 @@ static void test_joual(void) {
     CHECK(pg_joual_feed('n') == 0);
     CHECK(pg_joual_feed('t') == 1);
     CHECK(pg_joual_actif() == 1);
-    CHECK(pg_joual_bandeau()[0] != 0);
+    CHECK(strcmp(pg_joual_bandeau(), "JOUAL EN FEU : commentateur de taverne") == 0);
+    CHECK(strstr(pg_joual_bandeau(), "—") == NULL);
     CHECK(pg_succes_debloque(PG_SUC_JOUAL));
     CHECK(pg_joual_feed('J') == 0);
     CHECK(pg_joual_feed('O') == 0);
