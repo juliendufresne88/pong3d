@@ -274,7 +274,18 @@ vertex PhareBloomOut phareBloomVS(uint vid [[vertex_id]],
         base = pow(max(base, float3(0.0)), float3(2.2));
         coreTint = pow(max(coreTint, float3(0.0)), float3(2.2));
     }
-    float3 hot = mix(base, float3(1.0, 0.98, 0.92), 0.72);
+    /* Constantes chaudes du bloom : affichage. Hard as Fuck linéarise
+       une fois avant chaque mix. base et coreTint sont déjà linéaires.
+       Léger et Moyen gardent le sRGB. */
+    float3 warmHi = float3(1.0, 0.98, 0.92);
+    float3 hazeTint = float3(1.0, 0.75, 0.45);
+    float3 streakTint = float3(1.0, 0.9, 0.7);
+    if (PHARE_HARD > 0) {
+        warmHi = pow(max(warmHi, float3(0.0)), float3(2.2));
+        hazeTint = pow(max(hazeTint, float3(0.0)), float3(2.2));
+        streakTint = pow(max(streakTint, float3(0.0)), float3(2.2));
+    }
+    float3 hot = mix(base, warmHi, 0.72);
 
     float2 scale = float2(radius);
     float3 tint = hot;
@@ -289,7 +300,7 @@ vertex PhareBloomOut phareBloomVS(uint vid [[vertex_id]],
         alpha *= 0.55;
     } else if (iid == 2) {     /* Brume large. */
         scale = float2(radius * 2.35);
-        tint = mix(base, float3(1.0, 0.75, 0.45), 0.3);
+        tint = mix(base, hazeTint, 0.3);
         alpha *= 0.18;
     } else if (iid == 3) {     /* Strie anamorphique. */
         scale = float2(radius * anam * 1.15, radius * 0.11);
@@ -297,7 +308,7 @@ vertex PhareBloomOut phareBloomVS(uint vid [[vertex_id]],
         alpha *= 0.70;
     } else if (iid == 4) {     /* Strie plus longue et fine. */
         scale = float2(radius * anam * 2.1, radius * 0.055);
-        tint = mix(base, float3(1.0, 0.9, 0.7), 0.5);
+        tint = mix(base, streakTint, 0.5);
         alpha *= 0.28;
     } else {                   /* Croix verticale discrète. */
         scale = float2(radius * 0.10, radius * 1.65);
