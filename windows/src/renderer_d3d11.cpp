@@ -34,12 +34,13 @@ constexpr int kAtlasW = 1024;
 constexpr int kAtlasH = 512;
 constexpr int kAtlasCols = 16;
 constexpr int kAtlasCell = 64;
-/* ASCII 32..126 puis les accents français (minuscules puis capitales, ü/Ü inclus). */
+/* ASCII 32..126 puis les accents français (minuscules puis capitales, ü/Ü inclus)
+ * et les ligatures œ/Œ. */
 constexpr uint32_t kFrAtlas[] = {
     0x00E9, 0x00E8, 0x00EA, 0x00E0, 0x00E2, 0x00E7, 0x00F4, 0x00FB,
     0x00EE, 0x00EF, 0x00EB, 0x00F9, 0x00FC, 0x00C9, 0x00C8, 0x00CA,
     0x00C0, 0x00C2, 0x00C7, 0x00D4, 0x00DB, 0x00CE, 0x00CF, 0x00CB,
-    0x00D9, 0x00DC,
+    0x00D9, 0x00DC, 0x0153, 0x0152,
 };
 constexpr int kFrAtlasN = (int)(sizeof(kFrAtlas) / sizeof(kFrAtlas[0]));
 

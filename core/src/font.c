@@ -10,7 +10,9 @@
  * leur propre glyphe, composé de la lettre de base et d'un signe
  * (aigu, grave, circonflexe, tréma, cédille). Accent en rangée 0,
  * lettre en dessous ; la cédille occupe la rangée 6.
- * Minuscule et capitale restent distinctes. */
+ * Minuscule et capitale restent distinctes.
+ * Les ligatures œ (U+0153) et Œ (U+0152) ont un glyphe dédié dans la
+ * grille 5x7 : jamais repliées vers o/O. */
 #include "pong3d.h"
 
 #include <string.h>
@@ -232,6 +234,22 @@ static int pg_fr_letter(uint32_t cp, uint32_t *base, int *lower, int *mark) {
     return 1;
 }
 
+/* Ligatures œ / Œ, bit 4 = gauche. o à gauche, e à droite, barre de e visible. */
+static int pg_ligature_oe(uint32_t cp, uint8_t src[7]) {
+    static const uint8_t kOeLo[7] = {0x00,0x00,0x0D,0x15,0x17,0x14,0x0D}; /* œ */
+    static const uint8_t kOeHi[7] = {0x1F,0x14,0x17,0x14,0x14,0x14,0x1F}; /* Œ */
+    int i;
+    if (cp == 0x0153) {
+        for (i = 0; i < 7; i++) src[i] = kOeLo[i];
+        return 1;
+    }
+    if (cp == 0x0152) {
+        for (i = 0; i < 7; i++) src[i] = kOeHi[i];
+        return 1;
+    }
+    return 0;
+}
+
 static void pg_base_src(uint32_t base, uint8_t src[7]) {
     int i;
     memset(src, 0, 7);
@@ -310,9 +328,9 @@ static uint32_t pg_fold(uint32_t g) {
     case 0x00EC: case 0x00ED: return 'i';
     case 0x00D1: return 'N';
     case 0x00F1: return 'n';
-    case 0x00D2: case 0x00D3: case 0x00D5: case 0x00D6: case 0x0152:
+    case 0x00D2: case 0x00D3: case 0x00D5: case 0x00D6:
         return 'O';
-    case 0x00F2: case 0x00F3: case 0x00F5: case 0x00F6: case 0x0153:
+    case 0x00F2: case 0x00F3: case 0x00F5: case 0x00F6:
         return 'o';
     case 0x00DA: return 'U';
     case 0x00FA: return 'u';
@@ -348,6 +366,10 @@ int pg_glyph_rows(uint32_t cp, uint8_t rows[8]) {
         for (i = 0; i < 7; i++) rows[i] = pg_flip5(src[i]);
         return 1;
     }
+    if (pg_ligature_oe(cp, src)) {
+        for (i = 0; i < 7; i++) rows[i] = pg_flip5(src[i]);
+        return 1;
+    }
     g = pg_fold(cp);
     if (g >= 'a' && g <= 'z') {
         for (i = 0; i < 7; i++) rows[i] = pg_flip5(kGlyphLower[g - 'a'][i]);
@@ -373,6 +395,7 @@ uint32_t pg_glyph_fold(uint32_t cp) {
     if (cp == 0) return '?';
     if (cp >= 32 && cp <= 126) return cp;
     if (pg_fr_letter(cp, NULL, NULL, NULL)) return cp;
+    if (cp == 0x0152 || cp == 0x0153) return cp;
     g = pg_fold(cp);
     if (g >= 32 && g <= 126) return g;
     return '?';
