@@ -137,7 +137,10 @@ fragment float4 racketPS(TOut i [[stage_in]],
     float3 diffc = base * (1.0 - metal);
 
     float3 l = normalize(u.light.xyz);
+    /* Couleur de lumière (pal.light ou teinte d'intro) : affichage.
+       Hard as Fuck linéarise une fois. lightColor.w reste. Léger et Moyen gardent le sRGB. */
     float3 lc = u.lightColor.rgb;
+    if (u.cc0.z > 0.5) lc = pow(max(lc, float3(0.0)), float3(2.2));
     float ndl = saturate(dot(n, l));
     float ndv = saturate(dot(n, v));
     float3 h = normalize(l + v);

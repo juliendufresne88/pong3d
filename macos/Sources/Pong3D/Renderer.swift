@@ -156,7 +156,10 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     }
     float3 f0 = mix(float3(0.04), base, saturate(glow * 0.45));
     float fres = pow(saturate(1.0 - ndv), 5.0);
-    float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * 0.11) * u.lightColor.rgb;
+    /* Couleur de lumière (pal.light ou teinte d'intro) : affichage.
+       Hard as Fuck linéarise une fois. lightColor.w reste. Léger et Moyen gardent le sRGB. */
+    float3 lc = bgLin(u.lightColor.rgb, u);
+    float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * 0.11) * lc;
     float rim = pow(saturate(1.0 - ndv), 2.4);
     float a = max(u.params.x, 0.34);
     /* Fond et accents d'éclairage : affichage. Hard as Fuck linéarise une fois.
@@ -166,7 +169,6 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float3 acc = bgLin(u.accent.rgb, u);
     float3 acc2 = bgLin(u.accent2.rgb, u);
     float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
-    float3 lc = u.lightColor.rgb;
     float pulse = 0.75 + 0.5 * u.params.z;
     float fillL = saturate(dot(n, safeN(v + float3(0.0, 0.8, 0.0)))) * 0.22;
     float3 diff = base * (a * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - a * 0.55) + lc * fillL);
@@ -322,12 +324,15 @@ fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float Gl = saturate(ndl) / max(saturate(ndl) * (1.0 - kk) + kk, 1e-4);
     float3 f0 = mix(float3(0.04), base, saturate(glow * 0.35 + (kind > 2.5 ? 0.12 : 0.0)));
     float fres = pow(saturate(1.0 - ndv), 5.0);
-    float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * 0.11) * u.lightColor.rgb;
+    /* Couleur de lumière (pal.light ou teinte d'intro) : affichage.
+       Hard as Fuck linéarise une fois. lightColor.w reste. Léger et Moyen gardent le sRGB. */
+    float3 lc = bgLin(u.lightColor.rgb, u);
+    float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * 0.11) * lc;
     if (kind > 2.5) {
         float3 tangent = safeN(float3(0.2 * sin(mat), 1.0, 0.15));
         float th = dot(tangent, h);
         float aniso = pow(saturate(1.0 - th * th), mix(28.0, 6.0, saturate(mat / 5.0)));
-        spec += base * aniso * 0.35 * u.lightColor.rgb;
+        spec += base * aniso * 0.35 * lc;
     }
     float rim = pow(saturate(1.0 - ndv), 2.4);
     float a = max(u.params.x, 0.34);
@@ -338,7 +343,6 @@ fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float3 acc = bgLin(u.accent.rgb, u);
     float3 acc2 = bgLin(u.accent2.rgb, u);
     float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
-    float3 lc = u.lightColor.rgb;
     float pulse = 0.75 + 0.5 * u.params.z;
     float fillL = saturate(dot(n, safeN(v + float3(0.0, 0.8, 0.0)))) * 0.22;
     float3 diff = base * (a * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - a * 0.55) + lc * fillL);
@@ -676,7 +680,10 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float Gl = saturate(ndl) / max(saturate(ndl) * (1.0 - kk) + kk, 1e-4);
     float3 f0 = mix(float3(0.04), base, metalness);
     float fres = pow(saturate(1.0 - ndv), 5.0);
-    float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * 0.11) * u.lightColor.rgb;
+    /* Couleur de lumière (pal.light ou teinte d'intro) : affichage.
+       Hard as Fuck linéarise une fois. lightColor.w reste. Léger et Moyen gardent le sRGB. */
+    float3 lc = bgLin(u.lightColor.rgb, u);
+    float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * 0.11) * lc;
     float rim = pow(saturate(1.0 - ndv), 2.4);
     float amb = max(u.params.x, 0.34);
     /* Fond et accents d'éclairage : affichage. Hard as Fuck linéarise une fois.
@@ -686,7 +693,6 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float3 acc = bgLin(u.accent.rgb, u);
     float3 acc2 = bgLin(u.accent2.rgb, u);
     float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
-    float3 lc = u.lightColor.rgb;
     float pulse = 0.75 + 0.5 * u.params.z;
     float fillL = saturate(dot(n, safeN(v + float3(0.0, 0.8, 0.0)))) * 0.22;
     float3 diff = base * (amb * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - amb * 0.55) + lc * fillL);

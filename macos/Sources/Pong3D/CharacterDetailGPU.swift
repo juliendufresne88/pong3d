@@ -204,7 +204,11 @@ fragment float4 castPS(VOut i [[stage_in]],
     kk = (kk * kk) * 0.125;
     float Gv = ndv / max(ndv * (1.0 - kk) + kk, 1e-4);
     float Gl = saturate(ndl) / max(saturate(ndl) * (1.0 - kk) + kk, 1e-4);
-    float3 spec = (f0 + (1.0 - f0) * pow(saturate(1.0 - ndv), 5.0)) * (D * Gv * Gl) * u.lightColor.rgb;
+    /* Couleur de lumière (pal.light ou teinte d'intro) : affichage.
+       Hard as Fuck linéarise une fois. lightColor.w reste. Léger et Moyen gardent le sRGB. */
+    float3 lc = u.lightColor.rgb;
+    if (u.cc0.z > 0.5) lc = pow(max(lc, float3(0.0)), float3(2.2));
+    float3 spec = (f0 + (1.0 - f0) * pow(saturate(1.0 - ndv), 5.0)) * (D * Gv * Gl) * lc;
     float rim = pow(saturate(1.0 - ndv), hair ? 1.6 : 2.4);
     float amb = max(u.params.x, 0.34);
     /* Fond et accent d'éclairage : affichage. Hard as Fuck linéarise une fois.
@@ -216,7 +220,6 @@ fragment float4 castPS(VOut i [[stage_in]],
         acc = pow(max(acc, float3(0.0)), float3(2.2));
     }
     float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
-    float3 lc = u.lightColor.rgb;
     float3 diff = base * (1.0 - metalness);
     float3 col = diff * (amb * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - amb * 0.45)) + spec * (leather ? 1.35 : (hair ? 0.85 : 0.55));
     if (leather) col += pow(saturate(1.0 - ndv), 4.0) * float3(0.22, 0.16, 0.12);

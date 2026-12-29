@@ -149,7 +149,11 @@ fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
         float lod = mix(0.06, 0.45, w) * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
         refl = envMap.sample(rinkEnv, rinkEquirectUV(r), level(lod)).rgb;
     }
-    float3 col = glass * 0.10 + refl * fres + u.lightColor.rgb * spec * (0.55 - w * 0.25);
+    /* Couleur de lumière (pal.light ou teinte d'intro) : affichage.
+       Hard as Fuck linéarise une fois. lightColor.w reste. Léger et Moyen gardent le sRGB. */
+    float3 lc = u.lightColor.rgb;
+    if (u.cc0.z > 0.5) lc = pow(max(lc, float3(0.0)), float3(2.2));
+    float3 col = glass * 0.10 + refl * fres + lc * spec * (0.55 - w * 0.25);
     col += wearTint * w * (0.28 + 0.72 * fres);
     float alpha = mix(0.05, 0.62, fres);
     alpha = max(alpha, w * 0.48);

@@ -54,7 +54,11 @@ static float4 fouleLit(float3 base, float3 nrm, float rough, float glow, float l
     float Gl = saturate(ndl) / max(saturate(ndl) * (1.0 - kk) + kk, 1e-4);
     float3 f0 = mix(float3(0.04), base, saturate(0.06 + lipGloss * 0.5));
     float fres = pow(saturate(1.0 - ndv), 5.0);
-    float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * (0.12 + lipGloss * 0.62)) * u.lightColor.rgb;
+    /* Couleur de lumière (pal.light ou teinte d'intro) : affichage.
+       Hard as Fuck linéarise une fois. lightColor.w reste. Léger et Moyen gardent le sRGB. */
+    float3 lc = u.lightColor.rgb;
+    if (u.cc0.z > 0.5) lc = pow(max(lc, float3(0.0)), float3(2.2));
+    float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * (0.12 + lipGloss * 0.62)) * lc;
     float rim = pow(saturate(1.0 - ndv), 2.4);
     float amb = max(u.params.x, 0.34);
     /* Fond et accent d'éclairage : affichage. Hard as Fuck linéarise une fois.
@@ -66,7 +70,6 @@ static float4 fouleLit(float3 base, float3 nrm, float rough, float glow, float l
         acc = pow(max(acc, float3(0.0)), float3(2.2));
     }
     float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
-    float3 lc = u.lightColor.rgb;
     float fillL = saturate(dot(n, fouleN(v + float3(0.0, 0.8, 0.0)))) * 0.22;
     float back = saturate(-ndl * 0.45 + 0.28);
     float3 scatter = base * float3(1.08, 0.46, 0.34);
@@ -290,7 +293,10 @@ static float4 fouleFaceShade(VOut i, constant Uniforms &u, const device FouleFac
         }
         col.rgb += catchTint * eyeCatch;
         col.rgb += lipHi * lipM * f.lip_gloss * float3(0.22, 0.08, 0.06);
-        if (glasses > 0.5) col.rgb += glassTint * gmask * 0.18 * u.lightColor.rgb;
+        /* Même couleur de lumière d'affichage. Hard as Fuck linéarise une fois. */
+        float3 lcG = u.lightColor.rgb;
+        if (u.cc0.z > 0.5) lcG = pow(max(lcG, float3(0.0)), float3(2.2));
+        if (glasses > 0.5) col.rgb += glassTint * gmask * 0.18 * lcG;
     }
     return col;
 }
