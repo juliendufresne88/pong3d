@@ -1,15 +1,18 @@
-/* Easter egg : séquence de lettres SERPENT ou JOUAL. */
+/* Easter egg : séquence de lettres SERPENT ou JOUAL.
+ * Lot 2 : CABANE et OZZY allument un bandeau farfelu, sans toucher au joual. */
 #include "pg_joual.h"
 #include "pg_succes.h"
 
 #include <string.h>
 
 static int g_on;
+static int g_egg; /* 0 aucun, 1 cabane, 2 ozzy */
 static char g_buf[8];
 static int g_n;
 
 void pg_joual_reset(void) {
     g_on = 0;
+    g_egg = 0;
     g_n = 0;
     g_buf[0] = 0;
 }
@@ -22,7 +25,10 @@ void pg_joual_set(int on) {
 }
 
 const char *pg_joual_bandeau(void) {
-    return g_on ? "JOUAL EN FEU — commentateur de taverne" : "";
+    if (g_on) return "JOUAL EN FEU — commentateur de taverne";
+    if (g_egg == 1) return "CABANE À SUCRE — sirop sur la table, gang !";
+    if (g_egg == 2) return "OZZY A FAIM — le serpent demande un biscuit !";
+    return "";
 }
 
 static int finit_par(const char *mot) {
@@ -47,6 +53,18 @@ int pg_joual_feed(int ch) {
         g_n = 0;
         g_buf[0] = 0;
         if (g_on) pg_succes_note_joual();
+        return 1;
+    }
+    if (finit_par("CABANE")) {
+        g_egg = (g_egg == 1) ? 0 : 1;
+        g_n = 0;
+        g_buf[0] = 0;
+        return 1;
+    }
+    if (finit_par("OZZY")) {
+        g_egg = (g_egg == 2) ? 0 : 2;
+        g_n = 0;
+        g_buf[0] = 0;
         return 1;
     }
     return 0;

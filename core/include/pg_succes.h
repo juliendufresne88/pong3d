@@ -25,6 +25,20 @@ enum {
     PG_SUC_BALLE,          /* Balle de match convertie */
     PG_SUC_ECLAIR,         /* Point éclair */
     PG_SUC_SURVIE,         /* Encore une vie, sacrament */
+    /* Lot 2 : Pong 3D */
+    PG_SUC_RALLY20,        /* Échange de cuisine */
+    PG_SUC_SERRE,          /* Victoire d'un cheveu */
+    PG_SUC_REMONT5,        /* Remontée de cinq points */
+    PG_SUC_MARATHON,       /* Marathon de sous-sol */
+    PG_SUC_EGALITE,        /* Sorti de l'égalité */
+    PG_SUC_BLANC_SERIE,    /* Série sans perdre une manche */
+    /* Lot 2 : Nibbles 3D */
+    PG_SUC_GROS_SCORE,     /* Panier de chauves-souris */
+    PG_SUC_LONG,           /* Serpent de ruelle */
+    PG_SUC_DERNIERE,       /* Dernière vie, encore debout */
+    PG_SUC_PALIER3,        /* Palier 3 atteint */
+    PG_SUC_MINUTE,         /* Une minute sur le plexiglas */
+    PG_SUC_PRESQUE,        /* Une chauve-souris du palier */
     PG_SUC_COUNT
 };
 

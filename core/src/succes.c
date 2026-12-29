@@ -3,10 +3,11 @@
 #include "pg_succes.h"
 #include "pg_joual.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
-static unsigned g_bits;
+static uint32_t g_bits;
 static int g_dirty;
 static char g_toast[160];
 static float g_toast_t;
@@ -17,6 +18,7 @@ static int g_nib_phase;
 static int g_nib_score;
 static int g_nib_level;
 static int g_nib_lives;
+static int g_deuce; /* les deux camps ont atteint cible-1 */
 
 static const char *const kNom[PG_SUC_COUNT] = {
     "Blanchissage de cabane à sucre",
@@ -33,6 +35,18 @@ static const char *const kNom[PG_SUC_COUNT] = {
     "Balle de match convertie",
     "Point éclair",
     "Encore une vie, sacrament",
+    "Échange de cuisine",
+    "Victoire d'un cheveu",
+    "Remontée de cinq points",
+    "Marathon de sous-sol",
+    "Sorti de l'égalité",
+    "Série sans cadeau",
+    "Panier de chauves-souris",
+    "Serpent de ruelle",
+    "Dernière vie, encore debout",
+    "Palier 3 du plexiglas",
+    "Une minute sur la table",
+    "Une bouchée du palier",
 };
 
 static const char *const kDesc[PG_SUC_COUNT] = {
@@ -50,6 +64,18 @@ static const char *const kDesc[PG_SUC_COUNT] = {
     "Convertir une balle de match.",
     "Marquer en deux renvois ou moins.",
     "Perdre une vie Nibbles et continuer quand même.",
+    "Tenir un échange de 20 renvois ou plus.",
+    "Gagner une manche d'un seul point.",
+    "Gagner après avoir été mené de 5 points.",
+    "Finir une manche d'au moins 18 points au total.",
+    "Gagner après une égalité à un point de la cible.",
+    "Gagner une série sans perdre une manche.",
+    "Atteindre 500 points dans une run Nibbles 3D.",
+    "Allonger le serpent à 20 segments ou plus.",
+    "Continuer une run Nibbles avec une seule vie.",
+    "Atteindre le palier 3 de Nibbles 3D.",
+    "Tenir 60 secondes sur le plexiglas.",
+    "Manger 8 chauves-souris dans le même palier.",
 };
 
 void pg_succes_reset(void) {
@@ -64,13 +90,14 @@ void pg_succes_reset(void) {
     g_nib_score = 0;
     g_nib_level = 1;
     g_nib_lives = 3;
+    g_deuce = 0;
 }
 
 int pg_succes_count(void) { return PG_SUC_COUNT; }
 
 int pg_succes_debloque(int id) {
     if (id < 0 || id >= PG_SUC_COUNT) return 0;
-    return (g_bits & (1u << id)) != 0;
+    return (g_bits & (1u << (unsigned)id)) != 0;
 }
 
 const char *pg_succes_nom(int id) {
@@ -84,14 +111,14 @@ const char *pg_succes_desc(int id) {
 int pg_succes_total(void) {
     int i, n = 0;
     for (i = 0; i < PG_SUC_COUNT; i++)
-        if (g_bits & (1u << i)) n++;
+        if (g_bits & (1u << (unsigned)i)) n++;
     return n;
 }
 
 int pg_succes_unlock(int id) {
     if (id < 0 || id >= PG_SUC_COUNT) return 0;
-    if (g_bits & (1u << id)) return 0;
-    g_bits |= 1u << id;
+    if (g_bits & (1u << (unsigned)id)) return 0;
+    g_bits |= 1u << (unsigned)id;
     g_dirty = 1;
     snprintf(g_toast, sizeof g_toast, "Trophée : %s", kNom[id]);
     g_toast_t = 3.6f;
@@ -120,20 +147,22 @@ void pg_succes_clear_dirty(void) { g_dirty = 0; }
 int pg_succes_save(char *buf, int cap) {
     int n;
     if (!buf || cap <= 0) return -1;
-    n = snprintf(buf, (size_t)cap, "succes=%u;joual=%d;", g_bits, pg_joual_actif());
+    n = snprintf(buf, (size_t)cap, "succes=%u;joual=%d;", (unsigned)g_bits, pg_joual_actif());
     if (n < 0 || n >= cap) return -1;
     return n;
 }
 
 int pg_succes_load(const char *text) {
     unsigned bits = 0;
+    uint32_t mask;
     int joual = 0, got = 0;
     const char *p;
     if (!text) return 0;
     p = strstr(text, "succes=");
     if (p) {
         if (sscanf(p, "succes=%u", &bits) == 1) {
-            g_bits = bits & ((1u << PG_SUC_COUNT) - 1u);
+            mask = (PG_SUC_COUNT >= 32) ? 0xffffffffu : ((1u << PG_SUC_COUNT) - 1u);
+            g_bits = (uint32_t)bits & mask;
             got++;
         }
     }
@@ -156,6 +185,11 @@ void pg_succes_observe_pong(PgGame *g) {
     if (theirs - mine > g_trail_h) g_trail_h = theirs - mine;
 
     if (g->rally >= 16) (void)pg_succes_unlock(PG_SUC_MUR);
+    if (g->rally >= 20) (void)pg_succes_unlock(PG_SUC_RALLY20);
+    {
+        int t = pg_rules_target(g);
+        if (t > 1 && g->score_l >= t - 1 && g->score_r >= t - 1) g_deuce = 1;
+    }
 
     scored = (g->score_l != g_prev_score_l) || (g->score_r != g_prev_score_r);
     if (scored) {
@@ -164,15 +198,29 @@ void pg_succes_observe_pong(PgGame *g) {
         if (g->pt_speed >= maxsp * 0.72f) (void)pg_succes_unlock(PG_SUC_SMASH);
         if (g->pt_rally <= 2) (void)pg_succes_unlock(PG_SUC_ECLAIR);
         if (g->pt_rally >= 16) (void)pg_succes_unlock(PG_SUC_MUR);
+        if (g->pt_rally >= 20) (void)pg_succes_unlock(PG_SUC_RALLY20);
         if (g->players == 1 && winner == hs && g_trail_h >= 3 && mine >= theirs)
             (void)pg_succes_unlock(PG_SUC_REMONTEE);
+        if (winner == hs && g_trail_h >= 5 && mine >= theirs)
+            (void)pg_succes_unlock(PG_SUC_REMONT5);
         if (g->phase == PG_PHASE_OVER && g->pt_match) (void)pg_succes_unlock(PG_SUC_BALLE);
         if (g->phase == PG_PHASE_OVER) {
             int lose = winner == PG_SIDE_LEFT ? g->score_r : g->score_l;
             if (lose == 0) (void)pg_succes_unlock(PG_SUC_CABANE);
+            if (g->players != 1 || winner == hs) {
+                int win_pts = winner == PG_SIDE_LEFT ? g->score_l : g->score_r;
+                int lose_pts = winner == PG_SIDE_LEFT ? g->score_r : g->score_l;
+                if (win_pts == lose_pts + 1) (void)pg_succes_unlock(PG_SUC_SERRE);
+                if (win_pts + lose_pts >= 18) (void)pg_succes_unlock(PG_SUC_MARATHON);
+                if (g_deuce) (void)pg_succes_unlock(PG_SUC_EGALITE);
+            }
             if (g->series_done) {
                 int human_won = g->players == 1 && winner == hs;
                 if (g->players != 1 || human_won) (void)pg_succes_unlock(PG_SUC_SERIE);
+                if ((g->players != 1 || human_won) &&
+                    ((winner == PG_SIDE_LEFT && g->games_r == 0) ||
+                     (winner == PG_SIDE_RIGHT && g->games_l == 0)))
+                    (void)pg_succes_unlock(PG_SUC_BLANC_SERIE);
             } else if (pg_opt_get(g, PG_OPT_SERIES) <= 1) {
                 int human_won = g->players == 1 && winner == hs;
                 if (g->players != 1 || human_won) (void)pg_succes_unlock(PG_SUC_SERIE);
@@ -182,6 +230,7 @@ void pg_succes_observe_pong(PgGame *g) {
 
     if (g->phase == PG_PHASE_PLAY && g_prev_phase != PG_PHASE_PLAY && g_prev_phase != PG_PHASE_PAUSE) {
         g_trail_h = 0;
+        g_deuce = 0;
         g_prev_score_l = g->score_l;
         g_prev_score_r = g->score_r;
         g_prev_phase = g->phase;
@@ -201,6 +250,14 @@ void pg_succes_observe_nibbles(const PgNibbles *n) {
     }
     if (n->phase == PG_NIB_PLAY && n->bats_eaten >= PG_NIBBLES_BATS_PER_LEVEL)
         (void)pg_succes_unlock(PG_SUC_GLOUTON);
+    if (n->phase == PG_NIB_PLAY || n->phase == PG_NIB_LEVEL_CLEAR) {
+        if (n->score >= 500) (void)pg_succes_unlock(PG_SUC_GROS_SCORE);
+        if (n->len >= 20) (void)pg_succes_unlock(PG_SUC_LONG);
+        if (n->lives == 1) (void)pg_succes_unlock(PG_SUC_DERNIERE);
+        if (n->level >= 3) (void)pg_succes_unlock(PG_SUC_PALIER3);
+        if (n->time_sec >= 60.0f) (void)pg_succes_unlock(PG_SUC_MINUTE);
+        if (n->bats_eaten >= 8) (void)pg_succes_unlock(PG_SUC_PRESQUE);
+    }
     if (n->phase == PG_NIB_LEVEL_CLEAR && g_nib_phase != PG_NIB_LEVEL_CLEAR) {
         (void)pg_succes_unlock(PG_SUC_NIVEAU);
         (void)pg_succes_unlock(PG_SUC_GLOUTON);

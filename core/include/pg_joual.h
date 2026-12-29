@@ -1,6 +1,7 @@
 /* Easter egg « Commentateur de taverne / Joual en feu ».
  * Taper S-E-R-P-E-N-T ou J-O-U-A-L active (ou coupe) le mode.
- * Aucun effet sur la physique ni les règles. */
+ * Lot 2 : C-A-B-A-N-E et O-Z-Z-Y affichent un bandeau farfelu, sans
+ * changer le mode joual. Aucun effet sur la physique ni les règles. */
 #ifndef PG_JOUAL_H
 #define PG_JOUAL_H
 
