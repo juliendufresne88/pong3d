@@ -222,7 +222,11 @@ fragment float4 castPS(VOut i [[stage_in]],
     float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
     float3 diff = base * (1.0 - metalness);
     float3 col = diff * (amb * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - amb * 0.45)) + spec * (leather ? 1.35 : (hair ? 0.85 : 0.55));
-    if (leather) col += pow(saturate(1.0 - ndv), 4.0) * float3(0.22, 0.16, 0.12);
+    /* Liseré du cuir : teinte d'affichage. Hard as Fuck linéarise une fois.
+       base est déjà linéaire. Léger et Moyen gardent le sRGB. */
+    float3 leatherRim = float3(0.22, 0.16, 0.12);
+    if (u.cc0.z > 0.5) leatherRim = pow(max(leatherRim, float3(0.0)), float3(2.2));
+    if (leather) col += pow(saturate(1.0 - ndv), 4.0) * leatherRim;
     col += rim * 0.18 * (hair ? base : mix(base, acc, 0.35));
     if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
         float3 refl = reflect(-v, n);
