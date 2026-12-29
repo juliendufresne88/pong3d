@@ -28,6 +28,7 @@ typedef struct {
 static PgClip g_clips[PG_CLIP_MAX];
 static int g_nclips;
 static int g_booted;
+static int g_intro_on;
 
 static int ends_with(const char *s, const char *suf) {
     size_t n, m;
@@ -188,6 +189,13 @@ int pg_clip_boot(void) {
     return g_nclips;
 }
 
+void pg_clip_intro_rewind(void) {
+    int i;
+    for (i = 0; i < g_nclips; i++) {
+        if (strcmp(g_clips[i].bus, "intro") == 0) g_clips[i].pos = 0.0;
+    }
+}
+
 void pg_clip_shutdown(void) {
     int i;
     for (i = 0; i < g_nclips; i++) {
@@ -196,6 +204,7 @@ void pg_clip_shutdown(void) {
     }
     g_nclips = 0;
     g_booted = 0;
+    g_intro_on = 0;
 }
 
 int pg_clip_count(void) { return g_nclips; }
@@ -213,8 +222,16 @@ int pg_clip_intro_playing(void) {
 
 void pg_clip_mix(float *stereo, int frames, int rate, const PgGame *g) {
     int i, k;
+    int intro_now;
+    PgView v;
     if (!stereo || frames <= 0 || !g) return;
     if (!g_booted) pg_clip_boot();
+    pg_view(g, &v);
+    intro_now = v.phase == PG_PHASE_INTRO;
+    /* pg_clip ne remet pas pos à zéro tout seul : sans ça, un second
+     * passage en intro dans la même session reprend en fin de piste. */
+    if (intro_now && !g_intro_on) pg_clip_intro_rewind();
+    g_intro_on = intro_now;
     for (i = 0; i < frames; i++) {
         for (k = 0; k < g_nclips; k++) {
             float s;

@@ -13,6 +13,8 @@ void pg_sfx_attach(const PgGame *g);
 void pg_sfx_shutdown(void);
 int pg_sfx_count(void);
 int pg_sfx_have(const char *id);
+/* 1 si `path` est un WAV PCM 16 bits mono/stéréo accepté. Pour les tests. */
+int pg_sfx_try_load_wav(const char *path);
 void pg_sfx_play(const char *id, float gain);
 void pg_sfx_event(const PgGame *g, int type, int a, int b);
 void pg_sfx_snake_step(void);

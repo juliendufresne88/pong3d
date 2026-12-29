@@ -17,6 +17,8 @@ int pg_clip_count(void);
 void pg_clip_mix(float *stereo, int frames, int rate, const PgGame *g);
 /* 1 si intro-bed est chargé et n'a pas encore fini (loop = 0). */
 int pg_clip_intro_playing(void);
+/* Remet intro-bed au début. À appeler à chaque entrée dans PG_PHASE_INTRO. */
+void pg_clip_intro_rewind(void);
 
 #ifdef __cplusplus
 }

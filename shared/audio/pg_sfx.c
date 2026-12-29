@@ -44,24 +44,39 @@ static unsigned g_snake_gate;
 
 #ifdef _WIN32
 static CRITICAL_SECTION g_lock;
-static INIT_ONCE g_lock_once = INIT_ONCE_STATIC_INIT;
-static BOOL CALLBACK sfx_lock_init(PINIT_ONCE once, PVOID param, PVOID *ctx) {
-    (void)once;
-    (void)param;
-    (void)ctx;
-    InitializeCriticalSection(&g_lock);
-    return TRUE;
+static volatile LONG g_lock_state = 0; /* 0 libre, 1 init, 2 prêt, 3 destruction */
+
+static void sfx_lock_ensure(void) {
+    for (;;) {
+        LONG s = InterlockedCompareExchange(&g_lock_state, 0, 0);
+        if (s == 2) return;
+        if (s == 0 && InterlockedCompareExchange(&g_lock_state, 1, 0) == 0) {
+            InitializeCriticalSection(&g_lock);
+            InterlockedExchange(&g_lock_state, 2);
+            return;
+        }
+        Sleep(0);
+    }
 }
 static void sfx_lock(void) {
-    InitOnceExecuteOnce(&g_lock_once, sfx_lock_init, NULL, NULL);
+    sfx_lock_ensure();
     EnterCriticalSection(&g_lock);
 }
 static void sfx_unlock(void) { LeaveCriticalSection(&g_lock); }
+static void sfx_lock_drop(void) {
+    if (InterlockedCompareExchange(&g_lock_state, 3, 2) == 2) {
+        DeleteCriticalSection(&g_lock);
+        InterlockedExchange(&g_lock_state, 0);
+    }
+}
 #else
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static void sfx_lock(void) { pthread_mutex_lock(&g_lock); }
 static void sfx_unlock(void) { pthread_mutex_unlock(&g_lock); }
+static void sfx_lock_drop(void) {}
 #endif
+
+enum { PG_WAV_MAX_CHUNK = 32u * 1024u * 1024u };
 
 static const char *kIds[] = {
     "pong3d/frappe_raquette",
@@ -94,6 +109,12 @@ static unsigned rd_u32(const unsigned char *p) {
     return (unsigned)p[0] | ((unsigned)p[1] << 8) | ((unsigned)p[2] << 16) | ((unsigned)p[3] << 24);
 }
 
+static int wav_skip(FILE *f, unsigned n) {
+    if (n == 0) return 1;
+    if (n > PG_WAV_MAX_CHUNK + 1u) return 0;
+    return fseek(f, (long)n, SEEK_CUR) == 0;
+}
+
 static int load_pcm_wav(const char *path, PgSfxClip *c) {
     FILE *f;
     unsigned char hdr[12];
@@ -103,6 +124,7 @@ static int load_pcm_wav(const char *path, PgSfxClip *c) {
     unsigned data_bytes = 0;
     int got_fmt = 0, got_data = 0;
     int frames, i;
+    int bad = 0;
     f = fopen(path, "rb");
     if (!f) return 0;
     if (fread(hdr, 1, 12, f) != 12 || memcmp(hdr, "RIFF", 4) != 0 || memcmp(hdr + 8, "WAVE", 4) != 0) {
@@ -111,13 +133,32 @@ static int load_pcm_wav(const char *path, PgSfxClip *c) {
     }
     while (fread(chunk, 1, 8, f) == 8) {
         unsigned sz = rd_u32(chunk + 4);
-        unsigned skip = sz + (sz & 1u);
+        unsigned pad = sz & 1u;
+        /* 0xFFFFFFFF + pad déborde et fseek(0) ferait boucler la lecture. */
+        if (sz > PG_WAV_MAX_CHUNK) {
+            bad = 1;
+            break;
+        }
         if (memcmp(chunk, "fmt ", 4) == 0) {
             unsigned char fmt[40];
             unsigned n = sz < sizeof(fmt) ? sz : (unsigned)sizeof(fmt);
-            if (fread(fmt, 1, n, f) != n) break;
-            if (sz > n && fseek(f, (long)(sz - n), SEEK_CUR) != 0) break;
-            if (sz & 1u) fseek(f, 1, SEEK_CUR);
+            memset(fmt, 0, sizeof(fmt));
+            if (sz < 16) {
+                bad = 1;
+                break;
+            }
+            if (fread(fmt, 1, n, f) != n) {
+                bad = 1;
+                break;
+            }
+            if (sz > n && !wav_skip(f, sz - n)) {
+                bad = 1;
+                break;
+            }
+            if (pad && !wav_skip(f, 1)) {
+                bad = 1;
+                break;
+            }
             audio_fmt = rd_u16(fmt);
             channels = rd_u16(fmt + 2);
             rate = rd_u32(fmt + 4);
@@ -126,22 +167,35 @@ static int load_pcm_wav(const char *path, PgSfxClip *c) {
             continue;
         }
         if (memcmp(chunk, "data", 4) == 0) {
-            if (sz == 0 || sz > 32u * 1024u * 1024u) break;
-            data = (unsigned char *)malloc(sz);
-            if (!data || fread(data, 1, sz, f) != sz) {
-                free(data);
-                data = NULL;
+            unsigned char *next;
+            if (sz == 0) {
+                bad = 1;
                 break;
             }
-            if (sz & 1u) fseek(f, 1, SEEK_CUR);
+            next = (unsigned char *)malloc(sz);
+            if (!next || fread(next, 1, sz, f) != sz) {
+                free(next);
+                bad = 1;
+                break;
+            }
+            if (pad && !wav_skip(f, 1)) {
+                free(next);
+                bad = 1;
+                break;
+            }
+            free(data);
+            data = next;
             data_bytes = sz;
             got_data = 1;
             continue;
         }
-        if (fseek(f, (long)skip, SEEK_CUR) != 0) break;
+        if (!wav_skip(f, sz + pad)) {
+            bad = 1;
+            break;
+        }
     }
     fclose(f);
-    if (!got_fmt || !got_data || !data || audio_fmt != 1 || bits != 16 || channels < 1 || channels > 2 || rate < 8000) {
+    if (bad || !got_fmt || !got_data || !data || audio_fmt != 1 || bits != 16 || channels < 1 || channels > 2 || rate < 8000) {
         free(data);
         return 0;
     }
@@ -177,6 +231,16 @@ static PgSfxClip *find_clip(const char *id) {
 }
 
 int pg_sfx_have(const char *id) { return find_clip(id) != NULL; }
+
+int pg_sfx_try_load_wav(const char *path) {
+    PgSfxClip c;
+    int ok;
+    if (!path) return 0;
+    memset(&c, 0, sizeof(c));
+    ok = load_pcm_wav(path, &c);
+    free(c.pcm);
+    return ok;
+}
 
 static void play_locked(const char *id, float gain) {
     PgSfxClip *clip = find_clip(id);
@@ -236,9 +300,13 @@ void pg_sfx_bind_core(void) {
 void pg_sfx_attach(const PgGame *g) { g_game = g; }
 
 int pg_sfx_boot(void) {
-    int i;
-    if (g_booted) return g_nclips;
-    g_booted = 1;
+    int i, n;
+    sfx_lock();
+    if (g_booted) {
+        n = g_nclips;
+        sfx_unlock();
+        return n;
+    }
     for (i = 0; i < (int)(sizeof(kIds) / sizeof(kIds[0])) && g_nclips < PG_SFX_MAX; i++) {
         char rel[96];
         char path[768];
@@ -250,8 +318,11 @@ int pg_sfx_boot(void) {
         snprintf(c->id, sizeof(c->id), "%s", kIds[i]);
         if (load_pcm_wav(path, c)) g_nclips++;
     }
+    g_booted = 1;
+    n = g_nclips;
+    sfx_unlock();
     pg_sfx_bind_core();
-    return g_nclips;
+    return n;
 }
 
 void pg_sfx_shutdown(void) {
@@ -272,6 +343,7 @@ void pg_sfx_shutdown(void) {
     g_game = NULL;
     g_snake_gate = 0;
     sfx_unlock();
+    sfx_lock_drop();
     pg_audio_set_intro_clip_playing(0);
 }
 
@@ -296,12 +368,14 @@ void pg_sfx_event(const PgGame *g, int type, int a, int b) {
         return;
     }
     if (type == PG_EVT_GAMEOVER) {
-        human = 1;
+        if (!g) g = g_game;
+        human = 0;
         if (g) {
             pg_view(g, &v);
             human = (v.winner == pg_human_side(g));
         }
-        /* Un seul son de résultat : victoire_match ou game_over. */
+        /* Un seul son de résultat : victoire_match ou game_over.
+         * Sans partie, on ne suppose pas une victoire humaine. */
         if (human) pg_sfx_play("pong3d/victoire_match", 0.90f);
         else pg_sfx_play("commun/game_over", 0.85f);
     }
@@ -340,6 +414,7 @@ void pg_sfx_tick(const PgGame *g) {
     g_game = g;
     pg_view(g, &v);
     if (g_last_phase != PG_PHASE_PAUSE && v.phase == PG_PHASE_PAUSE) pg_sfx_pause();
+    if (v.phase == PG_PHASE_INTRO && g_last_phase != PG_PHASE_INTRO) pg_clip_intro_rewind();
     if (v.phase == PG_PHASE_INTRO && !g_intro_played) {
         /* intro-bed.wav (copie de intro_pong) est lu par pg_clip, sans boucle.
          * Le sting commun part une fois, à gain modéré, sur Windows et Linux. */
@@ -357,7 +432,8 @@ void pg_sfx_mix(float *stereo, int frames, int rate, const PgGame *g) {
     int i, v;
     float vol = 1.0f;
     if (!stereo || frames <= 0) return;
-    if (!g_booted) pg_sfx_boot();
+    /* Le mix tourne souvent sur le fil audio : ne pas charger les WAV ici. */
+    if (!g_booted) return;
     if (g) {
         if (pg_opt_get(g, PG_OPT_MUTE)) vol = 0.0f;
         else {
