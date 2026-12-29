@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Copie les préférences et les sauvegardes de l'ancien identifiant
@@ -208,7 +209,16 @@ public enum BundleMigration {
             let path = source.standardizedFileURL.path
             if seen.contains(path) { continue }
             seen.insert(path)
-            guard fileManager.fileExists(atPath: path) else { continue }
+            switch presence(of: source, fileManager: fileManager) {
+            case .missing:
+                continue
+            case .unreadable(let error):
+                tally.errors += 1
+                log("source illisible : \(path) (\(error))")
+                continue
+            case .present:
+                break
+            }
             let dest: URL
             if path.contains("/Caches/") {
                 dest = newCaches
@@ -242,14 +252,30 @@ public enum BundleMigration {
         fileManager: FileManager,
         tally: inout FileTally
     ) {
-        var isDir: ObjCBool = false
-        guard fileManager.fileExists(atPath: source.path, isDirectory: &isDir) else { return }
-        if isDir.boolValue {
-            var destIsDir: ObjCBool = false
-            if fileManager.fileExists(atPath: dest.path, isDirectory: &destIsDir), !destIsDir.boolValue {
+        let sourcePresence = presence(of: source, fileManager: fileManager)
+        let isDir: Bool
+        switch sourcePresence {
+        case .missing:
+            return
+        case .unreadable(let error):
+            tally.errors += 1
+            log("source illisible : \(source.path) (\(error))")
+            return
+        case .present(let directory):
+            isDir = directory
+        }
+        if isDir {
+            switch presence(of: dest, fileManager: fileManager) {
+            case .unreadable(let error):
+                tally.errors += 1
+                log("destination illisible, dossier ignoré : \(dest.path) (\(error))")
+                return
+            case .present(false):
                 tally.skipped += 1
                 log("destination déjà occupée par un fichier, dossier ignoré : \(dest.path)")
                 return
+            case .missing, .present(true):
+                break
             }
             do {
                 try fileManager.createDirectory(at: dest, withIntermediateDirectories: true)
@@ -258,11 +284,18 @@ public enum BundleMigration {
                 log("création du dossier impossible, destination inchangée : \(dest.path) (\(error))")
                 return
             }
-            let children = (try? fileManager.contentsOfDirectory(
-                at: source,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            )) ?? []
+            let children: [URL]
+            do {
+                children = try fileManager.contentsOfDirectory(
+                    at: source,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles]
+                )
+            } catch {
+                tally.errors += 1
+                log("lecture du dossier source impossible : \(source.path) (\(error))")
+                return
+            }
             for child in children {
                 copyMissing(
                     from: child,
@@ -274,9 +307,16 @@ public enum BundleMigration {
             return
         }
 
-        if fileManager.fileExists(atPath: dest.path) {
+        switch presence(of: dest, fileManager: fileManager) {
+        case .present:
             tally.skipped += 1
             return
+        case .unreadable(let error):
+            tally.errors += 1
+            log("destination illisible, fichier non copié : \(dest.path) (\(error))")
+            return
+        case .missing:
+            break
         }
 
         do {
@@ -288,6 +328,50 @@ public enum BundleMigration {
             tally.skipped += 1
             log("copie impossible, destination inchangée : \(source.path) -> \(dest.path) (\(error))")
         }
+    }
+
+    enum PathPresence {
+        case missing
+        case present(Bool)
+        case unreadable(Error)
+    }
+
+    /// Distingue un chemin absent d'une erreur de lecture. `fileExists` ne suffit pas :
+    /// un dossier existant mais illisible doit compter comme une erreur.
+    static func presence(of url: URL, fileManager: FileManager) -> PathPresence {
+        do {
+            let attrs = try fileManager.attributesOfItem(atPath: url.path)
+            if (attrs[.type] as? FileAttributeType) == .typeSymbolicLink,
+               !fileManager.fileExists(atPath: url.path) {
+                let broken = NSError(
+                    domain: NSCocoaErrorDomain,
+                    code: NSFileReadNoSuchFileError,
+                    userInfo: [NSFilePathErrorKey: url.path]
+                )
+                return .unreadable(broken)
+            }
+            let directory = (attrs[.type] as? FileAttributeType) == .typeDirectory
+            return .present(directory)
+        } catch {
+            if isMissing(error) { return .missing }
+            return .unreadable(error)
+        }
+    }
+
+    static func isMissing(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSCocoaErrorDomain,
+           ns.code == NSFileReadNoSuchFileError || ns.code == NSFileNoSuchFileError {
+            return true
+        }
+        if ns.domain == NSPOSIXErrorDomain, ns.code == Int(ENOENT) {
+            return true
+        }
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError,
+           underlying.domain == NSPOSIXErrorDomain, underlying.code == Int(ENOENT) {
+            return true
+        }
+        return false
     }
 
     static func log(_ message: String) {
