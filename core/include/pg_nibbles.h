@@ -28,6 +28,13 @@ typedef enum {
     PG_NIB_DIR_UP = 3
 } PgNibblesDir;
 
+typedef enum {
+    PG_NIB_DIE_NONE = 0,
+    PG_NIB_DIE_MUR = 1,       /* bordure du plexiglas */
+    PG_NIB_DIE_QUEUE = 2,     /* le serpent se mord */
+    PG_NIB_DIE_OBSTACLE = 3   /* mur intérieur du niveau */
+} PgNibblesDeath;
+
 typedef struct {
     int phase;              /* PgNibblesPhase */
     int level;              /* 1..N */
@@ -50,6 +57,7 @@ typedef struct {
     float intro_u;          /* 0..1 progression de la cinématique Ozzy */
     float possessed;        /* 0..1 intensité possédée du serpent */
     uint32_t rng;
+    int death_cause;        /* PgNibblesDeath, dernier choc */
 } PgNibbles;
 
 void pg_nibbles_init(PgNibbles *n, uint32_t seed);
@@ -59,6 +67,42 @@ void pg_nibbles_set_dir(PgNibbles *n, int dir);
 void pg_nibbles_action(PgNibbles *n); /* Espace / Entrée : passer intro ou rejouer */
 int  pg_nibbles_wall_at(int level, int x, int y);
 void pg_nibbles_tick(PgNibbles *n, float dt);
+
+/* Textes d'interface (français québécois, UTF-8). Jamais NULL. */
+const char *pg_nibbles_titre(void);
+const char *pg_nibbles_slogan(void);
+const char *pg_nibbles_controles(void);
+const char *pg_nibbles_replique(const PgNibbles *n);
+void pg_nibbles_hud_lignes(const PgNibbles *n, char *l1, int c1, char *l2, int c2, char *l3, int c3);
+void pg_nibbles_hud_rafraichir(const PgNibbles *n);
+const char *pg_nibbles_hud_l1(void);
+const char *pg_nibbles_hud_l2(void);
+const char *pg_nibbles_hud_l3(void);
+
+/* SNAP LAN Nibbles : même charge 'NIB1' que le client Windows (PR #59).
+ * En-tête PG3T / version 1 / type 4 / port 47474 inchangés.
+ * Le lecteur accepte des octets supplémentaires après les `send` segments.
+ * Serpent long (PR #62) : SNAP séparé 'NIB2', seulement si len > send.
+ * death_cause reste local : il n'entre pas dans la charge NIB1. */
+enum {
+    PG_NIB_NET_UP = 1u << 0,
+    PG_NIB_NET_DOWN = 1u << 1,
+    PG_NIB_NET_LEFT = 1u << 2,
+    PG_NIB_NET_RIGHT = 1u << 3,
+    PG_NIB_NET_ACTION = 1u << 4
+};
+#define PG_NIB2_MAX_COUNT 122
+
+int pg_nibbles_payload_max_len(void);
+int pg_nibbles_pack_snap(uint8_t *out, int cap, const PgNibbles *n);
+int pg_nibbles_is_snap(const uint8_t *p, int n);
+int pg_nibbles_unpack_snap(const uint8_t *p, int n, PgNibbles *dst);
+int pg_nibbles_ext_max_count(void);
+int pg_nibbles_pack_ext(uint8_t *out, int cap, const PgNibbles *n, int offset, int count);
+int pg_nibbles_is_ext(const uint8_t *p, int n);
+/* have_nib1 = 0 : NIB2 arrivé avant son NIB1, le plateau n'est pas modifié. */
+int pg_nibbles_unpack_ext(const uint8_t *p, int n, PgNibbles *dst, int have_nib1, uint32_t nib_rng, int nib_len);
+void pg_nibbles_apply_net_keys(PgNibbles *n, uint32_t keys);
 
 #ifdef __cplusplus
 }

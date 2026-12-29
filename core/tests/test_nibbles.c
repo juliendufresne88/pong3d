@@ -1,9 +1,215 @@
 #include "pg_nibbles.h"
+#include "pg_nibbles_guides.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static int g_fail = 0;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "ECHEC %s:%d : %s\n", __FILE__, __LINE__, #c); g_fail++; } } while (0)
+
+static uint32_t ru32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static uint16_t ru16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+
+static void test_nib1_roundtrip(void) {
+    PgNibbles src, dst;
+    uint8_t pkt[512];
+    uint8_t longpkt[540];
+    int n, i;
+    const uint8_t *q;
+
+    pg_nibbles_start(&src, 0xC0FFEEu);
+    src.phase = PG_NIB_PLAY;
+    src.level = 3;
+    src.lives = 2;
+    src.score = 400;
+    src.bats_eaten = 4;
+    src.dir = PG_NIB_DIR_UP;
+    src.next_dir = PG_NIB_DIR_LEFT;
+    src.len = 5;
+    src.grow = 2;
+    src.bat_x = 25;
+    src.bat_y = 4;
+    src.sx[0] = 10; src.sy[0] = 3;
+    src.sx[1] = 9;  src.sy[1] = 3;
+    src.sx[2] = 8;  src.sy[2] = 3;
+    src.sx[3] = 7;  src.sy[3] = 3;
+    src.sx[4] = 6;  src.sy[4] = 3;
+
+    CHECK(pg_nibbles_payload_max_len() == (512 - 8 - 4 - 48 - 4) / 4);
+
+    n = pg_nibbles_pack_snap(pkt, (int)sizeof(pkt), &src);
+    CHECK(n == 8 + 4 + 48 + 4 + 5 * 4);
+    CHECK(n <= 512);
+    CHECK(ru32(pkt) == 0x54334750u);          /* 'PG3T' */
+    CHECK(pkt[4] == 1);                       /* version 1 */
+    CHECK(pkt[5] == 4);                       /* SNAP */
+    CHECK(ru16(pkt + 6) == (uint16_t)n);
+    CHECK(ru32(pkt + 8) == 0x3142494Eu);      /* 'NIB1' */
+    CHECK(pkt[8] == 'N' && pkt[9] == 'I' && pkt[10] == 'B' && pkt[11] == '1');
+
+    q = pkt + 12;
+    CHECK(ru32(q) == src.rng); q += 4;
+    CHECK(ru32(q) == (uint32_t)src.phase); q += 4;
+    CHECK(ru32(q) == (uint32_t)src.level); q += 4;
+    CHECK(ru32(q) == (uint32_t)src.lives); q += 4;
+    CHECK(ru32(q) == (uint32_t)src.score); q += 4;
+    CHECK(ru32(q) == (uint32_t)src.bats_eaten); q += 4;
+    CHECK(ru32(q) == (uint32_t)src.dir); q += 4;
+    CHECK(ru32(q) == (uint32_t)src.next_dir); q += 4;
+    CHECK(ru32(q) == (uint32_t)src.len); q += 4;
+    CHECK(ru32(q) == (uint32_t)src.grow); q += 4;
+    CHECK(ru32(q) == (uint32_t)src.bat_x); q += 4;
+    CHECK(ru32(q) == (uint32_t)src.bat_y); q += 4;
+    CHECK(ru32(q) == 5); q += 4;
+    for (i = 0; i < 5; i++) {
+        CHECK(ru16(q) == (uint16_t)src.sx[i]); q += 2;
+        CHECK(ru16(q) == (uint16_t)src.sy[i]); q += 2;
+    }
+
+    CHECK(pg_nibbles_is_snap(pkt, n));
+    pg_nibbles_init(&dst, 1);
+    dst.time_sec = 12.5f;
+    dst.bat_wing_phase = 1.25f;
+    CHECK(pg_nibbles_unpack_snap(pkt, n, &dst));
+    CHECK(dst.rng == src.rng);
+    CHECK(dst.phase == src.phase);
+    CHECK(dst.level == src.level);
+    CHECK(dst.lives == src.lives);
+    CHECK(dst.score == src.score);
+    CHECK(dst.bats_eaten == src.bats_eaten);
+    CHECK(dst.dir == src.dir);
+    CHECK(dst.next_dir == src.next_dir);
+    CHECK(dst.len == src.len);
+    CHECK(dst.grow == src.grow);
+    CHECK(dst.bat_x == src.bat_x);
+    CHECK(dst.bat_y == src.bat_y);
+    for (i = 0; i < 5; i++) {
+        CHECK(dst.sx[i] == src.sx[i]);
+        CHECK(dst.sy[i] == src.sy[i]);
+    }
+    /* Les champs hors charge restent ceux du plateau local. */
+    CHECK(dst.time_sec == 12.5f);
+    CHECK(dst.bat_wing_phase == 1.25f);
+
+    /* Octets supplémentaires après les send segments : le lecteur accepte. */
+    memcpy(longpkt, pkt, (size_t)n);
+    for (i = 0; i < 16; i++) longpkt[n + i] = (uint8_t)(0xA0 + i);
+    longpkt[6] = (uint8_t)(n + 16);
+    longpkt[7] = 0;
+    CHECK(pg_nibbles_is_snap(longpkt, n + 16));
+    pg_nibbles_init(&dst, 1);
+    CHECK(pg_nibbles_unpack_snap(longpkt, n + 16, &dst));
+    CHECK(dst.phase == src.phase);
+    CHECK(dst.score == src.score);
+    CHECK(dst.sx[0] == 10 && dst.sy[0] == 3);
+    CHECK(dst.bat_x == 25 && dst.bat_y == 4);
+
+    /* Paquet trop court : rejet. */
+    CHECK(!pg_nibbles_unpack_snap(pkt, 20, &dst));
+    CHECK(!pg_nibbles_is_snap(pkt, 8));
+
+    /* Un SNAP Pong (tick à l'octet 8) n'est pas NIB1. */
+    pkt[8] = 1; pkt[9] = 0; pkt[10] = 0; pkt[11] = 0;
+    CHECK(!pg_nibbles_is_snap(pkt, n));
+}
+
+static void test_nib2_long_snake(void) {
+    PgNibbles src, dst, before;
+    uint8_t pkt[512];
+    int n, i, first, chunk;
+    int have_nib1 = 0;
+    uint32_t snap_rng = 0;
+    int snap_len = 0;
+
+    CHECK(pg_nibbles_ext_max_count() == 122);
+
+    pg_nibbles_start(&src, 0xC0FFEEu);
+    src.phase = PG_NIB_PLAY;
+    src.len = 200;
+    for (i = 0; i < src.len; i++) {
+        src.sx[i] = (int16_t)(i % 40);
+        src.sy[i] = (int16_t)(i / 40);
+    }
+
+    n = pg_nibbles_pack_snap(pkt, (int)sizeof(pkt), &src);
+    CHECK(n > 0);
+    CHECK(pg_nibbles_is_snap(pkt, n));
+    CHECK(!pg_nibbles_is_ext(pkt, n));
+    CHECK(ru32(pkt + 8) == 0x3142494Eu);
+    CHECK(ru32(pkt + 44) == 200); /* len réel */
+    CHECK(ru32(pkt + 60) == (uint32_t)pg_nibbles_payload_max_len()); /* send dans ce paquet */
+
+    pg_nibbles_init(&dst, 1);
+    CHECK(pg_nibbles_unpack_snap(pkt, n, &dst));
+    CHECK(dst.len == 200);
+    first = pg_nibbles_payload_max_len();
+    CHECK(dst.sx[0] == src.sx[0] && dst.sy[0] == src.sy[0]);
+    CHECK(dst.sx[first - 1] == src.sx[first - 1]);
+    have_nib1 = 1;
+    snap_rng = dst.rng;
+    snap_len = dst.len;
+
+    i = first;
+    while (i < src.len) {
+        chunk = src.len - i;
+        if (chunk > pg_nibbles_ext_max_count()) chunk = pg_nibbles_ext_max_count();
+        n = pg_nibbles_pack_ext(pkt, (int)sizeof(pkt), &src, i, chunk);
+        CHECK(n == 8 + 16 + chunk * 4);
+        CHECK(n <= 512);
+        CHECK(ru32(pkt) == 0x54334750u);
+        CHECK(pkt[4] == 1);
+        CHECK(pkt[5] == 4);
+        CHECK(ru32(pkt + 8) == 0x3242494Eu); /* 'NIB2' */
+        CHECK(pkt[8] == 'N' && pkt[9] == 'I' && pkt[10] == 'B' && pkt[11] == '2');
+        CHECK(ru32(pkt + 12) == src.rng);
+        CHECK(ru32(pkt + 16) == (uint32_t)i);
+        CHECK(ru32(pkt + 20) == (uint32_t)chunk);
+        CHECK(!pg_nibbles_is_snap(pkt, n));
+        CHECK(pg_nibbles_is_ext(pkt, n));
+        CHECK(pg_nibbles_unpack_ext(pkt, n, &dst, have_nib1, snap_rng, snap_len));
+        i += chunk;
+    }
+    CHECK(dst.len == 200);
+    for (i = 0; i < 200; i++) {
+        CHECK(dst.sx[i] == src.sx[i]);
+        CHECK(dst.sy[i] == src.sy[i]);
+    }
+
+    /* NIB2 avant NIB1 : le plateau reste intact. */
+    pg_nibbles_start(&before, 7);
+    before.phase = PG_NIB_PLAY;
+    before.len = 5;
+    before.sx[0] = 3; before.sy[0] = 4;
+    dst = before;
+    n = pg_nibbles_pack_ext(pkt, (int)sizeof(pkt), &src, first, 8);
+    CHECK(n > 0);
+    CHECK(!pg_nibbles_unpack_ext(pkt, n, &dst, 0, 0, 0));
+    CHECK(dst.rng == before.rng);
+    CHECK(dst.len == before.len);
+    CHECK(dst.sx[0] == 3 && dst.sy[0] == 4);
+    CHECK(dst.phase == before.phase);
+
+    /* count > 122 : rejet à l'empaquetage. */
+    CHECK(pg_nibbles_pack_ext(pkt, (int)sizeof(pkt), &src, first, 123) < 0);
+}
+
+static void test_nib_net_keys(void) {
+    PgNibbles n;
+    pg_nibbles_start(&n, 42);
+    n.phase = PG_NIB_PLAY;
+    n.phase_sec = 1.0f;
+    n.dir = PG_NIB_DIR_RIGHT;
+    n.next_dir = PG_NIB_DIR_RIGHT;
+    pg_nibbles_apply_net_keys(&n, PG_NIB_NET_UP);
+    CHECK(n.next_dir == PG_NIB_DIR_UP);
+    pg_nibbles_apply_net_keys(&n, PG_NIB_NET_DOWN);
+    CHECK(n.next_dir == PG_NIB_DIR_DOWN);
+    n.phase = PG_NIB_GAME_OVER;
+    pg_nibbles_apply_net_keys(&n, PG_NIB_NET_ACTION);
+    CHECK(n.phase == PG_NIB_PLAY);
+}
 
 int main(void) {
     PgNibbles n;
@@ -48,6 +254,33 @@ int main(void) {
     /* Arrêt propre */
     pg_nibbles_stop(&n);
     CHECK(n.phase == PG_NIB_OFF);
+
+    test_nib1_roundtrip();
+    test_nib2_long_snake();
+    test_nib_net_keys();
+
+    /* Guides : colonne / rangée de la tête, direction, cible. */
+    {
+        PgNibGuideBox boxes[PG_NIB_GUIDE_MAX];
+        int nbox, i, head_col = 0, head_row = 0, direc = 0, tgt = 0, grid = 0;
+        pg_nibbles_start(&n, 7);
+        n.phase = PG_NIB_PLAY;
+        nbox = pg_nibbles_guides(&n, 12.f, 20.f, 6.f, boxes, PG_NIB_GUIDE_MAX);
+        CHECK(nbox > 40);
+        for (i = 0; i < nbox; i++) {
+            if (boxes[i].kind == PG_NIB_GUIDE_HEAD_COL) head_col++;
+            if (boxes[i].kind == PG_NIB_GUIDE_HEAD_ROW) head_row++;
+            if (boxes[i].kind == PG_NIB_GUIDE_DIR) direc++;
+            if (boxes[i].kind == PG_NIB_GUIDE_TARGET_COL || boxes[i].kind == PG_NIB_GUIDE_TARGET_ROW) tgt++;
+            if (boxes[i].kind == PG_NIB_GUIDE_GRID) grid++;
+        }
+        CHECK(head_col >= 1);
+        CHECK(head_row >= 1);
+        CHECK(direc >= 1);
+        CHECK(tgt >= 2);
+        CHECK(grid >= 20);
+        pg_nibbles_stop(&n);
+    }
 
     if (g_fail == 0) printf("OK test_nibbles\n");
     return g_fail ? 1 : 0;

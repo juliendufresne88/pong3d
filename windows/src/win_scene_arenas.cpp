@@ -56,6 +56,18 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
               0.24f, 0.26f, 0.32f, 1.f, 0.05f, 0, WIN_MAT_METAL);
     }
 
+    /* Entretien selon le pays : fissures plus nombreuses si l'arène est moins entretenue. */
+    {
+        float wear = pg_arena_wear(pg_arena_current(game));
+        int n = wear < 0.2f ? 2 : (int)(wear * 14.f);
+        for (int i = 0; i < n; i++) {
+            float x = ((i * 37) % 100) / 100.f * view->court_wid - view->court_wid * 0.5f;
+            float z = ((i * 53) % 100) / 100.f * view->court_len - view->court_len * 0.5f;
+            w_box(api, x, 0.03f, z, 0.35f + wear * 0.8f, 0.012f, 0.05f,
+                  0.10f, 0.08f, 0.07f, 0.75f, 0.f, 0, WIN_MAT_FLAT);
+        }
+    }
+
     /* 4. Décors régionaux (Étoiles / Ville / Phare / Espace) */
     for (int i = 0; i < 42; i++) {
         float ang = (float)i * 0.1496f + (float)kit * 0.7f;

@@ -4,8 +4,10 @@
 # L'ancienne application n'est jamais effacée : elle est déplacée dans
 # macos/.previous-builds/ (une copie déjà ouverte continue de tourner).
 #
-# Le paquet emporte textures PBR, hdri-cc0, planète, textes, intro, icône
-# et polices. Si `xcrun metal` est là, les nuanceurs deviennent default.metallib.
+# Le paquet emporte textures PBR, hdri-cc0, planète, étiquettes de boissons,
+# textes, intro, icône et polices. Si `xcrun metal` est là, les nuanceurs
+# deviennent default.metallib. Release par défaut ; `macos/build.sh debug`
+# (ou PONG3D_CONFIG=debug) produit le même bundle à partir du binaire Debug.
 # La garde de nom bloque le build si le terme interdit est dans le code ou les textes.
 # La signature ad hoc est ensuite contrôlée par codesign --verify --deep --strict.
 # Toutes les ressources sont copiées AVANT la signature. Rien n'est ajouté après.
@@ -57,7 +59,11 @@ package_resources() {
     copy_tree "$ROOT/assets/textures-cc0" "$res/textures-cc0"
     copy_tree "$ROOT/assets/hdri-cc0" "$res/hdri-cc0"
     copy_tree "$ROOT/assets/planete" "$res/planete"
+    copy_tree "$ROOT/assets/drinks" "$res/drinks"
     copy_tree "$ROOT/assets/text" "$res/text"
+    if [ -d "$ROOT/assets/audio" ]; then
+        copy_tree "$ROOT/assets/audio" "$res/audio"
+    fi
     if [ ! -f "$ROOT/assets/icon/AppIcon.icns" ]; then
         printf 'ressource manquante : assets/icon/AppIcon.icns\n' >&2
         exit 1
@@ -88,8 +94,15 @@ package_resources() {
         "$res/planete/terre-3840.jpg"
         "$res/planete/terre-2048.jpg"
         "$res/planete/lumieres-nuit-2048.jpg"
+        "$res/drinks/label-gatorade.png"
+        "$res/drinks/label-sport.png"
         "$res/text/stories.json"
         "$res/text/briefing_fr.txt"
+        "$res/audio/manifest.txt"
+        "$res/audio/sfx/manifest_sfx.json"
+        "$res/audio/sfx/pong3d/frappe_raquette.wav"
+        "$res/audio/sfx/commun/menu_selection.wav"
+        "$res/audio/sfx/nibbles3d/pomme_collecte.wav"
         "$res/intro/hdri-stade/latlong.jpg"
         "$res/intro/hdri-cirque/latlong.jpg"
         "$res/intro/hdri-lutte/latlong.jpg"
@@ -104,7 +117,7 @@ package_resources() {
             exit 1
         fi
     done
-    reject_forbidden_studio "$res/text" "$res/hdri-cc0" "$res/intro" "$res/textures-cc0" "$res/planete" "$res/fonts"
+    reject_forbidden_studio "$res/text" "$res/hdri-cc0" "$res/intro" "$res/textures-cc0" "$res/planete" "$res/drinks" "$res/fonts"
 }
 
 extract_metal_sources() {
@@ -244,14 +257,24 @@ sign_and_verify() {
 main() {
     cd "$ROOT"
     reject_forbidden_studio
-    swift build -c release --product Pong3D
+    local config="${PONG3D_CONFIG:-release}"
+    if [ "${1:-}" = "debug" ] || [ "${1:-}" = "Debug" ]; then
+        config="debug"
+    elif [ "${1:-}" = "release" ] || [ "${1:-}" = "Release" ]; then
+        config="release"
+    fi
+    if [ "$config" != "debug" ] && [ "$config" != "release" ]; then
+        printf 'configuration inconnue : %s (release ou debug)\n' "$config" >&2
+        exit 1
+    fi
+    swift build -c "$config" --product Pong3D
     local app="$ROOT/macos/Pong 3D.app"
     if [ -e "$app" ]; then
         mkdir -p "$ROOT/macos/.previous-builds"
         mv "$app" "$ROOT/macos/.previous-builds/Pong 3D-$(date +%Y%m%d-%H%M%S).app"
     fi
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-    cp "$ROOT/.build/release/Pong3D" "$app/Contents/MacOS/Pong-3D"
+    cp "$ROOT/.build/$config/Pong3D" "$app/Contents/MacOS/Pong-3D"
     cp "$ROOT/macos/Info.plist" "$app/Contents/Info.plist"
     chmod +x "$app/Contents/MacOS/Pong-3D"
     package_resources "$app"

@@ -36,7 +36,13 @@ set(PG_CORE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/drinks.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/faces.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/board.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/nibbles.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/nibbles.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/nibbles_textes.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/commentateur.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/succes.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/joual.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/nibbles_guides.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/player_rig.c)
 
 set(PG_GEN "${CMAKE_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${PG_GEN}")
@@ -60,12 +66,16 @@ add_executable(Pong3D WIN32
     src/win_tour.cpp
     src/audio_xaudio.cpp
     src/net_win.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../shared/audio/pg_clip.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../shared/audio/pg_sfx.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../shared/audio/pg_audio_fs.c
     ${PG_CORE})
 
 target_include_directories(Pong3D PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/../shared/audio
     ${PG_GEN})
 
 if (MSVC)

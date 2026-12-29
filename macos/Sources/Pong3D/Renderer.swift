@@ -2494,6 +2494,17 @@ final class MetalRenderer {
             if rinkOn && RinkScene.hidesBox(k) { continue }
             if i.color.w >= 0.999 { priorityOpaque.append(i) } else { priorityTrans.append(i) }
         }
+        /* Entretien selon le pays : Mexique plus abîmé, États-Unis et Canada plus nets. */
+        let wear = pg_arena_wear(Int32(arenaNow))
+        if wear > 0.2 {
+            let n = Int(wear * 12)
+            for i in 0..<n {
+                let x = (Float((i * 37) % 100) / 100 - 0.5) * bv.court_wid
+                let z = (Float((i * 53) % 100) / 100 - 0.5) * bv.court_len
+                priorityOpaque.append(inst(trs(x, 0.03, z, 0.35 + wear * 0.8, 0.012, 0.05),
+                                           SIMD3<Float>(0.10, 0.08, 0.07), 0.7))
+            }
+        }
 
         /* Raquettes : matériau lumineux + halo additif. */
         func whiten(_ c: SIMD3<Float>, _ k: Float) -> SIMD3<Float> { c + (SIMD3<Float>(1, 1, 1) - c) * min(max(k, 0), 1) * 0.8 }
@@ -2950,7 +2961,8 @@ final class MetalRenderer {
             appendCameos(&opaqueCubes, &glow, &litSpheres, game: game, bv: bv, time: t,
                          detailed: detailedCast, cast: &charCubes)
             appendCharacters(&glow, &opaqueCubes, game: game, bv: bv, time: t, eyeZ: eye[2],
-                             detailed: detailedCast, cast: &charCubes)
+                             detailed: detailedCast, cast: &charCubes,
+                             trans: &transCubes, charTrans: &charTrans)
         }
         if introOn {
             appendIntroCinema(&opaqueCubes, &glow, &litSpheres, game: game, accent: accent, accent2: accent2)
@@ -3153,6 +3165,16 @@ final class MetalRenderer {
         drawRange(rPlayOpaque, cube, cubeCount)
         drawTexturedRackets(enc, game: game, bv: bv, ps: ps, padL: padL, padR: padR,
                             colL: colL, colR: colR, fx: fx)
+        /* Effet propre à chaque modèle : halo, étincelle ou bois mat. */
+        let pModel = Int(pg_opt_get(game, Int32(PG_OPT_PADDLE_MODEL)))
+        let fxCol: SIMD3<Float> = pModel == 0 ? SIMD3<Float>(1.0, 0.35, 0.2)
+            : pModel == 2 ? SIMD3<Float>(0.4, 0.9, 0.45)
+            : pModel == 3 ? SIMD3<Float>(0.3, 0.7, 1.0)
+            : pModel == 4 ? SIMD3<Float>(0.85, 0.62, 0.28)
+            : pModel == 5 ? SIMD3<Float>(0.95, 0.95, 0.7)
+            : SIMD3<Float>(1.0, 0.25, 0.3)
+        priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * (0.4 + 0.08 * Float(pModel)), 0.08, 0.08), fxCol, 0.55))
+        priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * (0.4 + 0.08 * Float(pModel)), 0.08, 0.08), fxCol, 0.55))
         enc.setRenderPipelineState(crowdPipeline)
         drawRange(rCrowdC, cube, cubeCount)
         drawPbr(rCourt, courtMat, opaque: true)
@@ -3204,6 +3226,15 @@ final class MetalRenderer {
         enc.setDepthStencilState(depthRead)
         castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rCharT.0 * stride,
                       count: rCharT.1, mesh: cube, meshVerts: cubeCount)
+        /* Raquette et balle redessinées par-dessus le fil de fer translucide. */
+        if playing && !Nibbles3D.shared.isActive {
+            enc.setDepthStencilState(depth)
+            enc.setRenderPipelineState(litPipeline)
+            drawTexturedRackets(enc, game: game, bv: bv, ps: ps, padL: padL, padR: padR,
+                                colL: colL, colR: colR, fx: fx)
+            castKit?.draw(enc, uniforms: uniforms, instances: instances, byteOffset: rBall.0 * stride,
+                          count: rBall.1, mesh: sphere, meshVerts: sphereCount)
+        }
         drawGlow(rPlayGlow)
         enc.setRenderPipelineState(glowPipeline)
         drawRange(rCrowdG, sphere, sphereCount)
@@ -3241,7 +3272,6 @@ final class MetalRenderer {
         if fx.flash > 0.01 {
             panel(&ui, 0, 0, W, H, SIMD4<Float>(fx.color, min(fx.flash, 1) * 0.28))
         }
-
         if bv.phase != PG_PHASE_PLAY && bv.phase != PG_PHASE_PAUSE {
             serveCountWasLive = false
             serveGoUntil = -1
@@ -3368,9 +3398,16 @@ final class MetalRenderer {
                 textC(&ui, W * 0.5, H - 88 * u, 22 * u, l2, SIMD4<Float>(0.75, 0.85, 1, a))
             }
         }
+        if Nibbles3D.shared.isActive {
+            ui.removeAll(keepingCapacity: true)
+            titleHDR.removeAll(keepingCapacity: true)
+            appendNibblesHud(&ui, W: W, H: H, u: u)
+        }
         if hardFrame && !planet.active && bv.phase != PG_PHASE_TITLE && bv.phase != PG_PHASE_INTRO {
             hudWordmark(&ui, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
         }
+        /* Un seul HUD Nibbles : appendNibblesHud. drawHudCreatif garde trophées et joual. */
+        drawHudCreatif(&ui, W: W, H: H, u: u, accent: A4, accent2: B4)
         var uiTop: [UIVert] = []
         drawQuitConfirm(&ui, &uiTop, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
 

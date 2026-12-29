@@ -1,8 +1,9 @@
 /* Intégration / cœur : Master-Bait — anneau audio, quatre bus, musique procédurale.
  *
  * Aucun fichier audio, aucun échantillon : tout est synthétisé ici.
- * L'intro « Krackhead Productions » est côté client (AudioDirector.swift) :
- * le cœur reste un silence exact pendant PG_PHASE_INTRO.
+ * L'intro « Krackhead Productions » est synthétisée ici pendant PG_PHASE_INTRO
+ * (nappe 114 s, même contrat que AudioDirector.swift) pour que Windows et Linux
+ * l'entendent aussi. Le Mac ne la rejoue pas une seconde fois.
  *
  * Quatre bus, sommés dans l'anneau stéréo :
  *   1. SFX — impacts de jeu. Raquette = cire concassée (choc sourd + bruit
@@ -44,6 +45,37 @@
 
 #include <math.h>
 #include <string.h>
+
+static float pg_soft_clip(float x, float knee, float ceiling);
+
+static void (*g_sfx_event)(int type, int a, int b);
+static void (*g_sfx_ui)(int kind);
+static void (*g_sfx_nibbles)(int kind);
+static unsigned g_sfx_replace;
+static int g_intro_clip_playing;
+
+void pg_audio_set_sfx_hooks(void (*event_fn)(int type, int a, int b),
+                            void (*ui_fn)(int kind),
+                            void (*nibbles_fn)(int kind)) {
+    g_sfx_event = event_fn;
+    g_sfx_ui = ui_fn;
+    g_sfx_nibbles = nibbles_fn;
+}
+
+void pg_audio_set_sfx_replace(int slot, int on) {
+    if (slot < 0 || slot >= PG_SFX_REP_COUNT) return;
+    if (on) g_sfx_replace |= 1u << slot;
+    else g_sfx_replace &= ~(1u << slot);
+}
+
+static int pg_sfx_replaced(int slot) {
+    if (slot < 0 || slot >= PG_SFX_REP_COUNT) return 0;
+    return (g_sfx_replace & (1u << slot)) != 0;
+}
+
+void pg_audio_set_intro_clip_playing(int on) {
+    g_intro_clip_playing = on ? 1 : 0;
+}
 
 enum { PG_WAVE_SINE = 0, PG_WAVE_SQUARE, PG_WAVE_TRI, PG_WAVE_SAW, PG_WAVE_NOISE, PG_WAVE_HNOISE, PG_WAVE_PULSE };
 enum { PG_ENV_PERC = 0, PG_ENV_PAD = 1, PG_ENV_PLUCK = 2 };
@@ -260,8 +292,8 @@ static void pg_crowd_react(PgGame *g, int side) {
 
 void pg_audio_trigger(PgGame *g, int type, int a, int b) {
     float dur;
-    (void)b;
     if (!g) return;
+    if (g_sfx_event) g_sfx_event(type, a, b);
     switch (type) {
     case PG_EVT_HIT:
         dur = (g->aud_have && g->aud_speed > 16.0f) ? 0.055f : 0.075f;
@@ -269,10 +301,12 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
             float pan = a == PG_SIDE_LEFT ? -0.55f : 0.55f;
             float f0 = a == PG_SIDE_LEFT ? 210.0f : 240.0f;
             /* Cire concassée : choc sourd + bruit étouffé. Gain d'impact ~0,45. */
-            pg_voice_start(g, PG_WAVE_TRI, f0, f0 * 0.45f, dur, 0.45f, pan);
-            pg_voice_start(g, PG_WAVE_NOISE, 1.0f, 1.0f, dur * 0.7f, 0.16f, pan);
+            if (!pg_sfx_replaced(PG_SFX_REP_HIT_PAD)) {
+                pg_voice_start(g, PG_WAVE_TRI, f0, f0 * 0.45f, dur, 0.45f, pan);
+                pg_voice_start(g, PG_WAVE_NOISE, 1.0f, 1.0f, dur * 0.7f, 0.16f, pan);
+            }
             pg_cry(g, a);
-        } else {
+        } else if (!(b == 1 ? pg_sfx_replaced(PG_SFX_REP_HIT_TABLE) : pg_sfx_replaced(PG_SFX_REP_HIT_WALL))) {
             /* Fracas sur les côtés de l'arène : impact grave + craquement + résonance panoramique. */
             float pan = (g->court_wid > 0.1f) ? (g->ball[0] / (g->court_wid * 0.5f)) : 0.0f;
             if (pan < -0.9f) pan = -0.9f;
@@ -283,7 +317,8 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
         }
         break;
     case PG_EVT_SCORE:
-        pg_voice_start(g, PG_WAVE_TRI, 440.0f, 880.0f, 0.32f, 0.30f, a == PG_SIDE_LEFT ? -0.4f : 0.4f);
+        if (!pg_sfx_replaced(PG_SFX_REP_SCORE))
+            pg_voice_start(g, PG_WAVE_TRI, 440.0f, 880.0f, 0.32f, 0.30f, a == PG_SIDE_LEFT ? -0.4f : 0.4f);
         if (g->aud_have && g->aud_match_point) {
             if (g->crowd_cheer < 0.95f) g->crowd_cheer = 0.95f;
         } else if (g->aud_have && g->aud_game_point) {
@@ -295,8 +330,10 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
         pg_crowd_react(g, a);
         break;
     case PG_EVT_GAMEOVER:
-        pg_voice_start(g, PG_WAVE_SAW, 330.0f, 80.0f, 0.90f, 0.20f, 0.0f);
-        pg_voice_start(g, PG_WAVE_SQUARE, 165.0f, 55.0f, 0.90f, 0.10f, 0.0f);
+        if (!pg_sfx_replaced(PG_SFX_REP_GAMEOVER)) {
+            pg_voice_start(g, PG_WAVE_SAW, 330.0f, 80.0f, 0.90f, 0.20f, 0.0f);
+            pg_voice_start(g, PG_WAVE_SQUARE, 165.0f, 55.0f, 0.90f, 0.10f, 0.0f);
+        }
         g->crowd_cheer = 1.0f;
         pg_ozzy(g, 0.12f);
         pg_crowd_react(g, a);
@@ -306,17 +343,60 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
     }
 }
 
+void pg_audio_nibbles(PgGame *g, int kind) {
+    if (!g) return;
+    if (g_sfx_nibbles) g_sfx_nibbles(kind);
+    switch (kind) {
+    case PG_AUD_NIB_EAT:
+        if (pg_sfx_replaced(PG_SFX_REP_NIB_EAT)) break;
+        /* Cri aigu de chauve-souris + petit claquement. */
+        pg_voice_start(g, PG_WAVE_SQUARE, 1480.0f, 2360.0f, 0.070f, 0.16f, 0.12f);
+        pg_voice_start(g, PG_WAVE_SINE, 2960.0f, 1880.0f, 0.055f, 0.09f, -0.08f);
+        pg_voice_start(g, PG_WAVE_HNOISE, 1.0f, 1.0f, 0.040f, 0.10f, 0.0f);
+        break;
+    case PG_AUD_NIB_DIE:
+        if (pg_sfx_replaced(PG_SFX_REP_NIB_DIE)) break;
+        /* Choc sourd, chute, verre du plexiglas. */
+        pg_voice_start(g, PG_WAVE_SAW, 220.0f, 48.0f, 0.42f, 0.22f, 0.0f);
+        pg_voice_start(g, PG_WAVE_TRI, 140.0f, 36.0f, 0.38f, 0.16f, 0.0f);
+        pg_voice_start(g, PG_WAVE_HNOISE, 1.0f, 1.0f, 0.16f, 0.18f, 0.18f);
+        pg_voice_start(g, PG_WAVE_SQUARE, 90.0f, 40.0f, 0.28f, 0.08f, -0.12f);
+        break;
+    case PG_AUD_NIB_LEVEL:
+        if (pg_sfx_replaced(PG_SFX_REP_NIB_LEVEL)) break;
+        /* Arpège montant, trois notes, puis octave. */
+        pg_voice_start(g, PG_WAVE_TRI, 523.25f, 523.25f, 0.14f, 0.16f, -0.20f);
+        pg_voice_start(g, PG_WAVE_TRI, 659.25f, 659.25f, 0.16f, 0.15f, 0.00f);
+        pg_voice_start(g, PG_WAVE_TRI, 783.99f, 783.99f, 0.18f, 0.15f, 0.20f);
+        pg_voice_start(g, PG_WAVE_SINE, 1046.50f, 1046.50f, 0.28f, 0.12f, 0.0f);
+        break;
+    case PG_AUD_NIB_INTRO:
+        /* Jingle d'intro : quinte grave, tierce, octave, souffle court. */
+        pg_voice_start(g, PG_WAVE_SAW, 110.00f, 146.83f, 0.55f, 0.14f, 0.0f);
+        pg_voice_start(g, PG_WAVE_TRI, 220.00f, 329.63f, 0.48f, 0.13f, -0.18f);
+        pg_voice_start(g, PG_WAVE_SQUARE, 440.00f, 659.25f, 0.36f, 0.10f, 0.18f);
+        pg_voice_start(g, PG_WAVE_SINE, 880.00f, 1174.66f, 0.42f, 0.09f, 0.0f);
+        pg_voice_start(g, PG_WAVE_NOISE, 1.0f, 1.0f, 0.12f, 0.07f, 0.0f);
+        break;
+    default:
+        break;
+    }
+}
+
 void pg_audio_ui(PgGame *g, int kind) {
     if (!g) return;
+    if (g_sfx_ui) g_sfx_ui(kind);
     switch (kind) {
     case PG_AUD_MENU_MOVE:
         /* Bip d'accent (880 Hz, 40 ms) coupé. Les autres sons d'interface restent. */
         break;
     case PG_AUD_MENU_OK:
-        pg_voice_start(g, PG_WAVE_SQUARE, 660.0f, 880.0f, 0.080f, 0.14f, 0.0f);
+        if (!pg_sfx_replaced(PG_SFX_REP_MENU_OK))
+            pg_voice_start(g, PG_WAVE_SQUARE, 660.0f, 880.0f, 0.080f, 0.14f, 0.0f);
         break;
     case PG_AUD_MENU_BACK:
-        pg_voice_start(g, PG_WAVE_TRI, 440.0f, 330.0f, 0.080f, 0.12f, 0.0f);
+        if (!pg_sfx_replaced(PG_SFX_REP_MENU_BACK))
+            pg_voice_start(g, PG_WAVE_TRI, 440.0f, 330.0f, 0.080f, 0.12f, 0.0f);
         break;
     case PG_AUD_SERVE_3:
         pg_voice_start(g, PG_WAVE_SINE, 523.25f, 523.25f, 0.12f, 0.16f, 0.0f);
@@ -328,8 +408,10 @@ void pg_audio_ui(PgGame *g, int kind) {
         pg_voice_start(g, PG_WAVE_SINE, 659.25f, 659.25f, 0.12f, 0.16f, 0.0f);
         break;
     case PG_AUD_SERVE_GO:
-        pg_voice_start(g, PG_WAVE_SQUARE, 783.99f, 783.99f, 0.22f, 0.18f, 0.0f);
-        pg_voice_start(g, PG_WAVE_SINE, 1046.50f, 1046.50f, 0.22f, 0.10f, 0.0f);
+        if (!pg_sfx_replaced(PG_SFX_REP_SERVE_GO)) {
+            pg_voice_start(g, PG_WAVE_SQUARE, 783.99f, 783.99f, 0.22f, 0.18f, 0.0f);
+            pg_voice_start(g, PG_WAVE_SINE, 1046.50f, 1046.50f, 0.22f, 0.10f, 0.0f);
+        }
         break;
     case PG_AUD_BRIEF:
         pg_voice_start(g, PG_WAVE_TRI, 700.0f, 700.0f, 0.060f, 0.10f, 0.0f);
@@ -440,11 +522,68 @@ static void pg_voice_mix(PgVoice *vo, float inv_sr, float gain, float *l, float 
     vo->age += inv_sr;
 }
 
+/* Nappe d'intro 114 s : même formule que AudioDirector.introBed. */
+static float pg_intro_bed(float t) {
+    const float tau = 6.2831853f;
+    float fade_in = t / 0.8f;
+    float rise = t / 90.0f;
+    float body, pad, breathe, s;
+    if (fade_in < 0.0f) fade_in = 0.0f;
+    if (fade_in > 1.0f) fade_in = 1.0f;
+    if (rise > 1.0f) rise = 1.0f;
+    body = 0.040f + 0.028f * rise;
+    pad = sinf(t * 36.71f * tau) * 0.62f
+        + sinf(t * 55.00f * tau + 0.35f) * 0.28f
+        + sinf(t * 73.42f * tau + 1.1f) * 0.12f;
+    breathe = 0.82f + 0.18f * sinf(t * 0.11f * tau);
+    s = pad * breathe * body;
+    if (t > 111.5f) {
+        float u = (114.0f - t) / 2.5f;
+        if (u < 0.0f) u = 0.0f;
+        s *= 0.35f + 0.65f * u;
+    }
+    s = pg_soft_clip(s, 0.07f, 0.09f);
+    return s * fade_in;
+}
+
+static void pg_intro_mix(const PgGame *g, float t, float *l, float *r) {
+    float vol, bed;
+    if (!g || pg_opt_get(g, PG_OPT_MUTE)) return;
+    vol = (float)pg_opt_get(g, PG_OPT_MUSIC_VOL) / 10.0f;
+    if (!(vol > 0.0f)) return;
+    bed = pg_intro_bed(t) * vol;
+    *l += bed;
+    *r += bed * 0.94f;
+    if (pg_intro_line(g) == 0) {
+        float u = pg_intro_shot_unit(g);
+        if (u >= 0.34f && u < 0.58f) {
+            float k = (u - 0.34f) / 0.24f;
+            float env = (1.0f - k) * (1.0f - k);
+            float n1 = sinf(t * 14200.0f) * sinf(t * 6100.0f);
+            float n2 = sinf(t * 9800.0f + 1.1f) * cosf(t * 4300.0f);
+            float crack = (n1 * 0.55f + n2 * 0.45f) * 0.38f * env * vol;
+            *l += crack;
+            *r += crack * 0.95f;
+        }
+        if (u >= 0.38f && u < 0.66f) {
+            float w = (u - 0.38f) / 0.28f;
+            float bell = sinf(w * 3.14159265f);
+            float freq = 2600.0f - 1500.0f * w;
+            float whistle = sinf(t * freq * 6.2831853f) * 0.22f * bell;
+            float air = sinf(t * 5300.0f) * cosf(t * 2100.0f) * 0.28f * bell;
+            float s = (whistle + air) * vol;
+            *l += s * 0.08f;
+            *r += s * 0.85f;
+        }
+    }
+}
+
 /* ---------------------------------------------------------------- séquenceur */
 
 int pg_audio_music_on(const PgGame *g) {
     if (!g) return 0;
-    /* Intro : silence exact du cœur. La bande-son est dans AudioDirector.swift. */
+    /* La musique de menu reste coupée pendant l'intro : la nappe d'intro
+     * est mixée à part, calée sur pg_intro_elapsed_ms. */
     if (g->phase == PG_PHASE_INTRO) return 0;
     if (pg_opt_get(g, PG_OPT_MUTE)) return 0;
     return pg_opt_get(g, PG_OPT_MUSIC_VOL) > 0;
@@ -980,6 +1119,10 @@ void pg_audio_render(PgGame *g, int sample_rate, int frames) {
             mus_r = pg_soft_clip(mus_r * PG_MUSIC_TRIM, PG_MUSIC_KNEE, PG_MUSIC_CEIL);
             l += mus_l;
             r += mus_r;
+        }
+        if (g->phase == PG_PHASE_INTRO && !g_intro_clip_playing) {
+            float t = (float)pg_intro_elapsed_ms(g) * 0.001f + (float)i * inv_sr;
+            pg_intro_mix(g, t, &l, &r);
         }
         for (v = 0; v < PG_VOICES; v++) pg_voice_mix(&g->voice[v], inv_sr, sfx_gain, &l, &r);
         for (v = 0; v < 4; v++) pg_voice_mix(&g->vvoice[v], inv_sr, sfx_gain, &l, &r);

@@ -2,7 +2,11 @@
  * plus lancement menu / CLI, pause, manette, record local et retours visuels.
  * Déclenché par 5 clics sur Ozzy. Plateau sur le plexiglas supérieur. */
 #include "win_parity.h"
+#include "pg_nibbles.h"
+#include "pg_sfx.h"
+#include "pg_succes.h"
 #include "platform.h"
+#include "pg_nibbles_guides.h"
 
 #include <cmath>
 #include <cstdint>
@@ -14,16 +18,7 @@
 #endif
 #include <windows.h>
 
-#ifdef PG_AUD_NIB_EAT
 #define WIN_NIB_CORE_SFX 1
-#else
-enum {
-    PG_AUD_NIB_EAT = 0,
-    PG_AUD_NIB_DIE = 1,
-    PG_AUD_NIB_LEVEL = 2,
-    PG_AUD_NIB_INTRO = 3
-};
-#endif
 
 enum {
     WIN_NIB_PAUSE_RESUME = 0,
@@ -38,6 +33,8 @@ PgNibbles g_nib;
 int g_ready = 0;
 int g_persist = 1;
 int g_paused = 0;
+int g_prev_hx = 0, g_prev_hy = 0;
+int g_have_head = 0;
 int g_pause_sel = 0;
 int g_record = 0;
 int g_menu_hot = 0;
@@ -205,6 +202,7 @@ void note_score(void) {
     if (g_nib.score > g_record) {
         g_record = g_nib.score;
         save_record();
+        pg_sfx_record();
     }
 }
 
@@ -260,7 +258,7 @@ void start_game(void) {
     g_stick_dir = -1;
     play(PG_AUD_NIB_INTRO);
     flash(3, 0.35f);
-    banner("Nibbles 3D", 1.4f);
+    banner(pg_nibbles_titre(), 1.4f);
     g_death_cause = 0;
     apply_speed();
 }
@@ -300,7 +298,10 @@ void toggle_pause(void) {
     if (g_nib.phase == PG_NIB_OFF) return;
     if (g_nib.phase == PG_NIB_GAME_OVER) return;
     g_paused = !g_paused;
-    if (g_paused) g_pause_sel = WIN_NIB_PAUSE_RESUME;
+    if (g_paused) {
+        g_pause_sel = WIN_NIB_PAUSE_RESUME;
+        pg_sfx_pause();
+    }
 }
 
 void observe_events(void) {
@@ -308,10 +309,17 @@ void observe_events(void) {
         play(PG_AUD_NIB_EAT);
         flash(1, 0.28f);
     }
+    if (g_nib.phase == PG_NIB_PLAY && g_have_head &&
+        ((int)g_nib.sx[0] != g_prev_hx || (int)g_nib.sy[0] != g_prev_hy))
+        pg_sfx_snake_step();
+    g_prev_hx = (int)g_nib.sx[0];
+    g_prev_hy = (int)g_nib.sy[0];
+    g_have_head = g_nib.phase != PG_NIB_OFF;
     if (g_nib.phase != g_prev_phase) {
         if (g_nib.phase == PG_NIB_DEAD || g_nib.phase == PG_NIB_GAME_OVER) {
             g_death_cause = infer_death();
             play(PG_AUD_NIB_DIE);
+            if (g_nib.phase == PG_NIB_GAME_OVER) pg_sfx_play("commun/game_over", 0.85f);
             flash(2, 0.55f);
             note_score();
         } else if (g_nib.phase == PG_NIB_LEVEL_CLEAR) {
@@ -427,6 +435,7 @@ extern "C" int win_nibbles_mouse(int px, int py, int vw, int vh, const float vie
     g_last_click = now;
     if (g_clicks >= 5) {
         g_clicks = 0;
+        pg_succes_note_ozzy();
         start_game();
     }
     return 1;
@@ -727,18 +736,18 @@ extern "C" void win_draw_nibbles(const WinSceneApi *api, const PgView *view) {
 
     float hitK = win_nibbles_hit_flash();
     float clearK = win_nibbles_clear_flash();
-    /* Dalle + damier : lecture des cases, teinte rouge au choc, dorée au niveau. */
+    /* Dalle + guides partagés (damier, colonne/rangée, direction, cible). */
     w_box(api, 0.f, topY - 0.012f, 0.f, cw * 0.98f, 0.018f, cl * 0.98f,
           0.10f + 0.35f * hitK, 0.16f + 0.08f * clearK, 0.20f + 0.22f * clearK, 1.f, 0.f, 0);
-    for (int y = 1; y < PG_NIBBLES_H - 1; y++) {
-        for (int x = 1; x < PG_NIBBLES_W - 1; x++) {
-            float px, py, pz;
-            if (pg_nibbles_wall_at(g_nib.level, x, y)) continue;
-            if (((x + y) & 1) == 0) continue;
-            cell(x, y, 0.012f, &px, &py, &pz);
-            w_box(api, px, py, pz, cellW * 0.92f, 0.010f, cellL * 0.92f,
-                  0.13f + 0.22f * hitK, 0.20f + 0.10f * clearK, 0.24f,
-                  0.92f, 0.f, 1);
+    {
+        PgNibGuideBox guides[PG_NIB_GUIDE_MAX];
+        int ng = pg_nibbles_guides(&g_nib, cw, cl, view->court_ht, guides, PG_NIB_GUIDE_MAX);
+        for (int i = 0; i < ng; i++) {
+            int alpha = guides[i].rgba[3] < 0.95f ? 1 : 0;
+            w_box(api, guides[i].pos[0], guides[i].pos[1], guides[i].pos[2],
+                  guides[i].size[0], guides[i].size[1], guides[i].size[2],
+                  guides[i].rgba[0], guides[i].rgba[1], guides[i].rgba[2], guides[i].rgba[3],
+                  guides[i].glow, alpha);
         }
     }
 
@@ -769,7 +778,7 @@ extern "C" void win_draw_nibbles(const WinSceneApi *api, const PgView *view) {
         float px, py, pz;
         cell((int)g_nib.sx[i], (int)g_nib.sy[i], cellS * 0.48f, &px, &py, &pz);
         if (i == 0) {
-            float hr = 0.10f, hg = 0.58f + 0.2f * eatBoost, hb = 0.22f;
+            float hr = 0.18f, hg = 0.92f + 0.08f * eatBoost, hb = 0.38f;
             if (hitK > 0.05f) {
                 hr = 0.72f * hitK + hr * (1.f - hitK);
                 hg = 0.12f * hitK + hg * (1.f - hitK);
@@ -780,8 +789,10 @@ extern "C" void win_draw_nibbles(const WinSceneApi *api, const PgView *view) {
                 hg = 0.72f * clearK + hg * (1.f - clearK);
                 hb = 0.18f * clearK + hb * (1.f - clearK);
             }
-            w_box(api, px, py, pz, cellW * (1.12f + eatBoost * 0.12f), cellS * 0.95f,
-                  cellL * (1.12f + eatBoost * 0.12f), hr, hg, hb);
+            w_box(api, px, py, pz, cellW * (1.22f + eatBoost * 0.12f), cellS * 1.08f,
+                  cellL * (1.22f + eatBoost * 0.12f), hr, hg, hb);
+            w_box(api, px, py + cellS * 0.55f, pz, cellW * 1.35f, cellS * 0.10f, cellL * 1.35f,
+                  0.95f, 1.0f, 0.45f, 0.85f, 0.85f, 1);
             w_box(api, px, py + cellS * 0.38f, pz, cellW * 0.55f, cellS * 0.16f, cellL * 0.55f,
                   hr * 1.25f, hg * 1.25f, hb * 1.25f);
             w_sphere(api, px - cellW * 0.25f, py + cellS * 0.35f, pz, cellS * 0.12f,
@@ -793,9 +804,9 @@ extern "C" void win_draw_nibbles(const WinSceneApi *api, const PgView *view) {
             float sc = 1.f - t * 0.38f;
             float br, bg, bb;
             if (sc < 0.55f) sc = 0.55f;
-            br = 0.08f + 0.12f * pulse;
-            bg = 0.45f * (1.f - 0.35f * t);
-            bb = 0.16f + 0.08f * t;
+            br = 0.04f + 0.06f * pulse;
+            bg = 0.28f * (1.f - 0.35f * t);
+            bb = 0.12f + 0.06f * t;
             if (hitK > 0.05f) {
                 br = 0.62f * hitK + br * (1.f - hitK);
                 bg = 0.10f * hitK + bg * (1.f - hitK);

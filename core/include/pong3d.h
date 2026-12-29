@@ -1,6 +1,6 @@
 /*
  * Pong 3D — cœur portable (squelette).
- * Même cadre que Bloc-Fugeur 3D : un cœur C partagé par le client
+ * Même cadre que Bloc Fugère 3D : un cœur C partagé par le client
  * macOS (Swift + Metal) et le client Windows (D3D11, ébauche).
  *
  * pg_game_tick et pg_audio_render : même fil.
@@ -371,8 +371,10 @@ const char *pg_ui(int id);
 int pg_menu_handle(PgGame *g, uint32_t edges);
 
 /* Glyphes 5x7 dans 8 rangées (bit 0 = gauche, rangée 0 = haut).
- * Lettres ASCII en capitales. Accents français (é è ê ë à â ç ô û ù î ï
- * et capitales) : glyphe dédié. Les autres diacritiques restent repliés. */
+ * Minuscules et capitales ASCII ont des dessins distincts (hauteur d'x,
+ * hampes, jambages). Accents français (é è ê ë à â ç ô û ù î ï et
+ * capitales) : glyphe dédié, casse conservée. Les autres diacritiques
+ * restent repliés vers leur lettre de base. */
 uint32_t pg_utf8_next(const char **ps);
 int pg_glyph_rows(uint32_t cp, uint8_t rows[8]);
 /* Replie un point de code vers un caractère ASCII affichable (32..126) :
@@ -651,6 +653,40 @@ enum {
 };
 void pg_audio_ui(PgGame *g, int kind);
 
+/* Sons synthétisés de Nibbles 3D. N'enfile pas pg_poll_event.
+ * Même contrat que pg_audio_ui : sourdine et SFX_VOL, jeu nul ignoré. */
+enum {
+    PG_AUD_NIB_EAT   = 0, /* chauve-souris / cible mangée */
+    PG_AUD_NIB_DIE   = 1, /* collision, perte de vie */
+    PG_AUD_NIB_LEVEL = 2, /* niveau terminé */
+    PG_AUD_NIB_INTRO = 3  /* jingle d'intro Nibbles */
+};
+void pg_audio_nibbles(PgGame *g, int kind);
+
+/* Crochets du lecteur WAV ponctuel. NULL = aucun. La synthèse du cœur reste
+ * le repli tant que pg_audio_set_sfx_replace n'a pas marqué le créneau. */
+enum {
+    PG_SFX_REP_HIT_PAD = 0,
+    PG_SFX_REP_HIT_WALL,
+    PG_SFX_REP_SCORE,
+    PG_SFX_REP_GAMEOVER,
+    PG_SFX_REP_MENU_OK,
+    PG_SFX_REP_MENU_BACK,
+    PG_SFX_REP_SERVE_GO,
+    PG_SFX_REP_NIB_EAT,
+    PG_SFX_REP_NIB_DIE,
+    PG_SFX_REP_NIB_LEVEL,
+    PG_SFX_REP_HIT_TABLE,
+    PG_SFX_REP_COUNT
+};
+void pg_audio_set_sfx_hooks(void (*event_fn)(int type, int a, int b),
+                            void (*ui_fn)(int kind),
+                            void (*nibbles_fn)(int kind));
+void pg_audio_set_sfx_replace(int slot, int on);
+/* 1 tant que le clip d'intro ElevenLabs joue : coupe pg_intro_mix.
+ * 0 par défaut : les tests du cœur gardent la nappe synthétisée. */
+void pg_audio_set_intro_clip_playing(int on);
+
 const char *pg_build_id(void);
 
 /* Crochets de test. Les clients n'ont pas à s'en servir. */
@@ -795,6 +831,12 @@ const char *pg_arena_condition(int i);
 const char *pg_arena_lore(int i);
 unsigned pg_arena_seed(int i);
 int pg_arena_kit(int i);
+/* Usure d'entretien 0..1 : pays riches plus bas, pays en développement plus haut. */
+float pg_arena_wear(int arena);
+/* 1 si ce tick a intégré la balle avec NVIDIA PhysX, 0 si le cœur a simulé. */
+int pg_physx_active(void);
+/* Démarre PhysX tout de suite. 1 si le moteur processeur est prêt. */
+int pg_physx_boot(void);
 int pg_arena_for_char(int index);
 int pg_arena_choice(const PgGame *g);
 void pg_arena_set_choice(PgGame *g, int sel); /* -1 = auto (région de l'adversaire) */
