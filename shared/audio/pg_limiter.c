@@ -5,6 +5,7 @@
 
 float pg_limiter_sample(float x) {
     float ax, span, y;
+    if (!isfinite(x)) return 0.0f;
     ax = fabsf(x);
     if (ax <= PG_LIMITER_KNEE || ax == 0.0f) return x;
     span = PG_LIMITER_CEIL - PG_LIMITER_KNEE;
