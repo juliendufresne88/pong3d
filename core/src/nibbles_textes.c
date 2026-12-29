@@ -1,5 +1,6 @@
 /* Textes d'interface Nibbles 3D, français québécois.
- * UTF-8 : le Mac affiche les accents ; le HUD Windows 5x7 les replie via pg_glyph_fold. */
+ * UTF-8 : les accents restent dans les textes ; pg_glyph_fold les garde
+ * pour le glyphe accentué de la police, sans les ramener à la lettre nue. */
 #include "pg_nibbles.h"
 #include "pg_joual.h"
 

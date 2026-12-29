@@ -420,7 +420,7 @@ static void test_font_accents(void) {
     static const struct { uint32_t cp; char base; } folded[] = {
         {0x00E4, 'a'}, {0x00C4, 'A'}, {0x00E3, 'a'}, {0x00C1, 'A'},
         {0x00F6, 'o'}, {0x00D6, 'O'}, {0x0153, 'o'}, {0x0152, 'O'},
-        {0x00FC, 'u'}, {0x00DC, 'U'}, {0x00FA, 'u'}, {0x00DA, 'U'},
+        {0x00FA, 'u'}, {0x00DA, 'U'},
         {0x00FF, 'y'}, {0x00F1, 'n'}, {0x00D1, 'N'},
         {0x2019, '\''}, {0x2018, '\''},
         {0x00AB, '"'}, {0x00BB, '"'},
@@ -433,7 +433,7 @@ static void test_font_accents(void) {
         {0x00E0, 0x00C0, 'A'}, {0x00E2, 0x00C2, 'A'},
         {0x00E7, 0x00C7, 'C'},
         {0x00F4, 0x00D4, 'O'},
-        {0x00F9, 0x00D9, 'U'}, {0x00FB, 0x00DB, 'U'},
+        {0x00F9, 0x00D9, 'U'}, {0x00FB, 0x00DB, 'U'}, {0x00FC, 0x00DC, 'U'},
         {0x00EE, 0x00CE, 'I'}, {0x00EF, 0x00CF, 'I'},
     };
     uint8_t r[8], b[8], lo[8], hi[8], baseLo[8];
@@ -2114,34 +2114,151 @@ static void test_audio(void) {
 
 /* ---------- passe d'intégration : repli de glyphes, saut d'intro, boîtes, blips ---------- */
 
+/* Largeur 5x7 : un point de code = une cellule, jamais un octet UTF-8. */
+static int pg_text_cells(const char *s) {
+    int n = 0;
+    const char *p = s ? s : "";
+    uint32_t cp;
+    while ((cp = pg_utf8_next(&p)) != 0) n++;
+    return n;
+}
+
+static void pg_check_drawn(uint32_t cp) {
+    uint8_t r[8];
+    uint32_t f = pg_glyph_fold(cp);
+    CHECK(f != 0);
+    CHECK(f < 0x80 || f >= 0xA0); /* pas un octet UTF-8 de continuation / tête isolée affiché tel quel */
+    CHECK(pg_glyph_rows(f, r) == 1);
+    CHECK(!is_box(r));
+    if (f != ' ') CHECK(!blank(r));
+}
+
 static void test_glyph_fold(void) {
-    static const struct { uint32_t cp; uint32_t want; } map[] = {
-        {0x00E9, 'e'}, {0x00E8, 'e'}, {0x00EA, 'e'}, {0x00EB, 'e'},
-        {0x00C9, 'E'}, {0x00C8, 'E'}, {0x00CA, 'E'}, {0x00CB, 'E'},
-        {0x00E0, 'a'}, {0x00E2, 'a'}, {0x00C0, 'A'}, {0x00C2, 'A'},
-        {0x00E7, 'c'}, {0x00C7, 'C'},
-        {0x00EE, 'i'}, {0x00EF, 'i'}, {0x00CE, 'I'}, {0x00CF, 'I'},
-        {0x00F4, 'o'}, {0x00D4, 'O'},
-        {0x00F9, 'u'}, {0x00FB, 'u'}, {0x00FC, 'u'}, {0x00D9, 'U'}, {0x00DB, 'U'}, {0x00DC, 'U'},
+    /* Accents français : le pliage conserve le point de code (glyphe dédié). */
+    static const uint32_t keep[] = {
+        0x00E9, 0x00E8, 0x00EA, 0x00EB, 0x00C9, 0x00C8, 0x00CA, 0x00CB,
+        0x00E0, 0x00E2, 0x00C0, 0x00C2,
+        0x00E7, 0x00C7,
+        0x00EE, 0x00EF, 0x00CE, 0x00CF,
+        0x00F4, 0x00D4,
+        0x00F9, 0x00FB, 0x00FC, 0x00D9, 0x00DB, 0x00DC,
+    };
+    /* Dernier recours : diacritiques sans dessin dédié. */
+    static const struct { uint32_t cp; uint32_t want; } fallback[] = {
+        {0x00E4, 'a'}, {0x00C4, 'A'}, {0x00E1, 'a'}, {0x00C1, 'A'},
+        {0x00F6, 'o'}, {0x00D6, 'O'}, {0x00FA, 'u'}, {0x00DA, 'U'},
+        {0x00F1, 'n'}, {0x00D1, 'N'}, {0x00FF, 'y'},
         {0x2019, '\''}, {0x201C, '"'}, {0x2013, '-'}, {0x00A0, ' '},
         {'A', 'A'}, {'z', 'z'}, {'7', '7'}, {' ', ' '}, {'~', '~'},
         {0x4E2D, '?'}, {0x1F600, '?'}, {0xFFFD, '?'}, {0, '?'}, {127, '?'}, {31, '?'},
+        {0x80, '?'}, {0xA9, '?'}, /* continuation UTF-8 / octet isolé : '?' */
     };
     size_t i;
-    uint8_t r[8];
-    for (i = 0; i < sizeof(map) / sizeof(map[0]); i++) CHECK(pg_glyph_fold(map[i].cp) == map[i].want);
-    /* Le texte d'interface plié donne toujours un glyphe sans bloc de substitution. */
+    uint8_t r[8], base[8];
+    for (i = 0; i < sizeof(keep) / sizeof(keep[0]); i++) {
+        uint32_t cp = keep[i];
+        uint32_t f = pg_glyph_fold(cp);
+        CHECK(f == cp);
+        CHECK(pg_glyph_rows(f, r) == 1);
+        CHECK(!is_box(r) && !blank(r));
+        /* Distinct de la lettre de base : l'accent est vraiment dessiné. */
+        {
+            uint32_t bch = 'u';
+            if (cp == 0x00E7) bch = 'c';
+            else if (cp == 0x00C7) bch = 'C';
+            else if (cp == 0x00E9 || cp == 0x00E8 || cp == 0x00EA || cp == 0x00EB) bch = 'e';
+            else if (cp == 0x00C9 || cp == 0x00C8 || cp == 0x00CA || cp == 0x00CB) bch = 'E';
+            else if (cp == 0x00E0 || cp == 0x00E2) bch = 'a';
+            else if (cp == 0x00C0 || cp == 0x00C2) bch = 'A';
+            else if (cp == 0x00EE || cp == 0x00EF) bch = 'i';
+            else if (cp == 0x00CE || cp == 0x00CF) bch = 'I';
+            else if (cp == 0x00F4) bch = 'o';
+            else if (cp == 0x00D4) bch = 'O';
+            else if (cp == 0x00D9 || cp == 0x00DB || cp == 0x00DC) bch = 'U';
+            pg_glyph_rows(bch, base);
+        }
+        CHECK(memcmp(r, base, 8) != 0);
+        pg_check_drawn(cp);
+    }
+    for (i = 0; i < sizeof(fallback) / sizeof(fallback[0]); i++)
+        CHECK(pg_glyph_fold(fallback[i].cp) == fallback[i].want);
+
+    /* Décodage UTF-8 puis pliage : « é » est un seul glyphe, pas deux octets. */
     {
-        int id;
+        const char *p = "éèêëàâîïôùûüçÉÈÀÇüÜ";
+        int n = 0;
+        uint32_t cp;
+        while ((cp = pg_utf8_next(&p)) != 0) {
+            CHECK(pg_glyph_fold(cp) == cp);
+            pg_check_drawn(cp);
+            n++;
+        }
+        CHECK(n == 19);
+        CHECK(pg_text_cells("éèêëàâîïôùûüçÉÈÀÇüÜ") == 19);
+        CHECK((int)strlen("éèêëàâîïôùûüçÉÈÀÇüÜ") == 38);
+    }
+
+    /* Textes du menu et du score : aucun glyphe inconnu, largeur = cellules. */
+    {
+        int id, page;
+        static const char *score_bits[] = {
+            "Score", "Échange", "Premier à", "Manches", "écart de 2",
+            "0   -   0", "11   -   9", "Partie terminée"
+        };
         for (id = 0; id < PG_UI_COUNT; id++) {
             const char *s = pg_ui(id);
+            const char *p = s;
             uint32_t cp;
-            while ((cp = pg_utf8_next(&s)) != 0) {
-                uint32_t f = pg_glyph_fold(cp);
-                CHECK(f >= 32 && f <= 126);
-                pg_glyph_rows(f, r);
-                CHECK(!is_box(r));
+            int cells = 0;
+            CHECK(s != NULL && s[0] != 0);
+            while ((cp = pg_utf8_next(&p)) != 0) {
+                pg_check_drawn(cp);
+                cells++;
             }
+            CHECK(cells == pg_text_cells(s));
+            CHECK(cells > 0);
+            CHECK(cells <= (int)strlen(s));
+        }
+        for (page = 0; page < PG_PAGE_COUNT; page++) {
+            const char *s = pg_menu_page_title(page);
+            const char *p = s;
+            uint32_t cp;
+            if (!s[0]) continue;
+            while ((cp = pg_utf8_next(&p)) != 0) pg_check_drawn(cp);
+            CHECK(pg_text_cells(s) <= (int)strlen(s));
+        }
+        for (i = 0; i < sizeof(score_bits) / sizeof(score_bits[0]); i++) {
+            const char *p = score_bits[i];
+            uint32_t cp;
+            while ((cp = pg_utf8_next(&p)) != 0) pg_check_drawn(cp);
+            CHECK(pg_text_cells(score_bits[i]) <= (int)strlen(score_bits[i]));
+        }
+        CHECK(pg_text_cells("Partie terminée") == 15);
+        CHECK((int)strlen("Partie terminée") == 16);
+        CHECK(pg_text_cells("Échange") == 7);
+        CHECK((int)strlen("Échange") == 8);
+        CHECK(pg_text_cells("Premier à") == 9);
+        CHECK((int)strlen("Premier à") == 10);
+        CHECK(strcmp(pg_ui(PG_UI_OVER), "Partie terminée") == 0);
+        CHECK(strcmp(pg_ui(PG_UI_RALLY), "Échange") == 0);
+        CHECK(strcmp(pg_ui(PG_UI_START), "Appuyez sur Entrée pour jouer") == 0);
+        CHECK(strchr(pg_ui(PG_UI_START), 'e') != NULL); /* ASCII encore présent, accents aussi */
+        CHECK(strstr(pg_menu_page_title(PG_PAGE_RULES), "Règles") != NULL);
+        {
+            PgGame *g = new_game(3);
+            int n, irow;
+            n = pg_menu_count(g);
+            for (irow = 0; irow < n; irow++) {
+                const char *lab = pg_menu_label(g, irow);
+                const char *val = pg_menu_value(g, irow);
+                const char *p;
+                uint32_t cp;
+                p = lab;
+                while ((cp = pg_utf8_next(&p)) != 0) pg_check_drawn(cp);
+                p = val;
+                while ((cp = pg_utf8_next(&p)) != 0) pg_check_drawn(cp);
+            }
+            pg_game_destroy(g);
         }
     }
     CHECK(pg_ui(PG_UI_BEST)[0] != 0);
