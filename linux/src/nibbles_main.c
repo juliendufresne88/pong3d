@@ -236,13 +236,13 @@ static void draw_hud_text_fallback(int w, int h, const PgNibbles *n, int paused)
              n->level, (int)n->sx[0] + 1, (int)n->sy[0] + 1, n->lives, n->score, g_record);
     hud_text(22, 16 + px * 12.0f, px, line, 0.92f, 0.94f, 0.96f, w, h);
     if (n->phase == PG_NIB_INTRO)
-        hud_text(22, 16 + px * 24.0f, px, "OZZY PREND LE SERPENT - ENTREE", 0.95f, 0.82f, 0.28f, w, h);
+        hud_text(22, 16 + px * 24.0f, px, "OZZY PREND LE SERPENT - ENTRÉE", 0.95f, 0.82f, 0.28f, w, h);
     else if (paused)
-        hud_text(22, h - 36, px, "PAUSE  P POUR REPRENDRE  ECHAP POUR QUITTER", 1, 0.9f, 0.4f, w, h);
+        hud_text(22, h - 36, px, "PAUSE  P POUR REPRENDRE  ÉCHAP POUR QUITTER", 1, 0.9f, 0.4f, w, h);
     else if (n->phase == PG_NIB_GAME_OVER)
-        hud_text(22, h - 36, px, "PARTIE TERMINEE  ENTREE REJOUER  ECHAP QUITTER", 1, 0.7f, 0.4f, w, h);
+        hud_text(22, h - 36, px, "PARTIE TERMINÉE  ENTRÉE REJOUER  ÉCHAP QUITTER", 1, 0.7f, 0.4f, w, h);
     else
-        hud_text(22, h - 36, px, "FLECHES OU WASD  P PAUSE  F11 PLEIN ECRAN", 0.70f, 0.78f, 0.82f, w, h);
+        hud_text(22, h - 36, px, "FLÈCHES OU WASD  P PAUSE  F11 PLEIN ÉCRAN", 0.70f, 0.78f, 0.82f, w, h);
 }
 
 static void render_nibbles(const PgNibbles *n, int w, int h) {

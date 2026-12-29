@@ -1,5 +1,6 @@
 /* Textes d'interface Nibbles 3D, français québécois.
- * UTF-8 : le Mac affiche les accents ; le HUD Windows 5x7 les replie via pg_glyph_fold.
+ * UTF-8 : les accents restent dans les textes ; pg_glyph_fold les garde
+ * pour le glyphe accentué de la police, sans les ramener à la lettre nue.
  * Lot 2 : on étend les tables, sans retirer les répliques déjà en place. */
 #include "pg_nibbles.h"
 #include "pg_joual.h"
@@ -50,18 +51,18 @@ static const char *const kClear[] = {
 };
 static const char *const kClearJ[] = {
     "Serpent en feu, calvaire, niveau suivant sacrament !",
-    "T'as toute mange, le plexiglas est vide !",
+    "T'as toute mangé, le plexiglas est vide !",
 };
 static const char *const kMur[] = {
     "Face contre le plexiglas, champion !",
-    "Le mur était pas en sucre, aie !",
+    "Le mur était pas en sucre, aïe !",
     "T'as foncé dans la bande, ouvre les yeux !",
     "Le plexiglas a dit non, tourne avant, champion !",
     "Collision de bande, le serpent a vu trop tard !",
 };
 static const char *const kMurJ[] = {
-    "T'as frappe le mur comme un cave, calvaire !",
-    "Le plexiglas t'a rince, sacrament !",
+    "T'as frappé le mur comme un cave, calvaire !",
+    "Le plexiglas t'a rincé, sacrament !",
     "Face contre la bande, la taverne a grimacé !",
 };
 static const char *const kQueue[] = {
@@ -71,7 +72,7 @@ static const char *const kQueue[] = {
     "Mordu par derrière, fallait laisser de l'espace !",
 };
 static const char *const kQueueJ[] = {
-    "T'as mange ta propre queue, sacrament de champion !",
+    "T'as mangé ta propre queue, sacrament de champion !",
     "Calvaire, le serpent s'est mordu tout seul !",
     "Queue dans les dents, la taverne a ri jaune !",
 };
@@ -82,7 +83,7 @@ static const char *const kObs[] = {
     "Le bloc a gagné cette manche, swigne plus tôt !",
 };
 static const char *const kObsJ[] = {
-    "L'obstacle t'a rince, t'avais juste à swigner !",
+    "L'obstacle t'a rincé, t'avais juste à swigner !",
     "Le bloc t'attendait au détour, calvaire !",
 };
 static const char *const kOver[] = {

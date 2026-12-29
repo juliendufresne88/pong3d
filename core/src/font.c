@@ -6,9 +6,13 @@
  * inverse les 5 bits à la sortie pour respecter le contrat.
  * Les minuscules ASCII ont leur propre dessin : hauteur d'x plus petite,
  * hampes (b d f h k l t) et jambages (g j p q y).
- * Les accents français (é è ê ë à â ç ô û ù î ï et leurs capitales) ont
- * leur propre glyphe : accent en rangée 0, lettre en dessous ;
- * la cédille occupe la rangée 6. Minuscule et capitale restent distinctes. */
+ * Les accents français (é è ê ë à â ç ô û ù ü î ï et leurs capitales) ont
+ * leur propre glyphe, composé de la lettre de base et d'un signe
+ * (aigu, grave, circonflexe, tréma, cédille). Accent en rangée 0,
+ * lettre en dessous ; la cédille occupe la rangée 6.
+ * Minuscule et capitale restent distinctes.
+ * Les ligatures œ (U+0153) et Œ (U+0152) ont un glyphe dédié dans la
+ * grille 5x7 : jamais repliées vers o/O. */
 #include "pong3d.h"
 
 #include <string.h>
@@ -170,99 +174,166 @@ static uint8_t pg_flip5(uint8_t b) {
     return r;
 }
 
-/* Accents français 5x7. Bit 4 = gauche, comme kGlyph. Rangée 7 absente (vide). */
+/* Signes diacritiques 5x7, bit 4 = gauche, comme kGlyph. */
 enum {
-    PG_FR_E_ACUTE = 0, PG_FR_E_GRAVE, PG_FR_E_CIRC, PG_FR_E_DIA,
-    PG_FR_A_GRAVE, PG_FR_A_CIRC, PG_FR_C_CEDILLA, PG_FR_O_CIRC,
-    PG_FR_U_GRAVE, PG_FR_U_CIRC, PG_FR_I_CIRC, PG_FR_I_DIA,
-    PG_FR_COUNT
+    PG_MARK_ACUTE = 1,
+    PG_MARK_GRAVE,
+    PG_MARK_CIRC,
+    PG_MARK_DIA,
+    PG_MARK_CEDILLA
 };
 
-static const uint8_t kGlyphFrHi[PG_FR_COUNT][7] = {
-    /* É */ {0x02,0x1F,0x10,0x1E,0x10,0x10,0x1F},
-    /* È */ {0x08,0x1F,0x10,0x1E,0x10,0x10,0x1F},
-    /* Ê */ {0x0A,0x1F,0x10,0x1E,0x10,0x10,0x1F},
-    /* Ë */ {0x11,0x1F,0x10,0x1E,0x10,0x10,0x1F},
-    /* À */ {0x08,0x0E,0x11,0x1F,0x11,0x11,0x11},
-    /* Â */ {0x0A,0x0E,0x11,0x1F,0x11,0x11,0x11},
-    /* Ç */ {0x0E,0x11,0x10,0x10,0x11,0x0E,0x04},
-    /* Ô */ {0x0A,0x0E,0x11,0x11,0x11,0x11,0x0E},
-    /* Ù */ {0x08,0x11,0x11,0x11,0x11,0x11,0x0E},
-    /* Û */ {0x0A,0x11,0x11,0x11,0x11,0x11,0x0E},
-    /* Î */ {0x0A,0x0E,0x04,0x04,0x04,0x04,0x0E},
-    /* Ï */ {0x11,0x0E,0x04,0x04,0x04,0x04,0x0E},
-};
-
-/* Minuscules accentuées : accent en rangée 0, corps à hauteur d'x. */
-static const uint8_t kGlyphFrLo[PG_FR_COUNT][7] = {
-    /* é */ {0x02,0x00,0x0E,0x11,0x1F,0x10,0x0E},
-    /* è */ {0x08,0x00,0x0E,0x11,0x1F,0x10,0x0E},
-    /* ê */ {0x0A,0x00,0x0E,0x11,0x1F,0x10,0x0E},
-    /* ë */ {0x11,0x00,0x0E,0x11,0x1F,0x10,0x0E},
-    /* à */ {0x08,0x00,0x0E,0x01,0x0F,0x11,0x0F},
-    /* â */ {0x0A,0x00,0x0E,0x01,0x0F,0x11,0x0F},
-    /* ç */ {0x00,0x00,0x0E,0x10,0x10,0x0E,0x04},
-    /* ô */ {0x0A,0x00,0x0E,0x11,0x11,0x11,0x0E},
-    /* ù */ {0x08,0x00,0x11,0x11,0x11,0x11,0x0F},
-    /* û */ {0x0A,0x00,0x11,0x11,0x11,0x11,0x0F},
-    /* î */ {0x0A,0x00,0x0C,0x04,0x04,0x04,0x0E},
-    /* ï */ {0x11,0x00,0x0C,0x04,0x04,0x04,0x0E},
-};
-
-static int pg_fr_index(uint32_t cp, int *lower) {
-    if (lower) *lower = 0;
-    switch (cp) {
-    case 0x00E9: if (lower) *lower = 1; return PG_FR_E_ACUTE;
-    case 0x00C9: return PG_FR_E_ACUTE;
-    case 0x00E8: if (lower) *lower = 1; return PG_FR_E_GRAVE;
-    case 0x00C8: return PG_FR_E_GRAVE;
-    case 0x00EA: if (lower) *lower = 1; return PG_FR_E_CIRC;
-    case 0x00CA: return PG_FR_E_CIRC;
-    case 0x00EB: if (lower) *lower = 1; return PG_FR_E_DIA;
-    case 0x00CB: return PG_FR_E_DIA;
-    case 0x00E0: if (lower) *lower = 1; return PG_FR_A_GRAVE;
-    case 0x00C0: return PG_FR_A_GRAVE;
-    case 0x00E2: if (lower) *lower = 1; return PG_FR_A_CIRC;
-    case 0x00C2: return PG_FR_A_CIRC;
-    case 0x00E7: if (lower) *lower = 1; return PG_FR_C_CEDILLA;
-    case 0x00C7: return PG_FR_C_CEDILLA;
-    case 0x00F4: if (lower) *lower = 1; return PG_FR_O_CIRC;
-    case 0x00D4: return PG_FR_O_CIRC;
-    case 0x00F9: if (lower) *lower = 1; return PG_FR_U_GRAVE;
-    case 0x00D9: return PG_FR_U_GRAVE;
-    case 0x00FB: if (lower) *lower = 1; return PG_FR_U_CIRC;
-    case 0x00DB: return PG_FR_U_CIRC;
-    case 0x00EE: if (lower) *lower = 1; return PG_FR_I_CIRC;
-    case 0x00CE: return PG_FR_I_CIRC;
-    case 0x00EF: if (lower) *lower = 1; return PG_FR_I_DIA;
-    case 0x00CF: return PG_FR_I_DIA;
-    default: return -1;
+static uint8_t pg_mark_bits(int mark) {
+    switch (mark) {
+    case PG_MARK_ACUTE: return 0x02;
+    case PG_MARK_GRAVE: return 0x08;
+    case PG_MARK_CIRC: return 0x0A;
+    case PG_MARK_DIA: return 0x11;
+    case PG_MARK_CEDILLA: return 0x04;
+    default: return 0;
     }
 }
 
-/* Repli vers un caractère ASCII : diacritiques hors français 5x7,
- * ponctuation typographique, espace insécable. */
+/* 1 si cp est une lettre française accentuée dessinée dans la police. */
+static int pg_fr_letter(uint32_t cp, uint32_t *base, int *lower, int *mark) {
+    uint32_t b = 0;
+    int lo = 0;
+    int m = 0;
+    switch (cp) {
+    case 0x00E9: b = 'e'; lo = 1; m = PG_MARK_ACUTE; break;
+    case 0x00C9: b = 'E'; m = PG_MARK_ACUTE; break;
+    case 0x00E8: b = 'e'; lo = 1; m = PG_MARK_GRAVE; break;
+    case 0x00C8: b = 'E'; m = PG_MARK_GRAVE; break;
+    case 0x00EA: b = 'e'; lo = 1; m = PG_MARK_CIRC; break;
+    case 0x00CA: b = 'E'; m = PG_MARK_CIRC; break;
+    case 0x00EB: b = 'e'; lo = 1; m = PG_MARK_DIA; break;
+    case 0x00CB: b = 'E'; m = PG_MARK_DIA; break;
+    case 0x00E0: b = 'a'; lo = 1; m = PG_MARK_GRAVE; break;
+    case 0x00C0: b = 'A'; m = PG_MARK_GRAVE; break;
+    case 0x00E2: b = 'a'; lo = 1; m = PG_MARK_CIRC; break;
+    case 0x00C2: b = 'A'; m = PG_MARK_CIRC; break;
+    case 0x00E7: b = 'c'; lo = 1; m = PG_MARK_CEDILLA; break;
+    case 0x00C7: b = 'C'; m = PG_MARK_CEDILLA; break;
+    case 0x00F4: b = 'o'; lo = 1; m = PG_MARK_CIRC; break;
+    case 0x00D4: b = 'O'; m = PG_MARK_CIRC; break;
+    case 0x00F9: b = 'u'; lo = 1; m = PG_MARK_GRAVE; break;
+    case 0x00D9: b = 'U'; m = PG_MARK_GRAVE; break;
+    case 0x00FB: b = 'u'; lo = 1; m = PG_MARK_CIRC; break;
+    case 0x00DB: b = 'U'; m = PG_MARK_CIRC; break;
+    case 0x00FC: b = 'u'; lo = 1; m = PG_MARK_DIA; break;
+    case 0x00DC: b = 'U'; m = PG_MARK_DIA; break;
+    case 0x00EE: b = 'i'; lo = 1; m = PG_MARK_CIRC; break;
+    case 0x00CE: b = 'I'; m = PG_MARK_CIRC; break;
+    case 0x00EF: b = 'i'; lo = 1; m = PG_MARK_DIA; break;
+    case 0x00CF: b = 'I'; m = PG_MARK_DIA; break;
+    default: return 0;
+    }
+    if (base) *base = b;
+    if (lower) *lower = lo;
+    if (mark) *mark = m;
+    return 1;
+}
+
+/* Ligatures œ / Œ, bit 4 = gauche. o à gauche, e à droite, barre de e visible. */
+static int pg_ligature_oe(uint32_t cp, uint8_t src[7]) {
+    static const uint8_t kOeLo[7] = {0x00,0x00,0x0D,0x15,0x17,0x14,0x0D}; /* œ */
+    static const uint8_t kOeHi[7] = {0x1F,0x14,0x17,0x14,0x14,0x14,0x1F}; /* Œ */
+    int i;
+    if (cp == 0x0153) {
+        for (i = 0; i < 7; i++) src[i] = kOeLo[i];
+        return 1;
+    }
+    if (cp == 0x0152) {
+        for (i = 0; i < 7; i++) src[i] = kOeHi[i];
+        return 1;
+    }
+    return 0;
+}
+
+static void pg_base_src(uint32_t base, uint8_t src[7]) {
+    int i;
+    memset(src, 0, 7);
+    if (base >= 'a' && base <= 'z') {
+        for (i = 0; i < 7; i++) src[i] = kGlyphLower[base - 'a'][i];
+        return;
+    }
+    if (base >= 32 && base <= 0x60) {
+        for (i = 0; i < 7; i++) src[i] = kGlyph[base - 32][i];
+    }
+}
+
+/* Lettre de base + signe. Minuscule : accent en rangée 0 (le point du i
+ * cède la place). Capitale : corps décalé d'une rangée, barre du bas gardée.
+ * Cédille : rangée 6, corps légèrement remonté. */
+static void pg_compose_fr(uint32_t base, int lower, int mark, uint8_t src[7]) {
+    uint8_t body[7];
+    uint8_t bits = pg_mark_bits(mark);
+    int i;
+    pg_base_src(base, body);
+    memset(src, 0, 7);
+    if (mark == PG_MARK_CEDILLA) {
+        if (lower) {
+            src[2] = body[2];
+            src[3] = body[3];
+            src[4] = body[4];
+            src[5] = body[6];
+            src[6] = bits;
+        } else {
+            src[0] = body[0];
+            src[1] = body[1];
+            src[2] = body[2];
+            src[3] = body[3];
+            src[4] = body[5];
+            src[5] = body[6];
+            src[6] = bits;
+        }
+        return;
+    }
+    if (lower) {
+        for (i = 1; i < 7; i++) src[i] = body[i];
+        src[0] = bits;
+        return;
+    }
+    src[0] = bits;
+    /* Ü : le haut de U est déjà #...#, comme le tréma. Une rangée vide
+     * sépare le signe du corps pour que Ü ne se confonde pas avec U. */
+    if (mark == PG_MARK_DIA && base == 'U') {
+        src[1] = 0;
+        src[2] = body[0];
+        src[3] = body[1];
+        src[4] = body[2];
+        src[5] = body[3];
+        src[6] = body[6];
+        return;
+    }
+    src[1] = body[0];
+    src[2] = body[1];
+    src[3] = body[3];
+    src[4] = body[4];
+    src[5] = body[5];
+    src[6] = body[6];
+}
+
+/* Dernier recours : diacritiques sans glyphe dédié, ponctuation
+ * typographique, espace insécable. Les accents français dessinés
+ * ne passent pas ici. */
 static uint32_t pg_fold(uint32_t g) {
     switch (g) {
     case 0x00A0: return ' ';
-    case 0x00C0: case 0x00C1: case 0x00C2: case 0x00C3: case 0x00C4: case 0x00C5:
+    case 0x00C1: case 0x00C3: case 0x00C4: case 0x00C5:
         return 'A';
-    case 0x00E0: case 0x00E1: case 0x00E2: case 0x00E3: case 0x00E4: case 0x00E5:
+    case 0x00E1: case 0x00E3: case 0x00E4: case 0x00E5:
         return 'a';
-    case 0x00C7: return 'C';
-    case 0x00E7: return 'c';
-    case 0x00C8: case 0x00C9: case 0x00CA: case 0x00CB: return 'E';
-    case 0x00E8: case 0x00E9: case 0x00EA: case 0x00EB: return 'e';
-    case 0x00CC: case 0x00CD: case 0x00CE: case 0x00CF: return 'I';
-    case 0x00EC: case 0x00ED: case 0x00EE: case 0x00EF: return 'i';
+    case 0x00CC: case 0x00CD: return 'I';
+    case 0x00EC: case 0x00ED: return 'i';
     case 0x00D1: return 'N';
     case 0x00F1: return 'n';
-    case 0x00D2: case 0x00D3: case 0x00D4: case 0x00D5: case 0x00D6: case 0x0152:
+    case 0x00D2: case 0x00D3: case 0x00D5: case 0x00D6:
         return 'O';
-    case 0x00F2: case 0x00F3: case 0x00F4: case 0x00F5: case 0x00F6: case 0x0153:
+    case 0x00F2: case 0x00F3: case 0x00F5: case 0x00F6:
         return 'o';
-    case 0x00D9: case 0x00DA: case 0x00DB: case 0x00DC: return 'U';
-    case 0x00F9: case 0x00FA: case 0x00FB: case 0x00FC: return 'u';
+    case 0x00DA: return 'U';
+    case 0x00FA: return 'u';
     case 0x00DD: case 0x0178: return 'Y';
     case 0x00FD: case 0x00FF: return 'y';
     case 0x2018: case 0x2019: case 0x02BC: return '\'';
@@ -283,14 +354,19 @@ static uint32_t pg_fold(uint32_t g) {
  * sans glyphe donne le bloc de substitution (contour de 5x7). */
 int pg_glyph_rows(uint32_t cp, uint8_t rows[8]) {
     int i;
-    int fr;
     int lower;
+    int mark;
+    uint32_t base;
     uint32_t g;
+    uint8_t src[7];
     if (!rows) return 0;
     memset(rows, 0, 8);
-    fr = pg_fr_index(cp, &lower);
-    if (fr >= 0) {
-        const uint8_t *src = lower ? kGlyphFrLo[fr] : kGlyphFrHi[fr];
+    if (pg_fr_letter(cp, &base, &lower, &mark)) {
+        pg_compose_fr(base, lower, mark, src);
+        for (i = 0; i < 7; i++) rows[i] = pg_flip5(src[i]);
+        return 1;
+    }
+    if (pg_ligature_oe(cp, src)) {
         for (i = 0; i < 7; i++) rows[i] = pg_flip5(src[i]);
         return 1;
     }
@@ -312,38 +388,15 @@ int pg_glyph_rows(uint32_t cp, uint8_t rows[8]) {
     return 1;
 }
 
-/* Repli vers l'ASCII affichable, casse conservée. Tout ce qui n'a pas
- * d'équivalent donne '?'. */
+/* Après pg_utf8_next : glyphe accentué s'il est dessiné, sinon lettre
+ * de base, sinon ASCII de repli, sinon '?'. Jamais un octet UTF-8 brut. */
 uint32_t pg_glyph_fold(uint32_t cp) {
+    uint32_t g;
+    if (cp == 0) return '?';
     if (cp >= 32 && cp <= 126) return cp;
-    switch (cp) {
-    case 0x00A0: return ' ';
-    case 0x00C0: case 0x00C1: case 0x00C2: case 0x00C3: case 0x00C4: case 0x00C5: return 'A';
-    case 0x00E0: case 0x00E1: case 0x00E2: case 0x00E3: case 0x00E4: case 0x00E5: return 'a';
-    case 0x00C7: return 'C';
-    case 0x00E7: return 'c';
-    case 0x00C8: case 0x00C9: case 0x00CA: case 0x00CB: return 'E';
-    case 0x00E8: case 0x00E9: case 0x00EA: case 0x00EB: return 'e';
-    case 0x00CC: case 0x00CD: case 0x00CE: case 0x00CF: return 'I';
-    case 0x00EC: case 0x00ED: case 0x00EE: case 0x00EF: return 'i';
-    case 0x00D1: return 'N';
-    case 0x00F1: return 'n';
-    case 0x00D2: case 0x00D3: case 0x00D4: case 0x00D5: case 0x00D6: case 0x0152: return 'O';
-    case 0x00F2: case 0x00F3: case 0x00F4: case 0x00F5: case 0x00F6: case 0x0153: return 'o';
-    case 0x00D9: case 0x00DA: case 0x00DB: case 0x00DC: return 'U';
-    case 0x00F9: case 0x00FA: case 0x00FB: case 0x00FC: return 'u';
-    case 0x00DD: case 0x0178: return 'Y';
-    case 0x00FD: case 0x00FF: return 'y';
-    case 0x2018: case 0x2019: case 0x02BC: return '\'';
-    case 0x201C: case 0x201D: case 0x00AB: case 0x00BB: return '"';
-    case 0x2010: case 0x2011: case 0x2012: case 0x2013: case 0x2014: return '-';
-    case 0x2026: return '.';
-    /* Flèches (touches de navigation) et point médian : repli lisible plutôt que '?'. */
-    case 0x2190: case 0x2039: return '<';
-    case 0x2192: case 0x203A: return '>';
-    case 0x2191: return '^';
-    case 0x2193: return 'v';
-    case 0x00B7: case 0x2022: return '.';
-    default: return '?';
-    }
+    if (pg_fr_letter(cp, NULL, NULL, NULL)) return cp;
+    if (cp == 0x0152 || cp == 0x0153) return cp;
+    g = pg_fold(cp);
+    if (g >= 32 && g <= 126) return g;
+    return '?';
 }

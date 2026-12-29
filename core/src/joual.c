@@ -41,8 +41,8 @@ void pg_joual_tick(float dt) {
 
 const char *pg_joual_bandeau(void) {
     /* File simple : le bandeau farfelu passe devant JOUAL le temps de son affichage. */
-    if (g_egg == 1 && g_egg_t > 0.0f) return "CABANE À SUCRE — sirop sur la table, gang !";
-    if (g_egg == 2 && g_egg_t > 0.0f) return "OZZY A FAIM — le serpent demande un biscuit !";
+    if (g_egg == 1 && g_egg_t > 0.0f) return "CABANE À SUCRE : sirop sur la table, gang !";
+    if (g_egg == 2 && g_egg_t > 0.0f) return "OZZY A FAIM : le serpent demande un biscuit !";
     if (g_on) return "JOUAL EN FEU — commentateur de taverne";
     return "";
 }

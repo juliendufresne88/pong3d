@@ -185,6 +185,9 @@ static void test_nibbles_textes(void) {
     utf8_ok(pg_nibbles_slogan());
     texte_court(pg_nibbles_slogan(), 52);
     utf8_ok(pg_nibbles_controles());
+    CHECK(strstr(pg_nibbles_controles(), "Flèches") != NULL);
+    CHECK(strstr(pg_nibbles_controles(), "Entrée") != NULL);
+    CHECK(strstr(pg_nibbles_controles(), "Échap") != NULL);
     r = pg_nibbles_replique(&n);
     CHECK(r[0] != 0);
     texte_court(r, 62);

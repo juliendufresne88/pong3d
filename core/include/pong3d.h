@@ -372,15 +372,21 @@ int pg_menu_handle(PgGame *g, uint32_t edges);
 
 /* Glyphes 5x7 dans 8 rangées (bit 0 = gauche, rangée 0 = haut).
  * Minuscules et capitales ASCII ont des dessins distincts (hauteur d'x,
- * hampes, jambages). Accents français (é è ê ë à â ç ô û ù î ï et
- * capitales) : glyphe dédié, casse conservée. Les autres diacritiques
- * restent repliés vers leur lettre de base. */
+ * hampes, jambages). Accents français (é è ê ë à â ç ô û ù ü î ï et
+ * capitales) : glyphe dédié (lettre de base + signe), casse conservée.
+ * Ligatures œ / Œ : glyphe dédié, jamais replié vers o / O.
+ * Les autres diacritiques restent repliés vers leur lettre de base. */
 uint32_t pg_utf8_next(const char **ps);
 int pg_glyph_rows(uint32_t cp, uint8_t rows[8]);
-/* Replie un point de code vers un caractère ASCII affichable (32..126) :
- * ASCII inchangé ; lettres latines accentuées vers leur lettre de base (casse
- * conservée : é->e, É->E, ç->c, ô->o, ù->u...) ; guillemets / tirets typographiques
- * vers leur équivalent ASCII ; tout le reste donne '?'. */
+/* Point de code à dessiner après décodage UTF-8 (pg_utf8_next).
+ * ASCII imprimable inchangé. Lettres françaises accentuées : le même
+ * point de code, pour le glyphe accentué (jamais la lettre nue).
+ * Ligatures œ / Œ : le même point de code (jamais o / O).
+ * Autres diacritiques : lettre de base, casse conservée.
+ * Guillemets / tirets typographiques : équivalent ASCII. Le tiret
+ * cadratin U+2014 reste replié vers '-'.
+ * Tout le reste, y compris un octet UTF-8 isolé hors Latin-1 utile : '?'.
+ * Ne renvoie jamais 0 pour un point de code non nul. */
 uint32_t pg_glyph_fold(uint32_t cp);
 
 /* ====================== v2 : options, règles, mondes, touches ====================== */
