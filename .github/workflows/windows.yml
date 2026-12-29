@@ -21,8 +21,10 @@ jobs:
         run: bash windows/package.sh
       - name: dll_smoke Wine
         run: |
-          export WINEPREFIX="${WINEPREFIX:-/tmp/pong3d-dll-wine}"
+          export WINEPREFIX="${WINEPREFIX:-$HOME/.wine-pong3d-dll}"
           export WINEDEBUG="${WINEDEBUG:--all}"
+          mkdir -p "$WINEPREFIX"
+          wineboot -u >/dev/null 2>&1 || true
           wine windows/build/bin/pong3d_dll_smoke.exe "$(pwd)/windows/build/bin/pong3d_core.dll"
       - name: Wine
         run: bash windows/smoke.sh
