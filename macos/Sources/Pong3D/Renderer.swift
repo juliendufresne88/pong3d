@@ -2785,7 +2785,13 @@ final class MetalRenderer {
         let introK: Float = introOn ? 0.55 : 1
         if let ballLook {
             var bp = SIMD4<Float>(drawBall.x, drawBall.y, drawBall.z, (7.5 + 14 * ballLook.speed + 6 * fx.ball) * introK)
-            var bc = SIMD4<Float>(ballLook.color * (2.5 + 2.0 * ballLook.speed) * introK, 1)
+            /* ballLook.color (cool, hot, mag) : affichage. Hard as Fuck linéarise
+               une fois avant le facteur d'intensité. ballRgb.w reste.
+               La traînée lit encore la couleur d'affichage : glowQuadPS la linéarise. */
+            let lookLin = SIMD3<Float>(pow(max(ballLook.color.x, 0), 2.2),
+                                       pow(max(ballLook.color.y, 0), 2.2),
+                                       pow(max(ballLook.color.z, 0), 2.2))
+            var bc = SIMD4<Float>(lookLin * (2.5 + 2.0 * ballLook.speed) * introK, 1)
             let raw = uniforms.contents()
             let oPos = MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballPos)!
             let oRgb = MemoryLayout<GPUUniforms>.offset(of: \GPUUniforms.ballRgb)!
