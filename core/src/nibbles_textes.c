@@ -1,5 +1,6 @@
 /* Textes d'interface Nibbles 3D, français québécois.
- * UTF-8 : le Mac affiche les accents ; le HUD Windows 5x7 les replie via pg_glyph_fold. */
+ * UTF-8 : les accents restent dans les textes ; pg_glyph_fold les garde
+ * pour le glyphe accentué de la police, sans les ramener à la lettre nue. */
 #include "pg_nibbles.h"
 #include "pg_joual.h"
 
@@ -46,16 +47,16 @@ static const char *const kClear[] = {
 };
 static const char *const kClearJ[] = {
     "Serpent en feu, calvaire, niveau suivant sacrament !",
-    "T'as toute mange, le plexiglas est vide !",
+    "T'as toute mangé, le plexiglas est vide !",
 };
 static const char *const kMur[] = {
     "Face contre le plexiglas, champion !",
-    "Le mur était pas en sucre, aie !",
+    "Le mur était pas en sucre, aïe !",
     "T'as foncé dans la bande, ouvre les yeux !",
 };
 static const char *const kMurJ[] = {
-    "T'as frappe le mur comme un cave, calvaire !",
-    "Le plexiglas t'a rince, sacrament !",
+    "T'as frappé le mur comme un cave, calvaire !",
+    "Le plexiglas t'a rincé, sacrament !",
 };
 static const char *const kQueue[] = {
     "T'as mangé ton propre bout de queue, champion !",
@@ -63,7 +64,7 @@ static const char *const kQueue[] = {
     "Ta queue était dans le chemin, mon homme !",
 };
 static const char *const kQueueJ[] = {
-    "T'as mange ta propre queue, sacrament de champion !",
+    "T'as mangé ta propre queue, sacrament de champion !",
     "Calvaire, le serpent s'est mordu tout seul !",
 };
 static const char *const kObs[] = {
@@ -72,7 +73,7 @@ static const char *const kObs[] = {
     "Coin mortel, le serpent a pas passé !",
 };
 static const char *const kObsJ[] = {
-    "L'obstacle t'a rince, t'avais juste à swigner !",
+    "L'obstacle t'a rincé, t'avais juste à swigner !",
 };
 static const char *const kOver[] = {
     "Fin de partie ! Le serpent retourne dans sa tanière.",
