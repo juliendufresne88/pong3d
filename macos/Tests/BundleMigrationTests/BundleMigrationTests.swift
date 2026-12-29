@@ -368,6 +368,113 @@ final class BundleMigrationTests: XCTestCase {
         XCTAssertTrue(leftovers.isEmpty)
     }
 
+    func testSymlinkedDestinationDirectoryReceivesMissingFiles() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults()
+        let fm = FileManager.default
+        let oldDir = lib.appendingPathComponent("Application Support/\(BundleMigration.oldBundleID)", isDirectory: true)
+        let realDest = lib.appendingPathComponent("Application Support/saves-reelles", isDirectory: true)
+        let liveLink = lib.appendingPathComponent("Application Support/Pong3D", isDirectory: true)
+        try fm.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: realDest, withIntermediateDirectories: true)
+        try "old-board".write(to: oldDir.appendingPathComponent("classement.json"), atomically: true, encoding: .utf8)
+        try "keep-me".write(to: realDest.appendingPathComponent("deja.txt"), atomically: true, encoding: .utf8)
+        try fm.createSymbolicLink(at: liveLink, withDestinationURL: realDest)
+
+        let report = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertGreaterThanOrEqual(report.filesCopied, 1)
+        XCTAssertTrue(report.filesFlagSet)
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: liveLink.path), realDest.path)
+        XCTAssertEqual(
+            try String(contentsOf: realDest.appendingPathComponent("classement.json"), encoding: .utf8),
+            "old-board"
+        )
+        XCTAssertEqual(try String(contentsOf: realDest.appendingPathComponent("deja.txt"), encoding: .utf8), "keep-me")
+        XCTAssertEqual(
+            try String(contentsOf: oldDir.appendingPathComponent("classement.json"), encoding: .utf8),
+            "old-board"
+        )
+    }
+
+    func testSymlinkedSourceDirectoryCopiesRealFiles() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults()
+        let fm = FileManager.default
+        let realOld = lib.appendingPathComponent("Application Support/ancien-reel", isDirectory: true)
+        let oldLink = lib.appendingPathComponent("Application Support/\(BundleMigration.oldBundleID)", isDirectory: true)
+        let liveDir = lib.appendingPathComponent("Application Support/Pong3D", isDirectory: true)
+        try fm.createDirectory(at: realOld, withIntermediateDirectories: true)
+        try "old-board".write(to: realOld.appendingPathComponent("classement.json"), atomically: true, encoding: .utf8)
+        try fm.createSymbolicLink(at: oldLink, withDestinationURL: realOld)
+
+        let report = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertGreaterThanOrEqual(report.filesCopied, 1)
+        XCTAssertTrue(report.filesFlagSet)
+        let copied = liveDir.appendingPathComponent("classement.json")
+        XCTAssertEqual(try String(contentsOf: copied, encoding: .utf8), "old-board")
+        XCTAssertNil(try? fm.destinationOfSymbolicLink(atPath: copied.path))
+        XCTAssertNil(try? fm.destinationOfSymbolicLink(atPath: liveDir.path))
+        try "nouveau".write(to: copied, atomically: true, encoding: .utf8)
+        XCTAssertEqual(
+            try String(contentsOf: realOld.appendingPathComponent("classement.json"), encoding: .utf8),
+            "old-board"
+        )
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: oldLink.path), realOld.path)
+    }
+
+    func testSymlinkedSourceFileCopiesBytes() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults()
+        let fm = FileManager.default
+        let oldDir = lib.appendingPathComponent("Application Support/\(BundleMigration.oldBundleID)", isDirectory: true)
+        let liveDir = lib.appendingPathComponent("Application Support/Pong3D", isDirectory: true)
+        try fm.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        let realFile = lib.appendingPathComponent("cible-classement.json")
+        try "octets-reels".write(to: realFile, atomically: true, encoding: .utf8)
+        let linked = oldDir.appendingPathComponent("classement.json")
+        try fm.createSymbolicLink(at: linked, withDestinationURL: realFile)
+
+        let report = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertGreaterThanOrEqual(report.filesCopied, 1)
+        XCTAssertTrue(report.filesFlagSet)
+        let copied = liveDir.appendingPathComponent("classement.json")
+        XCTAssertEqual(try String(contentsOf: copied, encoding: .utf8), "octets-reels")
+        XCTAssertNil(try? fm.destinationOfSymbolicLink(atPath: copied.path))
+        try "autre".write(to: copied, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try String(contentsOf: realFile, encoding: .utf8), "octets-reels")
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: linked.path), realFile.path)
+    }
+
+    func testUnreadablePlistDoesNotSetDefaultsFlag() throws {
+        let store = MemoryDefaults()
+        let lib = temporaryLibrary()
+        let prefs = lib.appendingPathComponent("Preferences", isDirectory: true)
+        try FileManager.default.createDirectory(at: prefs, withIntermediateDirectories: true)
+        let plist = prefs.appendingPathComponent("\(BundleMigration.oldBundleID).plist")
+        try "ceci n'est pas un plist".write(to: plist, atomically: true, encoding: .utf8)
+
+        _ = BundleMigration.migrateDefaults(
+            oldBundleIDs: [BundleMigration.oldBundleID],
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertFalse(store.bool(forKey: BundleMigration.flagKey))
+        XCTAssertEqual(try String(contentsOf: plist, encoding: .utf8), "ceci n'est pas un plist")
+    }
+
     func testWIPIdentifiersStaySeparate() {
         XCTAssertEqual(
             BundleMigration.oldIdentifiers(for: BundleMigration.newWIPBundleID),

@@ -105,14 +105,16 @@ public enum BundleMigration {
         if store.bool(forKey: flagKey) { return 0 }
         var current = store.persistentDomain(forName: currentBundleID) ?? [:]
         var copied = 0
+        var errors = 0
         for oldID in oldBundleIDs where oldID != currentBundleID {
-            let domains = oldDefaultDomains(
+            let loaded = oldDefaultDomains(
                 oldID: oldID,
                 libraryRoot: libraryRoot,
                 store: store,
                 fileManager: fileManager
             )
-            for domain in domains {
+            errors += loaded.errors
+            for domain in loaded.domains {
                 for (key, value) in domain {
                     if key == flagKey || key == filesFlagKey { continue }
                     if current[key] != nil { continue }
@@ -123,7 +125,11 @@ public enum BundleMigration {
                 }
             }
         }
-        store.set(true, forKey: flagKey)
+        if errors == 0 {
+            store.set(true, forKey: flagKey)
+        } else {
+            log("migration des préférences incomplète : \(errors) plist illisible(s)")
+        }
         return copied
     }
 
@@ -139,8 +145,9 @@ public enum BundleMigration {
         libraryRoot: URL,
         store: DefaultsStore,
         fileManager: FileManager
-    ) -> [[String: Any]] {
+    ) -> (domains: [[String: Any]], errors: Int) {
         var domains: [[String: Any]] = []
+        var errors = 0
         if let live = store.persistentDomain(forName: oldID), !live.isEmpty {
             domains.append(live)
         }
@@ -149,15 +156,27 @@ public enum BundleMigration {
             libraryRoot.appendingPathComponent("Containers/\(oldID)/Data/Library/Preferences/\(oldID).plist"),
         ]
         for url in plists {
-            guard fileManager.fileExists(atPath: url.path),
-                  let dict = readPlist(url) else { continue }
-            domains.append(dict)
+            switch presence(of: url, fileManager: fileManager) {
+            case .missing:
+                continue
+            case .unreadable(let error), .brokenLink(let error):
+                errors += 1
+                log("plist illisible : \(url.path) (\(error))")
+            case .present:
+                if let dict = readPlist(url) {
+                    domains.append(dict)
+                } else {
+                    errors += 1
+                    log("plist illisible : \(url.path)")
+                }
+            }
         }
-        return domains
+        return (domains, errors)
     }
 
     static func readPlist(_ url: URL) -> [String: Any]? {
-        guard let data = try? Data(contentsOf: url),
+        let resolved = url.resolvingSymlinksInPath()
+        guard let data = try? Data(contentsOf: resolved),
               let obj = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
               let dict = obj as? [String: Any] else { return nil }
         return dict
@@ -212,7 +231,7 @@ public enum BundleMigration {
             switch presence(of: source, fileManager: fileManager) {
             case .missing:
                 continue
-            case .unreadable(let error):
+            case .unreadable(let error), .brokenLink(let error):
                 tally.errors += 1
                 log("source illisible : \(path) (\(error))")
                 continue
@@ -228,11 +247,12 @@ public enum BundleMigration {
                 dest = newSupport
             }
             if source.standardizedFileURL.path == dest.standardizedFileURL.path { continue }
-            copyMissing(from: source, to: dest, fileManager: fileManager, tally: &tally)
+            var visiting = Set<String>()
+            copyMissing(from: source, to: dest, fileManager: fileManager, tally: &tally, visiting: &visiting)
             /* Les sauvegardes actuelles vivent encore dans Application Support/Pong3D. */
             if dest.standardizedFileURL.path != liveSaves.standardizedFileURL.path,
                !path.contains("/Caches/") {
-                copyMissing(from: source, to: liveSaves, fileManager: fileManager, tally: &tally)
+                copyMissing(from: source, to: liveSaves, fileManager: fileManager, tally: &tally, visiting: &visiting)
             }
         }
         if tally.errors > 0 {
@@ -250,14 +270,15 @@ public enum BundleMigration {
         from source: URL,
         to dest: URL,
         fileManager: FileManager,
-        tally: inout FileTally
+        tally: inout FileTally,
+        visiting: inout Set<String>
     ) {
         let sourcePresence = presence(of: source, fileManager: fileManager)
         let isDir: Bool
         switch sourcePresence {
         case .missing:
             return
-        case .unreadable(let error):
+        case .unreadable(let error), .brokenLink(let error):
             tally.errors += 1
             log("source illisible : \(source.path) (\(error))")
             return
@@ -265,10 +286,24 @@ public enum BundleMigration {
             isDir = directory
         }
         if isDir {
+            let resolved = source.resolvingSymlinksInPath().standardizedFileURL.path
+            if visiting.contains(resolved) {
+                tally.errors += 1
+                log("boucle de liens ignorée : \(source.path)")
+                return
+            }
+            visiting.insert(resolved)
+            defer { visiting.remove(resolved) }
+
             switch presence(of: dest, fileManager: fileManager) {
             case .unreadable(let error):
                 tally.errors += 1
                 log("destination illisible, dossier ignoré : \(dest.path) (\(error))")
+                return
+            case .brokenLink:
+                tally.errors += 1
+                tally.skipped += 1
+                log("destination déjà occupée par un lien cassé, dossier non copié : \(dest.path)")
                 return
             case .present(false):
                 tally.skipped += 1
@@ -278,6 +313,7 @@ public enum BundleMigration {
                 break
             }
             do {
+                /* createDirectory suit un lien valide vers un dossier et ne le remplace pas. */
                 try fileManager.createDirectory(at: dest, withIntermediateDirectories: true)
             } catch {
                 tally.errors += 1
@@ -287,7 +323,7 @@ public enum BundleMigration {
             let children: [URL]
             do {
                 children = try fileManager.contentsOfDirectory(
-                    at: source,
+                    at: source.resolvingSymlinksInPath(),
                     includingPropertiesForKeys: [.isDirectoryKey],
                     options: [.skipsHiddenFiles]
                 )
@@ -301,7 +337,8 @@ public enum BundleMigration {
                     from: child,
                     to: dest.appendingPathComponent(child.lastPathComponent),
                     fileManager: fileManager,
-                    tally: &tally
+                    tally: &tally,
+                    visiting: &visiting
                 )
             }
             return
@@ -310,6 +347,11 @@ public enum BundleMigration {
         switch presence(of: dest, fileManager: fileManager) {
         case .present:
             tally.skipped += 1
+            return
+        case .brokenLink:
+            tally.errors += 1
+            tally.skipped += 1
+            log("destination déjà occupée par un lien cassé, fichier non copié : \(dest.path)")
             return
         case .unreadable(let error):
             tally.errors += 1
@@ -321,7 +363,7 @@ public enum BundleMigration {
 
         do {
             try fileManager.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try fileManager.copyItem(at: source, to: dest)
+            try copyRegularFile(from: source, to: dest)
             tally.copied += 1
         } catch {
             tally.errors += 1
@@ -330,32 +372,39 @@ public enum BundleMigration {
         }
     }
 
+    /// Copie les octets de la cible. N'utilise pas copyItem, qui recopierait le lien.
+    static func copyRegularFile(from source: URL, to dest: URL) throws {
+        let resolved = source.resolvingSymlinksInPath()
+        let data = try Data(contentsOf: resolved)
+        try data.write(to: dest, options: .withoutOverwriting)
+    }
+
     enum PathPresence {
         case missing
         case present(Bool)
+        case brokenLink(Error)
         case unreadable(Error)
     }
 
-    /// Distingue un chemin absent d'une erreur de lecture. `fileExists` ne suffit pas :
-    /// un dossier existant mais illisible doit compter comme une erreur.
+    /// Classe le chemin en suivant les liens. Un lien valide vers un dossier
+    /// est un dossier. Un lien cassé est distingué d'un chemin absent.
     static func presence(of url: URL, fileManager: FileManager) -> PathPresence {
         do {
-            let attrs = try fileManager.attributesOfItem(atPath: url.path)
-            if (attrs[.type] as? FileAttributeType) == .typeSymbolicLink,
-               !fileManager.fileExists(atPath: url.path) {
-                let broken = NSError(
-                    domain: NSCocoaErrorDomain,
-                    code: NSFileReadNoSuchFileError,
-                    userInfo: [NSFilePathErrorKey: url.path]
-                )
-                return .unreadable(broken)
-            }
-            let directory = (attrs[.type] as? FileAttributeType) == .typeDirectory
-            return .present(directory)
+            _ = try fileManager.attributesOfItem(atPath: url.path)
         } catch {
             if isMissing(error) { return .missing }
             return .unreadable(error)
         }
+        var isDir: ObjCBool = false
+        if fileManager.fileExists(atPath: url.path, isDirectory: &isDir) {
+            return .present(isDir.boolValue)
+        }
+        let broken = NSError(
+            domain: NSCocoaErrorDomain,
+            code: NSFileReadNoSuchFileError,
+            userInfo: [NSFilePathErrorKey: url.path]
+        )
+        return .brokenLink(broken)
     }
 
     static func isMissing(_ error: Error) -> Bool {
