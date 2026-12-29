@@ -180,6 +180,7 @@ struct PgGame {
     int char_cursor, char_pick;
     float char_hit[2];
     int net_role, net_ping_ms, net_peer_ok, net_port, net_tick;
+    uint32_t net_peer_feat;
     uint32_t net_in_seq, net_remote_keys;
     float net_remote_x, net_remote_y;
     int net_remote_ptr, net_event_flags, net_action;

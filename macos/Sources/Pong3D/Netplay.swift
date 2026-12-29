@@ -427,7 +427,7 @@ final class NetPlay {
 
     private func sendHello(_ c: NWConnection) {
         var buf = [UInt8](repeating: 0, count: 32)
-        let n = buf.withUnsafeMutableBytes { pg_net_pack_hello($0.bindMemory(to: UInt8.self).baseAddress, 32, 1) }
+        let n = buf.withUnsafeMutableBytes { pg_net_pack_hello($0.bindMemory(to: UInt8.self).baseAddress, 32, pg_net_feat_local()) }
         if n > 0 { send(c, buf, Int(n)) }
     }
 
@@ -579,12 +579,19 @@ final class NetPlay {
                     lastRx = CACurrentMediaTime()
                 }
             } else if typ == 1, isHost {
+                var feat: UInt32 = 0
+                _ = pg_net_unpack_hello(p, n, &feat)
+                pg_net_set_peer_feat(game, feat)
                 var w = PgNetWelcome()
                 w.ok = 1
                 w.side = Int32(PG_SIDE_RIGHT)
-                var buf = [UInt8](repeating: 0, count: 128)
+                w.arena = -1
+                if (feat & UInt32(PG_NET_FEAT_ARENA)) != 0 {
+                    w.arena = Int32(pg_arena_current(game))
+                }
+                var buf = [UInt8](repeating: 0, count: 160)
                 let k = withUnsafePointer(to: &w) { p in
-                    buf.withUnsafeMutableBytes { pg_net_pack_welcome($0.bindMemory(to: UInt8.self).baseAddress, 128, p) }
+                    buf.withUnsafeMutableBytes { pg_net_pack_welcome($0.bindMemory(to: UInt8.self).baseAddress, 160, p) }
                 }
                 if k > 0 { send(c, buf, Int(k)) }
                 markConnected(game, "Adversaire connecté. Retour, puis Jouer.")

@@ -82,10 +82,19 @@ int pg_net_unpack_hello(const uint8_t *p, int n, uint32_t *feat) {
     return 1;
 }
 
+uint32_t pg_net_feat_local(void) { return (uint32_t)(PG_NET_FEAT_V1 | PG_NET_FEAT_ARENA); }
+
+void pg_net_set_peer_feat(PgGame *g, uint32_t feat) {
+    if (g) g->net_peer_feat = feat;
+}
+
+uint32_t pg_net_peer_feat(const PgGame *g) { return g ? g->net_peer_feat : 0; }
+
 int pg_net_pack_welcome(uint8_t *out, int cap, const PgNetWelcome *w) {
-    int n, i;
+    int n, i, extra;
     if (!w) return -1;
-    n = pg_hdr(out, cap, PG_NET_WELCOME, 4 + 8 + PG_OPT_COUNT * 2);
+    extra = (w->arena >= 0) ? 2 : 0;
+    n = pg_hdr(out, cap, PG_NET_WELCOME, 4 + 8 + PG_OPT_COUNT * 2 + extra);
     if (n < 0) return -1;
     pg_u32(out + 8, w->seed);
     out[12] = (uint8_t)w->side;
@@ -94,6 +103,7 @@ int pg_net_pack_welcome(uint8_t *out, int cap, const PgNetWelcome *w) {
     out[15] = (uint8_t)w->ok;
     for (i = 0; i < PG_OPT_COUNT && i < 32; i++)
         pg_u16(out + 16 + i * 2, (uint16_t)w->opt[i]);
+    if (extra) pg_u16(out + 16 + PG_OPT_COUNT * 2, (uint16_t)w->arena);
     return n;
 }
 int pg_net_unpack_welcome(const uint8_t *p, int n, PgNetWelcome *w) {
@@ -105,8 +115,12 @@ int pg_net_unpack_welcome(const uint8_t *p, int n, PgNetWelcome *w) {
     w->char_id = p[13];
     w->paddle_model = p[14];
     w->ok = p[15];
+    w->arena = -1;
     for (i = 0; i < PG_OPT_COUNT && 16 + i * 2 + 2 <= n; i++)
         w->opt[i] = (int)pg_ri16(p + 16 + i * 2);
+    /* v1 : en-tête 8 + charge 12 + PG_OPT_COUNT*2. La salle n'existe que si le paquet est plus long. */
+    if ((int)pg_ru16(p + 6) >= 8 + 12 + PG_OPT_COUNT * 2 + 2)
+        w->arena = (int)pg_ri16(p + 16 + PG_OPT_COUNT * 2);
     return 1;
 }
 
@@ -165,6 +179,21 @@ int pg_net_pack_snap(uint8_t *out, int cap, const PgNetSnap *s) {
     q[0] = (uint8_t)s->char_l; q[1] = (uint8_t)s->char_r;
     q[2] = (uint8_t)s->paddle_model; q[3] = (uint8_t)s->events;
     q[4] = (uint8_t)s->series_done; q[5] = s->serve_units; q[6] = 0; q[7] = 0;
+    if (s->ext) {
+        int iwear;
+        if (cap < n + 12) return -1;
+        out[6] = (uint8_t)((n + 12) & 0xFF);
+        out[7] = (uint8_t)(((n + 12) >> 8) & 0xFF);
+        q = out + n;
+        pg_u16(q, (uint16_t)s->arena); q += 2;
+        for (iwear = 0; iwear < 4; iwear++) {
+            int w = s->wall_wear[iwear];
+            if (w < 0) w = 0;
+            if (w > 65535) w = 65535;
+            pg_u16(q, (uint16_t)w); q += 2;
+        }
+        n += 12;
+    }
     return n;
 }
 int pg_net_unpack_snap(const uint8_t *p, int n, PgNetSnap *s) {
@@ -196,6 +225,17 @@ int pg_net_unpack_snap(const uint8_t *p, int n, PgNetSnap *s) {
         s->paddle_model = q[2]; s->events = q[3];
         s->series_done = q[4];
         s->serve_units = q[5];
+    }
+    s->ext = 0;
+    s->arena = -1;
+    if ((int)pg_ru16(p + 6) >= PG_NET_HDR + 4 + 4 + 8 * 4 + 6 * 4 + 6 * 4 + 4 * 4 + 16 + 12) {
+        const uint8_t *e = p + (PG_NET_HDR + 4 + 4 + 8 * 4 + 6 * 4 + 6 * 4 + 4 * 4 + 16);
+        int iwear;
+        s->ext = 1;
+        s->arena = (int)pg_ri16(e); e += 2;
+        for (iwear = 0; iwear < 4; iwear++) {
+            s->wall_wear[iwear] = (int)pg_ru16(e); e += 2;
+        }
     }
     return 1;
 }
@@ -337,6 +377,13 @@ void pg_net_capture_snap(const PgGame *g, PgNetSnap *s) {
         if (u > 255) u = 255;
         s->serve_units = (uint8_t)u;
     }
+    s->ext = 0;
+    s->arena = -1;
+    if (g->net_peer_feat & PG_NET_FEAT_ARENA) {
+        s->ext = 1;
+        s->arena = pg_arena_current(g);
+        for (i = 0; i < PG_WALL_COUNT; i++) s->wall_wear[i] = g->wall_wear[i];
+    }
 }
 
 void pg_net_apply_snap(PgGame *g, const PgNetSnap *s) {
@@ -358,6 +405,11 @@ void pg_net_apply_snap(PgGame *g, const PgNetSnap *s) {
     g->serve_ms = (int)s->serve_units * 8;
     g->net_event_flags = s->events;
     g->net_tick = s->tick;
+    if (s->ext && g->net_role == PG_NET_CLIENT) {
+        int w;
+        if (s->arena >= 0 && s->arena < PG_ARENA_COUNT) g->arena_sel = s->arena;
+        for (w = 0; w < PG_WALL_COUNT; w++) g->wall_wear[w] = s->wall_wear[w];
+    }
 }
 
 void pg_net_set_remote_input(PgGame *g, const PgNetInput *in) {
@@ -499,7 +551,10 @@ void pg_net_apply_welcome(PgGame *g, const PgNetWelcome *w) {
     /* Pas de pg_opt_set : le côté et la raquette ne doivent pas s'écrire dans les préférences. */
     g->players = 2;
     g->net_peer_ok = 1;
-    (void)w;
+    if (w->arena >= 0 && w->arena < PG_ARENA_COUNT) {
+        g->arena_sel = w->arena;
+        g->net_peer_feat |= PG_NET_FEAT_ARENA;
+    }
 }
 int pg_net_peer_ok(const PgGame *g) { return g ? g->net_peer_ok : 0; }
 

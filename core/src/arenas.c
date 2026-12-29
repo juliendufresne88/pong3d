@@ -296,13 +296,13 @@ void pg_ball_country_tint(int arena, float rgb[3]) {
     if (!cc || !cc[0]) return;
     /* Codes ISO2 des 27 salles, plus les alias ISO3 de la PR #9. */
     if ((cc[0] == 'U' && cc[1] == 'S') || (cc[0] == 'U' && cc[1] == 'S' && cc[2] == 'A')) {
-        rgb[0] = 0.12f; rgb[1] = 0.25f; rgb[2] = 0.70f;
+        rgb[0] = 0.05f; rgb[1] = 0.22f; rgb[2] = 0.88f; /* bleu nuit */
     } else if ((cc[0] == 'M' && cc[1] == 'X') || (cc[0] == 'M' && cc[1] == 'E' && cc[2] == 'X')) {
-        rgb[0] = 0.08f; rgb[1] = 0.48f; rgb[2] = 0.20f;
+        rgb[0] = 0.02f; rgb[1] = 0.68f; rgb[2] = 0.16f; /* vert */
     } else if ((cc[0] == 'R' && cc[1] == 'U') || (cc[0] == 'R' && cc[1] == 'U' && cc[2] == 'S')) {
-        rgb[0] = 0.78f; rgb[1] = 0.12f; rgb[2] = 0.16f;
+        rgb[0] = 0.62f; rgb[1] = 0.78f; rgb[2] = 0.98f; /* bleu glacier, distinct du Canada */
     } else if ((cc[0] == 'C' && cc[1] == 'A') || (cc[0] == 'C' && cc[1] == 'A' && cc[2] == 'N')) {
-        rgb[0] = 0.75f; rgb[1] = 0.08f; rgb[2] = 0.10f;
+        rgb[0] = 0.94f; rgb[1] = 0.06f; rgb[2] = 0.10f; /* rouge érable */
     }
 }
 

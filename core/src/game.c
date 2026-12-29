@@ -162,22 +162,27 @@ void pg_wall_wear_reset(PgGame *g) {
     for (i = 0; i < PG_WALL_COUNT; i++) g->wall_wear[i] = 0;
 }
 
+float pg_wall_wear_level(const PgGame *g, int wall) {
+    float t = (float)pg_wall_wear(g, wall) / 24.0f;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    return t;
+}
+
 void pg_tension_update(PgGame *g) {
-    int flags = 0, target, sl, sr, d, rose;
+    int flags = 0, sl, sr, rose;
     if (!g) return;
     if (g->phase != PG_PHASE_PLAY) {
         g->tension_flags = 0;
         return;
     }
-    target = pg_rules_target(g);
-    if (target < 1) target = 1;
     sl = g->score_l;
     sr = g->score_r;
     if (g->rally >= 8) flags |= PG_TENSION_LONG_RALLY;
     if (sl > 0 && sl == sr) flags |= PG_TENSION_TIED;
-    d = sl - sr;
-    if (d < 0) d = -d;
-    if (d <= 1 && (sl >= target - 1 || sr >= target - 1) && (sl > 0 || sr > 0))
+    /* Balle de match : le prochain point peut clore la manche, des deux côtés,
+     * à égalité ou non, selon pg_rules_is_win (cible et écart de 2). */
+    if (pg_rules_is_win(g, sl + 1, sr) || pg_rules_is_win(g, sr + 1, sl))
         flags |= PG_TENSION_MATCH_BALL;
     rose = flags & ~g->tension_flags;
     g->tension_flags = flags;
@@ -469,6 +474,9 @@ void pg_debug_begin_play(PgGame *g) {
     g->ball_spin[0] = g->ball_spin[1] = 0.0f;
     g->rally = 0;
     g->serve_ms = 0;
+    pg_wall_wear_reset(g);
+    g->tension_flags = 0;
+    g->tension_rise = 0;
     pg_ai_reset(g);
 }
 

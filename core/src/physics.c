@@ -350,23 +350,31 @@ void pg_physics_tick(PgGame *g, int dt_ms) {
         remain_s -= dt;
         {
         float prev_vx = vel[0], prev_vy = vel[1];
+        float prev_x = pos[0], prev_y = pos[1];
         if (pg_physx_step_ball(g, pos, vel, g->ball_spin, rad, dt)) {
             int hit = -1;
             float hw = g->court_wid * 0.5f;
+            /* Marge : après le pas PhysX la balle a déjà quitté le plan. */
+            float near = 0.03f + (fabsf(prev_vx) + fabsf(prev_vy) + 8.0f) * dt;
             wall = 0;
             /* PhysX ne passe pas par pg_phys_walls : on reclasse le contact
              * pour garder a = 2 (LAN) et b = 1 seulement sur la table.
              * Le front de vitesse évite de rejouer le son tant que la balle reste au contact. */
-            if (pos[1] <= rad + 0.03f && prev_vy < 0.0f && vel[1] > 0.0f) {
+            /* Un coin touche deux parois : compter chacune, comme pg_phys_walls.
+             * Le code d'évènement LAN reste 1 bande/plafond ou 2 table. */
+            if ((prev_y <= rad + near || pos[1] <= rad + 0.03f) && prev_vy < 0.0f && vel[1] > 0.0f) {
                 wall = 2;
                 pg_wall_note(g, PG_WALL_FLOOR);
-            } else if (pos[0] <= -hw + rad + 0.03f && prev_vx < 0.0f && vel[0] > 0.0f) {
-                wall = 1;
+            }
+            if ((prev_x <= -hw + rad + near || pos[0] <= -hw + rad + 0.03f) && prev_vx < 0.0f && vel[0] > 0.0f) {
+                if (wall != 2) wall = 1;
                 pg_wall_note(g, PG_WALL_SIDE_L);
-            } else if (pos[0] >= hw - rad - 0.03f && prev_vx > 0.0f && vel[0] < 0.0f) {
-                wall = 1;
+            }
+            if ((prev_x >= hw - rad - near || pos[0] >= hw - rad - 0.03f) && prev_vx > 0.0f && vel[0] < 0.0f) {
+                if (wall != 2) wall = 1;
                 pg_wall_note(g, PG_WALL_SIDE_R);
-            } else if (pos[1] >= g->court_ht - rad - 0.03f && prev_vy > 0.0f && vel[1] < 0.0f) {
+            }
+            if ((prev_y >= g->court_ht - rad - near || pos[1] >= g->court_ht - rad - 0.03f) && prev_vy > 0.0f && vel[1] < 0.0f) {
                 wall = 1;
                 pg_wall_note(g, PG_WALL_CEIL);
             }

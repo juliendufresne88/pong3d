@@ -734,6 +734,7 @@ const char *pg_paddle_model_stats(int model); /* tampon court, stats affichées 
 
 /* Réseau (protocole hôte-autorité, pas de serveur public) */
 enum { PG_NET_OFF = 0, PG_NET_HOST = 1, PG_NET_CLIENT = 2, PG_NET_VERSION = 1, PG_NET_PORT_DEFAULT = 47474 };
+enum { PG_NET_FEAT_V1 = 1, PG_NET_FEAT_ARENA = 2 }; /* bit HELLO : salle et usure de l'hôte */
 enum {
     PG_NET_P1_MOVE = 0x0Fu, PG_NET_P2_MOVE = 0xF0u,
     PG_NET_REMOTE_KEYS = 0xF0u
@@ -751,12 +752,19 @@ typedef struct PgNetSnap {
     int16_t score_l, score_r, games_l, games_r, phase, rally;
     uint8_t char_l, char_r, paddle_model, events, series_done;
     uint8_t serve_units; /* serve_ms / 4, octet déjà réservé dans le paquet */
+    int ext;             /* 1 : extension capacité ARENA présente */
+    int arena;           /* salle de l'hôte, 0..26 */
+    int wall_wear[4];    /* usure PG_WALL_* de l'hôte */
 } PgNetSnap;
 typedef struct PgNetWelcome {
     uint32_t seed;
     int side, char_id, paddle_model, ok;
     int opt[32];
+    int arena;           /* -1 : absent (vieux paquet) ; sinon salle de l'hôte */
 } PgNetWelcome;
+uint32_t pg_net_feat_local(void);
+void pg_net_set_peer_feat(PgGame *g, uint32_t feat);
+uint32_t pg_net_peer_feat(const PgGame *g);
 int pg_net_pack_hello(uint8_t *out, int cap, uint32_t feat);
 int pg_net_unpack_hello(const uint8_t *p, int n, uint32_t *feat);
 int pg_net_pack_welcome(uint8_t *out, int cap, const PgNetWelcome *w);
@@ -981,6 +989,7 @@ void pg_ball_country_tint(int arena, float rgb[3]); /* teinte de balle selon le 
 void pg_ball_fx_tint(int arena, float rgb[3]);      /* teinte de traînée selon l'effet de salle */
 int pg_wall_wear(const PgGame *g, int wall);  /* impacts cumulés, 0 si inconnu */
 void pg_wall_wear_reset(PgGame *g);
+float pg_wall_wear_level(const PgGame *g, int wall); /* 0..1, même courbe sur Mac, Windows et Linux */
 int pg_tension_flags(const PgGame *g);        /* bits PG_TENSION_* en cours */
 int pg_tension_take(PgGame *g);               /* fronts montés depuis le dernier take, puis 0 */
 const char *pg_tension_text(int flags);       /* libellé HUD, "" si aucun */

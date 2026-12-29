@@ -439,7 +439,7 @@ void pump_browse(PgGame *g, uint64_t now) {
 void send_hello(void) {
     if (g_net.sock == INVALID_SOCKET || !g_net.hasPeer) return;
     uint8_t buf[32];
-    int n = pg_net_pack_hello(buf, (int)sizeof(buf), 1);
+    int n = pg_net_pack_hello(buf, (int)sizeof(buf), pg_net_feat_local());
     if (n > 0) send_to_peer(g_net.sock, g_net.peer, buf, n);
 }
 
@@ -768,9 +768,14 @@ void handle_packet(PgGame *g, const uint8_t *p, int n, const sockaddr_in &from, 
             g_net.lastRxMs = now;
         }
     } else if (typ == 1 && g_net.isHost) {
+        uint32_t feat = 0;
         PgNetWelcome w = {};
+        pg_net_unpack_hello(p, n, &feat);
+        pg_net_set_peer_feat(g, feat);
         w.ok = 1;
         w.side = PG_SIDE_RIGHT;
+        w.arena = -1;
+        if (feat & PG_NET_FEAT_ARENA) w.arena = pg_arena_current(g);
         uint8_t buf[256];
         int k = pg_net_pack_welcome(buf, (int)sizeof(buf), &w);
         if (k > 0) send_to_peer(g_net.sock, g_net.peer, buf, k);
@@ -888,7 +893,7 @@ int loopback_match_test(char *err, int err_cap) {
         int fl = (int)sizeof(from);
         n = recvfrom(sh, (char *)rx, (int)sizeof(rx), 0, (sockaddr *)&from, &fl);
         uint32_t feat = 0;
-        if (n <= 0 || !pg_net_unpack_hello(rx, n, &feat) || feat != 1) {
+        if (n <= 0 || !pg_net_unpack_hello(rx, n, &feat) || (feat & 1u) == 0) {
             if (err) std::snprintf(err, (size_t)err_cap, "hello");
             goto done;
         }
