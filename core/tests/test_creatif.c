@@ -431,6 +431,99 @@ static void test_lot2_succes(void) {
     pg_game_destroy(g);
 }
 
+static void sauter_ralenti(PgGame *g) {
+    int i;
+    for (i = 0; i < 400 && g->replay_on; i++)
+        pg_game_tick(g, i == 20 ? PG_KEY_OK : 0, 16);
+}
+
+/* Point réel : balle vers le but, raquettes écartées, puis ticks. */
+static int marquer_par_tick_ex(PgGame *g, int side, int *vu_ralenti, int garder_ralenti) {
+    float pos[3], vel[3];
+    int i, sl = g->score_l, sr = g->score_r;
+    if (!garder_ralenti) sauter_ralenti(g);
+    for (i = 0; i < 200 && g->serve_ms > 0 && !g->replay_on; i++)
+        pg_game_tick(g, 0, 16);
+    g->paddle_l[0] = -5.2f;
+    g->paddle_r[0] = 5.2f;
+    pos[0] = 0.0f;
+    pos[1] = 1.2f;
+    /* Près du but et rapide : l'ordinateur n'a pas le temps de revenir. */
+    pos[2] = side == PG_SIDE_RIGHT ? -8.6f : 8.6f;
+    vel[0] = 0.0f;
+    vel[1] = 0.0f;
+    vel[2] = side == PG_SIDE_RIGHT ? -22.0f : 22.0f;
+    pg_ball_set(g, pos, vel);
+    g->serve_ms = 0;
+    for (i = 0; i < 240; i++) {
+        pg_game_tick(g, 0, 16);
+        if (g->replay_on && vu_ralenti) *vu_ralenti = 1;
+        if (g->score_l != sl || g->score_r != sr) return 1;
+    }
+    return 0;
+}
+
+static int marquer_par_tick(PgGame *g, int side, int *vu_ralenti) {
+    return marquer_par_tick_ex(g, side, vu_ralenti, 0);
+}
+
+static void jouer_remontee_cinq(int avec_ralenti) {
+    PgGame *g = pg_game_create(avec_ralenti ? 33 : 34);
+    int i, vu = 0;
+    CHECK(g != NULL);
+    pg_succes_reset();
+    pg_joual_reset();
+    pg_opt_set(g, PG_OPT_SIDE, PG_SIDE_LEFT);
+    pg_opt_set(g, PG_OPT_POINTS, 7);
+    pg_opt_set(g, PG_OPT_SERIES, 1);
+    pg_set_players(g, 1);
+    pg_match_start(g, 1);
+    pg_debug_begin_play(g);
+    pg_succes_observe_pong(g);
+
+    for (i = 0; i < 5; i++)
+        CHECK(marquer_par_tick(g, PG_SIDE_RIGHT, NULL));
+    CHECK(g->score_l == 0 && g->score_r == 5);
+    CHECK(pg_succes_debloque(PG_SUC_REMONT5) == 0);
+
+    for (i = 0; i < 6; i++)
+        CHECK(marquer_par_tick(g, PG_SIDE_LEFT, NULL));
+    CHECK(g->score_l == 6 && g->score_r == 5);
+    CHECK(pg_succes_debloque(PG_SUC_REMONT5) == 0);
+
+    if (avec_ralenti) {
+        float pos[3] = {0.0f, 1.2f, 5.0f};
+        float vel[3] = {0.0f, 0.0f, 16.0f};
+        int sl = g->score_l;
+        sauter_ralenti(g);
+        for (i = 0; i < 200 && g->serve_ms > 0; i++)
+            pg_game_tick(g, 0, 16);
+        /* Un seul envoi, sans téléport ensuite : le trajet jusqu'au but
+         * enregistre assez d'images pour lancer le ralenti du point gagnant. */
+        g->paddle_l[0] = -5.2f;
+        g->paddle_r[0] = 5.2f;
+        pg_ball_set(g, pos, vel);
+        g->serve_ms = 0;
+        for (i = 0; i < 240 && g->score_l == sl; i++) {
+            pg_game_tick(g, 0, 16);
+            if (g->replay_on) vu = 1;
+        }
+        CHECK(g->score_l == sl + 1);
+    } else {
+        CHECK(marquer_par_tick(g, PG_SIDE_LEFT, &vu));
+    }
+    CHECK(g->score_l == 7 && g->score_r == 5);
+    if (avec_ralenti) CHECK(vu);
+    else CHECK(!vu);
+    CHECK(pg_succes_debloque(PG_SUC_REMONT5));
+    pg_game_destroy(g);
+}
+
+static void test_remontee_ralenti(void) {
+    jouer_remontee_cinq(1);
+    jouer_remontee_cinq(0);
+}
+
 static void test_nibbles_mort(void) {
     PgNibbles n;
     pg_nibbles_start(&n, 9);
@@ -469,6 +562,7 @@ int main(void) {
     test_nibbles_textes();
     test_succes();
     test_lot2_succes();
+    test_remontee_ralenti();
     test_nibbles_mort();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) creatives en echec\n", g_fail);

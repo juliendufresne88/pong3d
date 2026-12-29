@@ -384,7 +384,7 @@ int pg_glyph_rows(uint32_t cp, uint8_t rows[8]);
  * Ligatures œ / Œ : le même point de code (jamais o / O).
  * Autres diacritiques : lettre de base, casse conservée.
  * Guillemets / tirets typographiques : équivalent ASCII. Le tiret
- * cadratin U+2014 reste replié vers '-'.
+ * cadratin U+2014 reste replié vers '-'. Le signe × (U+00D7) se replie vers 'x'.
  * Tout le reste, y compris un octet UTF-8 isolé hors Latin-1 utile : '?'.
  * Ne renvoie jamais 0 pour un point de code non nul. */
 uint32_t pg_glyph_fold(uint32_t cp);

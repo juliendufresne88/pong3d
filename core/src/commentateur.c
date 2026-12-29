@@ -384,6 +384,12 @@ static int human_side(const PgGame *g) {
     return g->players == 1 ? pg_opt_get(g, PG_OPT_SIDE) : PG_SIDE_LEFT;
 }
 
+/* Le ralenti remet phase à PLAY ; la manche finie reste dans replay_hold_phase. */
+static int manche_finie(const PgGame *g) {
+    return g->phase == PG_PHASE_OVER ||
+           (g->replay_on && g->replay_hold_phase == PG_PHASE_OVER);
+}
+
 void pg_commentateur_tick(PgGame *g, int dt_ms) {
     float dt;
     int joual, scored, sl, sr, winner;
@@ -450,9 +456,9 @@ void pg_commentateur_tick(PgGame *g, int dt_ms) {
             if (winner == hs && trail >= 3 && mine >= theirs)
                 dire(pick(joual ? kComeJ : kCome, joual ? PG_COM_N(kComeJ) : PG_COM_N(kCome),
                           (unsigned)trail), 1);
-            if (g->phase == PG_PHASE_OVER && winner == hs && theirs == 0)
+            if (manche_finie(g) && winner == hs && theirs == 0)
                 dire(pick(joual ? kShutJ : kShut, joual ? PG_COM_N(kShutJ) : PG_COM_N(kShut), 9), 1);
-        } else if (g->phase == PG_PHASE_OVER) {
+        } else if (manche_finie(g)) {
             int theirs = winner == PG_SIDE_LEFT ? sr : sl;
             if (theirs == 0)
                 dire(pick(joual ? kShutJ : kShut, joual ? PG_COM_N(kShutJ) : PG_COM_N(kShut), 9), 1);
@@ -460,7 +466,7 @@ void pg_commentateur_tick(PgGame *g, int dt_ms) {
         g_said_match = 0;
     }
 
-    if (g->phase == PG_PHASE_OVER && g_last_phase != PG_PHASE_OVER) {
+    if (manche_finie(g) && g_last_phase != PG_PHASE_OVER) {
         dire(pg_commentateur_resultat(g, sl > sr ? PG_SIDE_LEFT : PG_SIDE_RIGHT), 1);
         if (g_hold < 2.0f)
             dire(pick(joual ? kWinLiveJ : kWinLive,
@@ -469,5 +475,6 @@ void pg_commentateur_tick(PgGame *g, int dt_ms) {
 
     g_last_l = sl;
     g_last_r = sr;
-    g_last_phase = g->phase;
+    /* Pendant le ralenti de fin, garder OVER pour ne pas répéter la phrase au retour. */
+    g_last_phase = manche_finie(g) ? PG_PHASE_OVER : g->phase;
 }

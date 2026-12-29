@@ -20,6 +20,12 @@ static int g_nib_level;
 static int g_nib_lives;
 static int g_deuce; /* les deux camps ont atteint cible-1 */
 
+/* Le ralenti remet phase à PLAY ; la manche finie reste dans replay_hold_phase. */
+static int pong_manche_finie(const PgGame *g) {
+    return g->phase == PG_PHASE_OVER ||
+           (g->replay_on && g->replay_hold_phase == PG_PHASE_OVER);
+}
+
 static const char *const kNom[PG_SUC_COUNT] = {
     "Blanchissage de cabane à sucre",
     "Mur de brique",
@@ -204,10 +210,10 @@ void pg_succes_observe_pong(PgGame *g) {
             (void)pg_succes_unlock(PG_SUC_REMONTEE);
         /* Solo, comme la remontée de 3 points : vrai retard de 5, puis victoire. */
         if (g->players == 1 && winner == hs && g_trail_h >= 5 &&
-            g->phase == PG_PHASE_OVER && mine > theirs)
+            pong_manche_finie(g) && mine > theirs)
             (void)pg_succes_unlock(PG_SUC_REMONT5);
-        if (g->phase == PG_PHASE_OVER && g->pt_match) (void)pg_succes_unlock(PG_SUC_BALLE);
-        if (g->phase == PG_PHASE_OVER) {
+        if (pong_manche_finie(g) && g->pt_match) (void)pg_succes_unlock(PG_SUC_BALLE);
+        if (pong_manche_finie(g)) {
             int lose = winner == PG_SIDE_LEFT ? g->score_r : g->score_l;
             if (lose == 0) (void)pg_succes_unlock(PG_SUC_CABANE);
             if (g->players != 1 || winner == hs) {

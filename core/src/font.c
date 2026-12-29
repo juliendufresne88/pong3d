@@ -346,6 +346,7 @@ static uint32_t pg_fold(uint32_t g) {
     case 0x2191: return '^';
     case 0x2193: return 'v';
     case 0x00B7: case 0x2022: return '.';
+    case 0x00D7: return 'x'; /* × du tableau des points : pas de glyphe dédié */
     default: return g;
     }
 }

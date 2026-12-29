@@ -2169,6 +2169,7 @@ static void test_glyph_fold(void) {
         {0x00F6, 'o'}, {0x00D6, 'O'}, {0x00FA, 'u'}, {0x00DA, 'U'},
         {0x00F1, 'n'}, {0x00D1, 'N'}, {0x00FF, 'y'},
         {0x2019, '\''}, {0x201C, '"'}, {0x2013, '-'}, {0x00A0, ' '},
+        {0x00D7, 'x'},
         {'A', 'A'}, {'z', 'z'}, {'7', '7'}, {' ', ' '}, {'~', '~'},
         {0x4E2D, '?'}, {0x1F600, '?'}, {0xFFFD, '?'}, {0, '?'}, {127, '?'}, {31, '?'},
         {0x80, '?'}, {0xA9, '?'}, /* continuation UTF-8 / octet isolé : '?' */
@@ -2344,6 +2345,9 @@ static void pg_check_cstr_glyphs(const char *s) {
 static void test_ligature_oe(void) {
     int kind, joual, i;
     CHECK(pg_glyph_fold(0x2014) == '-'); /* tiret cadratin inchangé */
+    CHECK(pg_glyph_fold(0x00D7) == 'x');
+    pg_check_cstr_glyphs(pg_lb_formula());
+    CHECK(strchr(pg_lb_formula(), '?') == NULL);
     pg_check_not_cour("cœur", "cour");
     pg_check_not_cour("Cœur", "Cour");
     pg_check_not_cour("CŒUR", "COUR");
