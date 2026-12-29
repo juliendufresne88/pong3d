@@ -305,13 +305,11 @@ extension MetalRenderer {
             let yaw: Float = haveOz ? atan2(oz.face.0, oz.face.1) : -.pi / 2
             Nibbles3D.shared.registerOzzy(worldPos: SIMD3<Float>(x, yOz, zOz))
             let tossing = tossU != nil || (haveOz && oz.tossing != 0) || servingNow
-            let u = tossU ?? (haveOz && oz.tossing != 0
-                              ? min(1, max(0, oz.raise))
-                              : (tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0))
+            /* u = progression du service (0..1). oz.raise est déjà u/0,38 : ne pas le repasser comme tossU. */
+            let u = tossU ?? (tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0)
             if detailed {
-                /* Veste cuir PBR + cheveux 3D + pipe sur le bloc. Pose et lacet viennent de pg_ozzy_state. */
-                let tossUDetail = haveOz && oz.tossing != 0 ? oz.raise : u
-                let body = CharacterDetail.place(CharacterDetail.ozzy(time: t, tossing: tossing, tossU: tossUDetail),
+                /* CharacterDetail divise tossU par 0,38 : lui passer la progression, pas oz.raise. */
+                let body = CharacterDetail.place(CharacterDetail.ozzy(time: t, tossing: tossing, tossU: u),
                                                  at: SIMD3<Float>(x, yOz, zOz), yaw: yaw)
                 emitCast(body, into: &cast)
             } else {

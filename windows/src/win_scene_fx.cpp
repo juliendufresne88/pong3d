@@ -201,12 +201,21 @@ void win_draw_fx_and_cinema(const WinSceneApi *api, PgGame *game, const PgView *
         float ox = view->court_wid * 0.5f + 2.0f, oy = 1.2f, oz = 0.f;
         float fx = -1.f, fz = 0.f;
         int haveOz = pg_ozzy_state(game, &ozst);
+        float raise = 0.f;
         if (haveOz) {
             ox = ozst.pos[0]; oy = ozst.pos[1]; oz = ozst.pos[2];
             fx = ozst.face[0]; fz = ozst.face[1];
+            raise = ozst.raise;
         }
         w_box(api, ox, oy + 0.72f, oz, 0.64f, 0.92f, 0.36f, 0.08f, 0.08f, 0.10f);
         w_sphere(api, ox, oy + 1.42f, oz, 0.20f, 0.82f, 0.66f, 0.54f);
+        /* Bras : même hauteur que Linux, oz.raise déjà normalisé par le cœur. */
+        {
+            float hx = ox + fx * 0.45f + fz * 0.30f;
+            float hy = oy + 1.05f + 0.62f * raise;
+            float hz = oz + fz * 0.45f - fx * 0.30f;
+            w_sphere(api, hx, hy, hz, 0.07f, 0.22f, 0.17f, 0.15f);
+        }
         w_box(api, ox + fx * 0.25f, oy + 1.31f, oz + fz * 0.25f, 0.18f, 0.03f, 0.03f, 0.10f, 0.07f, 0.05f);
         w_box(api, ox + fx * 0.35f, oy + 1.34f, oz + fz * 0.35f, 0.07f, 0.09f, 0.07f, 0.28f, 0.13f, 0.06f);
         w_box(api, ox + fx * 0.35f, oy + 1.39f, oz + fz * 0.35f, 0.045f, 0.02f, 0.045f, 0.95f, 0.35f, 0.05f, 1.f, 0.8f);

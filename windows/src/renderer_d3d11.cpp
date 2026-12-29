@@ -2116,9 +2116,9 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                 float y2 = y1 * cx - z1 * sx, z2 = y1 * sx + z1 * cx, x2 = x1;
                 float x3 = x2 * cy + z2 * sy, z3 = -x2 * sy + z2 * cy, y3 = y2;
                 float ms = rad * ((k % 2 == 0) ? 0.36f : 0.28f);
-                sphere_at(r, &L, view.ball[0] + x3 * rad * 0.94f,
-                          view.ball[1] + y3 * rad * 0.94f,
-                          view.ball[2] + z3 * rad * 0.94f, ms * 0.5f, stripe, 0.f, 0);
+                sphere_at(r, &L, bx + x3 * rad * 0.94f,
+                          by + y3 * rad * 0.94f,
+                          bz + z3 * rad * 0.94f, ms * 0.5f, stripe, 0.f, 0);
             }
             /* Traînée lumineuse de la grandeur de celle sur Mac derrière la balle. */
             float spd = sqrtf(view.ball_vel[0]*view.ball_vel[0] + view.ball_vel[1]*view.ball_vel[1] + view.ball_vel[2]*view.ball_vel[2]);

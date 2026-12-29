@@ -5297,6 +5297,17 @@ static void test_ozzy_serve(void) {
     pg_opt_set(g, PG_OPT_CAMERA, PG_CAM_TROIS_QUARTS);
     pg_match_start(g, 1);
     CHECK(pg_ozzy_state(g, &oz) == 1 && oz.tossing == 1);
+    /* Jalons partagés : bras levé à 38 % du délai, éventail client à 40 %. */
+    CHECK(oz.raise == 0.0f);
+    g->serve_ms = (int)(PG_SERVE_HOLD_MS * 0.62f); /* u = 0,38 */
+    CHECK(pg_ozzy_state(g, &oz) == 1 && oz.tossing == 1);
+    NEAR(oz.raise, 1.0f, 1e-4f);
+    g->serve_ms = (int)(PG_SERVE_HOLD_MS * 0.60f); /* u = 0,40 : le bras est déjà levé */
+    CHECK(pg_ozzy_state(g, &oz) == 1);
+    NEAR(oz.raise, 1.0f, 1e-4f);
+    CHECK(oz.toss[1] > g->ball[1]);
+    g->serve_ms = PG_SERVE_HOLD_MS;
+    CHECK(pg_ozzy_state(g, &oz) == 1 && oz.raise == 0.0f);
     /* Au bord du filet, hors du terrain, face à la table (-X). */
     CHECK(oz.pos[0] > g->court_wid * 0.5f && oz.pos[2] == 0.0f);
     NEAR(oz.face[0], -1.0f, 1e-5f);
