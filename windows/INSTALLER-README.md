@@ -10,13 +10,14 @@ Ce dossier décrit le **pack portable** et l’**installeur Inno Setup**. Il ne 
 | Élément | État |
 |---|---|
 | Client | `Pong3D.exe` x64, sous-système Windows GUI, Direct3D 11 |
+| Nibbles 3D | hébergé dans `Pong3D.exe` (`--game nibbles`). Pas d’exe Windows séparé sur `main` |
 | Compilation | `bash windows/build.sh` (MinGW-w64) ou CMake + MSVC |
 | CI | `.github/workflows/windows.yml` : `package.sh` puis smoke Wine |
-| Son | XAudio2 chargé à l’exécution (`xaudio2_9.dll`) |
+| Son | XAudio2 ; `pg_audio_fs.c` cherche `assets\audio` **à côté de l’exe** |
 | Manette | XInput chargé à l’exécution |
-| Assets | le renderer lit `assets\textures-cc0` et `assets\hdri-cc0` **à côté de l’exe** |
-| DPI | le processus appelle déjà Per-Monitor V2 ; `windows/app.manifest` déclare la même politique pour Windows |
-| Installeur actuel | `install.bat` copie vers `%LOCALAPPDATA%\Pong3D` (pas de désinstalleur Windows) |
+| Assets | textures, HDRI, polices, planète, drinks **et** `assets/audio` à côté de l’exe |
+| DPI | le processus appelle déjà Per-Monitor V2 ; `windows/app.manifest` déclare la même politique |
+| Installeur CI | `install.bat` copie vers `%LOCALAPPDATA%\Pong3D` (pas de désinstalleur Windows) |
 
 Imports PE typiques d’un build MinGW win32 sur cette chaîne :
 
@@ -40,8 +41,10 @@ Le script :
 2. vérifie que `Pong3D.exe` est un PE32+ AMD64 ;
 3. lit les imports avec `objdump` et refuse le paquet si une DLL MinGW manque ;
 4. indique si libgcc, libstdc++ et winpthread sont liés en dynamique ou en statique ;
-5. copie les assets **s’ils sont dans le dépôt** (textures CC0, HDRI, polices, drinks, planète, icône) sans échouer si un dossier manque ;
-6. écrit `windows/dist/Pong3D-Nibbles3D-portable-<version>.zip` et le fichier `.sha256`.
+5. copie **tout ce que `windows/package.sh` met dans le zip CI** : exe, DLL, `LISEZMOI.md` (`windows/README.md`), `installer.bat`, licences, textures CC0, HDRI, polices, planète, drinks, et **`assets/audio` au complet** (`sfx/`, `manifest_sfx.json`, `intro-bed.wav`, `manifest.txt`) ;
+6. refuse le paquet si un fichier exigé par `package.sh` manque, ou si un fichier du pack audio n’a pas été copié ;
+7. ajoute le manifeste DPI, l’icône, `INSTALLATEUR.md` et `Nibbles 3D.cmd` ;
+8. écrit `windows/dist/Pong3D-Nibbles3D-portable-<version>.zip` et le fichier `.sha256`.
 
 `PG_SKIP_BUILD=1` réutilise un exe déjà compilé. `PG_SKIP_INNO=1` saute la tentative Inno Setup.
 
@@ -49,9 +52,9 @@ Le script :
 
 1. Extraire l’archive.
 2. Ouvrir le dossier `Pong3D-portable`.
-3. Lancer `Pong3D.exe`.
-4. Laisser `Pong3D.exe.manifest` et les DLL à côté de l’exe.
-5. Ne pas séparer le dossier `assets` de l’exécutable.
+3. Lancer `Pong3D.exe` pour Pong 3D, ou `Nibbles 3D.cmd` pour Nibbles 3D.
+4. Laisser `Pong3D.exe.manifest`, les DLL et le dossier `assets` (dont `assets\audio`) à côté de l’exe.
+5. Ne pas séparer le dossier `assets` de l’exécutable : `pg_audio_fs.c` lit `{dossier de l’exe}\assets\audio`.
 
 Vérifier l’archive :
 
@@ -74,12 +77,16 @@ Sortie : `windows\dist\Pong3D-Nibbles3D-Setup-1.0.0.exe`.
 
 L’installeur :
 
-- marque **Krackhead Productions**, titre **Pong 3D + Nibbles 3D** ;
+- marque **Krackhead Productions**, titres **Pong 3D** et **Nibbles 3D** ;
 - s’installe sans droits admin dans `%LOCALAPPDATA%\Krackhead Productions\Pong 3D` ;
-- crée un raccourci dans le Menu Démarrer (groupe Krackhead Productions) ;
-- propose un raccourci Bureau **optionnel** (case décochée par défaut) ;
+- copie le stage entier, donc `assets\audio` à côté de `Pong3D.exe` ;
+- crée les raccourcis Menu Démarrer **Pong 3D** et **Nibbles 3D** (groupe Krackhead Productions) ;
+- propose les mêmes raccourcis Bureau **en option** (case décochée par défaut) ;
+- lance Nibbles 3D avec `Pong3D.exe --game nibbles`, ou `Nibbles3D.exe` si ce binaire est dans le stage ;
 - enregistre un désinstalleur Windows (Paramètres → Applications) ;
 - à la désinstallation, retire le dossier d’installation. Les préférences restent dans `%APPDATA%\Pong3D`.
+
+Le script `.iss` refuse de compiler si le stage n’a pas `Pong3D.exe`, `installer.bat` et les fichiers audio exigés.
 
 ## Utiliser l’installeur
 
@@ -87,7 +94,7 @@ L’installeur :
 2. Choisir le français ou l’anglais.
 3. Garder le dossier proposé, ou en choisir un autre.
 4. Cocher « Créer une icône sur le Bureau » si souhaité.
-5. Terminer, puis lancer le jeu depuis le Menu Démarrer ou la dernière page de l’assistant.
+5. Terminer, puis lancer **Pong 3D** ou **Nibbles 3D** depuis le Menu Démarrer.
 
 Désinstallation : Paramètres Windows → Applications → **Pong 3D + Nibbles 3D** → Désinstaller. On peut aussi utiliser le raccourci « Désinstaller Pong 3D + Nibbles 3D » du Menu Démarrer.
 
@@ -100,14 +107,15 @@ Désinstallation : Paramètres Windows → Applications → **Pong 3D + Nibbles 
 | Entrée ou Espace | valider, passer l’intro |
 | Échap / P | pause |
 | F11 ou Alt+Entrée | plein écran |
-| 5 clics sur Ozzy | Nibbles 3D (si le client de cette build l’expose) |
+| 5 clics sur Ozzy | Nibbles 3D |
+| `--game nibbles` | lance Nibbles 3D directement |
 
 ## Fichiers de ce chantier
 
-- `windows/pack-windows.sh` — pack portable + contrôles PE
+- `windows/pack-windows.sh` — pack portable + contrôles PE + audio complet
 - `windows/installer.iss` — script Inno Setup 6
 - `windows/app.manifest` — manifeste High-DPI / Windows 10-11
 - `windows/INSTALLER-README.md` — ce document
 - `windows/pong3d.ico` — icône Windows dérivée de `assets/icon`
 
-Ces fichiers sont autonomes : ils ne réécrivent pas le rendu D3D11, ni `windows/package.sh`, ni `windows/README.md`.
+Ces fichiers restent autonomes : ils ne réécrivent pas le rendu D3D11, ni `windows/package.sh`, ni `windows/README.md`, ni `core/src/font.c`.

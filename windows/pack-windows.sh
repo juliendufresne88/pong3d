@@ -1,6 +1,8 @@
 #!/bin/bash
-# Paquet Windows distribuable : compile Release, verifie le PE, copie les
-# assets presents, produit une archive portable .zip et son .sha256.
+# Paquet Windows distribuable : compile Release, verifie le PE, copie tout
+# ce que windows/package.sh met dans le zip CI, plus le manifeste DPI et
+# l'icone. Produit une archive portable .zip, son .sha256, et tente
+# l'installeur Inno Setup.
 # N'ecrit que sous windows/dist/. Ne modifie pas le client D3D11.
 #
 # Usage (racine du depot) :
@@ -28,6 +30,7 @@ need sha256sum
 SHA="$(git rev-parse --short=12 HEAD 2>/dev/null || echo dev)"
 VER="1.0.0-windows+${SHA}"
 EXE="windows/build/bin/Pong3D.exe"
+NIBBLES_EXE="windows/build/bin/Nibbles3D.exe"
 STAGE="windows/dist/Pong3D-portable"
 DIST="windows/dist"
 ZIP_NAME="Pong3D-Nibbles3D-portable-${VER}.zip"
@@ -64,6 +67,15 @@ fi
 rm -rf "$STAGE"
 mkdir -p "$STAGE/assets"
 cp "$EXE" "$STAGE/Pong3D.exe"
+
+# Nibbles 3D n'a pas d'exe Windows separe sur main : le meme Pong3D.exe
+# lance Nibbles avec --game nibbles. Si un Nibbles3D.exe apparait, on l'embarque.
+if [ -f "$NIBBLES_EXE" ]; then
+    cp "$NIBBLES_EXE" "$STAGE/Nibbles3D.exe"
+    echo "Nibbles3D.exe copie dans le paquet"
+else
+    echo "Pas de Nibbles3D.exe : Nibbles 3D se lance via Pong3D.exe --game nibbles"
+fi
 
 python3 - "$EXE" "$STAGE" "$OBJDUMP" << 'PY'
 import os
@@ -139,6 +151,7 @@ search_roots.extend([
     Path("/usr/x86_64-w64-mingw32/lib"),
     Path("/opt/homebrew/opt/mingw-w64/toolchain-x86_64/x86_64-w64-mingw32/bin"),
     Path("/opt/homebrew/opt/mingw-w64/toolchain-x86_64/x86_64-w64-mingw32/lib"),
+    Path("/opt/homebrew/opt/mingw-w64/toolchain-x86_64/lib/gcc/x86_64-w64-mingw32/14.0.0"),
 ])
 
 def find_mingw_dll(name: str):
@@ -226,8 +239,15 @@ printf '%s\n' "$VER" > "$STAGE/VERSION.txt"
 printf '%s\n' "Krackhead Productions" >> "$STAGE/VERSION.txt"
 printf '%s\n' "Pong 3D + Nibbles 3D" >> "$STAGE/VERSION.txt"
 
+# Meme contenu que windows/package.sh : README client, install.bat, licences.
+if [ -f windows/README.md ]; then
+    cp windows/README.md "$STAGE/LISEZMOI.md"
+fi
 if [ -f windows/INSTALLER-README.md ]; then
-    cp windows/INSTALLER-README.md "$STAGE/LISEZMOI.md"
+    cp windows/INSTALLER-README.md "$STAGE/INSTALLATEUR.md"
+fi
+if [ -f windows/install.bat ]; then
+    cp windows/install.bat "$STAGE/installer.bat"
 fi
 if [ -f LICENCES.md ]; then
     cp LICENCES.md "$STAGE/LICENCES.md"
@@ -242,6 +262,7 @@ copy_asset_dir() {
     local dest="$2"
     if [ -d "$src" ]; then
         mkdir -p "$(dirname "$dest")"
+        rm -rf "$dest"
         cp -R "$src" "$dest"
         echo "Assets copies : $src"
     else
@@ -255,12 +276,99 @@ copy_asset_dir assets/fonts "$STAGE/assets/fonts"
 copy_asset_dir assets/drinks "$STAGE/assets/drinks"
 copy_asset_dir assets/planete "$STAGE/assets/planete"
 copy_asset_dir assets/icon "$STAGE/assets/icon"
+# Pack audio ElevenLabs au complet, a cote de l'exe : pg_audio_fs.c
+# cherche {dossier_exe}/assets/audio au lancement.
+copy_asset_dir assets/audio "$STAGE/assets/audio"
+
+need_asset() {
+    if [ ! -e "$1" ]; then
+        printf 'paquet incomplet : %s\n' "$1" >&2
+        exit 1
+    fi
+}
+
+need_asset "$STAGE/assets/fonts/Audiowide-Regular.ttf"
+need_asset "$STAGE/assets/fonts/Exo2.ttf"
+need_asset "$STAGE/assets/fonts/OFL-Audiowide.txt"
+need_asset "$STAGE/assets/fonts/OFL-Exo2.txt"
+need_asset "$STAGE/assets/planete/terre-2048.jpg"
+need_asset "$STAGE/assets/planete/terre-3840.jpg"
+need_asset "$STAGE/assets/planete/lumieres-nuit-2048.jpg"
+need_asset "$STAGE/assets/drinks/label-gatorade.png"
+need_asset "$STAGE/assets/drinks/label-sport.png"
+need_asset "$STAGE/assets/hdri-cc0/hdri-stade/latlong.jpg"
+need_asset "$STAGE/assets/hdri-cc0/hdri-cirque/latlong.jpg"
+need_asset "$STAGE/assets/hdri-cc0/hdri-lutte/latlong.jpg"
+need_asset "$STAGE/assets/hdri-cc0/hdri-orlando/latlong.jpg"
+need_asset "$STAGE/assets/textures-cc0/parquet-gymnase/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/asphalte-piste/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/piste-bleue/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/caoutchouc-gym/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/acier-brosse/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/acier-brosse-argent/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/alu-brosse/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/verre-nuit/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/onyx/albedo.jpg"
+need_asset "$STAGE/assets/textures-cc0/facade-verre/albedo.jpg"
+need_asset "$STAGE/assets/audio/manifest.txt"
+need_asset "$STAGE/assets/audio/intro-bed.wav"
+need_asset "$STAGE/assets/audio/sfx/manifest_sfx.json"
+need_asset "$STAGE/assets/audio/sfx/pong3d/frappe_raquette.wav"
+need_asset "$STAGE/assets/audio/sfx/commun/menu_selection.wav"
+need_asset "$STAGE/assets/audio/sfx/nibbles3d/pomme_collecte.wav"
+
+# Le zip CI et le pack portable doivent contenir le meme arbre audio.
+if [ -d assets/audio ]; then
+    python3 - "$STAGE/assets/audio" << 'PY'
+import os
+import sys
+from pathlib import Path
+
+src = Path("assets/audio")
+dst = Path(sys.argv[1])
+missing = []
+for dirpath, _, filenames in os.walk(src):
+    rel = Path(dirpath).relative_to(src)
+    for name in filenames:
+        cand = dst / rel / name
+        if not cand.is_file():
+            missing.append(str(Path("assets/audio") / rel / name))
+if missing:
+    raise SystemExit("audio incomplet dans le paquet : " + ", ".join(missing))
+print("Audio complet :", sum(1 for _ in dst.rglob("*") if _.is_file()), "fichiers sous assets/audio")
+PY
+fi
+
+cat > "$STAGE/Nibbles 3D.cmd" << 'EOF'
+@echo off
+rem Nibbles 3D n'a pas d'exe Windows separe : le client Pong 3D l'heberge.
+if exist "%~dp0Nibbles3D.exe" (
+  start "" "%~dp0Nibbles3D.exe"
+) else (
+  start "" "%~dp0Pong3D.exe" --game nibbles
+)
+EOF
 
 cat > "$STAGE/assets/LISEZMOI.txt" << 'EOF'
-Dossier assets du paquet Windows.
-Le client cherche les textures et HDRI a cote de Pong3D.exe
-(assets\textures-cc0 et assets\hdri-cc0). Si un fichier manque,
-le rendu continue avec un repli procedural.
+Cette version Windows dessine l'arene, les raquettes, la balle, le score
+et les menus a partir du coeur C partage. Le son de base est synthetise
+(XAudio2). Les fichiers WAV et MP3 du manifeste assets/audio sont charges
+s'ils sont presents : voix et effets ElevenLabs, memes noms que sur Mac.
+
+Le client charge les 10 materiaux CC0 du pack PBR (parquet-gymnase,
+asphalte-piste, piste-bleue, caoutchouc-gym, acier-brosse,
+acier-brosse-argent, alu-brosse, verre-nuit, onyx, facade-verre) et les
+4 HDRI (hdri-stade, hdri-cirque, hdri-lutte, hdri-orlando) depuis ce
+dossier assets, a cote de Pong3D.exe. Si un fichier manque, le rendu
+retombe sur les couleurs unies du coeur.
+
+Ce paquet embarque aussi les polices OFL Audiowide et Exo 2, les textures
+de la planete (terre et lumieres de nuit) et les deux etiquettes de
+boissons de la foule (assets/drinks).
+
+Le pack audio (sfx/, manifest_sfx.json, intro-bed.wav, manifest.txt) est
+dans assets/audio, a cote de Pong3D.exe. pg_audio_fs.c le cherche dans
+le dossier de l'executable au lancement.
 EOF
 
 mkdir -p "$DIST"
@@ -275,18 +383,54 @@ echo "Archive : $ROOT/$DIST/$ZIP_NAME"
 echo "SHA256  : $ROOT/$DIST/$ZIP_NAME.sha256"
 cat "$DIST/$ZIP_NAME.sha256"
 
+find_iscc() {
+    if command -v iscc >/dev/null 2>&1; then
+        command -v iscc
+        return 0
+    fi
+    if command -v ISCC >/dev/null 2>&1; then
+        command -v ISCC
+        return 0
+    fi
+    if command -v ISCC.exe >/dev/null 2>&1; then
+        command -v ISCC.exe
+        return 0
+    fi
+    local wine_candidates=(
+        "${WINEPREFIX:-$HOME/.wine}/drive_c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+        "${WINEPREFIX:-$HOME/.wine}/drive_c/Program Files/Inno Setup 6/ISCC.exe"
+        "${WINEPREFIX:-$HOME/.wine}/drive_c/Program Files (x86)/Inno Setup 7/ISCC.exe"
+        "${WINEPREFIX:-$HOME/.wine}/drive_c/Program Files/Inno Setup 7/ISCC.exe"
+    )
+    local cand
+    for cand in "${wine_candidates[@]}"; do
+        if [ -f "$cand" ]; then
+            printf '%s\n' "$cand"
+            return 0
+        fi
+    done
+    return 1
+}
+
 if [ "${PG_SKIP_INNO:-0}" != "1" ]; then
     ISCC_BIN=""
-    if command -v iscc >/dev/null 2>&1; then
-        ISCC_BIN="iscc"
-    elif command -v ISCC >/dev/null 2>&1; then
-        ISCC_BIN="ISCC"
-    elif command -v ISCC.exe >/dev/null 2>&1; then
-        ISCC_BIN="ISCC.exe"
-    fi
-    if [ -n "$ISCC_BIN" ]; then
+    if ISCC_BIN="$(find_iscc)"; then
         echo "Compilation Inno Setup avec $ISCC_BIN"
-        "$ISCC_BIN" windows/installer.iss
+        case "$ISCC_BIN" in
+            *.exe|*.EXE)
+                if command -v wine >/dev/null 2>&1; then
+                    wine "$ISCC_BIN" windows/installer.iss
+                elif command -v wine64 >/dev/null 2>&1; then
+                    wine64 "$ISCC_BIN" windows/installer.iss
+                else
+                    echo "ISCC.exe trouve mais Wine est absent : installeur .exe non compile." >&2
+                    exit 1
+                fi
+                ;;
+            *)
+                "$ISCC_BIN" windows/installer.iss
+                ;;
+        esac
     else
         echo "Inno Setup (ISCC) absent : installeur .exe non compile. Le script windows/installer.iss est pret."
     fi
