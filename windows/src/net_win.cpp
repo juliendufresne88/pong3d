@@ -903,8 +903,10 @@ int loopback_match_test(char *err, int err_cap, uint32_t hello_feat) {
         PgNetWelcome w = {};
         w.ok = 1;
         w.side = PG_SIDE_RIGHT;
+        /* Cas v1 : arena reste -1, le paquet WELCOME garde la taille d'origine. */
         w.arena = -1;
-        if (feat & PG_NET_FEAT_ARENA) w.arena = pg_arena_current(host);
+        if ((hello_feat & PG_NET_FEAT_ARENA) && (feat & PG_NET_FEAT_ARENA))
+            w.arena = pg_arena_current(host);
         n = pg_net_pack_welcome(tx, (int)sizeof(tx), &w);
         send_to_peer(sh, from, tx, n);
         if (!wait_readable(sc, 500)) {
@@ -1196,6 +1198,7 @@ extern "C" int pg_win_net_selftest(void) {
         std::fprintf(stderr, "net_win selftest: boucle ARENA ECHEC (%s)\n", err);
         return 0;
     }
+    std::fprintf(stderr, "net_win selftest: arena ok\n");
     if (!loopback_match_test(err, (int)sizeof(err), PG_NET_FEAT_V1)) {
         std::fprintf(stderr, "net_win selftest: boucle v1 ECHEC (%s)\n", err);
         return 0;

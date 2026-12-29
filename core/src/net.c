@@ -450,6 +450,7 @@ void pg_net_set_role(PgGame *g, int role) {
         g->net_remote_ptr = 0;
         g->net_ping_ms = -1;
         g->net_peer_ok = 0;
+        g->net_peer_feat = 0;
         if (g->net_saved_players == 1 || g->net_saved_players == 2)
             g->players = g->net_saved_players;
     }

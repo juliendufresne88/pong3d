@@ -4131,8 +4131,11 @@ static void test_net_join_and_udp(void) {
     CHECK(n > 8 && pg_net_header_problem(pkt, n) == 0);
     pkt[4] = 99;
     CHECK(pg_net_header_problem(pkt, n) == 3 && pg_net_pkt_type(pkt, n) == 0);
+    pg_net_set_peer_feat(g, pg_net_feat_local());
+    CHECK(pg_net_peer_feat(g) == pg_net_feat_local());
     pg_net_set_role(g, PG_NET_OFF);
     CHECK(pg_opt_get(g, PG_OPT_PLAYERS) == 1);
+    CHECK(pg_net_peer_feat(g) == 0);
     pg_game_destroy(g);
 
     /* L'écoute de test est sur INADDR_ANY (0.0.0.0), pas seulement 127.0.0.1. */
