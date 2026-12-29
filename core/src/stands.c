@@ -264,7 +264,7 @@ int pg_stand_box(int index, PgStandBox *out) {
         sy = r.top_y - bot;
         cy = (r.top_y + bot) * 0.5f;
         for (s = 0; s < seg; s++) {
-            float z0, z1;
+            float z0 = 0.0f, z1 = 0.0f;
             int aisle = 0, section = -1;
             seg_at(s, &z0, &z1, &aisle, &section);
             if (take(&cursor, index)) {
@@ -285,7 +285,7 @@ int pg_stand_box(int index, PgStandBox *out) {
         sy = r.top_y - bot;
         cy = (r.top_y + bot) * 0.5f;
         for (s = 0; s < seg; s++) {
-            float z0, z1;
+            float z0 = 0.0f, z1 = 0.0f;
             int aisle = 0, section = -1;
             seg_at(s, &z0, &z1, &aisle, &section);
             if (take(&cursor, index)) {
