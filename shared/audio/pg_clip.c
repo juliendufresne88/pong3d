@@ -28,7 +28,7 @@ typedef struct {
 
 static PgClip g_clips[PG_CLIP_MAX];
 static int g_nclips;
-static int g_booted;
+static atomic_int g_booted;
 static int g_intro_on;
 /* Demande de retour au début : le fil principal la pose, le mix la consomme. */
 static atomic_int g_intro_rewind;
@@ -168,12 +168,17 @@ static int bus_active(const char *bus, const PgGame *g) {
 int pg_clip_boot(void) {
     char manifest[256], dir[256], line[256];
     FILE *f;
-    if (g_booted) return g_nclips;
-    g_booted = 1;
-    if (!find_manifest(manifest, (int)sizeof(manifest))) return 0;
+    if (atomic_load(&g_booted)) return g_nclips;
+    if (!find_manifest(manifest, (int)sizeof(manifest))) {
+        atomic_store(&g_booted, 1);
+        return 0;
+    }
     clip_dir(manifest, dir, (int)sizeof(dir));
     f = fopen(manifest, "r");
-    if (!f) return 0;
+    if (!f) {
+        atomic_store(&g_booted, 1);
+        return 0;
+    }
     while (fgets(line, (int)sizeof(line), f) && g_nclips < PG_CLIP_MAX) {
         char name[32], file[64], bus[16];
         float gain = 1.0f;
@@ -190,6 +195,7 @@ int pg_clip_boot(void) {
         if (load_clip_file(dir, file, c)) g_nclips++;
     }
     fclose(f);
+    atomic_store(&g_booted, 1);
     return g_nclips;
 }
 
@@ -212,7 +218,7 @@ void pg_clip_shutdown(void) {
         g_clips[i].mono = NULL;
     }
     g_nclips = 0;
-    g_booted = 0;
+    atomic_store(&g_booted, 0);
     g_intro_on = 0;
     atomic_store(&g_intro_rewind, 0);
 }
@@ -235,7 +241,8 @@ void pg_clip_mix(float *stereo, int frames, int rate, const PgGame *g) {
     int intro_now;
     PgView v;
     if (!stereo || frames <= 0 || !g) return;
-    if (!g_booted) pg_clip_boot();
+    /* Le callback audio ne charge aucun fichier : silence tant que boot n'a pas eu lieu. */
+    if (!atomic_load(&g_booted)) return;
     pg_view(g, &v);
     intro_now = v.phase == PG_PHASE_INTRO;
     /* pg_clip ne remet pas pos à zéro tout seul : sans ça, un second

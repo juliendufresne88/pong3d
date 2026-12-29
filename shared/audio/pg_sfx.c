@@ -4,6 +4,7 @@
 #include "pg_clip.h"
 
 #include <math.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,7 +35,7 @@ typedef struct {
 
 static PgSfxClip g_clips[PG_SFX_MAX];
 static int g_nclips;
-static int g_booted;
+static atomic_int g_booted;
 static PgSfxVoice g_voices[PG_SFX_VOICES];
 static int g_last_phase = -1;
 static int g_last_best = -1;
@@ -252,7 +253,7 @@ static void play_locked(const char *id, float gain) {
 }
 
 void pg_sfx_play(const char *id, float gain) {
-    if (!g_booted) pg_sfx_boot();
+    if (!atomic_load(&g_booted)) pg_sfx_boot();
     sfx_lock();
     play_locked(id, gain);
     sfx_unlock();
@@ -289,7 +290,7 @@ void pg_sfx_attach(const PgGame *g) { g_game = g; }
 int pg_sfx_boot(void) {
     int i, n;
     sfx_lock();
-    if (g_booted) {
+    if (atomic_load(&g_booted)) {
         n = g_nclips;
         sfx_unlock();
         return n;
@@ -305,7 +306,7 @@ int pg_sfx_boot(void) {
         snprintf(c->id, sizeof(c->id), "%s", kIds[i]);
         if (load_pcm_wav(path, c)) g_nclips++;
     }
-    g_booted = 1;
+    atomic_store(&g_booted, 1);
     n = g_nclips;
     sfx_unlock();
     pg_sfx_bind_core();
@@ -323,7 +324,7 @@ void pg_sfx_shutdown(void) {
     }
     memset(g_voices, 0, sizeof(g_voices));
     g_nclips = 0;
-    g_booted = 0;
+    atomic_store(&g_booted, 0);
     g_last_phase = -1;
     g_last_best = -1;
     g_intro_played = 0;
@@ -338,7 +339,7 @@ int pg_sfx_count(void) { return g_nclips; }
 void pg_sfx_event(const PgGame *g, int type, int a, int b) {
     PgView v;
     int human;
-    if (!g_booted) pg_sfx_boot();
+    if (!atomic_load(&g_booted)) pg_sfx_boot();
     if (type == PG_EVT_HIT) {
         if (a == PG_SIDE_LEFT || a == PG_SIDE_RIGHT)
             pg_sfx_play("pong3d/frappe_raquette", 0.90f);
@@ -396,7 +397,7 @@ void pg_sfx_victory(void) { pg_sfx_play("commun/victoire", 0.90f); }
 void pg_sfx_tick(const PgGame *g) {
     PgView v;
     if (!g) return;
-    if (!g_booted) pg_sfx_boot();
+    if (!atomic_load(&g_booted)) pg_sfx_boot();
     g_game = g;
     pg_view(g, &v);
     if (g_last_phase != PG_PHASE_PAUSE && v.phase == PG_PHASE_PAUSE) pg_sfx_pause();
@@ -419,7 +420,7 @@ void pg_sfx_mix(float *stereo, int frames, int rate, const PgGame *g) {
     float vol = 1.0f;
     if (!stereo || frames <= 0) return;
     /* Le mix tourne souvent sur le fil audio : ne pas charger les WAV ici. */
-    if (!g_booted) return;
+    if (!atomic_load(&g_booted)) return;
     if (g) {
         if (pg_opt_get(g, PG_OPT_MUTE)) vol = 0.0f;
         else {
