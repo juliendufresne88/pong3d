@@ -1,5 +1,6 @@
 /* Commentateur de match en direct + phrases de fin québécoises.
- * Module autonome : n'altère ni la physique ni les règles. */
+ * Module autonome : n'altère ni la physique ni les règles.
+ * Les tables du lot 2 s'ajoutent aux variantes déjà en place. */
 #ifndef PG_COMMENTATEUR_H
 #define PG_COMMENTATEUR_H
 
