@@ -651,7 +651,10 @@ final class HardSpectacle {
         float r = length(i.uv);
         if (r > 1.0) discard_fragment();
         float a = exp(-r * r * 3.4);
-        return float4(i.color.rgb * a * i.life, 0.0);
+        /* Étincelles, reflets et points de titre : affichage. Hard as Fuck
+           linéarise une fois avant l'écriture dans rgba16Float. */
+        float3 rgb = pow(max(i.color.rgb, float3(0.0)), float3(2.2));
+        return float4(rgb * a * i.life, 0.0);
     }
     """
 }

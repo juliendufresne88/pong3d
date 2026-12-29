@@ -2183,7 +2183,15 @@ final class MetalRenderer {
     private func drawTitleHDR(_ enc: MTLRenderCommandEncoder, W: Float, H: Float) {
         guard !titleHDR.isEmpty, let spec = hardSpec else { return }
         let n = min(titleHDR.count, 4096)
-        titleHDR.withUnsafeBytes { raw in
+        /* titleHDR entre dans rgba16Float avant beginPresent. uiPS est aussi
+           l'interface du drawable : linéariser ici, côté CPU, seulement ce lot.
+           L'alpha reste. Léger et Moyen ne passent pas par titleHDR. */
+        var lin = Array(titleHDR.prefix(n))
+        for i in lin.indices {
+            let c = lin[i].col
+            lin[i].col = SIMD4<Float>(pow(max(c.x, 0), 2.2), pow(max(c.y, 0), 2.2), pow(max(c.z, 0), 2.2), c.w)
+        }
+        lin.withUnsafeBytes { raw in
             if let base = raw.baseAddress {
                 spec.titleRing.contents().copyMemory(from: base, byteCount: n * MemoryLayout<UIVert>.stride)
             }
