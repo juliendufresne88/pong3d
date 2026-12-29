@@ -5,6 +5,7 @@ on:
     paths:
       - "windows/**"
       - "core/**"
+      - "assets/audio/**"
       - ".github/workflows/windows.yml"
   pull_request:
 
@@ -14,14 +15,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Outils
-        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64 cmake zip wine xvfb x11-utils python3 mesa-utils libgl1-mesa-dri
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-x86-64 cmake zip wine wine32 wine64 xvfb x11-utils python3 mesa-utils libgl1-mesa-dri curl
       - name: Paquet
         run: bash windows/package.sh
       - name: Wine
         run: bash windows/smoke.sh
+      - name: Inno Setup
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/innosetup-6.7.4.exe \
+            https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+          export WINEDEBUG=-all
+          wine /tmp/innosetup-6.7.4.exe /VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP-
+          test -f "$HOME/.wine/drive_c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+      - name: Pack portable et installeur
+        run: |
+          set -euo pipefail
+          PG_SKIP_BUILD=1 bash windows/pack-windows.sh
+          (cd windows/dist && sha256sum -c Pong3D-Nibbles3D-portable-*.zip.sha256)
+          test -f windows/dist/Pong3D-Nibbles3D-Setup-1.0.0.exe
+          if unzip -l windows/dist/Pong3D-Nibbles3D-portable-*.zip | grep -F 'installer.bat'; then
+            echo "le pack portable ne doit pas contenir installer.bat" >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: pong3d-windows
           path: |
             windows/dist/*.zip
+            windows/dist/*.sha256
+            windows/dist/Pong3D-Nibbles3D-Setup-1.0.0.exe
             windows/dist/smoke/*

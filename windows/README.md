@@ -44,7 +44,8 @@ bash windows/package.sh
 ```
 
 Archive : `windows/dist/Pong3D-1.0.0-windows-<sha>.zip`.
-Dans le zip, `installer.bat` copie le jeu dans `%LOCALAPPDATA%\Pong3D` et pose un raccourci sur le bureau.
+Dans le zip CI, `installer.bat` copie le jeu dans `%LOCALAPPDATA%\Pong3D` et pose un raccourci sur le bureau.
+Le pack portable (`bash windows/pack-windows.sh`) n’embarque pas `installer.bat` : extraire le zip et lancer `Pong3D.exe`, ou utiliser l’installeur Inno Setup.
 
 ## Compiler avec MSVC
 

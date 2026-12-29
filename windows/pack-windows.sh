@@ -1,8 +1,8 @@
 #!/bin/bash
-# Paquet Windows distribuable : compile Release, verifie le PE, copie tout
-# ce que windows/package.sh met dans le zip CI, plus le manifeste DPI et
-# l'icone. Produit une archive portable .zip, son .sha256, et tente
-# l'installeur Inno Setup.
+# Paquet Windows distribuable : compile Release, verifie le PE, copie
+# l'exe, les DLL, les assets (via stage-assets.sh), le manifeste DPI et
+# l'icone. N'embarque pas installer.bat. Produit une archive portable
+# .zip, son .sha256, et tente l'installeur Inno Setup.
 # N'ecrit que sous windows/dist/. Ne modifie pas le client D3D11.
 #
 # Usage (racine du depot) :
@@ -239,15 +239,13 @@ printf '%s\n' "$VER" > "$STAGE/VERSION.txt"
 printf '%s\n' "Krackhead Productions" >> "$STAGE/VERSION.txt"
 printf '%s\n' "Pong 3D + Nibbles 3D" >> "$STAGE/VERSION.txt"
 
-# Meme contenu que windows/package.sh : README client, install.bat, licences.
+# README client et licences. Le pack portable ne copie pas installer.bat :
+# l'installation Windows passe par l'installeur Inno Setup.
 if [ -f windows/README.md ]; then
     cp windows/README.md "$STAGE/LISEZMOI.md"
 fi
 if [ -f windows/INSTALLER-README.md ]; then
     cp windows/INSTALLER-README.md "$STAGE/INSTALLATEUR.md"
-fi
-if [ -f windows/install.bat ]; then
-    cp windows/install.bat "$STAGE/installer.bat"
 fi
 if [ -f LICENCES.md ]; then
     cp LICENCES.md "$STAGE/LICENCES.md"
@@ -255,6 +253,11 @@ fi
 # Copie + verification communes avec package.sh, dont assets/audio au complet
 # a cote de l'exe (pg_audio_fs.c cherche {dossier_exe}/assets/audio).
 bash windows/stage-assets.sh "$STAGE"
+
+if [ -e "$STAGE/installer.bat" ]; then
+    echo "pack portable : installer.bat ne doit pas etre present" >&2
+    exit 1
+fi
 
 if [ -d assets/icon ]; then
     rm -rf "$STAGE/assets/icon"
@@ -278,6 +281,10 @@ rm -f "$DIST/$ZIP_NAME" "$DIST/$ZIP_NAME.sha256"
     cd "$DIST"
     zip -r -q "$ZIP_NAME" Pong3D-portable
     sha256sum "$ZIP_NAME" > "$ZIP_NAME.sha256"
+    if unzip -l "$ZIP_NAME" | grep -F 'installer.bat' >/dev/null; then
+        echo "pack portable : installer.bat present dans $ZIP_NAME" >&2
+        exit 1
+    fi
 )
 
 echo "Archive : $ROOT/$DIST/$ZIP_NAME"

@@ -3,7 +3,7 @@
 **Krackhead Productions**  
 Cible : Windows 10 et Windows 11, 64 bits.
 
-Ce dossier décrit le **pack portable** et l’**installeur Inno Setup**. Il ne remplace pas `windows/README.md` (compilation du client) ni `windows/package.sh` (zip historique utilisé par la CI).
+Ce dossier décrit le **pack portable** et l’**installeur Inno Setup**. Il ne remplace pas `windows/README.md` (compilation du client). Le zip CI reste produit par `windows/package.sh`, que cette PR met à jour pour passer par `windows/stage-assets.sh`.
 
 ## Bilan technique (client PC sur `main`)
 
@@ -12,12 +12,12 @@ Ce dossier décrit le **pack portable** et l’**installeur Inno Setup**. Il ne 
 | Client | `Pong3D.exe` x64, sous-système Windows GUI, Direct3D 11 |
 | Nibbles 3D | hébergé dans `Pong3D.exe` (`--game nibbles`). Pas d’exe Windows séparé sur `main` |
 | Compilation | `bash windows/build.sh` (MinGW-w64) ou CMake + MSVC |
-| CI | `.github/workflows/windows.yml` : `package.sh` puis smoke Wine |
+| CI | `.github/workflows/windows.yml` : `package.sh`, smoke Wine, pack portable, ISCC sous Wine, `sha256sum -c` |
 | Son | XAudio2 ; `pg_audio_fs.c` cherche `assets\audio` **à côté de l’exe** |
 | Manette | XInput chargé à l’exécution |
 | Assets | textures, HDRI, polices, planète, drinks **et** `assets/audio` à côté de l’exe |
 | DPI | le processus appelle déjà Per-Monitor V2 ; `windows/app.manifest` déclare la même politique |
-| Installeur CI | `install.bat` copie vers `%LOCALAPPDATA%\Pong3D` (pas de désinstalleur Windows) |
+| Installeur | Inno Setup 6 (`windows/installer.iss`). Le zip CI historique garde `install.bat` ; le pack portable ne l’embarque pas |
 
 Imports PE typiques d’un build MinGW win32 sur cette chaîne :
 
@@ -41,7 +41,7 @@ Le script :
 2. vérifie que `Pong3D.exe` est un PE32+ AMD64 ;
 3. lit les imports avec `objdump` et refuse le paquet si une DLL MinGW manque ;
 4. indique si libgcc, libstdc++ et winpthread sont liés en dynamique ou en statique ;
-5. copie **tout ce que `windows/package.sh` met dans le zip CI**, via le script commun `windows/stage-assets.sh` : exe, DLL, `LISEZMOI.md` (`windows/README.md`), `installer.bat`, licences, textures CC0, HDRI, polices, planète, drinks, et **`assets/audio` au complet** (`manifest.txt`, `intro-bed.wav`, `sfx/` avec ses 21 WAV et `manifest_sfx.json`) à côté de l’exe, là où `pg_audio_fs.c` le cherche ;
+5. copie l’exe, les DLL, `LISEZMOI.md` (`windows/README.md`), les licences, puis via `windows/stage-assets.sh` les textures CC0, HDRI, polices, planète, drinks et **`assets/audio` au complet** (`manifest.txt`, `intro-bed.wav`, `sfx/` avec ses 21 WAV et `manifest_sfx.json`) à côté de l’exe, là où `pg_audio_fs.c` le cherche. Le pack portable n’inclut pas `installer.bat` : l’installeur Windows est Inno Setup ;
 6. refuse le paquet si `assets/audio` manque, si un des 21 WAV SFX manque, ou si un fichier exigé par `package.sh` est absent ;
 7. ajoute le manifeste DPI, l’icône, `INSTALLATEUR.md` et `Nibbles 3D.cmd` ;
 8. écrit `windows/dist/Pong3D-Nibbles3D-portable-<version>.zip` et le fichier `.sha256`.
@@ -86,7 +86,7 @@ L’installeur :
 - enregistre un désinstalleur Windows (Paramètres → Applications) ;
 - à la désinstallation, retire le dossier d’installation. Les préférences restent dans `%APPDATA%\Pong3D`.
 
-Le script `.iss` refuse de compiler si le stage n’a pas `Pong3D.exe`, `installer.bat` et les fichiers audio exigés.
+Le script `.iss` refuse de compiler si le stage n’a pas `Pong3D.exe`, les polices, `manifest.txt`, `intro-bed.wav`, `manifest_sfx.json`, ou l’un des 21 WAV listés dans `assets/audio/sfx/manifest_sfx.json`. `windows/stage-assets.sh` génère `windows/dist/sfx-guard.iss` à partir de ce manifeste ; `installer.iss` l’inclut.
 
 ## Utiliser l’installeur
 
@@ -119,4 +119,4 @@ Désinstallation : Paramètres Windows → Applications → **Pong 3D + Nibbles 
 - `windows/INSTALLER-README.md` — ce document
 - `windows/pong3d.ico` — icône Windows dérivée de `assets/icon`
 
-Ces fichiers restent autonomes : ils ne réécrivent pas le rendu D3D11, ni `windows/package.sh`, ni `windows/README.md`, ni `core/src/font.c`.
+Le rendu D3D11 et `core/src/font.c` restent inchangés. Cette PR met à jour `windows/package.sh` pour appeler `windows/stage-assets.sh`, comme `windows/pack-windows.sh`.

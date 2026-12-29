@@ -33,23 +33,13 @@
 #ifnexist StageDir + "\assets\audio\sfx\manifest_sfx.json"
   #error Stage incomplet : assets\audio\sfx\manifest_sfx.json absent
 #endif
-#ifnexist StageDir + "\assets\audio\sfx\pong3d\frappe_raquette.wav"
-  #error Stage incomplet : assets\audio\sfx\pong3d\frappe_raquette.wav absent
+; Les 21 WAV SFX viennent du manifeste, via le fichier genere par stage-assets.sh.
+#ifnexist "dist\sfx-guard.iss"
+  #error Garde audio absente : windows\dist\sfx-guard.iss. Lancer bash windows/stage-assets.sh
 #endif
-#ifnexist StageDir + "\assets\audio\sfx\commun\menu_selection.wav"
-  #error Stage incomplet : assets\audio\sfx\commun\menu_selection.wav absent
-#endif
-#ifnexist StageDir + "\assets\audio\sfx\nibbles3d\pomme_collecte.wav"
-  #error Stage incomplet : assets\audio\sfx\nibbles3d\pomme_collecte.wav absent
-#endif
-#ifnexist StageDir + "\assets\audio\sfx\pong3d\victoire_match.wav"
-  #error Stage incomplet : assets\audio\sfx\pong3d\victoire_match.wav absent
-#endif
+#include "dist\sfx-guard.iss"
 #ifnexist StageDir + "\assets\fonts\Audiowide-Regular.ttf"
   #error Stage incomplet : assets\fonts\Audiowide-Regular.ttf absent
-#endif
-#ifnexist StageDir + "\installer.bat"
-  #error Stage incomplet : installer.bat absent (contenu de windows/package.sh)
 #endif
 
 #define HasNibblesExe 0

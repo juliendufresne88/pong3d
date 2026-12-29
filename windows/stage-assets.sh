@@ -132,6 +132,49 @@ print("Audio complet :", sum(1 for p in dst.rglob("*") if p.is_file()),
       "fichiers sous assets/audio,", len(wavs), "WAV SFX")
 PY
 
+# Garde Inno Setup : un #ifnexist par WAV du manifeste SFX, pas une liste figee.
+mkdir -p windows/dist
+python3 - windows/dist/sfx-guard.iss << 'PY'
+import json
+import sys
+from pathlib import Path
+
+manifest = Path("assets/audio/sfx/manifest_sfx.json")
+out = Path(sys.argv[1])
+if not manifest.is_file():
+    raise SystemExit("paquet incomplet : assets/audio/sfx/manifest_sfx.json absent")
+data = json.loads(manifest.read_text(encoding="utf-8"))
+effets = data.get("effets") or []
+wavs = []
+for item in effets:
+    wav = (item or {}).get("wav")
+    if not wav or not isinstance(wav, str):
+        raise SystemExit("manifeste SFX : entree sans champ wav")
+    wav = wav.replace("\\", "/").lstrip("/")
+    if ".." in Path(wav).parts or not wav.endswith(".wav"):
+        raise SystemExit("manifeste SFX : chemin wav invalide : " + wav)
+    wavs.append(wav)
+if len(wavs) != 21:
+    raise SystemExit("manifeste SFX : %d WAV, 21 attendus" % len(wavs))
+if len(set(wavs)) != len(wavs):
+    raise SystemExit("manifeste SFX : WAV en double")
+
+lines = [
+    "; Genere par windows/stage-assets.sh depuis assets/audio/sfx/manifest_sfx.json.",
+    "; Ne pas editer. Inclus par windows/installer.iss apres la definition de StageDir.",
+    '#ifndef StageDir',
+    '  #error sfx-guard.iss : StageDir doit etre defini avant l inclusion',
+    '#endif',
+]
+for wav in wavs:
+    win = wav.replace("/", "\\")
+    lines.append('#ifnexist StageDir + "\\assets\\audio\\sfx\\%s"' % win)
+    lines.append('  #error Stage incomplet : assets\\audio\\sfx\\%s absent (manifeste SFX)' % win)
+    lines.append('#endif')
+out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+print("Garde Inno :", out, "(%d WAV du manifeste)" % len(wavs))
+PY
+
 cat > "$STAGE/assets/LISEZMOI.txt" << 'EOF'
 Cette version Windows dessine l'arene, les raquettes, la balle, le score
 et les menus a partir du coeur C partage. Le son de base est synthetise
