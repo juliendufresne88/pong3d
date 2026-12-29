@@ -1,11 +1,151 @@
 #include "pg_nibbles.h"
 #include "pg_nibbles_guides.h"
+#include "pg_joual.h"
+#include "pong3d.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static int g_fail = 0;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "ECHEC %s:%d : %s\n", __FILE__, __LINE__, #c); g_fail++; } } while (0)
+
+static int nib_is_box(const uint8_t r[8]) {
+    return r[0] == 0x1F && r[1] == 0x11 && r[6] == 0x1F;
+}
+
+static int nib_blank(const uint8_t r[8]) {
+    int i;
+    for (i = 0; i < 8; i++)
+        if (r[i]) return 0;
+    return 1;
+}
+
+static int nib_cells(const char *s) {
+    int n = 0;
+    const char *p = s ? s : "";
+    uint32_t cp;
+    while ((cp = pg_utf8_next(&p)) != 0) n++;
+    return n;
+}
+
+static void nib_check_text(const char *s) {
+    const char *p = s ? s : "";
+    uint32_t cp;
+    int cells = 0;
+    CHECK(s != NULL);
+    while ((cp = pg_utf8_next(&p)) != 0) {
+        uint8_t rows[8];
+        uint32_t fold = pg_glyph_fold(cp);
+        CHECK(cp != 0xFFFD);
+        CHECK(fold != 0);
+        CHECK(fold < 0x80 || fold >= 0xA0);
+        CHECK(pg_glyph_rows(cp, rows) == 1);
+        CHECK(!nib_is_box(rows));
+        if (cp != ' ') CHECK(!nib_blank(rows));
+        CHECK(pg_glyph_rows(fold, rows) == 1);
+        CHECK(!nib_is_box(rows));
+        if (fold != ' ') CHECK(!nib_blank(rows));
+        cells++;
+    }
+    CHECK(cells == nib_cells(s));
+    CHECK(cells <= (int)strlen(s ? s : ""));
+}
+
+static void test_nibbles_glyphes(void) {
+    PgNibbles n;
+    char l1[96], l2[160], l3[160];
+    int joual, phase, cause, seed;
+    static const int phases[] = {
+        PG_NIB_INTRO, PG_NIB_PLAY, PG_NIB_LEVEL_CLEAR, PG_NIB_DEAD, PG_NIB_GAME_OVER
+    };
+    static const int causes[] = { PG_NIB_DIE_MUR, PG_NIB_DIE_QUEUE, PG_NIB_DIE_OBSTACLE };
+
+    pg_joual_reset();
+    CHECK(strstr(pg_nibbles_controles(), "Flèches") != NULL);
+    CHECK(strstr(pg_nibbles_controles(), "Entrée") != NULL);
+    CHECK(strstr(pg_nibbles_controles(), "Échap") != NULL);
+    CHECK(nib_cells(pg_nibbles_controles()) < (int)strlen(pg_nibbles_controles()));
+    nib_check_text(pg_nibbles_titre());
+    nib_check_text(pg_nibbles_slogan());
+    nib_check_text(pg_nibbles_controles());
+    nib_check_text("Score 0    Niveau 1    Vies 3    Chauves-souris 0/9");
+    nib_check_text("Partie terminée");
+    nib_check_text("Entrée : rejouer    Échap : Pong 3D");
+
+    for (joual = 0; joual <= 1; joual++) {
+        pg_joual_set(joual);
+        nib_check_text(pg_nibbles_slogan());
+        for (phase = 0; phase < 5; phase++) {
+            for (cause = 0; cause < 3; cause++) {
+                for (seed = 1; seed <= 8; seed++) {
+                    pg_nibbles_start(&n, (uint32_t)(seed * 17 + joual * 3 + cause));
+                    n.phase = phases[phase];
+                    n.death_cause = causes[cause];
+                    n.level = 1 + (seed % 5);
+                    n.lives = 1 + (seed % 3);
+                    n.score = seed * 40;
+                    n.bats_eaten = seed % 9;
+                    n.phase_sec = (seed & 1) ? 0.4f : 2.0f;
+                    nib_check_text(pg_nibbles_replique(&n));
+                    pg_nibbles_hud_lignes(&n, l1, (int)sizeof l1, l2, (int)sizeof l2, l3, (int)sizeof l3);
+                    nib_check_text(l1);
+                    nib_check_text(l2);
+                    nib_check_text(l3);
+                    pg_nibbles_stop(&n);
+                }
+            }
+        }
+    }
+    pg_joual_set(1);
+    {
+        int seen_frappe = 0, seen_rince_mur = 0, seen_rince_obs = 0, seen_mange_lv = 0;
+        int queue_sans_mort = 1;
+        for (seed = 1; seed <= 32; seed++) {
+            const char *r;
+            pg_nibbles_start(&n, (uint32_t)seed);
+            n.phase = PG_NIB_DEAD;
+            n.death_cause = PG_NIB_DIE_MUR;
+            r = pg_nibbles_replique(&n);
+            if (strstr(r, "frappé")) seen_frappe = 1;
+            if (strstr(r, "rincé")) seen_rince_mur = 1;
+            n.death_cause = PG_NIB_DIE_QUEUE;
+            r = pg_nibbles_replique(&n);
+            if (strstr(r, "mangé") || strstr(r, "mordu") || strstr(r, "queue"))
+                queue_sans_mort = 0;
+            n.death_cause = PG_NIB_DIE_OBSTACLE;
+            if (strstr(pg_nibbles_replique(&n), "rincé")) seen_rince_obs = 1;
+            n.phase = PG_NIB_LEVEL_CLEAR;
+            if (strstr(pg_nibbles_replique(&n), "mangé")) seen_mange_lv = 1;
+            pg_nibbles_stop(&n);
+        }
+        CHECK(seen_frappe && seen_rince_mur && queue_sans_mort && seen_rince_obs && seen_mange_lv);
+    }
+    pg_joual_reset();
+    {
+        int seen_aie = 0;
+        for (seed = 1; seed <= 32; seed++) {
+            pg_nibbles_start(&n, (uint32_t)seed);
+            n.phase = PG_NIB_DEAD;
+            n.death_cause = PG_NIB_DIE_MUR;
+            if (strstr(pg_nibbles_replique(&n), "aïe")) seen_aie = 1;
+            pg_nibbles_stop(&n);
+        }
+        CHECK(seen_aie);
+    }
+    pg_nibbles_start(&n, 3);
+    n.phase = PG_NIB_GAME_OVER;
+    CHECK(strstr(pg_nibbles_replique(&n), "tanière") != NULL ||
+          strstr(pg_nibbles_replique(&n), "Entrée") != NULL ||
+          strstr(pg_nibbles_replique(&n), "Échap") != NULL);
+    nib_check_text(pg_nibbles_replique(&n));
+    CHECK(nib_cells("Entrée") == 6);
+    CHECK((int)strlen("Entrée") == 7);
+    CHECK(nib_cells("Échap") == 5);
+    CHECK((int)strlen("Échap") == 6);
+    CHECK(nib_cells("aïe") == 3);
+    CHECK((int)strlen("aïe") == 4);
+    pg_nibbles_stop(&n);
+}
 
 static uint32_t ru32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -408,6 +548,8 @@ int main(void) {
         CHECK(grid >= 20);
         pg_nibbles_stop(&n);
     }
+
+    test_nibbles_glyphes();
 
     if (g_fail == 0) printf("OK test_nibbles\n");
     return g_fail ? 1 : 0;
