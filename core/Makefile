@@ -21,7 +21,7 @@ test: build/test_core build/test_nibbles build/test_creatif
 	./build/test_nibbles
 	./build/test_creatif
 
-build/test_core: tests/test_core.c $(SRCS) include/pong3d.h include/pg_nibbles_guides.h include/pg_player_rig.h
+build/test_core: tests/test_core.c $(SRCS) include/pong3d.h include/pg_nibbles_guides.h include/pg_player_rig.h include/pg_succes.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tests/test_core.c $(SRCS) $(LDFLAGS)
 

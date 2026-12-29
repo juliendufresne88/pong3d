@@ -319,6 +319,11 @@ final class AudioDirector: @unchecked Sendable {
         if kind == Int(PG_AUD_MENU_OK) { playSfx("commun/menu_selection", gain: 0.70) }
         else if kind == Int(PG_AUD_MENU_BACK) { playSfx("commun/menu_clic", gain: 0.65) }
         else if kind == Int(PG_AUD_SERVE_GO) { playSfx("pong3d/service", gain: 0.80) }
+        else if kind == Int(PG_AUD_OZZY_WHISTLE) {
+            /* Le cœur synthétise déjà le sifflet dans l'anneau. Un fichier
+             * optionnel s'ajoute s'il est présent, sans second master. */
+            playSfx("pong3d/sifflet_ozzy", gain: 0.55)
+        }
     }
 
     func handleSfxNibbles(_ kind: Int) {

@@ -196,6 +196,8 @@ struct PgGame {
     int arena_cursor, brief_page, brief_ms, transit_ms;
     int serve_ms;     /* > 0 : balle immobile au centre */
     int serve_toward; /* camp vers lequel partira le service */
+    int ozzy_whistle_n;     /* sifflets d'Ozzy déjà joués dans ce match */
+    int ozzy_kick_pending;  /* 1 : le GO du premier service doit siffler */
 
     /* Lits foule + salle : bruit rose/brun et formants. L'état des pôles
      * reste vivant d'un tampon à l'autre (le remettre à zéro crépite). */
@@ -293,6 +295,8 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b);
 void pg_audio_capture(PgGame *g, int type, int a, int b);
 /* Franchissements du délai de service : 1500 ms, 1000 ms, et 0 (GO). */
 void pg_audio_serve_tick(PgGame *g, int prev_ms, int new_ms);
+/* Pose la balle au centre et arme PG_SERVE_HOLD_MS. Premier service compris. */
+void pg_phys_arm_serve(PgGame *g, int toward_side);
 void pg_settings_init(PgGame *g);
 void pg_series_game_over(PgGame *g, int winner);
 void pg_rally_point(PgGame *g);

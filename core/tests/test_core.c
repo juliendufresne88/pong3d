@@ -6,6 +6,7 @@
 #include "../src/internal.h"
 #include "pg_commentateur.h"
 #include "pg_player_rig.h"
+#include "pg_succes.h"
 
 #include <arpa/inet.h>
 #include <math.h>
@@ -2627,6 +2628,10 @@ static void test_v2_rules(void) {
     pg_opt_set(g, PG_OPT_PADDLE, 0);
     pg_match_start(g, 1);
     CHECK(g->paddle_size[0] < PG_PADDLE_W);
+    /* Le premier service est armé comme les suivants : balle immobile au centre pendant le 3-2-1. */
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS && g->serve_toward == PG_SIDE_RIGHT);
+    CHECK(g->ball_vel[0] == 0.0f && g->ball_vel[1] == 0.0f && g->ball_vel[2] == 0.0f);
+    g->serve_ms = 0; /* ce test injecte directement les buts */
     /* Partie jusqu'à 11 avec écart de 2 dans le vrai moteur : 10-10 puis 11-10 ne gagne pas. */
     g->score_l = 10;
     g->score_r = 10;
@@ -5270,6 +5275,198 @@ static void test_audio_crowd_ovation(void) {
     pg_game_destroy(g);
 }
 
+static int ozzy_whistling(const PgGame *g) {
+    int v;
+    if (!g) return 0;
+    for (v = 0; v < PG_VOICES; v++)
+        if (g->voice[v].on && g->voice[v].f0 > 2500.0f) return 1;
+    return 0;
+}
+
+/* Ozzy met en jeu chaque balle, premier service compris ; sa balle se pose sur la vraie avant le GO. */
+static void test_ozzy_serve(void) {
+    PgOzzy oz, prev;
+    float d, maxStep = 0.0f;
+    int k, ticks = 0, sawRaise = 0;
+    PgGame *g = new_game(31);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    pg_opt_set(g, PG_OPT_CAMEO_OZZY, 0);
+    CHECK(pg_ozzy_state(g, &oz) == 0 && oz.tossing == 0);
+    CHECK(pg_ozzy_state(NULL, &oz) == 0 && pg_ozzy_state(g, NULL) == 0);
+    pg_opt_set(g, PG_OPT_CAMEO_OZZY, 1);
+    pg_opt_set(g, PG_OPT_CAMERA, PG_CAM_TROIS_QUARTS);
+    pg_match_start(g, 1);
+    CHECK(pg_ozzy_state(g, &oz) == 1 && oz.tossing == 1);
+    /* Au bord du filet, hors du terrain, face à la table (-X). */
+    CHECK(oz.pos[0] > g->court_wid * 0.5f && oz.pos[2] == 0.0f);
+    NEAR(oz.face[0], -1.0f, 1e-5f);
+    NEAR(oz.face[1], 0.0f, 1e-5f);
+    /* Départ : la balle est dans sa main, loin de la balle de service. */
+    CHECK(oz.raise == 0.0f && oz.toss[0] > g->court_wid * 0.5f);
+    prev = oz;
+    while (g->serve_ms > 0 && ticks < 400) {
+        pg_physics_tick(g, 16);
+        ticks++;
+        CHECK(g->ball_vel[2] == 0.0f || g->serve_ms == 0);
+        if (g->serve_ms <= 0) break;
+        CHECK(pg_ozzy_state(g, &oz) == 1 && oz.tossing == 1);
+        CHECK(oz.raise >= prev.raise && oz.raise <= 1.0f);
+        if (oz.raise >= 1.0f) sawRaise = 1;
+        CHECK(oz.toss[1] < g->court_ht && oz.toss[1] > 0.0f);
+        d = sqrtf((oz.toss[0] - prev.toss[0]) * (oz.toss[0] - prev.toss[0]) +
+                  (oz.toss[1] - prev.toss[1]) * (oz.toss[1] - prev.toss[1]) +
+                  (oz.toss[2] - prev.toss[2]) * (oz.toss[2] - prev.toss[2]));
+        if (d > maxStep) maxStep = d;
+        prev = oz;
+    }
+    CHECK(sawRaise);
+    /* Trajectoire continue (pas de saut d'une image à l'autre) et posée sur la balle avant le GO. */
+    CHECK(maxStep < 0.5f);
+    NEAR(prev.toss[0], g->ball[0], 1e-4f);
+    NEAR(prev.toss[1], g->ball[1], 1e-4f);
+    NEAR(prev.toss[2], g->ball[2], 1e-4f);
+    /* GO : la vraie balle part, Ozzy ne la tient plus, et il siffle. */
+    CHECK(g->serve_ms == 0 && g->ball_vel[2] > 0.0f);
+    CHECK(pg_ozzy_state(g, &oz) == 1 && oz.tossing == 0 && oz.raise == 0.0f);
+    CHECK(ozzy_whistling(g));
+    CHECK(g->ozzy_whistle_n == 1);
+    for (k = 0; k < 10; k++) { float pl, pr; render_peak(g, 4800, &pl, &pr); }
+    CHECK(!ozzy_whistling(g));
+    /* Sans Ozzy : même délai, mais pas de sifflet. */
+    pg_opt_set(g, PG_OPT_CAMEO_OZZY, 0);
+    pg_debug_arm_serve(g, PG_SIDE_LEFT);
+    while (g->serve_ms > 0) pg_physics_tick(g, 16);
+    CHECK(!ozzy_whistling(g));
+    CHECK(g->ozzy_whistle_n == 1);
+    /* Caméra de côté : Ozzy recule hors de l'axe œil → filet, toujours tourné vers la table. */
+    pg_opt_set(g, PG_OPT_CAMEO_OZZY, 1);
+    pg_opt_set(g, PG_OPT_CAMERA, PG_CAM_COTE);
+    pg_debug_arm_serve(g, PG_SIDE_RIGHT);
+    CHECK(pg_ozzy_state(g, &oz) == 1 && oz.pos[2] < -1.0f);
+    CHECK(oz.face[0] < 0.0f && oz.face[1] > 0.0f);
+    NEAR(oz.face[0] * oz.face[0] + oz.face[1] * oz.face[1], 1.0f, 1e-4f);
+    pg_game_destroy(g);
+}
+
+/* Vrais ticks : premier service, sifflet unique au départ et à la fin, succès sans doublon.
+ * Couvre aussi pause, menu, 2 joueurs, ralenti et le snapshot LAN PG3T v1. */
+static void test_ozzy_match_ticks(void) {
+    PgGame *g, *cli;
+    PgView v;
+    PgNetSnap snap, back;
+    uint8_t buf[512];
+    int n, guard, held, bits0, bits1, i;
+    float pos[3], vel[3];
+
+    pg_succes_reset();
+    g = new_game(41);
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    pg_opt_set(g, PG_OPT_CAMEO_OZZY, 1);
+    pg_opt_set(g, PG_OPT_POINTS, 5);
+    pg_opt_set(g, PG_OPT_SERIES, 1);
+    pg_match_start(g, 1);
+    CHECK(phase_of(g) == PG_PHASE_PLAY);
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS);
+    pg_ball_get(g, pos, vel, NULL);
+    CHECK(vel[0] == 0.0f && vel[1] == 0.0f && vel[2] == 0.0f);
+    CHECK(g->ozzy_whistle_n == 0);
+
+    /* Intro / menu : le compte à rebours ne tourne pas hors PLAY. */
+    pg_debug_set_phase(g, PG_PHASE_TITLE);
+    pg_game_tick(g, 0, 400);
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS);
+    pg_debug_set_phase(g, PG_PHASE_PLAY);
+
+    /* Pause : le délai est gelé. */
+    pg_game_tick(g, 0, 200);
+    held = g->serve_ms;
+    CHECK(held == PG_SERVE_HOLD_MS - 200);
+    pg_game_tick(g, PG_KEY_PAUSE, 16);
+    CHECK(phase_of(g) == PG_PHASE_PAUSE && g->serve_ms == held);
+    pg_game_tick(g, 0, 400);
+    CHECK(phase_of(g) == PG_PHASE_PAUSE && g->serve_ms == held);
+    pg_game_tick(g, PG_KEY_PAUSE, 16);
+    CHECK(phase_of(g) == PG_PHASE_PLAY);
+
+    guard = 0;
+    while (g->serve_ms > 0 && guard++ < 400)
+        pg_game_tick(g, 0, 16);
+    CHECK(g->serve_ms == 0);
+    pg_ball_get(g, pos, vel, NULL);
+    CHECK(vel[2] > 0.0f);
+    CHECK(g->ozzy_whistle_n == 1);
+
+    /* Un service suivant ne resiffle pas au GO. */
+    g->serve_ms = 0;
+    put_ball(g, 4.0f, 3.0f, PG_COURT_LEN * 0.5f - 0.05f, 0.0f, 0.0f, 8.0f);
+    pg_game_tick(g, 0, 50);
+    CHECK(g->score_l == 1 && g->serve_ms == PG_SERVE_HOLD_MS);
+    guard = 0;
+    while (g->serve_ms > 0 && guard++ < 400)
+        pg_game_tick(g, 0, 16);
+    CHECK(g->ozzy_whistle_n == 1);
+
+    /* Fin de manche : sifflet une fois, succès de série une seule fois. */
+    bits0 = pg_succes_total();
+    g->score_l = 4;
+    g->score_r = 0;
+    g->serve_ms = 0;
+    put_ball(g, 0.0f, 1.4f, g->court_len * 0.5f + 0.2f, 0.0f, 0.0f, 8.0f);
+    pg_game_tick(g, 0, 16);
+    CHECK(phase_of(g) == PG_PHASE_OVER || pg_replay_active(g));
+    guard = 0;
+    while (pg_replay_active(g) && guard++ < 4000)
+        pg_game_tick(g, 0, 16);
+    CHECK(phase_of(g) == PG_PHASE_OVER);
+    CHECK(g->ozzy_whistle_n == 2);
+    bits1 = pg_succes_total();
+    CHECK(bits1 >= bits0);
+    CHECK(pg_succes_debloque(PG_SUC_SERIE) || pg_succes_debloque(PG_SUC_CABANE) || bits1 == bits0);
+    for (i = 0; i < 30; i++) pg_game_tick(g, 0, 16);
+    CHECK(pg_succes_total() == bits1);
+    CHECK(g->ozzy_whistle_n == 2);
+    pg_game_destroy(g);
+
+    /* Mode 2 joueurs : même premier délai. */
+    g = new_game(42);
+    pg_opt_set(g, PG_OPT_PLAYERS, 2);
+    pg_match_start(g, 1);
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS && g->ball_vel[2] == 0.0f);
+    pg_game_tick(g, 0, 16);
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS - 16);
+    pg_game_destroy(g);
+
+    /* LAN PG3T v1 : l'hôte arme, le client voit serve_ms sans nouveau champ. */
+    g = new_game(43);
+    cli = new_game(43);
+    pg_net_set_role(g, PG_NET_HOST);
+    pg_net_set_role(cli, PG_NET_CLIENT);
+    pg_match_start(g, 1);
+    pg_match_start(cli, 1);
+    CHECK(g->serve_ms == PG_SERVE_HOLD_MS);
+    pg_net_capture_snap(g, &snap);
+    CHECK(snap.serve_units * 8 == PG_SERVE_HOLD_MS);
+    n = pg_net_pack_snap(buf, (int)sizeof(buf), &snap);
+    CHECK(n > 0 && pg_net_unpack_snap(buf, n, &back));
+    CHECK(back.serve_units == snap.serve_units);
+    pg_net_apply_snap(cli, &back);
+    CHECK(cli->serve_ms == PG_SERVE_HOLD_MS);
+    pg_view(cli, &v);
+    CHECK(v.serve_ms == PG_SERVE_HOLD_MS);
+    pg_game_tick(cli, 0, PG_SERVE_HOLD_MS);
+    /* Le client ne tire pas le service : il attend la vitesse de l'hôte. */
+    CHECK(cli->serve_ms == 0 && cli->ball_vel[2] == 0.0f);
+    pg_game_destroy(g);
+    pg_game_destroy(cli);
+
+    /* Menu : une nouvelle partie depuis Jouer arme aussi le premier service. */
+    g = game_in_play(44);
+    CHECK(phase_of(g) == PG_PHASE_PLAY);
+    CHECK(g->serve_ms > 0 && g->serve_ms <= PG_SERVE_HOLD_MS);
+    CHECK(g->ball_vel[2] == 0.0f);
+    pg_game_destroy(g);
+}
+
 static void test_intro_replay(void) {
     PgGame *g = new_game(9);
     int i, found = -1, board = -1;
@@ -6095,6 +6292,8 @@ int main(void) {
     test_point_snap_and_bpm();
     test_audio_crowd();
     test_audio_crowd_ovation();
+    test_ozzy_serve();
+    test_ozzy_match_ticks();
     test_audio_beds_clean();
     test_ai_basics();
     test_ai_menu_toggle();

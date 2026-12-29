@@ -14,10 +14,11 @@
  *   vitesse (0, 0, ±SERVE_SPEED) — 8.0 unités / s le long de Z,
  *   signe négatif vers la gauche (PG_SIDE_LEFT), positif vers la
  *   droite (toute autre valeur, y compris PG_SIDE_RIGHT).
- *   Première balle d'une partie : menu et pg_debug_begin_play
- *   servent vers la droite. Après un but, l'appelant (physique)
- *   choisit toward_side (vers le joueur qui a encaissé). Ce module
- *   n'a pas de champ pour mémoriser le dernier service.
+ *   Première balle d'une partie : pg_match_start arme le compte à
+ *   rebours vers la droite ; pg_debug_begin_play sert tout de suite.
+ *   Après un but, l'appelant (physique) choisit toward_side (vers le
+ *   joueur qui a encaissé). Ce module n'a pas de champ pour mémoriser
+ *   le dernier service.
  */
 #include "internal.h"
 
