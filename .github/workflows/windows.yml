@@ -30,9 +30,9 @@ jobs:
             https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
           echo "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c  /tmp/innosetup-6.7.4.exe" | sha256sum -c
           export WINEDEBUG=-all
-          # Le runner n'a pas de DISPLAY. L'installeur Inno, meme en /VERYSILENT,
-          # echoue sous Wine sans serveur X ; xvfb-run fournit l'ecran.
-          xvfb-run -a wineboot --init
+          # Le runner n'a pas de DISPLAY. L'installeur Inno est un PE32 GUI :
+          # sans ecran, Wine quitte avec 1. xvfb-run fournit l'affichage.
+          xvfb-run -a wineboot -u
           xvfb-run -a wine /tmp/innosetup-6.7.4.exe /VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP-
           test -f "$HOME/.wine/drive_c/Program Files (x86)/Inno Setup 6/ISCC.exe"
       - name: Pack portable et installeur
