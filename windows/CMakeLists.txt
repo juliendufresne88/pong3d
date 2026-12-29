@@ -42,7 +42,9 @@ set(PG_CORE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/succes.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/joual.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/nibbles_guides.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/player_rig.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/player_rig.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/flags.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/flags_atlas.c)
 
 set(PG_GEN "${CMAKE_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${PG_GEN}")
@@ -107,7 +109,12 @@ else()
         message(STATUS "Pong 3D : libxaudio2 introuvable, XAudio2Create via xaudio2_9.dll")
     endif()
 endif()
-target_link_libraries(Pong3D PRIVATE ${PG_WIN_LIBS})
+# flags.c décode le PNG de l'atlas via zlib (même bibliothèque que le cœur).
+find_library(PG_ZLIB NAMES z zlib)
+if (NOT PG_ZLIB)
+    message(FATAL_ERROR "zlib introuvable : requis pour l'atlas des drapeaux")
+endif()
+target_link_libraries(Pong3D PRIVATE ${PG_WIN_LIBS} ${PG_ZLIB})
 
 set_target_properties(Pong3D PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"

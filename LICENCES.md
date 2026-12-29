@@ -20,3 +20,15 @@ par core/src/audio.c (oscillateurs sinus / carré / triangle / dent de scie, bru
 Les thèmes des 5 mondes (gammes, suites d'accords, rythmes) ont été écrits pour ce jeu et
 les mélodies sont générées par un hachage déterministe : aucune œuvre existante n'est
 reprise, aucun échantillon. Musique originale de l'équipe Pong 3D.
+
+## Drapeaux des 109 nations (core/src/flags_atlas.c)
+
+Source : fichiers SVG de construction publiés sur Wikimedia Commons, listés dans
+`tools/build_flag_atlas.py` (même ordre que `core/src/noc.c`). Les drapeaux
+nationaux et la plupart de ces SVG sont dans le domaine public (géométrie
+officielle, seuil d'originalité). Commons rappelle toutefois que l'usage d'un
+drapeau peut être encadré par le droit des marques ou des règles d'insignes,
+indépendamment du droit d'auteur. Le Canada, par exemple, est domaine public
+au Canada, avec une mention d'insigne et de marque. L'atlas rasterisé est un
+dérivé de ces SVG, proportions conservées. Régénération :
+`python3 tools/build_flag_atlas.py`.

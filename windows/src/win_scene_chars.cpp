@@ -129,10 +129,16 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
             }
         }
         if (!farLod && (si % 13) == 0) {
-            /* Petit drapeau de camp, lisible sans le nuanceur culturel Mac. */
+            /* Drapeau officiel de l'atlas, même emplacement que l'ancien rectangle de camp. */
             w_cyl(api, sx + 0.20f, sy + 0.78f + bob, sz + 0.04f, 0.025f, 0.42f, 0.55f, 0.55f, 0.58f);
-            w_box(api, sx + 0.30f, sy + 0.94f + bob, sz + 0.04f, 0.18f, 0.11f, 0.02f,
-                  shirt[0], shirt[1], shirt[2], 1.f, 0.12f);
+            int noc = pg_flag_index_for_slot(seed, drawn);
+            float aspect = pg_flag_aspect(noc);
+            if (aspect < 0.05f) aspect = 1.5f;
+            float fh = 0.12f, fw = fh * aspect;
+            if (!w_flag(api, sx + 0.22f + fw * 0.5f, sy + 0.94f + bob, sz + 0.04f, fw, fh, 0.012f, noc)) {
+                w_box(api, sx + 0.30f, sy + 0.94f + bob, sz + 0.04f, 0.18f, 0.11f, 0.02f,
+                      shirt[0], shirt[1], shirt[2], 1.f, 0.12f);
+            }
         }
         drawn++;
     }

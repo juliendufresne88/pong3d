@@ -47,10 +47,12 @@ CORE_SRCS := \
 	$(ROOT)/core/src/succes.c \
 	$(ROOT)/core/src/joual.c \
 	$(ROOT)/core/src/nibbles_guides.c \
-	$(ROOT)/core/src/player_rig.c
+	$(ROOT)/core/src/player_rig.c \
+	$(ROOT)/core/src/flags.c \
+	$(ROOT)/core/src/flags_atlas.c
 
 CFLAGS := -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -I$(ROOT)/core/include -I$(ROOT)/core/src -I$(LINUX)/src -I$(ROOT)/shared/audio $(SDL_CFLAGS)
-LDFLAGS := $(SDL_LIBS) $(GL_LIBS)
+LDFLAGS := $(SDL_LIBS) $(GL_LIBS) -lz
 
 CORE_OBJS := $(patsubst $(ROOT)/core/src/%.c,$(BUILD)/core/%.o,$(CORE_SRCS))
 CLIP_OBJ := $(BUILD)/pg_clip.o $(BUILD)/pg_sfx.o $(BUILD)/pg_audio_fs.o
