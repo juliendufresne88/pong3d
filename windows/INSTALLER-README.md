@@ -12,7 +12,7 @@ Ce dossier décrit le **pack portable** et l’**installeur Inno Setup**. Il ne 
 | Client | `Pong3D.exe` x64, sous-système Windows GUI, Direct3D 11 |
 | Nibbles 3D | hébergé dans `Pong3D.exe` (`--game nibbles`). Pas d’exe Windows séparé sur `main` |
 | Compilation | `bash windows/build.sh` (MinGW-w64) ou CMake + MSVC |
-| CI | `.github/workflows/windows.yml` : `package.sh`, smoke Wine, pack portable, ISCC sous Wine, `sha256sum -c` |
+| CI | `.github/workflows/windows.yml` : `package.sh`, smoke Wine, Inno Setup sous Wine + `xvfb-run`, pack portable, `sha256sum -c` |
 | Son | XAudio2 ; `pg_audio_fs.c` cherche `assets\audio` **à côté de l’exe** |
 | Manette | XInput chargé à l’exécution |
 | Assets | textures, HDRI, polices, planète, drinks **et** `assets/audio` à côté de l’exe |

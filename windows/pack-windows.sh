@@ -326,10 +326,17 @@ if [ "${PG_SKIP_INNO:-0}" != "1" ]; then
         echo "Compilation Inno Setup avec $ISCC_BIN"
         case "$ISCC_BIN" in
             *.exe|*.EXE)
+                run_wine() {
+                    if [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null 2>&1; then
+                        xvfb-run -a "$@"
+                    else
+                        "$@"
+                    fi
+                }
                 if command -v wine >/dev/null 2>&1; then
-                    wine "$ISCC_BIN" windows/installer.iss
+                    run_wine wine "$ISCC_BIN" windows/installer.iss
                 elif command -v wine64 >/dev/null 2>&1; then
-                    wine64 "$ISCC_BIN" windows/installer.iss
+                    run_wine wine64 "$ISCC_BIN" windows/installer.iss
                 else
                     echo "ISCC.exe trouve mais Wine est absent : installeur .exe non compile." >&2
                     exit 1
