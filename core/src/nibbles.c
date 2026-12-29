@@ -80,8 +80,9 @@ static void reset_snake(PgNibbles *n) {
         n->sy[i] = (int16_t)start_y;
     }
     n->step_accum = 0.0f;
-    float p = 0.135f - 0.012f * (float)(n->level - 1);
-    n->step_period = p < 0.065f ? 0.065f : p;
+    /* Moitié moins vite que le premier jet (0,135 s/case au niveau 1). */
+    float p = 0.270f - 0.024f * (float)(n->level - 1);
+    n->step_period = p < 0.130f ? 0.130f : p;
     spawn_bat(n);
 }
 
@@ -92,7 +93,7 @@ void pg_nibbles_init(PgNibbles *n, uint32_t seed) {
     n->phase = PG_NIB_OFF;
     n->level = 1;
     n->lives = 3;
-    n->step_period = 0.135f;
+    n->step_period = 0.270f;
     n->death_cause = PG_NIB_DIE_NONE;
 }
 
@@ -156,17 +157,8 @@ static void step_snake(PgNibbles *n) {
         return;
     }
 
-    int tail_check = n->grow > 0 ? n->len : n->len - 1;
-    for (int i = 0; i < tail_check; i++) {
-        if (n->sx[i] == nx && n->sy[i] == ny) {
-            n->death_cause = PG_NIB_DIE_QUEUE;
-            n->lives--;
-            n->phase = (n->lives <= 0) ? PG_NIB_GAME_OVER : PG_NIB_DEAD;
-            n->phase_sec = 0.0f;
-            pg_succes_observe_nibbles(n);
-            return;
-        }
-    }
+    /* Pas d'auto-collision : le serpent peut se croiser. Seuls les murs tuent.
+     * PG_NIB_DIE_QUEUE reste dans l'énumération pour la compatibilité. */
 
     int new_len = n->len;
     if (n->grow > 0 && n->len < PG_NIBBLES_MAX_LEN) {

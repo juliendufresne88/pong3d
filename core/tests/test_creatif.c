@@ -236,11 +236,13 @@ static void test_nibbles_mort(void) {
     n.sy[0] = 3;
     n.dir = PG_NIB_DIR_RIGHT;
     n.next_dir = PG_NIB_DIR_RIGHT;
-    pg_nibbles_tick(&n, 0.08f);
-    pg_nibbles_tick(&n, 0.08f);
+    pg_nibbles_tick(&n, 0.1f);
+    pg_nibbles_tick(&n, 0.1f);
+    pg_nibbles_tick(&n, 0.1f);
     CHECK(n.phase == PG_NIB_DEAD);
     CHECK(n.death_cause == PG_NIB_DIE_MUR);
 
+    /* Auto-collision retirée : croiser son corps ne tue plus. */
     pg_nibbles_start(&n, 9);
     n.phase = PG_NIB_PLAY;
     n.len = 6;
@@ -253,10 +255,13 @@ static void test_nibbles_mort(void) {
     n.dir = PG_NIB_DIR_DOWN;
     n.next_dir = PG_NIB_DIR_DOWN;
     n.grow = 0;
-    pg_nibbles_tick(&n, 0.08f);
-    pg_nibbles_tick(&n, 0.08f);
-    CHECK(n.phase == PG_NIB_DEAD || n.phase == PG_NIB_GAME_OVER);
-    CHECK(n.death_cause == PG_NIB_DIE_QUEUE);
+    n.step_accum = 0.0f;
+    pg_nibbles_tick(&n, 0.1f);
+    pg_nibbles_tick(&n, 0.1f);
+    pg_nibbles_tick(&n, 0.1f);
+    CHECK(n.phase == PG_NIB_PLAY);
+    CHECK(n.lives == 3);
+    CHECK(n.sx[0] == 10 && n.sy[0] == 11);
 }
 
 int main(void) {

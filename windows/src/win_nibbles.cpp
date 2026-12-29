@@ -124,11 +124,12 @@ void apply_volumes(void) {
 void apply_speed(void) {
     float base, p;
     if (g_nib.phase == PG_NIB_OFF) return;
-    if (g_opt_speed <= 0) base = 0.170f;
-    else if (g_opt_speed >= 2) base = 0.105f;
-    else base = 0.135f;
-    p = base - 0.012f * (float)(g_nib.level - 1);
-    if (p < 0.060f) p = 0.060f;
+    /* Aligné sur le cœur : 0,270 s/case au niveau 1, options lente/normale/rapide doublées. */
+    if (g_opt_speed <= 0) base = 0.340f;
+    else if (g_opt_speed >= 2) base = 0.210f;
+    else base = 0.270f;
+    p = base - 0.024f * (float)(g_nib.level - 1);
+    if (p < 0.120f) p = 0.120f;
     g_nib.step_period = p;
 }
 

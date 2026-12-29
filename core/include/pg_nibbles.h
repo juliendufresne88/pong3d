@@ -31,7 +31,7 @@ typedef enum {
 typedef enum {
     PG_NIB_DIE_NONE = 0,
     PG_NIB_DIE_MUR = 1,       /* bordure du plexiglas */
-    PG_NIB_DIE_QUEUE = 2,     /* le serpent se mord */
+    PG_NIB_DIE_QUEUE = 2,     /* conservé : plus de mort par auto-collision */
     PG_NIB_DIE_OBSTACLE = 3   /* mur intérieur du niveau */
 } PgNibblesDeath;
 
