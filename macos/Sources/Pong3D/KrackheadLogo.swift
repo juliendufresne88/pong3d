@@ -175,6 +175,14 @@ fragment half4 logoWaxPS(LogoOut i [[stage_in]],
     half3 ivory = half3(0.93h, 0.91h, 0.86h);
     half3 chalk = half3(0.98h, 0.97h, 0.94h);
     half3 waxtr = half3(0.89h, 0.87h, 0.80h);
+    /* Albédo de la cire : affichage. Hard as Fuck linéarise une fois
+       avant le mix. Le sample du cube studio est déjà linéaire.
+       Léger et Moyen gardent le sRGB. */
+    if (hard > 0.5) {
+        ivory = half3(pow(max(float3(ivory), float3(0.0)), float3(2.2)));
+        chalk = half3(pow(max(float3(chalk), float3(0.0)), float3(2.2)));
+        waxtr = half3(pow(max(float3(waxtr), float3(0.0)), float3(2.2)));
+    }
     half cell = half(saturate(w.z * 0.75 + wHi.z * 0.25));
     half3 albedo = mix(mix(ivory, chalk, cell), waxtr, half(0.25 + 0.35 * edge));
     albedo *= half(0.85 + 0.15 * height);
