@@ -44,36 +44,23 @@ static unsigned g_snake_gate;
 
 #ifdef _WIN32
 static CRITICAL_SECTION g_lock;
-static volatile LONG g_lock_state = 0; /* 0 libre, 1 init, 2 prêt, 3 destruction */
-
-static void sfx_lock_ensure(void) {
-    for (;;) {
-        LONG s = InterlockedCompareExchange(&g_lock_state, 0, 0);
-        if (s == 2) return;
-        if (s == 0 && InterlockedCompareExchange(&g_lock_state, 1, 0) == 0) {
-            InitializeCriticalSection(&g_lock);
-            InterlockedExchange(&g_lock_state, 2);
-            return;
-        }
-        Sleep(0);
-    }
+static INIT_ONCE g_lock_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK sfx_lock_init(PINIT_ONCE once, PVOID param, PVOID *ctx) {
+    (void)once;
+    (void)param;
+    (void)ctx;
+    InitializeCriticalSection(&g_lock);
+    return TRUE;
 }
 static void sfx_lock(void) {
-    sfx_lock_ensure();
+    InitOnceExecuteOnce(&g_lock_once, sfx_lock_init, NULL, NULL);
     EnterCriticalSection(&g_lock);
 }
 static void sfx_unlock(void) { LeaveCriticalSection(&g_lock); }
-static void sfx_lock_drop(void) {
-    if (InterlockedCompareExchange(&g_lock_state, 3, 2) == 2) {
-        DeleteCriticalSection(&g_lock);
-        InterlockedExchange(&g_lock_state, 0);
-    }
-}
 #else
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static void sfx_lock(void) { pthread_mutex_lock(&g_lock); }
 static void sfx_unlock(void) { pthread_mutex_unlock(&g_lock); }
-static void sfx_lock_drop(void) {}
 #endif
 
 enum { PG_WAV_MAX_CHUNK = 32u * 1024u * 1024u };
@@ -343,7 +330,6 @@ void pg_sfx_shutdown(void) {
     g_game = NULL;
     g_snake_gate = 0;
     sfx_unlock();
-    sfx_lock_drop();
     pg_audio_set_intro_clip_playing(0);
 }
 
