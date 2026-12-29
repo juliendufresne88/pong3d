@@ -44,6 +44,25 @@ set(PG_CORE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/nibbles_guides.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/player_rig.c)
 
+# Bibliothèque partagée pong3d_core.dll, en plus du lien statique de Pong3D.exe.
+# Les clients actuels continuent de compiler les sources du cœur.
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../core
+    ${CMAKE_CURRENT_BINARY_DIR}/pong3d_core)
+set_target_properties(pong3d_core PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/bin"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set_target_properties(pong3d_dll_smoke PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/bin"
+    RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/bin")
+
 set(PG_GEN "${CMAKE_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${PG_GEN}")
 if (NOT EXISTS "${PG_GEN}/version.gen.h")

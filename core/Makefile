@@ -4,7 +4,30 @@ LDFLAGS ?= -fsanitize=address,undefined -lm -pthread
 
 SRCS = src/game.c src/scene.c src/paddles.c src/ball.c src/intro.c src/physics.c src/ai.c src/menu.c src/font.c src/math3d.c src/mesh.c src/audio.c src/settings.c src/world.c src/pad.c src/characters.c src/net.c src/ranking.c src/arenas.c src/briefing.c src/tournament.c src/noc.c src/crowd.c src/glass.c src/replay.c src/stands.c src/drinks.c src/faces.c src/board.c src/nibbles.c src/nibbles_textes.c src/commentateur.c src/succes.c src/joual.c src/nibbles_guides.c src/player_rig.c
 
-.PHONY: test test-nibbles clean crowd-render
+UNAME_S := $(shell uname -s)
+SHARED_CFLAGS := -std=c11 -Wall -Wextra -Werror -O2 -fPIC -Iinclude -Isrc
+SHARED_OBJS := $(patsubst src/%.c,build/shared/%.o,$(SRCS))
+PUBLIC_HEADERS := $(wildcard include/*.h)
+EXPORT_PY := tools/list_public_symbols.py
+
+ifeq ($(UNAME_S),Darwin)
+SHARED_LIB := build/libpong3d_core.dylib
+SHARED_EXPORT := build/pong3d_core.exp
+SHARED_LDFLAGS := -dynamiclib -install_name @rpath/libpong3d_core.dylib -lm -Wl,-exported_symbols_list,$(SHARED_EXPORT)
+SMOKE_LIBS :=
+else ifeq ($(OS),Windows_NT)
+SHARED_LIB := build/pong3d_core.dll
+SHARED_EXPORT := build/pong3d_core.def
+SHARED_LDFLAGS := -shared -lm -Wl,$(SHARED_EXPORT)
+SMOKE_LIBS :=
+else
+SHARED_LIB := build/libpong3d_core.so
+SHARED_EXPORT := build/pong3d_core.map
+SHARED_LDFLAGS := -shared -lm -Wl,--version-script=$(SHARED_EXPORT)
+SMOKE_LIBS := -ldl
+endif
+
+.PHONY: test test-nibbles test-dll clean crowd-render shared
 
 # Rendu hors-ligne du bus foule (WAV + mesures). Pas dans `make test`.
 crowd-render: build/crowd_harness
@@ -16,10 +39,41 @@ build/crowd_harness: tools/crowd_harness.c tools/crowd_analyze.py $(SRCS) includ
 	mkdir -p build
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Iinclude -Isrc -o $@ tools/crowd_harness.c $(SRCS) -lm -pthread
 
-test: build/test_core build/test_nibbles build/test_creatif
+test: build/test_core build/test_nibbles build/test_creatif dll_smoke
 	./build/test_core
 	./build/test_nibbles
 	./build/test_creatif
+	./build/dll_smoke $(SHARED_LIB)
+
+shared: $(SHARED_LIB)
+
+dll_smoke: build/dll_smoke $(SHARED_LIB)
+
+test-dll: dll_smoke
+	./build/dll_smoke $(SHARED_LIB)
+
+build/shared/%.o: src/%.c $(PUBLIC_HEADERS) src/internal.h
+	mkdir -p build/shared
+	$(CC) $(SHARED_CFLAGS) -c $< -o $@
+
+build/pong3d_core.map: $(PUBLIC_HEADERS) $(EXPORT_PY)
+	mkdir -p build
+	python3 $(EXPORT_PY) --format map --output $@
+
+build/pong3d_core.def: $(PUBLIC_HEADERS) $(EXPORT_PY)
+	mkdir -p build
+	python3 $(EXPORT_PY) --format def --output $@
+
+build/pong3d_core.exp: $(PUBLIC_HEADERS) $(EXPORT_PY)
+	mkdir -p build
+	python3 $(EXPORT_PY) --format exp --output $@
+
+$(SHARED_LIB): $(SHARED_OBJS) $(SHARED_EXPORT)
+	$(CC) -o $@ $(SHARED_OBJS) $(SHARED_LDFLAGS)
+
+build/dll_smoke: tests/dll_smoke.c $(PUBLIC_HEADERS)
+	mkdir -p build
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Iinclude -o $@ tests/dll_smoke.c $(SMOKE_LIBS)
 
 build/test_core: tests/test_core.c $(SRCS) include/pong3d.h include/pg_nibbles_guides.h include/pg_player_rig.h
 	mkdir -p build

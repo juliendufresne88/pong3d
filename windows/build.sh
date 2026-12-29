@@ -27,7 +27,7 @@ cmake -S windows -B windows/build \
     -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
     -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY
 
-cmake --build windows/build --parallel "${NPROC:-$(nproc)}"
+cmake --build windows/build --parallel "${NPROC:-$(nproc)}" --target Pong3D pong3d_core pong3d_dll_smoke
 # Les JPEG CC0 / HDRI / planète sont lus à côté de l'exe (repli : racine du dépôt).
 BIN="windows/build/bin"
 mkdir -p "$BIN/assets"
@@ -37,3 +37,12 @@ if [ -d assets/planete ]; then cp -R assets/planete "$BIN/assets/"; fi
 if [ -d assets/audio ]; then cp -R assets/audio "$BIN/assets/"; fi
 echo "Binaire : $(pwd)/windows/build/bin/Pong3D.exe"
 echo "Version : ${VER}+${SHA}"
+if [ -f windows/build/bin/pong3d_core.dll ]; then
+    echo "DLL : $(pwd)/windows/build/bin/pong3d_core.dll"
+else
+    echo "pong3d_core.dll absente après le build MinGW" >&2
+    exit 1
+fi
+if [ -f windows/build/bin/pong3d_dll_smoke.exe ]; then
+    echo "Smoke : $(pwd)/windows/build/bin/pong3d_dll_smoke.exe"
+fi
