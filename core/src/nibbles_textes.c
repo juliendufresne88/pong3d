@@ -129,7 +129,7 @@ static const char *const kSlogan[] = {
     "Le serpent d'Ozzy sur le plexiglas !",
     "Neuf bouchées, zéro niaisage !",
     "Le serpent possédé veut tout le salon !",
-    "Chauves-souris au menu, queue à éviter !",
+    "Chauves-souris au menu, watch les murs !",
     "Plexiglas chaud, virages serrés, cœur solide !",
     "Ozzy a faim, le serpent aussi, champion !",
     "Une run de plus, le record peut tomber !",
