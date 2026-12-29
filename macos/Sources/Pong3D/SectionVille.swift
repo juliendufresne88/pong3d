@@ -592,7 +592,11 @@ enum VilleTowerPass {
         float line = 1.0 - smoothstep(lw * 0.5, lw * 1.6, edge);
         float fres = pow(1.0 - saturate(abs(dot(n, v))), 2.0);
         float high = saturate(i.world.y / 60.0);
-        float3 rimC = mix(RIM, u.accent2.rgb * 0.45, 0.18);
+        /* Liseré : accent2 d'affichage. Hard as Fuck linéarise une fois.
+           RIM est déjà linéaire. Léger et Moyen gardent le sRGB. */
+        float3 acc2 = u.accent2.rgb;
+        if (u.cc0.z > 0.5) acc2 = pow(max(acc2, float3(0.0)), float3(2.2));
+        float3 rimC = mix(RIM, acc2 * 0.45, 0.18);
         float rimK = line * i.face.w * (0.40 + 0.40 * fres) * (0.65 + 0.35 * high);
         col = mix(col, rimC, saturate(rimK));
         if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {

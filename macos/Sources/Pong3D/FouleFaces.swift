@@ -57,14 +57,22 @@ static float4 fouleLit(float3 base, float3 nrm, float rough, float glow, float l
     float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * (0.12 + lipGloss * 0.62)) * u.lightColor.rgb;
     float rim = pow(saturate(1.0 - ndv), 2.4);
     float amb = max(u.params.x, 0.34);
-    float3 hemi = mix(u.bgBottom.rgb, u.bgTop.rgb, n.y * 0.5 + 0.5);
+    /* Fond et accent d'éclairage : affichage. Hard as Fuck linéarise une fois.
+       La peau et le brouillard sont déjà linéaires. Léger et Moyen gardent le sRGB. */
+    float3 bot = u.bgBottom.rgb, top = u.bgTop.rgb, acc = u.accent.rgb;
+    if (u.cc0.z > 0.5) {
+        bot = pow(max(bot, float3(0.0)), float3(2.2));
+        top = pow(max(top, float3(0.0)), float3(2.2));
+        acc = pow(max(acc, float3(0.0)), float3(2.2));
+    }
+    float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
     float3 lc = u.lightColor.rgb;
     float fillL = saturate(dot(n, fouleN(v + float3(0.0, 0.8, 0.0)))) * 0.22;
     float back = saturate(-ndl * 0.45 + 0.28);
     float3 scatter = base * float3(1.08, 0.46, 0.34);
     float3 diff = base * (amb * (0.70 + 1.00 * hemi) + lc * wrap * (1.0 - amb * 0.5) + lc * fillL);
     float3 col = diff + scatter * back * 0.50 + spec
-               + rim * 0.20 * mix(base, u.accent.rgb, 0.35)
+               + rim * 0.20 * mix(base, acc, 0.35)
                + base * glow * 0.30;
     if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
         float3 refl = reflect(-v, n);

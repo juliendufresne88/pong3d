@@ -150,7 +150,14 @@ fragment float4 racketPS(TOut i [[stage_in]],
     float3 F = F0 + (1.0 - F0) * pow(1.0 - lh, 5.0);
     float3 spec = min(D * F / (4.0 * lh * lh + 0.05), float3(6.0)) * ndl;
 
-    float3 hemi = mix(u.bgBottom.rgb, u.bgTop.rgb, n.y * 0.5 + 0.5);
+    /* Fond d'éclairage : affichage. Hard as Fuck linéarise une fois.
+       L'albédo et le brouillard sont déjà linéaires. Léger et Moyen gardent le sRGB. */
+    float3 bot = u.bgBottom.rgb, top = u.bgTop.rgb;
+    if (u.cc0.z > 0.5) {
+        bot = pow(max(bot, float3(0.0)), float3(2.2));
+        top = pow(max(top, float3(0.0)), float3(2.2));
+    }
+    float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
     float3 ambient = 0.42 + 0.75 * hemi;
     float3 fillDir = normalize(v + float3(0.0, 0.7, 0.0));
     float fill = saturate(dot(n, fillDir)) * 0.38;
@@ -159,7 +166,7 @@ fragment float4 racketPS(TOut i [[stage_in]],
     col += spec * lc * 0.9;
 
     float3 r = reflect(-v, n);
-    float3 env = mix(u.bgBottom.rgb, u.bgTop.rgb, r.y * 0.5 + 0.5) * 1.5 + 0.30;
+    float3 env = mix(bot, top, r.y * 0.5 + 0.5) * 1.5 + 0.30;
     if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
         float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
         env = envMap.sample(racketEnv, racketEquirectUV(r), level(lod)).rgb;

@@ -159,14 +159,20 @@ fragment float4 litPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * 0.11) * u.lightColor.rgb;
     float rim = pow(saturate(1.0 - ndv), 2.4);
     float a = max(u.params.x, 0.34);
-    float3 hemi = mix(u.bgBottom.rgb, u.bgTop.rgb, n.y * 0.5 + 0.5);
+    /* Fond et accents d'éclairage : affichage. Hard as Fuck linéarise une fois.
+       L'albédo et le brouillard sont déjà linéaires. Léger et Moyen gardent le sRGB. */
+    float3 bot = bgLin(u.bgBottom.rgb, u);
+    float3 top = bgLin(u.bgTop.rgb, u);
+    float3 acc = bgLin(u.accent.rgb, u);
+    float3 acc2 = bgLin(u.accent2.rgb, u);
+    float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
     float3 lc = u.lightColor.rgb;
     float pulse = 0.75 + 0.5 * u.params.z;
     float fillL = saturate(dot(n, safeN(v + float3(0.0, 0.8, 0.0)))) * 0.22;
     float3 diff = base * (a * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - a * 0.55) + lc * fillL);
     float3 col = diff + spec
-               + rim * 0.26 * mix(base, u.accent.rgb, 0.42)
-               + rim * 0.08 * u.accent2.rgb
+               + rim * 0.26 * mix(base, acc, 0.42)
+               + rim * 0.08 * acc2
                + base * glow * 0.62 * pulse;
     if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
         float3 refl = reflect(-v, n);
@@ -325,14 +331,20 @@ fragment float4 crowdPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     }
     float rim = pow(saturate(1.0 - ndv), 2.4);
     float a = max(u.params.x, 0.34);
-    float3 hemi = mix(u.bgBottom.rgb, u.bgTop.rgb, n.y * 0.5 + 0.5);
+    /* Fond et accents d'éclairage : affichage. Hard as Fuck linéarise une fois.
+       L'albédo et le brouillard sont déjà linéaires. Léger et Moyen gardent le sRGB. */
+    float3 bot = bgLin(u.bgBottom.rgb, u);
+    float3 top = bgLin(u.bgTop.rgb, u);
+    float3 acc = bgLin(u.accent.rgb, u);
+    float3 acc2 = bgLin(u.accent2.rgb, u);
+    float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
     float3 lc = u.lightColor.rgb;
     float pulse = 0.75 + 0.5 * u.params.z;
     float fillL = saturate(dot(n, safeN(v + float3(0.0, 0.8, 0.0)))) * 0.22;
     float3 diff = base * (a * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - a * 0.55) + lc * fillL);
     float3 col = diff + spec
-               + rim * 0.26 * mix(base, u.accent.rgb, 0.42)
-               + rim * 0.08 * u.accent2.rgb
+               + rim * 0.26 * mix(base, acc, 0.42)
+               + rim * 0.08 * acc2
                + base * glow * 0.62 * pulse;
     if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
         float3 refl = reflect(-v, n);
@@ -667,14 +679,20 @@ fragment float4 pbrPS(VOut i [[stage_in]], constant Uniforms &u [[buffer(1)]],
     float3 spec = (f0 + (1.0 - f0) * fres) * (D * Gv * Gl * 0.11) * u.lightColor.rgb;
     float rim = pow(saturate(1.0 - ndv), 2.4);
     float amb = max(u.params.x, 0.34);
-    float3 hemi = mix(u.bgBottom.rgb, u.bgTop.rgb, n.y * 0.5 + 0.5);
+    /* Fond et accents d'éclairage : affichage. Hard as Fuck linéarise une fois.
+       L'albédo et le brouillard sont déjà linéaires. Léger et Moyen gardent le sRGB. */
+    float3 bot = bgLin(u.bgBottom.rgb, u);
+    float3 top = bgLin(u.bgTop.rgb, u);
+    float3 acc = bgLin(u.accent.rgb, u);
+    float3 acc2 = bgLin(u.accent2.rgb, u);
+    float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
     float3 lc = u.lightColor.rgb;
     float pulse = 0.75 + 0.5 * u.params.z;
     float fillL = saturate(dot(n, safeN(v + float3(0.0, 0.8, 0.0)))) * 0.22;
     float3 diff = base * (amb * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - amb * 0.55) + lc * fillL);
     float3 col = diff + spec
-               + rim * 0.26 * mix(base, u.accent.rgb, 0.42)
-               + rim * 0.08 * u.accent2.rgb
+               + rim * 0.26 * mix(base, acc, 0.42)
+               + rim * 0.08 * acc2
                + base * glow * 0.62 * pulse;
     float3 refl = reflect(-v, n);
     float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);

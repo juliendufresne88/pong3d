@@ -207,12 +207,20 @@ fragment float4 castPS(VOut i [[stage_in]],
     float3 spec = (f0 + (1.0 - f0) * pow(saturate(1.0 - ndv), 5.0)) * (D * Gv * Gl) * u.lightColor.rgb;
     float rim = pow(saturate(1.0 - ndv), hair ? 1.6 : 2.4);
     float amb = max(u.params.x, 0.34);
-    float3 hemi = mix(u.bgBottom.rgb, u.bgTop.rgb, n.y * 0.5 + 0.5);
+    /* Fond et accent d'éclairage : affichage. Hard as Fuck linéarise une fois.
+       L'albédo et le brouillard sont déjà linéaires. Léger et Moyen gardent le sRGB. */
+    float3 bot = u.bgBottom.rgb, top = u.bgTop.rgb, acc = u.accent.rgb;
+    if (u.cc0.z > 0.5) {
+        bot = pow(max(bot, float3(0.0)), float3(2.2));
+        top = pow(max(top, float3(0.0)), float3(2.2));
+        acc = pow(max(acc, float3(0.0)), float3(2.2));
+    }
+    float3 hemi = mix(bot, top, n.y * 0.5 + 0.5);
     float3 lc = u.lightColor.rgb;
     float3 diff = base * (1.0 - metalness);
     float3 col = diff * (amb * (0.72 + 1.02 * hemi) + lc * wrap * (1.0 - amb * 0.45)) + spec * (leather ? 1.35 : (hair ? 0.85 : 0.55));
     if (leather) col += pow(saturate(1.0 - ndv), 4.0) * float3(0.22, 0.16, 0.12);
-    col += rim * 0.18 * (hair ? base : mix(base, u.accent.rgb, 0.35));
+    col += rim * 0.18 * (hair ? base : mix(base, acc, 0.35));
     if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
         float3 refl = reflect(-v, n);
         float lod = rough * float(max(envMap.get_num_mip_levels(), 1u) - 1u);

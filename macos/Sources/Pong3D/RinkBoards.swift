@@ -133,8 +133,17 @@ fragment float4 rinkGlassPS(RinkOut i [[stage_in]],
     float h2 = dot(h, h);
     h = h2 > 1e-8 ? h * rsqrt(h2) : v;
     float spec = pow(saturate(dot(n, h)), 48.0);
-    float3 sky = mix(u.bgBottom.rgb, u.bgTop.rgb, saturate(v.y * 0.35 + 0.55));
-    float3 refl = mix(sky, u.accent.rgb, 0.20) + u.accent2.rgb * 0.05;
+    /* Fond et accents de reflet : affichage. Hard as Fuck linéarise une fois.
+       Le verre et le brouillard sont déjà linéaires. Léger et Moyen gardent le sRGB. */
+    float3 bot = u.bgBottom.rgb, top = u.bgTop.rgb, acc = u.accent.rgb, acc2 = u.accent2.rgb;
+    if (u.cc0.z > 0.5) {
+        bot = pow(max(bot, float3(0.0)), float3(2.2));
+        top = pow(max(top, float3(0.0)), float3(2.2));
+        acc = pow(max(acc, float3(0.0)), float3(2.2));
+        acc2 = pow(max(acc2, float3(0.0)), float3(2.2));
+    }
+    float3 sky = mix(bot, top, saturate(v.y * 0.35 + 0.55));
+    float3 refl = mix(sky, acc, 0.20) + acc2 * 0.05;
     if (u.cc0.z > 0.5 && u.cc0.x > 0.5) {
         float3 r = reflect(-v, n);
         float lod = mix(0.06, 0.45, w) * float(max(envMap.get_num_mip_levels(), 1u) - 1u);
