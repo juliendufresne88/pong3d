@@ -346,7 +346,19 @@ if [ "${PG_SKIP_INNO:-0}" != "1" ]; then
                 "$ISCC_BIN" windows/installer.iss
                 ;;
         esac
+        SETUP="windows/dist/Pong3D-Nibbles3D-Setup-1.0.0.exe"
+        if [ ! -f "$SETUP" ]; then
+            echo "ISCC a termine sans produire $SETUP" >&2
+            exit 1
+        fi
+        (cd windows/dist && sha256sum Pong3D-Nibbles3D-Setup-1.0.0.exe > Pong3D-Nibbles3D-Setup-1.0.0.exe.sha256)
+        echo "SHA256 setup :"
+        cat windows/dist/Pong3D-Nibbles3D-Setup-1.0.0.exe.sha256
     else
         echo "Inno Setup (ISCC) absent : installeur .exe non compile. Le script windows/installer.iss est pret."
+        if [ "${PG_REQUIRE_INNO:-0}" = "1" ]; then
+            echo "Inno Setup (ISCC) requis mais absent" >&2
+            exit 1
+        fi
     fi
 fi

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Produit windows/dist/Pong3D-<version>.zip : exe, DLL MinGW, texte d'installation.
+# Produit windows/dist/Pong3D-<version>.zip : exe, DLL MinGW, LISEZMOI.
+# N'embarque pas installer.bat : aucun paquet publie ne doit le contenir.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash windows/build.sh
@@ -61,15 +62,23 @@ PY
 
 printf '%s\n' "$VER" > "$STAGE/VERSION.txt"
 cp windows/README.md "$STAGE/LISEZMOI.md"
-cp windows/install.bat "$STAGE/installer.bat"
 if [ -f LICENCES.md ]; then cp LICENCES.md "$STAGE/LICENCES.md"; fi
 # Copie + verification communes avec pack-windows.sh, dont assets/audio au complet.
 bash windows/stage-assets.sh "$STAGE"
+
+if [ -e "$STAGE/installer.bat" ]; then
+    echo "zip CI : installer.bat ne doit pas etre present" >&2
+    exit 1
+fi
 
 mkdir -p windows/dist
 (
     cd windows/dist
     rm -f "Pong3D-${VER}.zip"
     zip -r "Pong3D-${VER}.zip" Pong3D
+    if unzip -l "Pong3D-${VER}.zip" | grep -F 'installer.bat' >/dev/null; then
+        echo "zip CI : installer.bat present dans Pong3D-${VER}.zip" >&2
+        exit 1
+    fi
 )
 echo "Archive : $(pwd)/windows/dist/Pong3D-${VER}.zip"
