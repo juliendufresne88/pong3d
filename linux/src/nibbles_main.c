@@ -6,6 +6,7 @@
 #include "pong3d.h"
 #include "pg_clip.h"
 #include "pg_sfx.h"
+#include "pg_limiter.h"
 
 #include <SDL2/SDL.h>
 #include <GL/gl.h>
@@ -401,6 +402,7 @@ static void audio_cb(void *userdata, Uint8 *stream, int len) {
     else {
         pg_clip_mix((float *)stream, frames, 48000, g);
         pg_sfx_mix((float *)stream, frames, 48000, g);
+        pg_limiter_mix((float *)stream, frames);
     }
 }
 
