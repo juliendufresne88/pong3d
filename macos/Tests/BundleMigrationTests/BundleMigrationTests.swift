@@ -528,6 +528,122 @@ final class BundleMigrationTests: XCTestCase {
         XCTAssertLessThan(created.count, 20)
     }
 
+    func testSharedSymlinkedSubfoldersAreRefusedBeforeAnyCopy() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults()
+        let fm = FileManager.default
+        let shared = lib.appendingPathComponent("shared-x", isDirectory: true)
+        let oldDir = lib.appendingPathComponent("Application Support/\(BundleMigration.oldBundleID)", isDirectory: true)
+        let liveDir = lib.appendingPathComponent("Application Support/Pong3D", isDirectory: true)
+        try fm.createDirectory(at: shared, withIntermediateDirectories: true)
+        try fm.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: liveDir, withIntermediateDirectories: true)
+        try "dans-x".write(to: shared.appendingPathComponent("classement.json"), atomically: true, encoding: .utf8)
+        try "source".write(to: oldDir.appendingPathComponent("tournoi.txt"), atomically: true, encoding: .utf8)
+        try fm.createSymbolicLink(at: oldDir.appendingPathComponent("sub"), withDestinationURL: shared)
+        try fm.createSymbolicLink(at: liveDir.appendingPathComponent("sub"), withDestinationURL: shared)
+
+        let report = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertEqual(report.filesCopied, 0)
+        XCTAssertFalse(report.filesFlagSet)
+        XCTAssertFalse(store.bool(forKey: BundleMigration.filesFlagKey))
+        XCTAssertFalse(fm.fileExists(atPath: liveDir.appendingPathComponent("tournoi.txt").path))
+        XCTAssertEqual(try String(contentsOf: shared.appendingPathComponent("classement.json"), encoding: .utf8), "dans-x")
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: oldDir.appendingPathComponent("sub").path), shared.path)
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: liveDir.appendingPathComponent("sub").path), shared.path)
+        let sharedKids = try fm.contentsOfDirectory(atPath: shared.path)
+        XCTAssertEqual(sharedKids, ["classement.json"])
+    }
+
+    func testSourceRootLinkedToFileIsRefused() throws {
+        for rootName in [BundleMigration.oldBundleID, "Pong3D"] {
+            let lib = temporaryLibrary()
+            let store = MemoryDefaults()
+            let fm = FileManager.default
+            let support = lib.appendingPathComponent("Application Support", isDirectory: true)
+            try fm.createDirectory(at: support, withIntermediateDirectories: true)
+            let target = lib.appendingPathComponent("fichier-source")
+            try "pas-un-dossier".write(to: target, atomically: true, encoding: .utf8)
+            let root = support.appendingPathComponent(rootName)
+            try fm.createSymbolicLink(at: root, withDestinationURL: target)
+
+            let report = BundleMigration.migrate(
+                currentBundleID: BundleMigration.newBundleID,
+                libraryRoot: lib,
+                store: store
+            )
+            XCTAssertEqual(report.filesCopied, 0, rootName)
+            XCTAssertFalse(report.filesFlagSet, rootName)
+            XCTAssertFalse(store.bool(forKey: BundleMigration.filesFlagKey), rootName)
+            XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: root.path), target.path)
+            XCTAssertFalse(fm.fileExists(atPath: support.appendingPathComponent("Pong3D/classement.json").path))
+            var isDir: ObjCBool = false
+            let live = support.appendingPathComponent("Pong3D")
+            if rootName != "Pong3D" {
+                XCTAssertFalse(fm.fileExists(atPath: live.path, isDirectory: &isDir) && !isDir.boolValue)
+            }
+        }
+    }
+
+    func testPong3DLinkedToFileIsAnError() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults()
+        let fm = FileManager.default
+        let oldDir = lib.appendingPathComponent("Application Support/\(BundleMigration.oldBundleID)", isDirectory: true)
+        let live = lib.appendingPathComponent("Application Support/Pong3D")
+        try fm.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        try "old-board".write(to: oldDir.appendingPathComponent("classement.json"), atomically: true, encoding: .utf8)
+        let target = lib.appendingPathComponent("pong3d-fichier")
+        try "deja-fichier".write(to: target, atomically: true, encoding: .utf8)
+        try fm.createSymbolicLink(at: live, withDestinationURL: target)
+
+        let report = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertEqual(report.filesCopied, 0)
+        XCTAssertFalse(report.filesFlagSet)
+        XCTAssertFalse(store.bool(forKey: BundleMigration.filesFlagKey))
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "deja-fichier")
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: live.path), target.path)
+        XCTAssertEqual(
+            try String(contentsOf: oldDir.appendingPathComponent("classement.json"), encoding: .utf8),
+            "old-board"
+        )
+        XCTAssertFalse(fm.fileExists(atPath: lib.appendingPathComponent("Application Support/\(BundleMigration.newBundleID)/classement.json").path))
+    }
+
+    func testOneOverlappingDestinationRefusesWholeMigration() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults()
+        let fm = FileManager.default
+        let oldDir = lib.appendingPathComponent("Application Support/\(BundleMigration.oldBundleID)", isDirectory: true)
+        let live = lib.appendingPathComponent("Application Support/Pong3D", isDirectory: true)
+        try fm.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        try "old-board".write(to: oldDir.appendingPathComponent("classement.json"), atomically: true, encoding: .utf8)
+        try fm.createSymbolicLink(at: live, withDestinationURL: oldDir)
+
+        let report = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertEqual(report.filesCopied, 0)
+        XCTAssertFalse(report.filesFlagSet)
+        XCTAssertFalse(store.bool(forKey: BundleMigration.filesFlagKey))
+        XCTAssertFalse(fm.fileExists(atPath: lib.appendingPathComponent("Application Support/\(BundleMigration.newBundleID)").path))
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: live.path), oldDir.path)
+        XCTAssertEqual(
+            try String(contentsOf: oldDir.appendingPathComponent("classement.json"), encoding: .utf8),
+            "old-board"
+        )
+    }
+
     func testWIPIdentifiersStaySeparate() {
         XCTAssertEqual(
             BundleMigration.oldIdentifiers(for: BundleMigration.newWIPBundleID),

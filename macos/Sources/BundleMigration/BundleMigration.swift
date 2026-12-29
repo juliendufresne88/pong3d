@@ -223,6 +223,7 @@ public enum BundleMigration {
             }
         }
 
+        var planned: [(source: URL, dest: URL)] = []
         var seen = Set<String>()
         for source in sources {
             let path = source.standardizedFileURL.path
@@ -235,7 +236,11 @@ public enum BundleMigration {
                 tally.errors += 1
                 log("source illisible : \(path) (\(error))")
                 continue
-            case .present:
+            case .present(false):
+                tally.errors += 1
+                log("racine source qui n'est pas un dossier : \(path)")
+                continue
+            case .present(true):
                 break
             }
             let dest: URL
@@ -247,13 +252,37 @@ public enum BundleMigration {
                 dest = newSupport
             }
             if source.standardizedFileURL.path == dest.standardizedFileURL.path { continue }
-            var visiting = Set<String>()
-            copyMissing(from: source, to: dest, fileManager: fileManager, tally: &tally, visiting: &visiting)
+            planned.append((source, dest))
             /* Les sauvegardes actuelles vivent encore dans Application Support/Pong3D. */
             if dest.standardizedFileURL.path != liveSaves.standardizedFileURL.path,
                !path.contains("/Caches/") {
-                copyMissing(from: source, to: liveSaves, fileManager: fileManager, tally: &tally, visiting: &visiting)
+                planned.append((source, liveSaves))
             }
+        }
+
+        /* Précontrôle complet : aucune copie tant qu'une racine ou un chevauchement est invalide. */
+        for item in planned {
+            switch presence(of: item.dest, fileManager: fileManager) {
+            case .missing, .present(true):
+                break
+            case .present(false), .brokenLink, .unreadable:
+                tally.errors += 1
+                log("racine destination qui n'est pas un dossier : \(item.dest.path)")
+            }
+            var seenTrees = Set<String>()
+            if treeConflicts(source: item.source, dest: item.dest, fileManager: fileManager, seen: &seenTrees) {
+                tally.errors += 1
+                log("destination contenue dans la source, ou l'inverse : \(item.source.path) -> \(item.dest.path)")
+            }
+        }
+        if tally.errors > 0 {
+            log("migration fichiers refusée avant toute copie : \(tally.errors) erreur(s)")
+            return (0, 0)
+        }
+
+        for item in planned {
+            var visiting = Set<String>()
+            copyMissing(from: item.source, to: item.dest, fileManager: fileManager, tally: &tally, visiting: &visiting)
         }
         if tally.errors > 0 {
             log("migration fichiers partielle : \(tally.errors) copie(s) en échec, \(tally.copied) copiée(s)")
@@ -292,7 +321,7 @@ public enum BundleMigration {
                 log("boucle de liens ignorée : \(source.path)")
                 return
             }
-            if pathsOverlap(source, dest) {
+            if pathsOverlap(source, dest, fileManager: fileManager) {
                 tally.errors += 1
                 log("destination contenue dans la source, ou l'inverse : \(source.path) -> \(dest.path)")
                 return
@@ -311,8 +340,9 @@ public enum BundleMigration {
                 log("destination déjà occupée par un lien cassé, dossier non copié : \(dest.path)")
                 return
             case .present(false):
+                tally.errors += 1
                 tally.skipped += 1
-                log("destination déjà occupée par un fichier, dossier ignoré : \(dest.path)")
+                log("destination déjà occupée par un fichier, dossier non copié : \(dest.path)")
                 return
             case .missing, .present(true):
                 break
@@ -337,7 +367,14 @@ public enum BundleMigration {
                 log("lecture du dossier source impossible : \(source.path) (\(error))")
                 return
             }
+            let resolvedDest = canonicalPath(dest, fileManager: fileManager)
             for child in children {
+                let childTarget = canonicalPath(child, fileManager: fileManager)
+                if childTarget == resolvedDest || isInside(childTarget, parent: resolvedDest) {
+                    tally.errors += 1
+                    log("cible enfant contenue dans la destination : \(child.path)")
+                    continue
+                }
                 copyMissing(
                     from: child,
                     to: dest.appendingPathComponent(child.lastPathComponent),
@@ -366,7 +403,7 @@ public enum BundleMigration {
             break
         }
 
-        if pathsOverlap(source, dest) {
+        if pathsOverlap(source, dest, fileManager: fileManager) {
             tally.errors += 1
             log("destination contenue dans la source, ou l'inverse : \(source.path) -> \(dest.path)")
             return
@@ -391,15 +428,77 @@ public enum BundleMigration {
         try fileManager.copyItem(at: resolved, to: dest)
     }
 
-    /// Vrai si l'un des chemins résolus est l'autre, ou est contenu dedans.
-    static func pathsOverlap(_ source: URL, _ dest: URL) -> Bool {
-        let a = resolvedPath(source)
-        let b = resolvedPath(dest)
+    /// Parcourt l'arbre avant toute copie. Un sous-dossier lié des deux côtés
+    /// vers le même dossier réel est un chevauchement, même si les racines ne se touchent pas.
+    static func treeConflicts(
+        source: URL,
+        dest: URL,
+        fileManager: FileManager,
+        seen: inout Set<String>
+    ) -> Bool {
+        if pathsOverlap(source, dest, fileManager: fileManager) { return true }
+        var isDir: ObjCBool = false
+        guard fileManager.fileExists(atPath: source.path, isDirectory: &isDir), isDir.boolValue else {
+            return false
+        }
+        let resolved = canonicalPath(source, fileManager: fileManager)
+        if seen.contains(resolved) { return false }
+        seen.insert(resolved)
+        let children = (try? fileManager.contentsOfDirectory(
+            at: URL(fileURLWithPath: resolved, isDirectory: true),
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        for child in children {
+            let destChild = dest.appendingPathComponent(child.lastPathComponent)
+            if treeConflicts(source: child, dest: destChild, fileManager: fileManager, seen: &seen) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Vrai si l'un des chemins canoniques est l'autre, ou est contenu dedans.
+    static func pathsOverlap(_ source: URL, _ dest: URL, fileManager: FileManager) -> Bool {
+        let a = canonicalPath(source, fileManager: fileManager)
+        let b = canonicalPath(dest, fileManager: fileManager)
         return a == b || isInside(a, parent: b) || isInside(b, parent: a)
     }
 
-    static func resolvedPath(_ url: URL) -> String {
-        url.resolvingSymlinksInPath().standardizedFileURL.path
+    /// `resolvingSymlinksInPath` ne suit pas un parent lié quand la feuille
+    /// n'existe pas encore. On remonte au premier ancêtre existant, on le
+    /// résout, puis on recolle les composants manquants.
+    static func canonicalPath(_ url: URL, fileManager: FileManager) -> String {
+        var missing: [String] = []
+        var current = url.standardizedFileURL
+        while !pathExists(current, fileManager: fileManager) {
+            let parent = current.deletingLastPathComponent()
+            if parent.path == current.path { break }
+            missing.insert(current.lastPathComponent, at: 0)
+            current = parent
+        }
+        var resolvedPath = realpathString(current.path)
+            ?? current.resolvingSymlinksInPath().standardizedFileURL.path
+        if let real = realpathString(resolvedPath) {
+            resolvedPath = real
+        }
+        for part in missing {
+            resolvedPath = (resolvedPath as NSString).appendingPathComponent(part)
+        }
+        /* standardizingPath ramène /private/var à /var et casserait la comparaison. */
+        return resolvedPath
+    }
+
+    static func pathExists(_ url: URL, fileManager: FileManager) -> Bool {
+        (try? fileManager.attributesOfItem(atPath: url.path)) != nil
+    }
+
+    static func realpathString(_ path: String) -> String? {
+        path.withCString { cPath in
+            guard let resolved = realpath(cPath, nil) else { return nil }
+            defer { free(resolved) }
+            return String(cString: resolved)
+        }
     }
 
     static func isInside(_ path: String, parent: String) -> Bool {
