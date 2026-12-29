@@ -763,7 +763,7 @@ vertex GlowOut glowQuadVS(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.ribbon = ribbon ? 1.0 : 0.0;
     return o;
 }
-fragment float4 glowQuadPS(GlowOut i [[stage_in]]) {
+fragment float4 glowQuadPS(GlowOut i [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
     float a;
     if (i.ribbon > 0.5) {
         float across = exp(-i.uv.x * i.uv.x * 3.2);
@@ -776,7 +776,11 @@ fragment float4 glowQuadPS(GlowOut i [[stage_in]]) {
         a = (r > 1.0) ? 0.0 : (core * 0.9 + rim * 0.25);
     }
     float g = saturate(i.glow);
-    float3 col = i.color.rgb * a * i.color.a * (0.75 + 0.55 * g);
+    /* Teintes de lueur (accents, raquettes, faisceaux, particules) : affichage.
+       Hard as Fuck linéarise une fois avant l'écriture additive. L'alpha reste.
+       Léger et Moyen gardent le sRGB. */
+    float3 tint = bgLin(i.color.rgb, u);
+    float3 col = tint * a * i.color.a * (0.75 + 0.55 * g);
     return float4(col, 0.0);
 }
 """
