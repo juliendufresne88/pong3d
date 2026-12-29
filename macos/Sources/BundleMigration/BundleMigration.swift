@@ -169,8 +169,9 @@ public enum BundleMigration {
     }
 
     /// Recopie les dossiers nommés d'après l'ancien identifiant ou l'ancien nom d'app.
-    /// Ne s'exécute qu'une fois. Les dossiers source restent en place.
-    /// Le drapeau est posé après la passe, même si certaines copies ont échoué.
+    /// Les dossiers source restent en place.
+    /// Le drapeau n'est posé que si aucune copie n'a échoué. Sinon la passe
+    /// est retentée au prochain lancement : seuls les fichiers absents sont copiés.
     public static func migrateFiles(
         oldBundleIDs: [String],
         currentBundleID: String,
@@ -226,8 +227,9 @@ public enum BundleMigration {
         }
         if tally.errors > 0 {
             log("migration fichiers partielle : \(tally.errors) copie(s) en échec, \(tally.copied) copiée(s)")
+        } else {
+            store.set(true, forKey: filesFlagKey)
         }
-        store.set(true, forKey: filesFlagKey)
         return (tally.copied, tally.skipped)
     }
 
@@ -289,7 +291,9 @@ public enum BundleMigration {
     }
 
     static func log(_ message: String) {
-        fputs("BundleMigration: \(message)\n", stderr)
+        let line = "BundleMigration: \(message)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        FileHandle.standardError.write(data)
     }
 }
 

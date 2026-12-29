@@ -245,6 +245,54 @@ final class BundleMigrationTests: XCTestCase {
         )
     }
 
+    func testPartialFailureLeavesFlagUnsetThenRetriesAfterRepair() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults()
+        let fm = FileManager.default
+        let oldDir = lib.appendingPathComponent("Application Support/\(BundleMigration.oldBundleID)", isDirectory: true)
+        let liveDir = lib.appendingPathComponent("Application Support/Pong3D", isDirectory: true)
+        try fm.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: liveDir, withIntermediateDirectories: true)
+        let oldBoard = oldDir.appendingPathComponent("classement.json")
+        let oldTour = oldDir.appendingPathComponent("tournoi.txt")
+        try "old-board".write(to: oldBoard, atomically: true, encoding: .utf8)
+        try "old-tour".write(to: oldTour, atomically: true, encoding: .utf8)
+        let kept = liveDir.appendingPathComponent("deja.txt")
+        try "keep-me".write(to: kept, atomically: true, encoding: .utf8)
+        let broken = liveDir.appendingPathComponent("classement.json")
+        try fm.createSymbolicLink(atPath: broken.path, withDestinationPath: liveDir.appendingPathComponent("absent-cible").path)
+
+        let first = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertGreaterThanOrEqual(first.filesCopied, 1)
+        XCTAssertFalse(store.bool(forKey: BundleMigration.filesFlagKey))
+        XCTAssertFalse(first.filesFlagSet)
+        XCTAssertEqual(try String(contentsOf: liveDir.appendingPathComponent("tournoi.txt"), encoding: .utf8), "old-tour")
+        XCTAssertEqual(try String(contentsOf: kept, encoding: .utf8), "keep-me")
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: broken.path), liveDir.appendingPathComponent("absent-cible").path)
+        XCTAssertEqual(try String(contentsOf: oldBoard, encoding: .utf8), "old-board")
+        XCTAssertEqual(try String(contentsOf: oldTour, encoding: .utf8), "old-tour")
+        XCTAssertTrue(fm.fileExists(atPath: oldDir.path))
+
+        try fm.removeItem(at: broken)
+        let second = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertGreaterThanOrEqual(second.filesCopied, 1)
+        XCTAssertTrue(store.bool(forKey: BundleMigration.filesFlagKey))
+        XCTAssertTrue(second.filesFlagSet)
+        XCTAssertEqual(try String(contentsOf: broken, encoding: .utf8), "old-board")
+        XCTAssertEqual(try String(contentsOf: liveDir.appendingPathComponent("tournoi.txt"), encoding: .utf8), "old-tour")
+        XCTAssertEqual(try String(contentsOf: kept, encoding: .utf8), "keep-me")
+        XCTAssertEqual(try String(contentsOf: oldBoard, encoding: .utf8), "old-board")
+        XCTAssertTrue(fm.fileExists(atPath: oldTour.path))
+    }
+
     func testWIPIdentifiersStaySeparate() {
         XCTAssertEqual(
             BundleMigration.oldIdentifiers(for: BundleMigration.newWIPBundleID),
