@@ -14,8 +14,44 @@ final class Nibbles3D {
     private var ozzyCloseUp: Bool = false
     private var ozzyClicks: Int = 0
     private var lastOzzyClick: Double = 0
+    let comfort = NibblesComfort()
+    let fx = NibblesFx()
+    private(set) var poseFrom = NibblesPose.empty
+    private var poseLive = NibblesPose.empty
+    private var lastCourtWid: Float = 8
+    private var lastCourtLen: Float = 14
+    private var lastCourtHt: Float = 2.8
+    private var lastPhase: Int32 = Int32(PG_NIB_OFF.rawValue)
+    private var lastScore: Int32 = 0
+    private var lastNibPaused = false
+    private var lastNibRecord = -1
+    private var lastHeadX: Int16 = 0
+    private var lastHeadY: Int16 = 0
+    private var haveHead = false
+    /// Client LAN : le plateau suit les SNAP NIB1/NIB2 de l'hôte.
+    private(set) var followHost = false
+    private var haveNib1 = false
+    private var snapRng: UInt32 = 0
+    private var snapLen = 0
+    private var heldNet: UInt32 = 0
+    private var heldPadNet: UInt32 = 0
+    private var padPrev: UInt32 = 0
+    private var actionPulse = false
 
     var isActive: Bool { state.phase != Int32(PG_NIB_OFF.rawValue) }
+    var paused: Bool { comfort.paused }
+    var highScore: Int { comfort.highScore }
+    var hitFlash: Float { fx.hitFlash }
+    var eatFlash: Float { fx.eatFlash }
+    var clearFlash: Float { fx.clearFlash }
+
+    /// Toit plexiglas : plateau de Nibbles 3D, donc toujours dessiné pendant ce mini-jeu.
+    /// En Pong 3D vue du dessus, le masquer évite d'obstruer et d'éblouir la table.
+    static func plexiRoofVisible(camera: Int32, introOn: Bool, replay: Bool, planet: Bool) -> Bool {
+        if shared.isActive { return true }
+        if introOn || replay || planet { return true }
+        return camera != Int32(PG_CAM_DESSUS)
+    }
 
     private init() {
         pg_nibbles_init(&state, 0x02271948)
@@ -68,6 +104,7 @@ final class Nibbles3D {
         lastOzzyClick = now
         if ozzyClicks >= 5 {
             ozzyClicks = 0
+            pg_succes_note_ozzy()
             start()
         }
         /* Absorbe chaque clic sur Ozzy (1..5) pour ne pas sauter l'intro vers le menu */
@@ -75,47 +112,301 @@ final class Nibbles3D {
     }
 
     func start() {
+        followHost = false
+        haveNib1 = false
+        snapRng = 0
+        snapLen = 0
+        heldNet = 0
+        heldPadNet = 0
+        padPrev = 0
+        actionPulse = false
         let seed = UInt32(truncatingIfNeeded: Int(CACurrentMediaTime() * 1000)) ^ 0x02270227
         pg_nibbles_start(&state, seed)
+        comfort.resetRun()
+        fx.reset()
+        poseLive = NibblesPose.capture(state)
+        poseFrom = poseLive
+        lastPhase = Int32(PG_NIB_OFF.rawValue)
+        lastScore = 0
     }
 
     func stop() {
+        comfort.noteScore(Int(state.score))
+        followHost = false
+        haveNib1 = false
+        snapRng = 0
+        snapLen = 0
+        heldNet = 0
+        heldPadNet = 0
+        padPrev = 0
+        actionPulse = false
         pg_nibbles_stop(&state)
+        comfort.resetRun()
+        fx.reset()
+        poseFrom = .empty
+        poseLive = .empty
+        lastPhase = Int32(PG_NIB_OFF.rawValue)
+        lastScore = 0
+    }
+
+    func restart() {
+        start()
+    }
+
+    func rememberCourt(wid: Float, len: Float, ht: Float) {
+        lastCourtWid = wid
+        lastCourtLen = len
+        lastCourtHt = ht
+    }
+
+    /// Bits INPUT Nibbles (PR #62) : haut, bas, gauche, droite, action.
+    func peekNetKeys() -> UInt32 {
+        var k = heldNet | heldPadNet
+        if actionPulse { k |= UInt32(PG_NIB_NET_ACTION) }
+        return k
+    }
+
+    func consumeActionPulse() {
+        actionPulse = false
+    }
+
+    func applyRemoteKeys(_ keys: UInt32) {
+        pg_nibbles_apply_net_keys(&state, keys)
+    }
+
+    private func notePose(before: NibblesPose) {
+        let after = NibblesPose.capture(state)
+        let jumped = before.len != after.len && after.len < before.len
+        let teleported = before.len > 0 && after.len > 0
+            && (abs(Int(after.sx[0]) - Int(before.sx[0])) + abs(Int(after.sy[0]) - Int(before.sy[0]))) > 2
+        if jumped || teleported || before.len == 0 {
+            poseFrom = after
+        } else if after.sx.indices.contains(0), before.sx.indices.contains(0),
+                  after.sx[0] != before.sx[0] || after.sy[0] != before.sy[0] || after.len != before.len {
+            poseFrom = before
+        }
+        poseLive = after
     }
 
     func tick(dt: Float) {
         guard isActive else { return }
+        if followHost {
+            /* Le SNAP hôte recale phase, score, tête, corps et chauve-souris.
+             * On garde l'animation locale (temps, ailes, interpolation, FX). */
+            let before = NibblesPose.capture(state)
+            state.time_sec += dt
+            state.bat_wing_phase += dt * 13.5
+            notePose(before: before)
+            comfort.noteScore(Int(state.score))
+            fx.step(dt: dt, state: state, courtWid: lastCourtWid, courtLen: lastCourtLen,
+                    courtHt: lastCourtHt, paused: false)
+            return
+        }
+        if comfort.paused {
+            fx.step(dt: dt, state: state, courtWid: lastCourtWid, courtLen: lastCourtLen,
+                    courtHt: lastCourtHt, paused: true)
+            return
+        }
+        comfort.applyTurns(to: &state)
+        let before = NibblesPose.capture(state)
         pg_nibbles_tick(&state, dt)
+        notePose(before: before)
+        comfort.noteScore(Int(state.score))
+        fx.step(dt: dt, state: state, courtWid: lastCourtWid, courtLen: lastCourtLen,
+                courtHt: lastCourtHt, paused: false)
+    }
+
+    /// Déclenche les sons Nibbles dans le cœur, via AudioDirector, sans toucher
+    /// aux bus Pong 3D. Appelé chaque frame après `tick`.
+    func emitAudio(game: UnsafeMutablePointer<PgGame>, director: AudioDirector) {
+        let phase = state.phase
+        if lastPhase == Int32(PG_NIB_OFF.rawValue) && phase == Int32(PG_NIB_INTRO.rawValue) {
+            director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_INTRO))
+        }
+        if state.score > lastScore {
+            director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_EAT))
+        }
+        if state.phase == Int32(PG_NIB_PLAY.rawValue), haveHead,
+           state.sx.0 != lastHeadX || state.sy.0 != lastHeadY {
+            director.noteSnakeStep()
+        }
+        lastHeadX = state.sx.0
+        lastHeadY = state.sy.0
+        haveHead = state.phase != Int32(PG_NIB_OFF.rawValue)
+        if phase == Int32(PG_NIB_LEVEL_CLEAR.rawValue) && lastPhase != Int32(PG_NIB_LEVEL_CLEAR.rawValue) {
+            director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_LEVEL))
+        }
+        let dying = phase == Int32(PG_NIB_DEAD.rawValue) || phase == Int32(PG_NIB_GAME_OVER.rawValue)
+        let wasDying = lastPhase == Int32(PG_NIB_DEAD.rawValue) || lastPhase == Int32(PG_NIB_GAME_OVER.rawValue)
+        if dying && !wasDying {
+            director.playNibbles(game: game, kind: Int32(PG_AUD_NIB_DIE))
+        }
+        if phase == Int32(PG_NIB_GAME_OVER.rawValue) && lastPhase != Int32(PG_NIB_GAME_OVER.rawValue) {
+            director.noteNibblesOver()
+        }
+        if comfort.paused && !lastNibPaused {
+            director.noteNibblesPause()
+        }
+        if comfort.highScore > lastNibRecord && lastNibRecord >= 0 {
+            director.noteNibblesRecord()
+        }
+        lastNibPaused = comfort.paused
+        lastNibRecord = comfort.highScore
+        lastPhase = phase
+        lastScore = state.score
+        if phase == Int32(PG_NIB_OFF.rawValue) {
+            lastScore = 0
+        }
+    }
+
+    /// Interpolation 0..1 entre la case précédente et la case courante.
+    var moveAlpha: Float {
+        if comfort.paused { return 1 }
+        if state.phase != Int32(PG_NIB_PLAY.rawValue) { return 1 }
+        let period = max(state.step_period, 0.001)
+        return max(0, min(1, state.step_accum / period))
+    }
+
+    func handlePad(_ mask: UInt32) {
+        guard isActive else { return }
+        /* Bits manette séparés : un pad au neutre ne doit pas effacer le clavier. */
+        var padBits: UInt32 = 0
+        if mask & (UInt32(PG_KEY_P1_UP) | UInt32(PG_KEY_P2_UP)) != 0 {
+            padBits |= UInt32(PG_NIB_NET_UP)
+        }
+        if mask & (UInt32(PG_KEY_P1_DOWN) | UInt32(PG_KEY_P2_DOWN)) != 0 {
+            padBits |= UInt32(PG_NIB_NET_DOWN)
+        }
+        if mask & (UInt32(PG_KEY_P1_LEFT) | UInt32(PG_KEY_P2_LEFT)) != 0 {
+            padBits |= UInt32(PG_NIB_NET_LEFT)
+        }
+        if mask & (UInt32(PG_KEY_P1_RIGHT) | UInt32(PG_KEY_P2_RIGHT)) != 0 {
+            padBits |= UInt32(PG_NIB_NET_RIGHT)
+        }
+        heldPadNet = padBits
+        let rising = mask & ~padPrev
+        padPrev = mask
+        if rising & UInt32(PG_KEY_OK) != 0 { actionPulse = true }
+        if followHost {
+            if mask & UInt32(PG_KEY_BACK) != 0 { stop() }
+            return
+        }
+        comfort.consumePad(mask, state: &state, onQuit: { [weak self] in self?.stop() },
+                           onRestart: { [weak self] in self?.restart() })
+    }
+
+    /// Applique un SNAP NIB1 (format Windows) au plateau Mac. Les octets
+    /// supplémentaires après les segments sont acceptés par le lecteur C.
+    @discardableResult
+    func applySnap(_ packet: UnsafePointer<UInt8>, _ n: Int32) -> Bool {
+        var next = state
+        guard pg_nibbles_unpack_snap(packet, n, &next) != 0 else { return false }
+        let before = NibblesPose.capture(state)
+        state = next
+        followHost = true
+        haveNib1 = true
+        snapRng = next.rng
+        snapLen = Int(next.len)
+        notePose(before: before)
+        comfort.noteScore(Int(state.score))
+        return true
+    }
+
+    /// Suite de segments NIB2. Sans NIB1 associé, le plateau n'est pas modifié.
+    @discardableResult
+    func applyExt(_ packet: UnsafePointer<UInt8>, _ n: Int32) -> Bool {
+        var next = state
+        let ok = pg_nibbles_unpack_ext(packet, n, &next, haveNib1 ? 1 : 0, snapRng, Int32(snapLen))
+        guard ok != 0 else { return false }
+        let before = NibblesPose.capture(state)
+        state = next
+        followHost = true
+        snapLen = Int(next.len)
+        notePose(before: before)
+        return true
+    }
+
+    func leaveRemote() {
+        if followHost { stop() }
     }
 
     func handleKeyDown(_ event: NSEvent) -> Bool {
         guard isActive else { return false }
+        if event.isARepeat && event.keyCode != 126 && event.keyCode != 125
+            && event.keyCode != 123 && event.keyCode != 124
+            && event.keyCode != 13 && event.keyCode != 1
+            && event.keyCode != 0 && event.keyCode != 2 {
+            return true
+        }
         switch event.keyCode {
         case 53: // Échap -> retour propre à Pong 3D
             stop()
             return true
+        case 35: // P : pause
+            if followHost { return true }
+            comfort.togglePause(phase: state.phase)
+            return true
+        case 15: // R : relancer
+            if followHost { return true }
+            restart()
+            return true
         case 126, 13: // Haut / W
-            pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_UP.rawValue))
+            heldNet |= UInt32(PG_NIB_NET_UP)
+            if followHost { return true }
+            if comfort.paused { comfort.resume(); return true }
+            comfort.enqueueTurn(Int32(PG_NIB_DIR_UP.rawValue), currentDir: state.dir)
             return true
         case 125, 1: // Bas / S
-            pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_DOWN.rawValue))
+            heldNet |= UInt32(PG_NIB_NET_DOWN)
+            if followHost { return true }
+            if comfort.paused { comfort.resume(); return true }
+            comfort.enqueueTurn(Int32(PG_NIB_DIR_DOWN.rawValue), currentDir: state.dir)
             return true
         case 123, 0: // Gauche / A
-            pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_LEFT.rawValue))
+            heldNet |= UInt32(PG_NIB_NET_LEFT)
+            if followHost { return true }
+            if comfort.paused { comfort.resume(); return true }
+            comfort.enqueueTurn(Int32(PG_NIB_DIR_LEFT.rawValue), currentDir: state.dir)
             return true
         case 124, 2: // Droite / D
-            pg_nibbles_set_dir(&state, Int32(PG_NIB_DIR_RIGHT.rawValue))
+            heldNet |= UInt32(PG_NIB_NET_RIGHT)
+            if followHost { return true }
+            if comfort.paused { comfort.resume(); return true }
+            comfort.enqueueTurn(Int32(PG_NIB_DIR_RIGHT.rawValue), currentDir: state.dir)
             return true
         case 49, 36: // Espace / Entrée
-            pg_nibbles_action(&state)
+            if !event.isARepeat { actionPulse = true }
+            if followHost { return true }
+            if comfort.paused {
+                comfort.resume()
+                return true
+            }
+            if state.phase == Int32(PG_NIB_GAME_OVER.rawValue) {
+                restart()
+            } else {
+                pg_nibbles_action(&state)
+            }
             return true
         default:
             return true
         }
     }
 
+    func handleKeyUp(_ event: NSEvent) -> Bool {
+        guard isActive else { return false }
+        switch event.keyCode {
+        case 126, 13: heldNet &= ~UInt32(PG_NIB_NET_UP)
+        case 125, 1: heldNet &= ~UInt32(PG_NIB_NET_DOWN)
+        case 123, 0: heldNet &= ~UInt32(PG_NIB_NET_LEFT)
+        case 124, 2: heldNet &= ~UInt32(PG_NIB_NET_RIGHT)
+        default: break
+        }
+        return true
+    }
+
     /// Caméra 3D dédiée : plan rapproché sur Ozzy pendant l'arrachement, puis vue 3D sur le dessus du plexiglas.
     func camera(courtWid: Float, courtLen: Float, courtHt: Float) -> (eye: SIMD3<Float>, target: SIMD3<Float>) {
+        rememberCourt(wid: courtWid, len: courtLen, ht: courtHt)
         let topY = max(courtHt, 2.8)
         let cw = max(courtWid, 8.0)
         let cl = max(courtLen, 14.0)
@@ -151,6 +442,7 @@ extension MetalRenderer {
                          courtWid: Float, courtLen: Float, courtHt: Float) {
         let nib = Nibbles3D.shared
         guard nib.isActive else { return }
+        nib.rememberCourt(wid: courtWid, len: courtLen, ht: courtHt)
         let state = nib.state
         let cw = max(courtWid, 8.0)
         let cl = max(courtLen, 14.0)
@@ -215,65 +507,47 @@ extension MetalRenderer {
             return
         }
 
-        /* 2. Murs 3D sur le dessus du plexiglas (bordure + obstacles du niveau) */
-        let wallCol = SIMD3<Float>(0.75, 0.14, 0.22)
-        let wallGlow = SIMD3<Float>(1.15, 0.20, 0.32)
-        for y in 0..<Int(PG_NIBBLES_H) {
-            for x in 0..<Int(PG_NIBBLES_W) {
-                if pg_nibbles_wall_at(state.level, Int32(x), Int32(y)) != 0 {
-                    let p = cellPos(x, y, yOff: cellS * 0.42)
-                    opaque.append(inst(trs(p.x, p.y, p.z, cellW * 0.94, cellS * 0.85, cellL * 0.94), wallCol, 1.0))
-                    if (x + y) % 4 == 0 {
-                        glow.append(inst(trs(p.x, p.y + cellS * 0.45, p.z, cellW * 0.5, 0.03, cellL * 0.5), wallGlow, 0.65))
-                    }
-                }
-            }
+        let theme = NibblesAssets.theme(level: Int(state.level))
+        appendNibblesDecor(opaque: &opaque, glow: &glow, state: state, theme: theme,
+                           courtWid: courtWid, courtLen: courtLen, courtHt: courtHt)
+        /* Guides partagés : colonne/rangée, direction, cible, par-dessus le décor. */
+        var guides = [PgNibGuideBox](repeating: PgNibGuideBox(), count: Int(PG_NIB_GUIDE_MAX))
+        let nGuide = guides.withUnsafeMutableBufferPointer { buf -> Int32 in
+            var st = state
+            return pg_nibbles_guides(&st, cw, cl, courtHt, buf.baseAddress, Int32(PG_NIB_GUIDE_MAX))
         }
-
-        /* 3. Serpent possédé d'Ozzy en 3D */
-        let pulse = 0.5 + 0.5 * sin(state.time_sec * 12.0)
-        let sxArr = withUnsafeBytes(of: state.sx) { Array($0.bindMemory(to: Int16.self)) }
-        let syArr = withUnsafeBytes(of: state.sy) { Array($0.bindMemory(to: Int16.self)) }
-        let nLen = max(0, min(Int(state.len), Int(PG_NIBBLES_MAX_LEN)))
-        for i in 0..<nLen {
-            let p = cellPos(Int(sxArr[i]), Int(syArr[i]), yOff: cellS * 0.48)
-            if i == 0 {
-                /* Tête de serpent possédé */
-                opaque.append(inst(trs(p.x, p.y, p.z, cellW * 1.12, cellS * 0.95, cellL * 1.12),
-                                   SIMD3<Float>(0.10, 0.58, 0.22), 1.0))
-                /* Yeux rouges possédés */
-                let eyeY = p.y + cellS * 0.35
-                let eyeCol = SIMD3<Float>(1.9, 0.12 + 0.2 * pulse, 0.12)
-                glow.append(inst(trs(p.x - cellW * 0.25, eyeY, p.z, cellS * 0.24, cellS * 0.22, cellS * 0.24), eyeCol, 1.0))
-                glow.append(inst(trs(p.x + cellW * 0.25, eyeY, p.z, cellS * 0.24, cellS * 0.22, cellS * 0.24), eyeCol, 1.0))
+        for i in 0..<Int(nGuide) {
+            let g = guides[i]
+            let col = SIMD3<Float>(g.rgba.0, g.rgba.1, g.rgba.2)
+            let a = g.rgba.3
+            if g.glow > 0.12 || a < 0.85 {
+                glow.append(inst(trs(g.pos.0, g.pos.1, g.pos.2, g.size.0, g.size.1, g.size.2), col, a, glow: g.glow))
             } else {
-                let t = Float(i) / Float(max(1, nLen))
-                let sc = max(0.55, 1.0 - t * 0.38)
-                let bodyCol = SIMD3<Float>(0.08 + 0.12 * pulse, 0.45 * (1 - 0.35 * t), 0.16 + 0.08 * t)
-                opaque.append(inst(trs(p.x, p.y, p.z, cellW * 0.88 * sc, cellS * 0.78 * sc, cellL * 0.88 * sc), bodyCol, 1.0))
+                opaque.append(inst(trs(g.pos.0, g.pos.1, g.pos.2, g.size.0, g.size.1, g.size.2), col, a))
             }
         }
-
-        /* 4. Belle chauve-souris 3D fixe sur sa case qui agite ses ailes en continu */
-        let batP = cellPos(Int(state.bat_x), Int(state.bat_y), yOff: cellS * 0.85)
-        let flap = sin(state.bat_wing_phase) * 0.65
-        let batCol = SIMD3<Float>(0.14, 0.10, 0.18)
-        let wingCol = SIMD3<Float>(0.24, 0.12, 0.30)
-        /* Corps + tête + oreilles pointues */
-        opaque.append(inst(trs(batP.x, batP.y, batP.z, cellS * 0.52, cellS * 0.45, cellS * 0.72), batCol, 1.0))
-        opaque.append(inst(trs(batP.x - cellS * 0.16, batP.y + cellS * 0.32, batP.z + cellS * 0.15,
-                               cellS * 0.12, cellS * 0.26, cellS * 0.10), batCol, 1.0))
-        opaque.append(inst(trs(batP.x + cellS * 0.16, batP.y + cellS * 0.32, batP.z + cellS * 0.15,
-                               cellS * 0.12, cellS * 0.26, cellS * 0.10), batCol, 1.0))
-        /* Ailes gauche et droite qui battent */
-        opaque.append(inst(trsMatrix(batP.x - cellS * 0.68, batP.y + sin(state.bat_wing_phase) * cellS * 0.22, batP.z,
-                                     0, 0, flap, cellS * 1.05, cellS * 0.08, cellS * 0.58), wingCol, 1.0))
-        opaque.append(inst(trsMatrix(batP.x + cellS * 0.68, batP.y + sin(state.bat_wing_phase) * cellS * 0.22, batP.z,
-                                     0, 0, -flap, cellS * 1.05, cellS * 0.08, cellS * 0.58), wingCol, 1.0))
-        /* Yeux lumineux de la chauve-souris */
-        glow.append(inst(trs(batP.x - cellS * 0.12, batP.y + cellS * 0.12, batP.z + cellS * 0.36,
-                             cellS * 0.12, cellS * 0.12, cellS * 0.12), SIMD3<Float>(1.8, 0.2, 0.9), 1.0))
-        glow.append(inst(trs(batP.x + cellS * 0.12, batP.y + cellS * 0.12, batP.z + cellS * 0.36,
-                             cellS * 0.12, cellS * 0.12, cellS * 0.12), SIMD3<Float>(1.8, 0.2, 0.9), 1.0))
+        appendNibblesSnake(opaque: &opaque, glow: &glow, state: state, from: nib.poseFrom,
+                           alpha: nib.moveAlpha, courtWid: courtWid, courtLen: courtLen, courtHt: courtHt,
+                           hitFlash: nib.hitFlash, clearFlash: nib.clearFlash)
+        if nib.hitFlash > 0.08 {
+            let hx = (Float(state.sx.0) + 0.5 - Float(PG_NIBBLES_W) * 0.5) * cellW
+            let hz = (Float(state.sy.0) + 0.5 - Float(PG_NIBBLES_H) * 0.5) * cellL
+            glow.append(inst(trs(hx, topY + cellS * 0.55, hz, cellW * 1.6, cellS * 0.4, cellL * 1.6),
+                             SIMD3<Float>(1.6, 0.18, 0.12), nib.hitFlash))
+        }
+        if state.phase != Int32(PG_NIB_LEVEL_CLEAR.rawValue) {
+            appendNibblesBat(opaque: &opaque, glow: &glow, state: state,
+                             courtWid: courtWid, courtLen: courtLen, courtHt: courtHt)
+        }
+        appendNibblesFx(glow: &glow, fx: nib.fx)
+        if nib.clearFlash > 0.08 {
+            for k in 0..<8 {
+                let a = Float(k) * 0.785398 + state.time_sec * 2.4
+                let rad = min(cw, cl) * (0.18 + 0.22 * (1 - nib.clearFlash))
+                glow.append(inst(trs(cos(a) * rad, topY + cellS * (0.6 + 0.8 * nib.clearFlash), sin(a) * rad,
+                                     cellS * 0.35, cellS * 0.35, cellS * 0.35),
+                                 SIMD3<Float>(1.4, 1.15, 0.35), nib.clearFlash))
+            }
+        }
     }
 }

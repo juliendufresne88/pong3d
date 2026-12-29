@@ -37,6 +37,8 @@ final class NetPlay {
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var conn: NWConnection?
+    /// Candidats UDP pas encore validés : un paquet hors protocole ne doit pas occuper `conn`.
+    private var pending: [ObjectIdentifier: NWConnection] = [:]
     private var bonjour: BonjourAd?
     private var lanEndpoints: [NWEndpoint] = []
     private var isHost = false
@@ -50,6 +52,7 @@ final class NetPlay {
     private var lastRx: Double = 0
     private var sharePort: UInt16 = NetPlay.defaultPort
     private var gameRef: UnsafeMutablePointer<PgGame>?
+    private var nibRemoteKeys: UInt32 = 0
     private(set) var lastDisconnectReason: String?
 
     func tick(game: UnsafeMutablePointer<PgGame>, dt: Float, keys: UInt32 = 0) {
@@ -97,6 +100,9 @@ final class NetPlay {
         if role == Int(PG_NET_CLIENT), now - lastSend > 1.0 / 60.0 {
             sendInput(game, keys: keys)
             lastSend = now
+        }
+        if role == Int(PG_NET_HOST), connected, Nibbles3D.shared.isActive, nibRemoteKeys != 0 {
+            Nibbles3D.shared.applyRemoteKeys(nibRemoteKeys)
         }
         if role == Int(PG_NET_HOST), connected, now - lastSnap > 1.0 / 45.0 {
             sendSnap(game)
@@ -364,20 +370,50 @@ final class NetPlay {
     }
 
     private func accept(_ c: NWConnection, game: UnsafeMutablePointer<PgGame>) {
+        _ = game
         if conn != nil { c.cancel(); return }
-        conn = c
+        pending[ObjectIdentifier(c)] = c
         c.stateUpdateHandler = { [weak self] st in
             Task { @MainActor in
-                guard let self, let game = self.gameRef else { return }
+                guard let self else { return }
                 if case .ready = st {
-                    self.lastRx = CACurrentMediaTime()
+                    /* On n'attache `conn` qu'après un paquet du protocole. */
                     self.receive(c)
                 } else if case .failed(let err) = st {
-                    self.disconnect(game, reason: "Adversaire déconnecté : \(NetPlay.describe(err))")
+                    if self.conn === c, let game = self.gameRef {
+                        self.disconnect(game, reason: "Adversaire déconnecté : \(NetPlay.describe(err))")
+                    } else {
+                        self.dropPending(c)
+                    }
+                } else if case .cancelled = st {
+                    self.pending.removeValue(forKey: ObjectIdentifier(c))
                 }
             }
         }
         c.start(queue: .main)
+    }
+
+    /// Un candidat invalide est fermé ; l'hôte continue d'écouter.
+    private func dropPending(_ c: NWConnection) {
+        let id = ObjectIdentifier(c)
+        guard pending.removeValue(forKey: id) != nil else { return }
+        c.cancel()
+    }
+
+    /// Premier paquet valide : ce pair devient l'adversaire, les autres candidats sont fermés.
+    private func promote(_ c: NWConnection) {
+        pending.removeValue(forKey: ObjectIdentifier(c))
+        conn = c
+        let others = pending
+        pending.removeAll()
+        for (_, other) in others { other.cancel() }
+        lastRx = CACurrentMediaTime()
+    }
+
+    private func cancelPending() {
+        let all = pending
+        pending.removeAll()
+        for (_, c) in all { c.cancel() }
     }
 
     private func markConnected(_ game: UnsafeMutablePointer<PgGame>, _ msg: String) {
@@ -398,7 +434,12 @@ final class NetPlay {
     private func sendInput(_ game: UnsafeMutablePointer<PgGame>, keys: UInt32) {
         guard let c = conn else { return }
         var inp = PgNetInput()
-        pg_net_local_input(game, keys, &inp)
+        if Nibbles3D.shared.isActive {
+            inp.keys = keys
+            Nibbles3D.shared.consumeActionPulse()
+        } else {
+            pg_net_local_input(game, keys, &inp)
+        }
         inp.seq = seq; seq &+= 1
         var buf = [UInt8](repeating: 0, count: 64)
         let n = withUnsafePointer(to: &inp) { p in
@@ -409,9 +450,35 @@ final class NetPlay {
 
     private func sendSnap(_ game: UnsafeMutablePointer<PgGame>) {
         guard let c = conn else { return }
+        var buf = [UInt8](repeating: 0, count: 512)
+        if Nibbles3D.shared.isActive {
+            var nib = Nibbles3D.shared.state
+            let n = withUnsafePointer(to: &nib) { p in
+                buf.withUnsafeMutableBytes { pg_nibbles_pack_snap($0.bindMemory(to: UInt8.self).baseAddress, 512, p) }
+            }
+            if n > 0 { send(c, buf, Int(n)) }
+            var sent = Int(nib.len)
+            if sent < 0 { sent = 0 }
+            let first = Int(pg_nibbles_payload_max_len())
+            if sent > first { sent = first }
+            let maxLen = Int(PG_NIBBLES_MAX_LEN)
+            while sent < Int(nib.len) && sent < maxLen {
+                var chunk = Int(nib.len) - sent
+                let cap = Int(pg_nibbles_ext_max_count())
+                if chunk > cap { chunk = cap }
+                let k = withUnsafePointer(to: &nib) { p in
+                    buf.withUnsafeMutableBytes {
+                        pg_nibbles_pack_ext($0.bindMemory(to: UInt8.self).baseAddress, 512, p, Int32(sent), Int32(chunk))
+                    }
+                }
+                if k <= 0 { break }
+                send(c, buf, Int(k))
+                sent += chunk
+            }
+            return
+        }
         var snap = PgNetSnap()
         pg_net_capture_snap(game, &snap)
-        var buf = [UInt8](repeating: 0, count: 512)
         let n = withUnsafePointer(to: &snap) { p in
             buf.withUnsafeMutableBytes { pg_net_pack_snap($0.bindMemory(to: UInt8.self).baseAddress, 512, p) }
         }
@@ -422,10 +489,23 @@ final class NetPlay {
         c.receiveMessage { [weak self] data, _, _, err in
             Task { @MainActor in
                 guard let self else { return }
+                if let err {
+                    if self.conn === c, let game = self.gameRef {
+                        self.disconnect(game, reason: "Réception UDP interrompue : \(NetPlay.describe(err))")
+                    } else {
+                        self.dropPending(c)
+                    }
+                    return
+                }
                 if let data, let game = self.gameRef {
                     self.handlePacket(data, game: game, conn: c)
+                } else if self.conn !== c {
+                    self.dropPending(c)
+                    return
                 }
-                if err == nil, self.conn === c { self.receive(c) }
+                if self.conn === c || self.pending[ObjectIdentifier(c)] != nil {
+                    self.receive(c)
+                }
             }
         }
     }
@@ -433,24 +513,54 @@ final class NetPlay {
     private func handlePacket(_ data: Data, game: UnsafeMutablePointer<PgGame>, conn c: NWConnection) {
         let n = Int32(data.count)
         data.withUnsafeBytes { raw in
-            guard let p = raw.bindMemory(to: UInt8.self).baseAddress else { return }
-            let problem = Int(pg_net_header_problem(p, n))
-            if problem == 3 {
-                pg_net_set_status(game, "Version de protocole différente. Mettez les deux jeux à jour.")
+            guard let p = raw.bindMemory(to: UInt8.self).baseAddress else {
+                if self.conn !== c { self.dropPending(c) }
                 return
             }
-            if problem != 0 { return }
+            let problem = Int(pg_net_header_problem(p, n))
+            if problem == 3 {
+                disconnect(game, reason: "Version de protocole différente. Mettez les deux jeux à jour.")
+                return
+            }
+            if problem != 0 {
+                if self.conn !== c { dropPending(c) }
+                return
+            }
+            if isHost, conn == nil {
+                promote(c)
+            } else if conn !== c {
+                dropPending(c)
+                return
+            }
             let typ = Int(pg_net_pkt_type(p, n))
             if typ == 4 {
-                var s = PgNetSnap()
-                if pg_net_unpack_snap(p, n, &s) != 0 {
-                    pg_net_apply_snap(game, &s)
-                    markConnected(game, "Connecté. L'hôte lance la partie (Retour, puis Jouer).")
+                if pg_nibbles_is_snap(p, n) != 0 {
+                    /* Charge NIB1 : ne pas l'interpréter comme un SNAP Pong. */
+                    if !isHost, Nibbles3D.shared.applySnap(p, n) {
+                        markConnected(game, "Nibbles 3D LAN : plateau synchronisé.")
+                    }
+                } else if pg_nibbles_is_ext(p, n) != 0 {
+                    /* NIB2 : suite du serpent. Avant NIB1, applyExt ne touche pas le plateau. */
+                    if !isHost, Nibbles3D.shared.applyExt(p, n) {
+                        markConnected(game, "Nibbles 3D LAN : plateau synchronisé.")
+                    }
+                } else {
+                    var s = PgNetSnap()
+                    if pg_net_unpack_snap(p, n, &s) != 0 {
+                        if !isHost { Nibbles3D.shared.leaveRemote() }
+                        pg_net_apply_snap(game, &s)
+                        markConnected(game, "Connecté. L'hôte lance la partie (Retour, puis Jouer).")
+                    }
                 }
             } else if typ == 3 {
                 var inp = PgNetInput()
                 if pg_net_unpack_input(p, n, &inp) != 0 {
-                    pg_net_set_remote_input(game, &inp)
+                    if isHost, Nibbles3D.shared.isActive {
+                        nibRemoteKeys = inp.keys
+                        Nibbles3D.shared.applyRemoteKeys(inp.keys)
+                    } else {
+                        pg_net_set_remote_input(game, &inp)
+                    }
                     markConnected(game, "Adversaire connecté. Retour, puis Jouer.")
                 }
             } else if typ == 5 {
@@ -528,6 +638,7 @@ final class NetPlay {
         stopBrowse()
         pg_net_set_role(game, Int32(PG_NET_OFF))
         pg_net_set_peer(game, 0)
+        Nibbles3D.shared.leaveRemote()
         if let reason, !reason.isEmpty { pg_net_set_status(game, reason) }
         if pg_phase_of(game) != Int32(PG_PHASE_TITLE) {
             pg_debug_set_phase(game, Int32(PG_PHASE_TITLE))
@@ -555,6 +666,7 @@ final class NetPlay {
             }
         }
         conn = nil
+        cancelPending()
         listener?.cancel()
         listener = nil
         bonjour?.stop()
@@ -562,6 +674,7 @@ final class NetPlay {
         connected = false
         isHost = false
         helloTries = 0
+        nibRemoteKeys = 0
     }
 
     private struct LanIP { var ip: String; var iface: String }

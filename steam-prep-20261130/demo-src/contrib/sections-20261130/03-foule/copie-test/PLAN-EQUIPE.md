@@ -4,7 +4,7 @@ Projet : `/Users/juliendufresne/Pong3D`
 
 Chaque bot travaille **uniquement** dans les fichiers de son module, sauf accord
 explicite. Le cœur d’intégration (Master-Bait) relie les appels. Ne pas modifier
-Bloc-Fugeur 3D, `~/TetrisGilligan` ni `~/bf-combined`.
+Bloc Fugère 3D, `~/TetrisGilligan` ni `~/bf-combined`.
 
 ## Compilation
 
@@ -48,14 +48,14 @@ par la physique ; ce module possède l’état de la balle.
 
 - `/Users/juliendufresne/Pong3D/core/src/intro.c`
 
-Même mécanisme que Bloc-Fugeur 3D : phase `PG_PHASE_INTRO` au lancement,
+Même mécanisme que Bloc Fugère 3D : phase `PG_PHASE_INTRO` au lancement,
 lignes chronométrées, saut par Entrée / Espace. Textes figés :
 
 - titre : `Pong 3D`
 - entreprise : `Krackhead Productions`
 
 Remplacer le placeholder (zoom / rotation) par la vraie intro, sans copier
-les gros médias de Bloc-Fugeur.
+les gros médias de Bloc Fugère 3D.
 
 ### Physique / collisions — Priorités du jour
 

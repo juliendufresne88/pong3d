@@ -193,6 +193,17 @@ int pg_arena_kit(int i) {
     return kArenas[i].kit;
 }
 
+float pg_arena_wear(int arena) {
+    const char *cc;
+    if (arena < 0 || arena >= PG_ARENA_COUNT) return 0.35f;
+    cc = kArenas[arena].country;
+    /* Mexique : entretien plus léger, arène un peu plus abîmée.
+     * Russie : usure moyenne. États-Unis et Canada : mieux entretenus. */
+    if (cc && cc[0] == 'M') return 0.74f;
+    if (cc && cc[0] == 'R') return 0.46f;
+    return 0.16f;
+}
+
 int pg_arena_for_char(int index) {
     const PgCharInfo *c = pg_char_get(index);
     const char *o;

@@ -4,6 +4,16 @@
 
 #define PG_GAME_FULL 1
 #include "pong3d.h"
+#include "ball_phys.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+int pg_physx_step_ball(PgGame *g, float pos[3], float vel[3], float spin[2], float rad, float dt);
+int pg_physx_boot(void);
+#ifdef __cplusplus
+}
+#endif
 
 #include <stdatomic.h>
 #include <stdint.h>

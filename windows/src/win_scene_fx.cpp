@@ -1,39 +1,197 @@
 #include "win_render_internal.h"
+#include "win_parity.h"
 #include <cmath>
+
+enum { FW_CAP = 220 };
+
+struct FwPart {
+    float x, y, z, vx, vy, vz;
+    float life, maxl, r, g, b, s;
+    int rocket;
+};
+
+static FwPart g_fw[FW_CAP];
+static int g_fwN = 0;
+static int g_fwOn = 0;
+static int g_fwGrand = 0;
+static int g_fwPhase = -1;
+static float g_fwT = 0.f;
+static float g_fwDur = 3.4f;
+static float g_fwLast = -1.f;
+static float g_fwNext = 0.f;
+static uint32_t g_fwRng = 0xA341316Cu;
+static float g_fwPal[3][3];
+
+static float fw_rand(void) {
+    g_fwRng ^= g_fwRng << 13;
+    g_fwRng ^= g_fwRng >> 17;
+    g_fwRng ^= g_fwRng << 5;
+    return (float)(g_fwRng & 0xFFFFFFu) / 16777215.f;
+}
+
+static float fw_signed(void) { return fw_rand() * 2.f - 1.f; }
+
+static void fw_add(float x, float y, float z, float vx, float vy, float vz,
+                   float life, float r, float g, float b, float s, int rocket) {
+    if (g_fwN >= FW_CAP) return;
+    FwPart *p = &g_fw[g_fwN++];
+    p->x = x; p->y = y; p->z = z;
+    p->vx = vx; p->vy = vy; p->vz = vz;
+    p->life = life; p->maxl = life;
+    p->r = r; p->g = g; p->b = b; p->s = s;
+    p->rocket = rocket;
+}
+
+static void fw_burst(float x, float y, float z, int n, float speed) {
+    int iPal = (int)(fw_rand() * 2.99f);
+    float cr = g_fwPal[iPal][0], cg = g_fwPal[iPal][1], cb = g_fwPal[iPal][2];
+    for (int i = 0; i < n && g_fwN < FW_CAP; i++) {
+        float zdir = fw_signed();
+        float a = fw_rand() * 6.2831853f;
+        float q = sqrtf(w_clamp(1.f - zdir * zdir, 0.f, 1.f));
+        float sp = speed * (0.72f + fw_rand() * 0.45f);
+        fw_add(x, y, z, cosf(a) * q * sp, zdir * sp, sinf(a) * q * sp,
+               1.15f + fw_rand() * 0.7f, cr, cg, cb, 0.10f + fw_rand() * 0.05f, 0);
+    }
+    fw_add(x, y, z, 0.f, 0.f, 0.f, 0.28f, 1.f, 0.92f, 0.75f, 0.55f, 0);
+}
+
+static void fw_start(const PgView *view, const PgPalette *pal, int gfx) {
+    g_fwOn = 1;
+    g_fwT = 0.f;
+    g_fwN = 0;
+    g_fwNext = 0.08f;
+    g_fwGrand = view->series_over || (view->winner == view->human_side && view->players == 1);
+    g_fwDur = g_fwGrand ? 7.2f : 3.2f;
+    g_fwRng = 0xC0FFEEu ^ (uint32_t)(view->score_l * 17 + view->score_r * 31 + 9);
+    g_fwPal[0][0] = pal->paddle_l[0]; g_fwPal[0][1] = pal->paddle_l[1]; g_fwPal[0][2] = pal->paddle_l[2];
+    g_fwPal[1][0] = pal->paddle_r[0]; g_fwPal[1][1] = pal->paddle_r[1]; g_fwPal[1][2] = pal->paddle_r[2];
+    g_fwPal[2][0] = pal->accent[0];   g_fwPal[2][1] = pal->accent[1];   g_fwPal[2][2] = pal->accent[2];
+    (void)gfx;
+}
+
+static void fw_tick_draw(const WinSceneApi *api, PgGame *game, const PgView *view, const PgPalette *pal) {
+    int gfx = pg_opt_get(game, PG_OPT_GFX);
+    int burstN = (gfx >= PG_GFX_HARD) ? 18 : ((gfx == PG_GFX_MEDIUM) ? 14 : 10);
+    float tNow = (float)view->time_sec;
+    float dt = (g_fwLast < 0.f) ? 0.016f : (tNow - g_fwLast);
+    g_fwLast = tNow;
+    if (dt < 0.f) dt = 0.f;
+    if (dt > 0.05f) dt = 0.05f;
+
+    if (view->phase == PG_PHASE_OVER) {
+        if (!g_fwOn || g_fwPhase != PG_PHASE_OVER) fw_start(view, pal, gfx);
+    } else {
+        g_fwOn = 0;
+        g_fwN = 0;
+    }
+    g_fwPhase = view->phase;
+    if (!g_fwOn) return;
+
+    g_fwT += dt;
+    if (g_fwT < g_fwDur && g_fwT >= g_fwNext) {
+        float x = fw_signed() * (g_fwGrand ? 9.5f : 6.5f);
+        float z = -8.2f - fw_rand() * 3.4f;
+        fw_add(x, 0.4f, z, fw_signed() * 0.6f, 9.2f + fw_rand() * 1.6f, fw_signed() * 0.4f,
+               0.95f, 1.f, 0.82f, 0.45f, 0.13f, 1);
+        g_fwNext += g_fwGrand ? (0.28f + fw_rand() * 0.18f) : (0.42f + fw_rand() * 0.16f);
+    }
+
+    int i = 0;
+    while (i < g_fwN) {
+        FwPart *p = &g_fw[i];
+        p->life -= dt;
+        if (p->life <= 0.f) {
+            int wasRocket = p->rocket;
+            float bx = p->x, by = p->y, bz = p->z;
+            g_fw[i] = g_fw[g_fwN - 1];
+            g_fwN--;
+            if (wasRocket) fw_burst(bx, by, bz, burstN, g_fwGrand ? 7.4f : 5.6f);
+            continue;
+        }
+        if (!p->rocket) {
+            p->vy -= 4.2f * dt;
+            p->vx *= (1.f - 1.1f * dt);
+            p->vy *= (1.f - 0.7f * dt);
+            p->vz *= (1.f - 1.1f * dt);
+        } else {
+            p->vy -= 1.6f * dt;
+        }
+        p->x += p->vx * dt;
+        p->y += p->vy * dt;
+        p->z += p->vz * dt;
+        float a = w_clamp(p->life / (p->maxl > 0.05f ? p->maxl : 0.05f), 0.f, 1.f);
+        w_sphere(api, p->x, p->y, p->z, p->s * (0.45f + 0.55f * a),
+                 p->r, p->g, p->b, a, 0.92f, 1);
+        i++;
+    }
+}
+
+static void geo_dir(int arena, float *dx, float *dy, float *dz) {
+    float la = 0.f, lo = 0.f;
+    pg_arena_geo(arena, &la, &lo);
+    float a = la * 0.017453292f, o = lo * 0.017453292f;
+    *dx = cosf(a) * cosf(o);
+    *dy = sinf(a);
+    *dz = -cosf(a) * sinf(o);
+}
+
+static void draw_planet_voyage(const WinSceneApi *api, PgGame *game, const PgView *view, const PgPalette *pal) {
+    float tNow = (float)view->time_sec;
+    int focus = pg_arena_current(game);
+    float u = 0.35f;
+    if (view->phase == PG_PHASE_TRANSIT) {
+        u = w_clamp((float)pg_transit_ms(game) / (float)PG_TRANSIT_DURATION_MS, 0.f, 1.f);
+    }
+    float rise = (view->phase == PG_PHASE_TRANSIT)
+                     ? ((u < 0.42f) ? (u / 0.42f) : (1.f - (u - 0.42f) / 0.58f))
+                     : 0.22f;
+    if (rise < 0.f) rise = 0.f;
+    float gx = 0.f;
+    float gy = 5.2f + 10.5f * rise;
+    float gz = -12.5f - 6.f * rise;
+    float diam = 3.1f + 2.4f * rise;
+    float spin = tNow * 0.18f;
+
+    /* Globe texturé (NASA 2048) + atmosphère + marqueurs des 27 salles. */
+    w_sphere_trs(api, gx, gy, gz, 0.18f, spin, 0.f, diam, diam, diam,
+                 0.22f, 0.42f, 0.78f, 1.f, 0.08f, 0, WIN_MAT_PLANET);
+    w_sphere_trs(api, gx, gy, gz, 0.f, 0.f, 0.f, diam * 1.06f, diam * 1.06f, diam * 1.06f,
+                 0.35f, 0.58f, 0.95f, 0.16f + 0.10f * rise, 0.35f, 1, WIN_MAT_FLAT);
+
+    int nArena = pg_arena_count();
+    if (nArena > PG_ARENA_COUNT) nArena = PG_ARENA_COUNT;
+    float rad = diam * 0.52f;
+    for (int i = 0; i < nArena; i++) {
+        float dx, dy, dz;
+        geo_dir(i, &dx, &dy, &dz);
+        float cs = cosf(spin), sn = sinf(spin);
+        float rx = dx * cs + dz * sn;
+        float rz = -dx * sn + dz * cs;
+        float pulse = (i == focus) ? (0.11f + 0.04f * (0.5f + 0.5f * sinf(tNow * 6.2f))) : 0.055f;
+        float mr = (i == focus) ? pal->accent[0] : 0.92f;
+        float mg = (i == focus) ? pal->accent[1] : 0.90f;
+        float mb = (i == focus) ? pal->accent[2] : 0.55f;
+        w_sphere(api, gx + rx * rad, gy + dy * rad, gz + rz * rad, pulse, mr, mg, mb, 1.f, 0.85f, 0);
+    }
+}
 
 void win_draw_fx_and_cinema(const WinSceneApi *api, PgGame *game, const PgView *view, const PgPalette *pal) {
     float tNow = (float)view->time_sec;
 
-    /* 1. Intro 3D : logo Krackhead Productions en volume & balle scénarisée (IntroCinema / KrackheadLogo) */
+    /* 1. Intro 3D : logo Krackhead Productions en volume & balle scénarisée */
     if (view->phase == PG_PHASE_INTRO) {
         float sp[3] = {};
         if (pg_intro_script_ball(view->intro_line, 0.5f, sp)) {
             w_sphere(api, sp[0], sp[1], sp[2], 0.22f, 0.96f, 0.96f, 0.96f, 1.f, 0.f, 0);
         }
-        float spinY = tNow * 1.1f;
-        float baseY = 3.4f + sinf(tNow * 1.6f) * 0.18f;
-        w_box_trs(api, 0.f, baseY, 0.f, 0.22f, spinY, 0.12f, 1.25f, 1.25f, 1.25f,
-                  pal->accent[0], pal->accent[1], pal->accent[2], 1.f, 0.45f, 0, WIN_MAT_METAL);
-        for (int ki = 0; ki < 8; ki++) {
-            float ka = spinY * 1.4f + (float)ki * 0.785398f;
-            float kx = cosf(ka) * 1.65f, kz = sinf(ka) * 1.65f;
-            float ky = baseY + sinf(tNow * 2.2f + (float)ki) * 0.28f;
-            const float *kc = ((ki & 1) == 0) ? pal->paddle_l : pal->paddle_r;
-            w_box_trs(api, kx, ky, kz, ka, spinY, 0.f, 0.34f, 0.34f, 0.34f,
-                      kc[0], kc[1], kc[2], 1.f, 0.55f);
-        }
+        win_draw_krackhead_logo(api, view, pal);
+        win_draw_ozzy_cameo(api, game, view);
     }
 
-    /* 2. Voyage planétaire (PlanetTravel) pendant les transitions d'arène */
+    /* 2. Voyage planétaire (PlanetTravel) pendant le choix de salle et la transition */
     if (view->phase == PG_PHASE_TRANSIT || view->phase == PG_PHASE_ARENA) {
-        float py = 4.5f + sinf(tNow * 1.5f) * 0.25f;
-        w_sphere_trs(api, 0.f, py, -11.f, 0.18f, tNow * 0.6f, 0.f, 2.8f, 2.8f, 2.8f,
-                     pal->accent[0], pal->accent[1], pal->accent[2], 1.f, 0.45f);
-        for (int ri = 0; ri < 10; ri++) {
-            float ra = tNow * 1.2f + (float)ri * 0.628318f;
-            w_sphere(api, cosf(ra) * 2.3f, py + sinf(ra * 2.f) * 0.22f, -11.f + sinf(ra) * 2.3f,
-                     0.14f, pal->paddle_l[0], pal->paddle_l[1], pal->paddle_l[2], 1.f, 0.80f);
-        }
+        draw_planet_voyage(api, game, view, pal);
     }
 
     /* 3. Mise au jeu avec Ozzy (pipe + boucane) + ventilateur 3D qui descend et souffle la balle */
@@ -86,35 +244,9 @@ void win_draw_fx_and_cinema(const WinSceneApi *api, PgGame *game, const PgView *
     }
 
     /* 4. Feux d'artifice (Fireworks) en fin de partie */
-    if (view->phase == PG_PHASE_OVER) {
-        for (int b = 0; b < 3; b++) {
-            float cyc = fmodf(tNow * 0.75f + (float)b * 0.333f, 1.f);
-            float cx = ((float)b - 1.f) * 6.5f;
-            float cy = 5.5f + (float)(b % 2) * 1.8f;
-            float cz = -8.5f;
-            float rad = cyc * 3.4f;
-            float alpha = 1.f - cyc;
-            const float *fc = (b == 0) ? pal->paddle_l : (b == 1) ? pal->paddle_r : pal->accent;
-            for (int p = 0; p < 12; p++) {
-                float th = (float)p * 0.523598f + (float)b;
-                float ph = ((p & 1) ? 0.45f : -0.45f) + sinf(th * 2.f) * 0.35f;
-                float px = cx + cosf(th) * cosf(ph) * rad;
-                float py = cy + sinf(ph) * rad - cyc * cyc * 1.2f;
-                float pz = cz + sinf(th) * cosf(ph) * rad;
-                w_sphere(api, px, py, pz, 0.11f * (0.4f + 0.6f * alpha), fc[0], fc[1], fc[2], alpha, 0.95f, 1);
-            }
-        }
-    }
+    fw_tick_draw(api, game, view, pal);
 
-    /* 5. Mode HardSpectacle : piliers laser aux 4 coins quand GFX == HARD */
-    if (pg_opt_get(game, PG_OPT_GFX) == PG_GFX_HARD && view->phase == PG_PHASE_PLAY) {
-        float pulse = 0.5f + 0.5f * sinf(tNow * 5.f);
-        for (int sx = -1; sx <= 1; sx += 2) {
-            for (int sz = -1; sz <= 1; sz += 2) {
-                w_box(api, sx * (view->court_wid * 0.5f + 0.65f), 2.5f, sz * (view->court_len * 0.5f + 0.65f),
-                      0.12f, 5.0f, 0.12f, pal->accent[0], pal->accent[1], pal->accent[2],
-                      0.25f + 0.25f * pulse, 0.9f, 1);
-            }
-        }
-    }
+    /* 5. Ozzy hors intro (cameo / 5 clics Nibbles) + paliers Hard as Fuck */
+    if (view->phase != PG_PHASE_INTRO) win_draw_ozzy_cameo(api, game, view);
+    win_draw_hard_fx(api, game, view, pal);
 }

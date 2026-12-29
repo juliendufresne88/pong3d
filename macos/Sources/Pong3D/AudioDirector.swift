@@ -45,6 +45,16 @@ final class AudioDirector: @unchecked Sendable {
     private var introWasOn = false
     private var introLastElapsed: Float = 0
     private var introTail: Float = 0
+    private var sfxLoaded = false
+    private var sfxClips: [String: SfxClip] = [:]
+    private var sfxVoices: [SfxVoice] = Array(repeating: SfxVoice(), count: 8)
+    private let sfxLock = NSLock()
+    private var lastPhase = -1
+    private var lastBest = -1
+    private var introSfxPlayed = false
+    /// Rempli pour les crochets C (fil principal).
+    nonisolated(unsafe) static weak var hooked: AudioDirector?
+    nonisolated(unsafe) static var hookGame: UnsafeMutablePointer<PgGame>?
 
     func takeResumeKick() -> Bool {
         let k = resumeKick
@@ -52,10 +62,18 @@ final class AudioDirector: @unchecked Sendable {
         return k
     }
 
+    /// Déclenche un son Nibbles 3D dans le cœur. Le mix Pong (SFX, foule, intro)
+    /// reste inchangé : seul `pg_audio_nibbles` enfile les voix dédiées.
+    func playNibbles(game: UnsafeMutablePointer<PgGame>, kind: Int32) {
+        pg_audio_nibbles(game, kind)
+    }
+
     /// Complète l'anneau Swift jusqu'à `frames` images (appelé sur le fil principal).
     func render(game: UnsafeMutablePointer<PgGame>, rate: Int, frames: Int) {
         if frames <= 0 || rate < 8000 { return }
         loadClipsIfNeeded()
+        loadSfxIfNeeded()
+        tickSfx(game: game)
         let have = ring.queued
         let need = frames > have ? frames - have : 0
         if need == 0 { return }
@@ -105,9 +123,9 @@ final class AudioDirector: @unchecked Sendable {
             resumeKick = true
         }
         paused = nowPaused
-        /* Musique : le cœur. Ici, seulement l'intro (le cœur y est muet). */
+        /* Musique et nappe d'intro : le cœur. Le Mac n'ajoute que les fichiers optionnels. */
         let musicOn = false && !muted && pg_audio_music_on(game) != 0 && phase != PG_PHASE_INTRO
-        let introOn = !muted && phase == PG_PHASE_INTRO
+        let introOn = false && !muted && phase == PG_PHASE_INTRO
         if musicOn { followWorld(Int(pg_opt_get(game, Int32(PG_OPT_WORLD)))) }
         let bpm = pg_audio_bpm(game)
         let (gl, gr) = crowdPan(game)
@@ -210,7 +228,139 @@ final class AudioDirector: @unchecked Sendable {
             dst[i * 2 + 1] = mr
             i += 1
         }
+        mixSfx(dst: dst, frames: frames, rate: rate, game: game)
         introTail = tail
+    }
+
+    /// Conservé pour le mixage : le mix SFX s'ajoute après la boucle principale.
+    private func mixSfx(dst: UnsafeMutablePointer<Float>, frames: Int, rate: Int, game: UnsafeMutablePointer<PgGame>) {
+        var vol = Float(pg_opt_get(game, Int32(PG_OPT_SFX_VOL))) / 10
+        if pg_opt_get(game, Int32(PG_OPT_MUTE)) != 0 { vol = 0 }
+        if vol < 0 { vol = 0 }
+        if vol > 1 { vol = 1 }
+        sfxLock.lock()
+        var i = 0
+        while i < frames {
+            var k = 0
+            while k < sfxVoices.count {
+                if sfxVoices[k].on, let clip = sfxVoices[k].clip {
+                    if sfxVoices[k].pos >= Double(clip.frameCount) {
+                        sfxVoices[k].on = false
+                    } else {
+                        if vol > 0 {
+                            let s = clip.sample(at: sfxVoices[k].pos)
+                            dst[i * 2] += s.0 * sfxVoices[k].gain * vol
+                            dst[i * 2 + 1] += s.1 * sfxVoices[k].gain * vol
+                        }
+                        sfxVoices[k].pos += clip.step(outputRate: rate)
+                    }
+                }
+                k += 1
+            }
+            i += 1
+        }
+        sfxLock.unlock()
+    }
+
+    func playSfx(_ id: String, gain: Float) {
+        loadSfxIfNeeded()
+        guard let clip = sfxClips[id] else { return }
+        sfxLock.lock()
+        var pick = 0
+        var worst = -1.0
+        for i in 0..<sfxVoices.count {
+            if !sfxVoices[i].on {
+                pick = i
+                worst = 1e9
+                break
+            }
+            if sfxVoices[i].pos > worst {
+                worst = sfxVoices[i].pos
+                pick = i
+            }
+        }
+        sfxVoices[pick] = SfxVoice(clip: clip, pos: 0, gain: gain, on: true)
+        sfxLock.unlock()
+    }
+
+    func handleSfxEvent(game: UnsafeMutablePointer<PgGame>?, type: Int, a: Int, b: Int) {
+        if type == Int(PG_EVT_HIT) {
+            if a == Int(PG_SIDE_LEFT) || a == Int(PG_SIDE_RIGHT) {
+                playSfx("pong3d/frappe_raquette", gain: 0.90)
+            } else if b == 1 {
+                playSfx("pong3d/rebond_table", gain: 0.72)
+            } else {
+                playSfx("pong3d/rebond_mur_bande", gain: 0.80)
+            }
+            return
+        }
+        if type == Int(PG_EVT_SCORE) {
+            playSfx("pong3d/but_point", gain: 0.85)
+            playSfx("pong3d/foule_ovation", gain: 0.55)
+            return
+        }
+        if type == Int(PG_EVT_GAMEOVER) {
+            var human = true
+            if let game {
+                var view = PgView()
+                pg_view(game, &view)
+                human = Int(view.winner) == Int(pg_human_side(game))
+            }
+            /* Un seul son de résultat : victoire_match ou game_over. */
+            if human {
+                playSfx("pong3d/victoire_match", gain: 0.90)
+            } else {
+                playSfx("commun/game_over", gain: 0.85)
+            }
+        }
+    }
+
+    func handleSfxUi(_ kind: Int) {
+        if kind == Int(PG_AUD_MENU_OK) { playSfx("commun/menu_selection", gain: 0.70) }
+        else if kind == Int(PG_AUD_MENU_BACK) { playSfx("commun/menu_clic", gain: 0.65) }
+        else if kind == Int(PG_AUD_SERVE_GO) { playSfx("pong3d/service", gain: 0.80) }
+    }
+
+    func handleSfxNibbles(_ kind: Int) {
+        if kind == Int(PG_AUD_NIB_EAT) { playSfx("nibbles3d/pomme_collecte", gain: 0.80) }
+        else if kind == Int(PG_AUD_NIB_DIE) { playSfx("nibbles3d/collision_mort", gain: 0.85) }
+        else if kind == Int(PG_AUD_NIB_LEVEL) { playSfx("nibbles3d/niveau_nibbles", gain: 0.85) }
+    }
+
+    func noteNibblesPause() {
+        playSfx("commun/pause", gain: 0.75)
+    }
+
+    func noteNibblesRecord() {
+        playSfx("commun/record_nouveau", gain: 0.85)
+    }
+
+    func noteNibblesOver() {
+        playSfx("commun/game_over", gain: 0.85)
+    }
+
+    private func tickSfx(game: UnsafeMutablePointer<PgGame>) {
+        var view = PgView()
+        pg_view(game, &view)
+        let phase = Int(view.phase)
+        if lastPhase != Int(PG_PHASE_PAUSE) && phase == Int(PG_PHASE_PAUSE) {
+            playSfx("commun/pause", gain: 0.75)
+        }
+        if phase == Int(PG_PHASE_INTRO) && !introSfxPlayed {
+            /* Mac : pas de nappe intro-bed, et introOn reste coupé (#70). */
+            playSfx("pong3d/intro_pong", gain: 0.70)
+            playSfx("commun/intro_cinematique_impact", gain: 0.55)
+            introSfxPlayed = true
+        }
+        if phase != Int(PG_PHASE_INTRO) { introSfxPlayed = false }
+        pg_audio_set_intro_clip_playing(phase == Int(PG_PHASE_INTRO) && introClipPlaying() ? 1 : 0)
+        if lastBest >= 0 && Int(view.best) > lastBest && view.best > 0 {
+            playSfx("commun/record_nouveau", gain: 0.85)
+        }
+        lastBest = Int(view.best)
+        lastPhase = phase
+        AudioDirector.hooked = self
+        AudioDirector.hookGame = game
     }
 
     /// cos/sin sur un quart de tour : a² + b² = 1.
@@ -333,6 +483,137 @@ final class AudioDirector: @unchecked Sendable {
         vocalClip = Clip.load(named: "vocal-bus", outputRate: out)
     }
 
+    private func loadSfxIfNeeded() {
+        if sfxLoaded { return }
+        sfxLoaded = true
+        let ids = [
+            "pong3d/frappe_raquette", "pong3d/rebond_mur_bande", "pong3d/rebond_table",
+            "pong3d/filet", "pong3d/but_point", "pong3d/service", "pong3d/foule_ovation",
+            "pong3d/victoire_match", "pong3d/intro_pong",
+            "nibbles3d/pomme_collecte", "nibbles3d/collision_mort", "nibbles3d/niveau_nibbles",
+            "nibbles3d/bonus_apparition", "nibbles3d/deplacement_serpent",
+            "commun/menu_clic", "commun/menu_selection", "commun/pause", "commun/game_over",
+            "commun/record_nouveau", "commun/victoire", "commun/intro_cinematique_impact"
+        ]
+        for id in ids {
+            if let clip = SfxClip.load(id: id) { sfxClips[id] = clip }
+        }
+        pg_audio_set_sfx_replace(Int32(PG_SFX_REP_HIT_PAD), sfxClips["pong3d/frappe_raquette"] != nil ? 1 : 0)
+        pg_audio_set_sfx_replace(Int32(PG_SFX_REP_HIT_WALL), sfxClips["pong3d/rebond_mur_bande"] != nil ? 1 : 0)
+        pg_audio_set_sfx_replace(Int32(PG_SFX_REP_HIT_TABLE), sfxClips["pong3d/rebond_table"] != nil ? 1 : 0)
+        pg_audio_set_sfx_replace(Int32(PG_SFX_REP_SCORE), sfxClips["pong3d/but_point"] != nil ? 1 : 0)
+        pg_audio_set_sfx_replace(Int32(PG_SFX_REP_GAMEOVER),
+                                 (sfxClips["pong3d/victoire_match"] != nil || sfxClips["commun/game_over"] != nil) ? 1 : 0)
+        pg_audio_set_sfx_replace(Int32(PG_SFX_REP_MENU_OK), sfxClips["commun/menu_selection"] != nil ? 1 : 0)
+        pg_audio_set_sfx_replace(Int32(PG_SFX_REP_MENU_BACK), sfxClips["commun/menu_clic"] != nil ? 1 : 0)
+        pg_audio_set_sfx_replace(Int32(PG_SFX_REP_SERVE_GO), sfxClips["pong3d/service"] != nil ? 1 : 0)
+        pg_audio_set_sfx_replace(Int32(PG_SFX_REP_NIB_EAT), sfxClips["nibbles3d/pomme_collecte"] != nil ? 1 : 0)
+        pg_audio_set_sfx_replace(Int32(PG_SFX_REP_NIB_DIE), sfxClips["nibbles3d/collision_mort"] != nil ? 1 : 0)
+        pg_audio_set_sfx_replace(Int32(PG_SFX_REP_NIB_LEVEL), sfxClips["nibbles3d/niveau_nibbles"] != nil ? 1 : 0)
+        AudioDirector.hooked = self
+        pg_audio_set_sfx_hooks(pgMacSfxEvent, pgMacSfxUi, pgMacSfxNibbles)
+    }
+
+    private struct SfxVoice {
+        var clip: SfxClip?
+        var pos = 0.0
+        var gain: Float = 1
+        var on = false
+    }
+
+    private var snakeGate = 0
+
+    func noteSnakeStep() {
+        if snakeGate > 0 {
+            snakeGate -= 1
+            return
+        }
+        snakeGate = 2
+        playSfx("nibbles3d/deplacement_serpent", gain: 0.22)
+    }
+
+    private func introClipPlaying() -> Bool {
+        sfxLock.lock()
+        defer { sfxLock.unlock() }
+        for voice in sfxVoices {
+            if voice.on, let clip = voice.clip, clip.id == "pong3d/intro_pong",
+               voice.pos < Double(clip.frameCount) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private final class SfxClip {
+        let id: String
+        let left: [Float]
+        let right: [Float]
+        let sourceRate: Double
+        var frameCount: Int { left.count }
+        init(id: String, left: [Float], right: [Float], sourceRate: Double) {
+            self.id = id
+            self.left = left
+            self.right = right
+            self.sourceRate = sourceRate
+        }
+        func step(outputRate: Int) -> Double {
+            let src = sourceRate > 1000 ? sourceRate : Double(outputRate)
+            let out = outputRate > 1000 ? Double(outputRate) : AudioDirector.engineRate
+            return src / out
+        }
+        func sample(at pos: Double) -> (Float, Float) {
+            let n = left.count
+            if n == 0 { return (0, 0) }
+            let i0 = min(max(Int(pos), 0), n - 1)
+            let i1 = i0 + 1 < n ? i0 + 1 : i0
+            let f = Float(pos - Double(i0))
+            let l = left[i0] * (1 - f) + left[i1] * f
+            let r = right[i0] * (1 - f) + right[i1] * f
+            return (l, r)
+        }
+        static func load(id: String) -> SfxClip? {
+            guard let url = locate(id) else { return nil }
+            guard let file = try? AVAudioFile(forReading: url) else { return nil }
+            let n = AVAudioFrameCount(file.length)
+            guard n > 0, n < 8_000_000 else { return nil }
+            guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: n) else { return nil }
+            do { try file.read(into: buf) } catch { return nil }
+            let frames = Int(buf.frameLength)
+            guard frames > 0 else { return nil }
+            var left = [Float](repeating: 0, count: frames)
+            var right = [Float](repeating: 0, count: frames)
+            let ch = Int(file.processingFormat.channelCount)
+            if let src = buf.floatChannelData {
+                for i in 0..<frames {
+                    left[i] = src[0][i]
+                    right[i] = ch > 1 ? src[1][i] : src[0][i]
+                }
+            } else if let i16 = buf.int16ChannelData {
+                for i in 0..<frames {
+                    left[i] = Float(Double(i16[0][i]) / 32768.0)
+                    right[i] = ch > 1 ? Float(Double(i16[1][i]) / 32768.0) : left[i]
+                }
+            } else {
+                return nil
+            }
+            return SfxClip(id: id, left: left, right: right, sourceRate: file.processingFormat.sampleRate)
+        }
+        static func locate(_ id: String) -> URL? {
+            let fm = FileManager.default
+            var dirs: [URL] = []
+            if let res = Bundle.main.resourceURL {
+                dirs.append(res.appendingPathComponent("audio/sfx", isDirectory: true))
+                dirs.append(res.appendingPathComponent("sfx", isDirectory: true))
+            }
+            dirs.append(URL(fileURLWithPath: "assets/audio/sfx", isDirectory: true))
+            for dir in dirs {
+                let url = dir.appendingPathComponent(id).appendingPathExtension("wav")
+                if fm.fileExists(atPath: url.path) { return url }
+            }
+            return nil
+        }
+    }
+
     private final class Clip {
         var frames: [Float]
         var pos = 0.0
@@ -445,6 +726,16 @@ final class AudioDirector: @unchecked Sendable {
             return nil
         }
     }
+}
+
+private let pgMacSfxEvent: @convention(c) (Int32, Int32, Int32) -> Void = { type, a, b in
+    AudioDirector.hooked?.handleSfxEvent(game: AudioDirector.hookGame, type: Int(type), a: Int(a), b: Int(b))
+}
+private let pgMacSfxUi: @convention(c) (Int32) -> Void = { kind in
+    AudioDirector.hooked?.handleSfxUi(Int(kind))
+}
+private let pgMacSfxNibbles: @convention(c) (Int32) -> Void = { kind in
+    AudioDirector.hooked?.handleSfxNibbles(Int(kind))
 }
 
 /// Platine rock procédurale. Les pas sont des motifs originaux, pas une reprise.

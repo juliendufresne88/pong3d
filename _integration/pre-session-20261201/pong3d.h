@@ -1,6 +1,6 @@
 /*
  * Pong 3D — cœur portable (squelette).
- * Même cadre que Bloc-Fugeur 3D : un cœur C partagé par le client
+ * Même cadre que Bloc Fugère 3D : un cœur C partagé par le client
  * macOS (Swift + Metal) et le client Windows (D3D11, ébauche).
  *
  * pg_game_tick et pg_audio_render : même fil.

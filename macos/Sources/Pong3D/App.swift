@@ -181,8 +181,10 @@ final class GameView: MTKView {
         if let saved = UserDefaults.standard.string(forKey: GameView.prefsKey) {
             _ = saved.withCString { pg_prefs_load(game, $0) }
         }
+        HudCreatif.loadSucces()
         if !Bench.enabled { pg_intro_start(game) }
         board.load(game)
+        tourCtl.restore()
         /* Benchmark : écrase le préréglage sauvé. Défaut C = Hard as Fuck (2). */
         Bench.applyQuality(game)
         audio = SpeakerAudio(game: game)
@@ -581,6 +583,7 @@ final class GameView: MTKView {
     }
 
     override func keyDown(with event: NSEvent) {
+        HudCreatif.feedLetter(event)
         if Nibbles3D.shared.handleKeyDown(event) { return }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "q" {
             NSApp.terminate(nil)
@@ -850,7 +853,11 @@ final class GameView: MTKView {
         mouseFresh = false
         return true
     }
-    override func keyUp(with event: NSEvent) { held.remove(event.keyCode) }
+    override func keyUp(with event: NSEvent) {
+        /* Toujours retirer la touche Pong, même si Nibbles consomme le keyUp. */
+        held.remove(event.keyCode)
+        if Nibbles3D.shared.handleKeyUp(event) { return }
+    }
     override func resignFirstResponder() -> Bool {
         held.removeAll()
         return super.resignFirstResponder()
@@ -874,7 +881,9 @@ final class GameView: MTKView {
         inputFocused = focus.acceptsKeys && NSApp.isActive && (host?.isKeyWindow ?? false)
         if !NSApp.isActive, !held.isEmpty { held.removeAll() }
         let pad = pollPads()
+        Nibbles3D.shared.handlePad(pad)
         Nibbles3D.shared.tick(dt: dt)
+        Nibbles3D.shared.emitAudio(game: game, director: audio.director)
         let quitOwns = pumpQuit(pad: pad) || pumpTour(pad: pad) || renderer.planet.active || Nibbles3D.shared.isActive
         var kp = quitOwns ? 0 : (mask() | pad)
         /* Page précédente (116) / Page suivante (121) : une arène à la fois. */
@@ -1029,7 +1038,8 @@ final class GameView: MTKView {
         pg_audio_set_crowd(game, &crowd)
         audio.pump()
         fx.beat = pg_audio_beat(game)
-        net?.tick(game: game, dt: dt, keys: quitOwns ? 0 : kp)
+        let netKeys = Nibbles3D.shared.isActive ? Nibbles3D.shared.peekNetKeys() : (quitOwns ? 0 : kp)
+        net?.tick(game: game, dt: dt, keys: netKeys)
         fpsFrames += 1
         if now - fpsT0 >= 2.0 {
             let fps = Double(fpsFrames) / (now - fpsT0)

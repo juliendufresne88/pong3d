@@ -17,13 +17,37 @@
 
 #include "platform.h"
 #include "pong3d.h"
+#include "pg_commentateur.h"
+#include "pg_joual.h"
+#include "pg_nibbles.h"
+#include "pg_succes.h"
 #include "version.gen.h"
 #include "win_render_internal.h"
+#include "win_parity.h"
+#include "win_tour.h"
 
 namespace {
 
 constexpr int kUiMax = 65536;
 constexpr int kHitMax = 96;
+constexpr int kAtlasW = 1024;
+constexpr int kAtlasH = 512;
+constexpr int kAtlasCols = 16;
+constexpr int kAtlasCell = 64;
+/* ASCII 32..126 puis les 24 accents français (minuscules puis capitales). */
+constexpr uint32_t kFrAtlas[] = {
+    0x00E9, 0x00E8, 0x00EA, 0x00E0, 0x00E2, 0x00E7, 0x00F4, 0x00FB,
+    0x00EE, 0x00EF, 0x00EB, 0x00F9, 0x00C9, 0x00C8, 0x00CA, 0x00C0,
+    0x00C2, 0x00C7, 0x00D4, 0x00DB, 0x00CE, 0x00CF, 0x00CB, 0x00D9,
+};
+constexpr int kFrAtlasN = (int)(sizeof(kFrAtlas) / sizeof(kFrAtlas[0]));
+
+int atlas_index(uint32_t cp) {
+    if (cp >= 32 && cp <= 126) return (int)cp - 32;
+    for (int i = 0; i < kFrAtlasN; i++)
+        if (kFrAtlas[i] == cp) return 95 + i;
+    return -1;
+}
 
 struct UiVert {
     float x, y, u, v, r, g, b, a;
@@ -92,9 +116,30 @@ const char *kMeshHlsl =
     "  float3 an = abs(i.nrm);\n"
     "  float2 boxUv = (an.y > 0.6) ? (i.pos.xz * sx.xz * 0.25) : ((an.x > 0.6) ? (i.pos.zy * sx.zy * 0.30) : (i.pos.xy * sx.xy * 0.30));\n"
     "  o.uv = boxUv + 0.5;\n"
+    "  if (extra.x > 4.5) {\n"
+    "    float3 lp = i.pos;\n"
+    "    float llen = length(lp);\n"
+    "    if (llen > 1e-4) lp /= llen;\n"
+    "    o.uv = sky_uv(lp);\n"
+    "  }\n"
     "  return o;\n"
     "}\n"
     "float4 ps_main(Vout i) : SV_Target {\n"
+    "  if (extra.x > 4.5) {\n"
+    "    float3 n = normalize(i.nrm);\n"
+    "    float3 v = normalize(camera.xyz - i.wp);\n"
+    "    float3 l = normalize(lightDir.xyz);\n"
+    "    float ndl = saturate(dot(n, l));\n"
+    "    float3 day = color.rgb;\n"
+    "    float3 night = color.rgb * 0.18;\n"
+    "    if (extra.y > 0.5) day = tex0.Sample(smp0, i.uv).rgb;\n"
+    "    if (extra.z > 0.5) night = texN.Sample(smp0, i.uv).rgb;\n"
+    "    float lit = smoothstep(-0.08, 0.28, ndl);\n"
+    "    float3 col = lerp(night * 0.95, day, lit);\n"
+    "    float fres = pow(1.0 - saturate(dot(n, v)), 2.4);\n"
+    "    col += float3(0.28, 0.52, 0.95) * fres * 0.72;\n"
+    "    return float4(saturate(col), color.a);\n"
+    "  }\n"
     "  if (extra.x > 3.5) {\n"
     "    float3 d = normalize(i.wp - camera.xyz);\n"
     "    float3 sky = tex0.SampleLevel(smp0, sky_uv(d), 0).rgb;\n"
@@ -291,7 +336,9 @@ struct PgWinRenderer {
     float viewProj[16] = {};
     float ballFlash = 0;
     char note[160] = {};
+    char lbStatus[160] = {};
     char version[80] = {};
+    int gfxLevel = 2;
     wchar_t adapter[128] = {};
     std::vector<UiVert> ui;
     std::vector<Hit> hits;
@@ -315,8 +362,12 @@ struct PgWinRenderer {
     ID3D11ShaderResourceView *glassRgh = nullptr;
     ID3D11ShaderResourceView *glassMet = nullptr;
     ID3D11ShaderResourceView *skyCache[4] = {};
+    ID3D11ShaderResourceView *planetSRV = nullptr;
+    ID3D11ShaderResourceView *planetNight = nullptr;
     ID3D11SamplerState *wrapSamp = nullptr;
     int courtKitLoaded = -1;
+    int glassWorldLoaded = -1;
+    int planetTried = 0;
     const void *curLights = nullptr;
 };
 
@@ -415,8 +466,8 @@ void quad(PgWinRenderer *r, float x, float y, float w, float h,
 }
 
 void solid(PgWinRenderer *r, float x, float y, float w, float h, Rgba c) {
-    float u = 1023.5f / 1024.f;
-    float v = 383.5f / 384.f;
+    float u = ((float)kAtlasW - 0.5f) / (float)kAtlasW;
+    float v = ((float)kAtlasH - 0.5f) / (float)kAtlasH;
     quad(r, x, y, w, h, u, v, u, v, c);
 }
 
@@ -455,16 +506,22 @@ void text_at(PgWinRenderer *r, float x, float y, float size, const char *s, Rgba
     uint32_t cp;
     while ((cp = pg_utf8_next(&p)) != 0) {
         if (cp == '\n') { y += size * 1.15f; x = x0; continue; }
-        uint32_t f = pg_glyph_fold(cp);
-        if (f < 32 || f > 126) f = '?';
-        if (f != ' ') {
-            int idx = (int)f - 32;
-            int col = idx % 16;
-            int row = idx / 16;
-            float u0 = (col * 64 + 6) / 1024.f;
-            float v0 = (row * 64 + 4) / 384.f;
-            float u1 = (col * 64 + 54) / 1024.f;
-            float v1 = (row * 64 + 60) / 384.f;
+        uint32_t draw = cp;
+        /* ASCII, y compris a..z, et accents français : cellule d'atlas dédiée.
+         * Pas de repli de casse : DrawTextW a déjà rasterisé les minuscules. */
+        int idx = atlas_index(cp);
+        if (idx < 0) {
+            draw = pg_glyph_fold(cp);
+            if (draw < 32 || draw > 126) draw = '?';
+            idx = (int)draw - 32;
+        }
+        if (draw != ' ') {
+            int col = idx % kAtlasCols;
+            int row = idx / kAtlasCols;
+            float u0 = (col * kAtlasCell + 6) / (float)kAtlasW;
+            float v0 = (row * kAtlasCell + 4) / (float)kAtlasH;
+            float u1 = (col * kAtlasCell + 54) / (float)kAtlasW;
+            float v1 = (row * kAtlasCell + 60) / (float)kAtlasH;
             quad(r, x, y, size * 0.78f, size * 1.02f, u0, v0, u1, v1, c);
         }
         x += size * 0.75f;
@@ -568,6 +625,10 @@ void draw_lit(PgWinRenderer *r, const LightPack *L, ID3D11Buffer *vb, int count,
     } else if (matKind == WIN_MAT_GLASS && r->glassSRV) {
         srvs[0] = r->glassSRV; srvs[1] = r->glassNrm; srvs[2] = r->glassRgh; srvs[4] = r->glassMet;
         cb.extra[0] = 3.f;
+    } else if (matKind == WIN_MAT_PLANET) {
+        srvs[0] = r->planetSRV;
+        srvs[1] = r->planetNight;
+        cb.extra[0] = 5.f;
     } else if (matKind == WIN_MAT_SKY && r->skyCache[0]) {
         /* bound directly in frame */
     }
@@ -611,9 +672,9 @@ static const wchar_t *metal_kit_name(int kit) {
     }
 }
 
-static const wchar_t *glass_kit_name(int kit) {
-    if (kit == 4 || kit == 16) return L"onyx";
-    if (kit == 0 || kit == 10 || kit == 13) return L"verre-nuit";
+static const wchar_t *glass_kit_name(int world, int kit) {
+    if (world == 4 || kit == 4 || kit == 16) return L"onyx";
+    if (world == 0 || world == 1 || kit == 0 || kit == 10 || kit == 13) return L"verre-nuit";
     return L"facade-verre";
 }
 
@@ -640,13 +701,56 @@ static const wchar_t *kHdriNames[4] = {
     L"hdri-lutte", L"hdri-stade", L"hdri-orlando", L"hdri-cirque"
 };
 
-static ID3D11ShaderResourceView *load_wic_srv(ID3D11Device *dev, ID3D11DeviceContext *ctx, const wchar_t *relPath) {
-    wchar_t exe[MAX_PATH], path[MAX_PATH];
+static int asset_file_exists(const wchar_t *path) {
+    DWORD a = GetFileAttributesW(path);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+static int resolve_asset_path(const wchar_t *relPath, wchar_t *out, int cap) {
+    wchar_t exe[MAX_PATH], cand[MAX_PATH], cwd[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     wchar_t *sl = wcsrchr(exe, L'\\');
     if (sl) *sl = 0;
-    _snwprintf(path, MAX_PATH, L"%ls\\%ls", exe, relPath);
-    path[MAX_PATH - 1] = 0;
+    _snwprintf(cand, MAX_PATH, L"%ls\\%ls", exe, relPath);
+    cand[MAX_PATH - 1] = 0;
+    if (asset_file_exists(cand)) {
+        wcsncpy(out, cand, (size_t)cap);
+        out[cap - 1] = 0;
+        return 1;
+    }
+    if (GetCurrentDirectoryW(MAX_PATH, cwd) && cwd[0]) {
+        _snwprintf(cand, MAX_PATH, L"%ls\\%ls", cwd, relPath);
+        cand[MAX_PATH - 1] = 0;
+        if (asset_file_exists(cand)) {
+            wcsncpy(out, cand, (size_t)cap);
+            out[cap - 1] = 0;
+            return 1;
+        }
+    }
+    /* windows/build/bin → remonter jusqu'à la racine du dépôt. */
+    wchar_t walk[MAX_PATH];
+    wcsncpy(walk, exe, MAX_PATH);
+    walk[MAX_PATH - 1] = 0;
+    for (int up = 0; up < 6; up++) {
+        wchar_t *cut = wcsrchr(walk, L'\\');
+        if (!cut) break;
+        *cut = 0;
+        _snwprintf(cand, MAX_PATH, L"%ls\\%ls", walk, relPath);
+        cand[MAX_PATH - 1] = 0;
+        if (asset_file_exists(cand)) {
+            wcsncpy(out, cand, (size_t)cap);
+            out[cap - 1] = 0;
+            return 1;
+        }
+    }
+    wcsncpy(out, relPath, (size_t)cap);
+    out[cap - 1] = 0;
+    return 0;
+}
+
+static ID3D11ShaderResourceView *load_wic_srv(ID3D11Device *dev, ID3D11DeviceContext *ctx, const wchar_t *relPath) {
+    wchar_t path[MAX_PATH];
+    resolve_asset_path(relPath, path, MAX_PATH);
     IWICImagingFactory *fac = nullptr;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                                 __uuidof(IWICImagingFactory), (void **)&fac)) || !fac) return nullptr;
@@ -931,8 +1035,32 @@ void draw_menu(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, f
     } else {
         text_r(r, W - 20.f * u, H - 32.f * u, 15.f * u, pg_ui(PG_UI_MENU_HINT), dim);
     }
+    if (page == PG_PAGE_MAIN) {
+        float bw = 280.f * u, bh = 40.f * u;
+        float bx = W - bw - 28.f * u, by = H - 92.f * u;
+        int hot = win_nibbles_menu_hot();
+        char rec[64];
+        frame_box(r, bx, by, bw, bh,
+                  hot ? Rgba{0.12f, 0.42f, 0.22f, 0.92f} : Rgba{0.05f, 0.16f, 0.10f, 0.88f},
+                  Rgba{0.35f, 0.95f, 0.45f, 1}, 2.f * u);
+        text_c(r, bx + bw * 0.5f, by + 8.f * u, 18.f * u, "NIBBLES 3D", Rgba{0.85f, 1.f, 0.88f, 1});
+        add_hit(r, 5, 50, bx, by, bw, bh);
+        std::snprintf(rec, sizeof(rec), "N ou Y : lancer    Record %d", win_nibbles_record());
+        text_c(r, bx + bw * 0.5f, by + bh + 6.f * u, 13.f * u, rec, Rgba{0.70f, 0.86f, 0.74f, 1});
+        {
+            float ow = 280.f * u, oh = 32.f * u;
+            float ox = bx, oy = by - oh - 8.f * u;
+            frame_box(r, ox, oy, ow, oh, Rgba{0.05f, 0.10f, 0.08f, 0.88f},
+                      Rgba{0.35f, 0.95f, 0.45f, 0.85f}, 1.5f * u);
+            text_c(r, ox + ow * 0.5f, oy + 6.f * u, 15.f * u, "Options Nibbles  (O)",
+                   Rgba{0.82f, 0.96f, 0.86f, 1});
+            add_hit(r, 5, 51, ox, oy, ow, oh);
+        }
+    }
     if (page == PG_PAGE_NET && r->note[0])
         text_at(r, px, py + ph + 10.f * u, 15.f * u, r->note, accent2);
+    if (page == PG_PAGE_BOARD && r->lbStatus[0])
+        text_at(r, px, py + ph + 10.f * u, 15.f * u, r->lbStatus, accent2);
     if (page == PG_PAGE_RANKING) {
         int pos, row = 0;
         float ry = py + ph + 16.f * u;
@@ -1054,12 +1182,20 @@ void draw_brief(PgWinRenderer *r, PgGame *g, float W, float H, float u, const Pg
 
 void draw_transit(PgWinRenderer *r, PgGame *g, float W, float H, float u, const PgPalette *pal) {
     int left = PG_TRANSIT_DURATION_MS - pg_transit_ms(g);
-    char line[128];
+    int arena = pg_arena_current(g);
+    char line[128], geo[128];
+    float la = 0.f, lo = 0.f;
     if (left < 0) left = 0;
     std::snprintf(line, sizeof(line), "En route  %d", (left + 999) / 1000);
+    pg_arena_geo(arena, &la, &lo);
+    std::snprintf(geo, sizeof(geo), "%s  ·  %.2f %s  %.2f %s",
+                  pg_arena_country(arena) ? pg_arena_country(arena) : "",
+                  fabsf(la), la >= 0.f ? "N" : "S",
+                  fabsf(lo), lo >= 0.f ? "E" : "O");
     text_c(r, W * 0.5f, H * 0.5f - 40.f * u, 36.f * u, line, rgb3(pal->accent, 1));
-    text_c(r, W * 0.5f, H * 0.5f + 10.f * u, 18.f * u, pg_arena_name(pg_arena_current(g)), rgb3(pal->accent2, 1));
-    text_c(r, W * 0.5f, H * 0.5f + 48.f * u, 15.f * u, "Une touche pour entrer tout de suite", Rgba{0.8f, 0.84f, 0.9f, 1});
+    text_c(r, W * 0.5f, H * 0.5f + 10.f * u, 18.f * u, pg_arena_name(arena), rgb3(pal->accent2, 1));
+    text_c(r, W * 0.5f, H * 0.5f + 36.f * u, 15.f * u, geo, Rgba{0.82f, 0.86f, 0.92f, 1});
+    text_c(r, W * 0.5f, H * 0.5f + 62.f * u, 15.f * u, "Une touche pour entrer tout de suite", Rgba{0.8f, 0.84f, 0.9f, 1});
 }
 
 void draw_pause(PgWinRenderer *r, PgGame *g, float W, float H, float u, const PgPalette *pal) {
@@ -1155,16 +1291,43 @@ void draw_quit(PgWinRenderer *r, float W, float H, float u, const PgPalette *pal
     }
 }
 
+static void tour_ui_solid(void *rp, float x, float y, float w, float h,
+                          float cr, float cg, float cb, float ca) {
+    solid((PgWinRenderer *)rp, x, y, w, h, Rgba{cr, cg, cb, ca});
+}
+static void tour_ui_frame(void *rp, float x, float y, float w, float h,
+                          float fr, float fg, float fb, float fa,
+                          float br, float bg, float bb, float ba, float t) {
+    frame_box((PgWinRenderer *)rp, x, y, w, h, Rgba{fr, fg, fb, fa}, Rgba{br, bg, bb, ba}, t);
+}
+static void tour_ui_text_c(void *rp, float cx, float y, float size, const char *s,
+                           float cr, float cg, float cb, float ca) {
+    text_c((PgWinRenderer *)rp, cx, y, size, s, Rgba{cr, cg, cb, ca});
+}
+static void tour_ui_text_at(void *rp, float x, float y, float size, const char *s,
+                            float cr, float cg, float cb, float ca) {
+    text_at((PgWinRenderer *)rp, x, y, size, s, Rgba{cr, cg, cb, ca});
+}
+static void tour_ui_text_r(void *rp, float rx, float y, float size, const char *s,
+                           float cr, float cg, float cb, float ca) {
+    text_r((PgWinRenderer *)rp, rx, y, size, s, Rgba{cr, cg, cb, ca});
+}
+static void tour_ui_hit(void *rp, int kind, int id, float x, float y, float w, float h) {
+    add_hit((PgWinRenderer *)rp, kind, id, x, y, w, h);
+}
+
 void draw_tour(PgWinRenderer *r, float W, float H, float u, const PgPalette *pal) {
-    Rgba panel = {0.05f, 0.04f, 0.09f, 0.94f};
-    float pw = 720.f * u, ph = 220.f * u;
-    solid(r, 0, 0, W, H, Rgba{0, 0, 0, 0.55f});
-    frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph, panel, rgb3(pal->accent, 1), 2.f * u);
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 24.f * u, 26.f * u, "Tournoi des nations", rgb3(pal->accent, 1));
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 80.f * u, 16.f * u, "Entree : lancer un match", Rgba{0.95f, 0.96f, 0.98f, 1});
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 112.f * u, 16.f * u, "Echap : retour au menu", Rgba{0.75f, 0.78f, 0.84f, 1});
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 150.f * u, 14.f * u,
-           "Le tableau complet des series reste celui du client Mac.", Rgba{0.65f, 0.68f, 0.76f, 1});
+    WinTourUi api;
+    std::memset(&api, 0, sizeof(api));
+    api.r = r;
+    api.solid = tour_ui_solid;
+    api.frame = tour_ui_frame;
+    api.text_c = tour_ui_text_c;
+    api.text_at = tour_ui_text_at;
+    api.text_r = tour_ui_text_r;
+    api.hit = tour_ui_hit;
+    win_tour_draw(&api, W, H, u, pal->accent[0], pal->accent[1], pal->accent[2],
+                  pal->accent2[0], pal->accent2[1], pal->accent2[2]);
 }
 
 void bind_mesh(PgWinRenderer *r) {
@@ -1431,14 +1594,14 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
         return nullptr;
     }
 
-    atlas = new uint8_t[1024 * 384];
-    std::memset(atlas, 0, 1024 * 384);
+    atlas = new uint8_t[kAtlasW * kAtlasH];
+    std::memset(atlas, 0, kAtlasW * kAtlasH);
     {
         HDC hdc = CreateCompatibleDC(nullptr);
         BITMAPINFO bmi = {};
         bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bmi.bmiHeader.biWidth = 1024;
-        bmi.bmiHeader.biHeight = -384;
+        bmi.bmiHeader.biWidth = kAtlasW;
+        bmi.bmiHeader.biHeight = -kAtlasH;
         bmi.bmiHeader.biPlanes = 1;
         bmi.bmiHeader.biBitCount = 32;
         bmi.bmiHeader.biCompression = BI_RGB;
@@ -1450,18 +1613,21 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
         if (hdc && dib && bits && fnt) {
             HGDIOBJ oldB = SelectObject(hdc, dib);
             HGDIOBJ oldF = SelectObject(hdc, fnt);
-            std::memset(bits, 0, 1024 * 384 * 4);
+            std::memset(bits, 0, kAtlasW * kAtlasH * 4);
             SetBkMode(hdc, TRANSPARENT);
             SetTextColor(hdc, RGB(255, 255, 255));
-            for (int cp = 32; cp <= 126; cp++) {
-                int idx = cp - 32;
-                int col = idx % 16;
-                int row = idx / 16;
-                wchar_t ch[2] = {(wchar_t)cp, 0};
-                RECT rcCell = {col * 64 + 2, row * 64 + 2, col * 64 + 62, row * 64 + 62};
-                DrawTextW(hdc, ch, 1, &rcCell, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            }
-            for (int p = 0; p < 1024 * 384; p++) {
+            auto paint = [&](int idx, wchar_t ch) {
+                int col = idx % kAtlasCols;
+                int row = idx / kAtlasCols;
+                wchar_t buf[2] = {ch, 0};
+                RECT rcCell = {col * kAtlasCell + 2, row * kAtlasCell + 2,
+                               col * kAtlasCell + 62, row * kAtlasCell + 62};
+                DrawTextW(hdc, buf, 1, &rcCell, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            };
+            /* 32..126 inclut a..z ; kFrAtlas commence par les minuscules accentuées. */
+            for (int cp = 32; cp <= 126; cp++) paint(cp - 32, (wchar_t)cp);
+            for (int i = 0; i < kFrAtlasN; i++) paint(95 + i, (wchar_t)kFrAtlas[i]);
+            for (int p = 0; p < kAtlasW * kAtlasH; p++) {
                 uint32_t px = bits[p];
                 uint8_t v = (uint8_t)(px & 0xFFu);
                 atlas[p] = v;
@@ -1473,17 +1639,17 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
         if (dib) DeleteObject(dib);
         if (hdc) DeleteDC(hdc);
     }
-    atlas[383 * 1024 + 1023] = 255;
+    atlas[(kAtlasH - 1) * kAtlasW + (kAtlasW - 1)] = 255;
     {
         D3D11_TEXTURE2D_DESC td = {};
         D3D11_SUBRESOURCE_DATA init = {};
-        td.Width = 1024; td.Height = 384; td.MipLevels = 1; td.ArraySize = 1;
+        td.Width = kAtlasW; td.Height = kAtlasH; td.MipLevels = 1; td.ArraySize = 1;
         td.Format = DXGI_FORMAT_R8_UNORM;
         td.SampleDesc.Count = 1;
         td.Usage = D3D11_USAGE_IMMUTABLE;
         td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         init.pSysMem = atlas;
-        init.SysMemPitch = 1024;
+        init.SysMemPitch = kAtlasW;
         hr = r->dev->CreateTexture2D(&td, &init, &r->font);
         if (SUCCEEDED(hr)) hr = r->dev->CreateShaderResourceView(r->font, nullptr, &r->fontSRV);
     }
@@ -1563,6 +1729,7 @@ extern "C" void pg_win_renderer_destroy(PgWinRenderer *r) {
     rel(r->glassMet); rel(r->glassRgh); rel(r->glassNrm); rel(r->glassSRV);
     rel(r->metalMet); rel(r->metalRgh); rel(r->metalNrm); rel(r->metalSRV);
     rel(r->courtAo);  rel(r->courtRgh); rel(r->courtNrm); rel(r->courtSRV);
+    rel(r->planetNight); rel(r->planetSRV);
     rel(r->wrapSamp);
     rel(r->samp); rel(r->fontSRV); rel(r->font);
     rel(r->uiVB); rel(r->uiCB); rel(r->meshCB);
@@ -1616,7 +1783,10 @@ extern "C" void pg_win_renderer_burst(PgWinRenderer *r, float x, float y, float 
     if (!r) return;
     r->ballFlash = 1.f;
     n = (int)(8 + power * 6);
-    if (n > 16) n = 16;
+    if (r->gfxLevel >= PG_GFX_HARD) n = (int)(18 + power * 14);
+    else if (r->gfxLevel <= PG_GFX_LIGHT) n = (int)(4 + power * 3);
+    if (n > 16 && r->gfxLevel < PG_GFX_HARD) n = 16;
+    if (n > 36) n = 36;
     for (i = 0; i < n && r->partN < 96; i++) {
         Part *p = &r->parts[r->partN++];
         float ang = rnd(r) * 6.2831853f;
@@ -1682,6 +1852,26 @@ extern "C" void pg_win_renderer_cycle_ball_stripe(PgWinRenderer *r) {
     if (r) r->ballStripeIndex = (r->ballStripeIndex + 1) % 7;
 }
 
+extern "C" void pg_win_renderer_viewproj(const PgWinRenderer *r, float out[16]) {
+    if (!out) return;
+    if (!r) {
+        std::memset(out, 0, sizeof(float) * 16);
+        return;
+    }
+    std::memcpy(out, r->viewProj, sizeof(float) * 16);
+}
+
+extern "C" void pg_win_renderer_view_size(const PgWinRenderer *r, int *w, int *h) {
+    if (w) *w = r ? r->vw : 0;
+    if (h) *h = r ? r->vh : 0;
+}
+
+extern "C" void pg_win_renderer_set_lb_status(PgWinRenderer *r, const char *status) {
+    if (!r) return;
+    if (!status) r->lbStatus[0] = 0;
+    else std::snprintf(r->lbStatus, sizeof(r->lbStatus), "%s", status);
+}
+
 extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_sec,
                                     const wchar_t *shot, int *bright) {
     PgView view;
@@ -1706,8 +1896,32 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     eye[0] = eye[1] = eye[2] = 0;
     tgt[0] = tgt[1] = tgt[2] = 0;
     up[0] = 0; up[1] = 1; up[2] = 0;
+    win_nibbles_begin_frame();
     pg_scene_camera(game, eye, tgt, up, &fov);
+    if (win_nibbles_active())
+        win_nibbles_camera(view.court_wid, view.court_len, view.court_ht, eye, tgt, &fov);
+    else if (view.phase == PG_PHASE_TRANSIT) {
+        /* Voyage : la caméra monte au-dessus de la salle, le globe tient le milieu, puis plonge. */
+        float uTransit = clampf((float)pg_transit_ms(game) / (float)PG_TRANSIT_DURATION_MS, 0.f, 1.f);
+        float rise = (uTransit < 0.42f) ? (uTransit / 0.42f) : (1.f - (uTransit - 0.42f) / 0.58f);
+        if (rise < 0.f) rise = 0.f;
+        eye[1] += 26.f * rise;
+        eye[2] += 9.f * rise;
+        tgt[1] += 7.5f * rise;
+        fov += 7.f * rise;
+    }
     pg_scene_light(game, ldir, lcol, &amb);
+    r->gfxLevel = pg_opt_get(game, PG_OPT_GFX);
+    if (r->gfxLevel >= PG_GFX_HARD) {
+        lcol[0] = clampf(lcol[0] * 1.28f + 0.06f, 0.f, 1.4f);
+        lcol[1] = clampf(lcol[1] * 1.22f + 0.04f, 0.f, 1.4f);
+        lcol[2] = clampf(lcol[2] * 1.18f + 0.05f, 0.f, 1.4f);
+        amb = clampf(amb * 0.72f, 0.04f, 0.55f);
+        pal.fog[0] *= 0.55f; pal.fog[1] *= 0.50f; pal.fog[2] *= 0.62f;
+    } else if (r->gfxLevel <= PG_GFX_LIGHT) {
+        lcol[0] *= 0.88f; lcol[1] *= 0.88f; lcol[2] *= 0.88f;
+        amb = clampf(amb * 1.12f, 0.08f, 0.80f);
+    }
     W = (float)r->vw;
     H = (float)r->vh;
     aspect = W / H;
@@ -1721,7 +1935,8 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     std::memset(&L, 0, sizeof(L));
     L.lightDir[0] = ldir[0]; L.lightDir[1] = ldir[1]; L.lightDir[2] = ldir[2]; L.lightDir[3] = amb;
     L.lightColor[0] = lcol[0]; L.lightColor[1] = lcol[1]; L.lightColor[2] = lcol[2]; L.lightColor[3] = 0;
-    L.fog[0] = pal.fog[0]; L.fog[1] = pal.fog[1]; L.fog[2] = pal.fog[2]; L.fog[3] = 0.028f;
+    L.fog[0] = pal.fog[0]; L.fog[1] = pal.fog[1]; L.fog[2] = pal.fog[2];
+    L.fog[3] = (r->gfxLevel >= PG_GFX_HARD) ? 0.042f : ((r->gfxLevel <= PG_GFX_LIGHT) ? 0.018f : 0.028f);
     L.camera[0] = eye[0]; L.camera[1] = eye[1]; L.camera[2] = eye[2];
 
     if (view.phase == PG_PHASE_PLAY && pg_opt_get(game, PG_OPT_TRAIL)) {
@@ -1774,11 +1989,12 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     r->curLights = &L;
     {
         int kit = pg_arena_current(game);
-        if (kit != r->courtKitLoaded) {
+        if (kit != r->courtKitLoaded || view.world != r->glassWorldLoaded) {
             rel(r->courtAo);  rel(r->courtRgh); rel(r->courtNrm); rel(r->courtSRV);
             rel(r->metalMet); rel(r->metalRgh); rel(r->metalNrm); rel(r->metalSRV);
             rel(r->glassMet); rel(r->glassRgh); rel(r->glassNrm); rel(r->glassSRV);
             r->courtKitLoaded = kit;
+            r->glassWorldLoaded = view.world;
             const wchar_t *ck = court_kit_name(kit);
             r->courtSRV = load_cc0_part(r->dev, r->ctx, ck, L"albedo");
             r->courtNrm = load_cc0_part(r->dev, r->ctx, ck, L"normal");
@@ -1789,11 +2005,16 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             r->metalNrm = load_cc0_part(r->dev, r->ctx, mk, L"normal");
             r->metalRgh = load_cc0_part(r->dev, r->ctx, mk, L"rough");
             r->metalMet = load_cc0_part(r->dev, r->ctx, mk, L"metal");
-            const wchar_t *gk = glass_kit_name(kit);
+            const wchar_t *gk = glass_kit_name(view.world, kit);
             r->glassSRV = load_cc0_part(r->dev, r->ctx, gk, L"albedo");
             r->glassNrm = load_cc0_part(r->dev, r->ctx, gk, L"normal");
             r->glassRgh = load_cc0_part(r->dev, r->ctx, gk, L"rough");
             r->glassMet = load_cc0_part(r->dev, r->ctx, gk, L"metal");
+        }
+        if (!r->planetTried) {
+            r->planetTried = 1;
+            r->planetSRV = load_wic_srv(r->dev, r->ctx, L"assets\\planete\\terre-2048.jpg");
+            r->planetNight = load_wic_srv(r->dev, r->ctx, L"assets\\planete\\lumieres-nuit-2048.jpg");
         }
         int hIdx = (view.phase == PG_PHASE_INTRO) ? intro_hdri_idx(view.intro_line) : arena_hdri_idx(kit);
         r->curSkyIdx = hIdx;
@@ -1850,24 +2071,11 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         win_draw_arenas(&sapi, game, &view, &pal);
         win_draw_chars_and_crowd(&sapi, game, &view, &pal);
         win_draw_fx_and_cinema(&sapi, game, &view, &pal);
+        win_draw_plexiglas(&sapi, game, &view, win_nibbles_active());
+        win_draw_nibbles(&sapi, &view);
+        win_draw_rackets(&sapi, game, &view, &pal);
     }
-    {
-        Rgba cL = rgb3(pal.paddle_l, 1);
-        Rgba cR = rgb3(pal.paddle_r, 1);
-        float psx = view.paddle_size[0], psy = view.paddle_size[1], psz = view.paddle_size[2];
-        if (psx < 0.05f) { psx = PG_PADDLE_W; psy = PG_PADDLE_H; psz = PG_PADDLE_T; }
-        /* Raquettes 3D sculptées (disque + bordure néon + manche métallique) */
-        for (int s = 0; s < 2; s++) {
-            const float *pp = (s == 0) ? view.paddle_l : view.paddle_r;
-            Rgba pc = (s == 0) ? cL : cR;
-            float mFace[16], mRim[16], mHandle[16];
-            pg_mat4_trs(mFace, pp[0], pp[1], pp[2], 1.570796f, 0.f, 0.f, psx, psz, psy);
-            draw_lit(r, &L, r->disc, r->discN, mFace, pc, 0.35f, 0, WIN_MAT_GLASS);
-            pg_mat4_trs(mRim, pp[0], pp[1], pp[2], 1.570796f, 0.f, 0.f, psx * 1.07f, psz * 0.72f, psy * 1.07f);
-            draw_lit(r, &L, r->disc, r->discN, mRim, Rgba{0.85f, 0.90f, 0.96f, 1.f}, 0.25f, 0, WIN_MAT_METAL);
-            pg_mat4_trs(mHandle, pp[0], pp[1] - psy * 0.62f, pp[2], 0.f, 0.f, 0.f, psx * 0.16f, psy * 0.48f, psz * 0.9f);
-            draw_lit(r, &L, r->cyl, r->cylN, mHandle, Rgba{0.18f, 0.20f, 0.24f, 1.f}, 0.05f, 0, WIN_MAT_METAL);
-        }
+    if (!win_nibbles_active()) {
         {
             float rad = view.ball_radius * (1.f + 0.28f * r->ballFlash);
             if (rad < 0.05f) rad = PG_BALL_RADIUS;
@@ -1910,13 +2118,15 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             if (spd > 0.5f) {
                 float dx = view.ball_vel[0] / spd, dy = view.ball_vel[1] / spd, dz = view.ball_vel[2] / spd;
                 float speedK = (spd / 24.f < 1.f) ? (spd / 24.f) : 1.f;
-                for (int ti = 1; ti <= 5; ti++) {
+                int trailN = (r->gfxLevel >= PG_GFX_HARD) ? 10 : ((r->gfxLevel <= PG_GFX_LIGHT) ? 3 : 5);
+                float glowT = (r->gfxLevel >= PG_GFX_HARD) ? 1.15f : 0.7f;
+                for (int ti = 1; ti <= trailN; ti++) {
                     float f = (float)ti;
                     float dist = rad * (1.4f + f * 1.35f * (0.6f + 0.8f * speedK));
-                    float ts = rad * ((1.45f - f * 0.20f > 0.35f) ? (1.45f - f * 0.20f) : 0.35f);
-                    float ta = (0.36f - f * 0.055f) * (0.5f + 0.5f * speedK);
+                    float ts = rad * ((1.45f - f * 0.12f > 0.28f) ? (1.45f - f * 0.12f) : 0.28f);
+                    float ta = (0.36f - f * 0.028f) * (0.5f + 0.5f * speedK);
                     sphere_at(r, &L, view.ball[0] - dx * dist, view.ball[1] - dy * dist, view.ball[2] - dz * dist,
-                              ts * 0.5f, Rgba{stripe.r, stripe.g, stripe.b, (ta > 0.04f ? ta : 0.04f)}, 0.7f, 1);
+                              ts * 0.5f, Rgba{stripe.r, stripe.g, stripe.b, (ta > 0.04f ? ta : 0.04f)}, glowT, 1);
                 }
             }
             float spinMag = sqrtf(view.ball_spin[0] * view.ball_spin[0] + view.ball_spin[1] * view.ball_spin[1]);
@@ -1935,8 +2145,13 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             sphere_at(r, &L, view.ball[0], 0.05f, view.ball[2], rad * 1.15f,
                       Rgba{0, 0, 0, 0.35f}, 0, 1);
         }
+        /* Raquettes redessinées après le fil de fer pour rester lisibles à 100 %. */
+        {
+            WinSceneApi sapi = {r, cb_box_trs, cb_sphere_trs, cb_cyl_trs, cb_cone_trs, cb_disc_trs};
+            win_draw_rackets(&sapi, game, &view, &pal);
+        }
     }
-    if (view.phase == PG_PHASE_PLAY) {
+    if (view.phase == PG_PHASE_PLAY && !win_nibbles_active()) {
         float pts[PG_AIM_MAX][3];
         int na = pg_aim_path(game, pts, PG_AIM_MAX);
         for (i = 0; i < na; i += 2) {
@@ -1959,10 +2174,149 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         }
     }
 
-    switch (view.phase) {
+    if (win_nibbles_active()) {
+        const PgNibbles *nb = win_nibbles_state();
+        char line[128];
+        float flash = win_nibbles_flash();
+        int fk = win_nibbles_flash_kind();
+        float banA = win_nibbles_banner_a();
+        int bats = 0, lives = 0, level = 1, dir = 0, nextDir = 0;
+        pg_nibbles_hud_rafraichir(nb);
+        if (flash > 0.f) {
+            float a = flash * (fk == 2 ? 0.38f : 0.18f);
+            Rgba fc = (fk == 2) ? Rgba{0.85f, 0.08f, 0.10f, a}
+                    : (fk == 1) ? Rgba{0.95f, 0.85f, 0.20f, a}
+                                : Rgba{0.25f, 0.90f, 0.55f, a};
+            solid(r, 0, 0, W, H, fc);
+        }
+        solid(r, 0, 0, W, 92.f * u, Rgba{0.02f, 0.03f, 0.06f, 0.78f});
+        solid(r, 0, H - 44.f * u, W, 44.f * u, Rgba{0.02f, 0.03f, 0.06f, 0.62f});
+        text_at(r, 22.f * u, 12.f * u, 15.f * u, "NIBBLES 3D", Rgba{0.35f, 0.95f, 0.45f, 1});
+        if (nb) {
+            int i;
+            const char *arrow = ">";
+            bats = nb->bats_eaten;
+            lives = nb->lives;
+            level = nb->level;
+            dir = nb->dir;
+            nextDir = nb->next_dir;
+            if (nb->phase == PG_NIB_LEVEL_CLEAR) {
+                bats = PG_NIBBLES_BATS_PER_LEVEL;
+                if (level > 1) level -= 1;
+            }
+            std::snprintf(line, sizeof(line), "%d", nb->score);
+            text_at(r, 22.f * u, 36.f * u, 32.f * u, line, Rgba{1.f, 0.96f, 0.72f, 1});
+            std::snprintf(line, sizeof(line), "Score    Record %d", win_nibbles_record());
+            text_at(r, 22.f * u, 70.f * u, 13.f * u, line, Rgba{0.78f, 0.82f, 0.90f, 1});
+            std::snprintf(line, sizeof(line), "Niveau %d   Col %d   Rang %d",
+                          level, (int)nb->sx[0] + 1, (int)nb->sy[0] + 1);
+            text_c(r, W * 0.5f, 18.f * u, 22.f * u, line, Rgba{0.90f, 0.94f, 1.f, 1});
+            if (dir == PG_NIB_DIR_UP) arrow = "^";
+            else if (dir == PG_NIB_DIR_DOWN) arrow = "v";
+            else if (dir == PG_NIB_DIR_LEFT) arrow = "<";
+            std::snprintf(line, sizeof(line), "Cap %s", arrow);
+            if (nextDir != dir) {
+                const char *na = ">";
+                if (nextDir == PG_NIB_DIR_UP) na = "^";
+                else if (nextDir == PG_NIB_DIR_DOWN) na = "v";
+                else if (nextDir == PG_NIB_DIR_LEFT) na = "<";
+                std::snprintf(line, sizeof(line), "Cap %s  >  %s", arrow, na);
+            }
+            text_c(r, W * 0.5f, 50.f * u, 14.f * u, line, Rgba{0.70f, 0.88f, 0.78f, 1});
+            text_r(r, W - 22.f * u, 14.f * u, 14.f * u, "Vies", Rgba{0.78f, 0.82f, 0.90f, 1});
+            for (i = 0; i < 3; i++) {
+                float px = W - 118.f * u + i * 30.f * u;
+                int on = i < lives;
+                solid(r, px, 36.f * u, 22.f * u, 18.f * u,
+                      on ? Rgba{0.95f, 0.28f, 0.32f, 1} : Rgba{0.22f, 0.18f, 0.22f, 0.9f});
+            }
+            std::snprintf(line, sizeof(line), "Chauves-souris  %d/9", bats);
+            text_r(r, W - 22.f * u, 62.f * u, 14.f * u, line, Rgba{0.90f, 0.86f, 0.98f, 1});
+            for (i = 0; i < PG_NIBBLES_BATS_PER_LEVEL; i++) {
+                float px = W - 22.f * u - (PG_NIBBLES_BATS_PER_LEVEL - i) * 14.f * u;
+                solid(r, px, 80.f * u, 10.f * u, 8.f * u,
+                      i < bats ? Rgba{0.95f, 0.55f, 0.95f, 1} : Rgba{0.22f, 0.18f, 0.26f, 0.9f});
+            }
+            if (banA > 0.02f && win_nibbles_banner()[0]) {
+                text_c(r, W * 0.5f, H * 0.18f, 28.f * u, win_nibbles_banner(),
+                       Rgba{0.95f, 0.98f, 0.90f, banA});
+            } else if (nb->phase == PG_NIB_PLAY && nb->phase_sec < 1.6f) {
+                text_c(r, W * 0.5f, H * 0.18f, 20.f * u, pg_nibbles_replique(nb),
+                       Rgba{0.95f, 0.98f, 0.90f, 1});
+            }
+            if (nb->phase == PG_NIB_INTRO) {
+                float pw = 640.f * u, ph = 120.f * u;
+                frame_box(r, (W - pw) * 0.5f, H * 0.72f, pw, ph,
+                          Rgba{0.04f, 0.03f, 0.08f, 0.88f}, Rgba{0.35f, 0.95f, 0.45f, 1}, 2.f * u);
+                text_c(r, W * 0.5f, H * 0.72f + 22.f * u, 22.f * u, pg_nibbles_replique(nb),
+                       Rgba{0.90f, 0.98f, 0.88f, 1});
+                text_c(r, W * 0.5f, H * 0.72f + 64.f * u, 16.f * u,
+                       "Entrée / A pour passer l'intro", Rgba{1, 1, 1, 1});
+            } else if (nb->phase == PG_NIB_GAME_OVER) {
+                float pw = 720.f * u, ph = 230.f * u;
+                frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph,
+                          Rgba{0.05f, 0.04f, 0.08f, 0.92f}, Rgba{1.f, 0.82f, 0.30f, 1}, 2.f * u);
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 22.f * u, 28.f * u, "Partie terminée",
+                       Rgba{1.f, 0.85f, 0.35f, 1});
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 68.f * u, 16.f * u, pg_nibbles_replique(nb),
+                       Rgba{1.f, 0.72f, 0.72f, 1});
+                std::snprintf(line, sizeof(line), "Score %d     Record %d", nb->score, win_nibbles_record());
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 108.f * u, 20.f * u, line, Rgba{1, 1, 1, 1});
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 160.f * u, 16.f * u,
+                       "Entrée / A : rejouer     Échap / B : Pong 3D", Rgba{0.82f, 0.86f, 0.92f, 1});
+            } else if (nb->phase == PG_NIB_DEAD) {
+                float pw = 640.f * u, ph = 170.f * u;
+                frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph,
+                          Rgba{0.08f, 0.03f, 0.04f, 0.90f}, Rgba{1.f, 0.35f, 0.35f, 1}, 2.f * u);
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 24.f * u, 22.f * u, pg_nibbles_replique(nb),
+                       Rgba{1.f, 0.40f, 0.40f, 1});
+                std::snprintf(line, sizeof(line), "Vies restantes : %d", nb->lives);
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 78.f * u, 18.f * u, line, Rgba{1.f, 0.82f, 0.82f, 1});
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 118.f * u, 14.f * u, "Reprise automatique",
+                       Rgba{0.86f, 0.80f, 0.80f, 1});
+            } else if (nb->phase == PG_NIB_LEVEL_CLEAR) {
+                float pw = 680.f * u, ph = 190.f * u;
+                int done = nb->level > 1 ? nb->level - 1 : 1;
+                frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph,
+                          Rgba{0.04f, 0.06f, 0.08f, 0.92f}, Rgba{0.45f, 0.95f, 1.f, 1}, 2.f * u);
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 22.f * u, 28.f * u, pg_nibbles_replique(nb),
+                       Rgba{0.55f, 0.98f, 1.f, 1});
+                std::snprintf(line, sizeof(line), "Niveau %d terminé    Score %d", done, nb->score);
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 74.f * u, 18.f * u, line, Rgba{0.86f, 0.96f, 1.f, 1});
+                std::snprintf(line, sizeof(line), "Prochain : niveau %d", nb->level);
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 112.f * u, 16.f * u, line, Rgba{0.95f, 0.90f, 0.55f, 1});
+                text_c(r, W * 0.5f, (H - ph) * 0.5f + 148.f * u, 14.f * u, "Préparez-vous",
+                       Rgba{0.78f, 0.84f, 0.90f, 1});
+            }
+        }
+        if (win_nibbles_paused()) {
+            float pw = 520.f * u, rowH = 48.f * u;
+            float ph = 86.f * u + 3.f * rowH;
+            float px = (W - pw) * 0.5f, py = (H - ph) * 0.5f;
+            const char *labs[3] = {"Reprendre", "Recommencer", "Retour à Pong 3D"};
+            int i, sel = win_nibbles_pause_sel();
+            solid(r, 0, 0, W, H, Rgba{0, 0, 0, 0.50f});
+            frame_box(r, px, py, pw, ph, Rgba{0.04f, 0.03f, 0.08f, 0.94f}, Rgba{0.35f, 0.95f, 0.45f, 1}, 2.f * u);
+            text_c(r, W * 0.5f, py + 16.f * u, 26.f * u, "Pause", Rgba{0.35f, 0.95f, 0.45f, 1});
+            for (i = 0; i < 3; i++) {
+                float y = py + 64.f * u + i * rowH;
+                float bx = px + 28.f * u, bw = pw - 56.f * u, bh = rowH - 8.f * u;
+                int on = (i == sel);
+                frame_box(r, bx, y, bw, bh,
+                          on ? Rgba{0.12f, 0.42f, 0.22f, 0.55f} : Rgba{0, 0, 0, 0.25f},
+                          on ? Rgba{0.55f, 1.f, 0.65f, 1} : Rgba{0.35f, 0.95f, 0.45f, 0.45f}, 1.5f * u);
+                text_c(r, W * 0.5f, y + 8.f * u, 18.f * u, labs[i], on ? Rgba{1, 1, 1, 1} : Rgba{0.78f, 0.82f, 0.88f, 1});
+                add_hit(r, 6, i, bx, y, bw, bh);
+            }
+        }
+        text_c(r, W * 0.5f, H - 30.f * u, 15.f * u,
+               "Flèches / WASD / stick    P / Start : pause    Échap : pause ou quitter",
+               Rgba{0.82f, 0.86f, 0.92f, 1});
+    } else switch (view.phase) {
     case PG_PHASE_INTRO:
         solid(r, 0, 0, W, 64.f * u, Rgba{0, 0, 0, 0.55f});
         solid(r, 0, H - 64.f * u, W, 64.f * u, Rgba{0, 0, 0, 0.55f});
+        text_c(r, W * 0.5f, H * 0.28f, 28.f * u, "Krackhead Productions", Rgba{0.96f, 0.90f, 0.72f, 1});
         text_c(r, W * 0.5f, H * 0.40f, 48.f * u, view.intro_text ? view.intro_text : "", Rgba{1, 1, 1, 1});
         text_c(r, W * 0.5f, H - 48.f * u, 16.f * u, pg_ui(PG_UI_SKIP_HINT), Rgba{0.85f, 0.88f, 0.94f, 1});
         break;
@@ -1993,8 +2347,72 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     default:
         break;
     }
+    {
+        const char *bandeau = pg_commentateur_bandeau();
+        const char *toast = pg_succes_toast();
+        const char *joual = pg_joual_bandeau();
+        if (!win_nibbles_active() && bandeau && bandeau[0] &&
+            (view.phase == PG_PHASE_PLAY || view.phase == PG_PHASE_PAUSE || view.phase == PG_PHASE_OVER)) {
+            solid(r, W * 0.12f, H - 92.f * u, W * 0.76f, 36.f * u, Rgba{0.04f, 0.03f, 0.08f, 0.78f});
+            text_c(r, W * 0.5f, H - 84.f * u, 16.f * u, bandeau, rgb3(pal.accent2, 1));
+        }
+        if (joual && joual[0])
+            text_c(r, W * 0.5f, 6.f * u, 13.f * u, joual, Rgba{1.f, 0.72f, 0.28f, 1});
+        if (toast && toast[0]) {
+            solid(r, W * 0.22f, 26.f * u, W * 0.56f, 32.f * u, Rgba{0.10f, 0.08f, 0.02f, 0.86f});
+            text_c(r, W * 0.5f, 32.f * u, 16.f * u, toast, Rgba{1.f, 0.90f, 0.45f, 1});
+        }
+    }
     if (r->tourOpen) draw_tour(r, W, H, u, &pal);
     if (r->quitOpen) draw_quit(r, W, H, u, &pal);
+    if (win_nibbles_options_open()) {
+        float pw = 760.f * u, rowH = 46.f * u;
+        float ph = 168.f * u + 4.f * rowH;
+        float px = (W - pw) * 0.5f, py = (H - ph) * 0.5f;
+        int i, sel = win_nibbles_options_sel();
+        const char *speed = "Normale";
+        char line[96];
+        if (win_nibbles_opt_speed() <= 0) speed = "Lente";
+        else if (win_nibbles_opt_speed() >= 2) speed = "Rapide";
+        solid(r, 0, 0, W, H, Rgba{0, 0, 0, 0.55f});
+        frame_box(r, px, py, pw, ph, Rgba{0.04f, 0.03f, 0.08f, 0.95f}, Rgba{0.35f, 0.95f, 0.45f, 1}, 2.f * u);
+        text_c(r, W * 0.5f, py + 16.f * u, 26.f * u, "Options Nibbles 3D", Rgba{0.35f, 0.95f, 0.45f, 1});
+        text_c(r, W * 0.5f, py + 50.f * u, 14.f * u,
+               "Gauche / droite : changer    Entrée : valider    Échap : fermer",
+               Rgba{0.78f, 0.84f, 0.90f, 1});
+        for (i = 0; i < 4; i++) {
+            float y = py + 82.f * u + i * rowH;
+            float bx = px + 28.f * u, bw = pw - 56.f * u, bh = rowH - 8.f * u;
+            int on = (i == sel);
+            const char *lab = "Retour";
+            line[0] = 0;
+            if (i == 0) {
+                lab = "Vitesse de départ";
+                std::snprintf(line, sizeof(line), "%s", speed);
+            } else if (i == 1) {
+                lab = "Volume musique";
+                std::snprintf(line, sizeof(line), "%d / 10", win_nibbles_opt_music());
+            } else if (i == 2) {
+                lab = "Volume effets";
+                std::snprintf(line, sizeof(line), "%d / 10", win_nibbles_opt_sfx());
+            }
+            frame_box(r, bx, y, bw, bh,
+                      on ? Rgba{0.12f, 0.42f, 0.22f, 0.55f} : Rgba{0, 0, 0, 0.25f},
+                      on ? Rgba{0.55f, 1.f, 0.65f, 1} : Rgba{0.35f, 0.95f, 0.45f, 0.45f}, 1.5f * u);
+            text_at(r, bx + 16.f * u, y + 8.f * u, 17.f * u, lab, on ? Rgba{1, 1, 1, 1} : Rgba{0.80f, 0.84f, 0.90f, 1});
+            if (line[0]) text_r(r, bx + bw - 16.f * u, y + 8.f * u, 17.f * u, line, Rgba{0.95f, 0.90f, 0.55f, 1});
+            add_hit(r, 7, i, bx, y, bw, bh);
+        }
+        text_c(r, W * 0.5f, py + ph - 78.f * u, 14.f * u,
+               "Clavier : flèches / WASD    Entrée / Espace    P pause    Échap",
+               Rgba{0.86f, 0.90f, 0.94f, 1});
+        text_c(r, W * 0.5f, py + ph - 52.f * u, 14.f * u,
+               "Manette : stick / croix    A action    Start ou B pause    Y au menu",
+               Rgba{0.86f, 0.90f, 0.94f, 1});
+        text_c(r, W * 0.5f, py + ph - 26.f * u, 13.f * u,
+               "Sauvegarde : %APPDATA%\\Pong3D\\nibbles-options.txt",
+               Rgba{0.68f, 0.74f, 0.80f, 1});
+    }
     if (!r->version[0]) { /* déjà posé dans le HUD de jeu */ }
     else if (view.phase != PG_PHASE_PLAY && view.phase != PG_PHASE_PAUSE && view.phase != PG_PHASE_OVER)
         text_at(r, 12.f * u, H - 20.f * u, 12.f * u, r->version, Rgba{0.62f, 0.66f, 0.74f, 1});

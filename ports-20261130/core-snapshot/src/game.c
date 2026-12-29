@@ -56,7 +56,7 @@ PgGame *pg_game_create(uint32_t seed) {
     pg_ball_init(g);
     pg_physics_init(g);
     g->mus_world = -1;
-    /* Intro au lancement, même mécanisme de phases que Bloc-Fugeur 3D. */
+    /* Intro au lancement, même mécanisme de phases que Bloc Fugère 3D. */
     pg_intro_start(g);
     return g;
 }

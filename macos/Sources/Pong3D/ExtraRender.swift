@@ -488,9 +488,38 @@ extension MetalRenderer {
         _ = cubes
     }
 
+    func appendWirePlayers(_ glow: inout [GPUInstance], _ trans: inout [GPUInstance],
+                           _ charTrans: inout [GPUInstance],
+                           game: UnsafeMutablePointer<PgGame>, time t: Float, detailed: Bool) {
+        var parts = [PgRigPart](repeating: PgRigPart(), count: Int(PG_RIG_MAX))
+        for side in [Int32(PG_SIDE_LEFT), Int32(PG_SIDE_RIGHT)] {
+            let n = parts.withUnsafeMutableBufferPointer { buf -> Int32 in
+                pg_player_rig(game, side, t, pg_char_hit(game, side), buf.baseAddress, Int32(PG_RIG_MAX))
+            }
+            for i in 0..<Int(n) {
+                let p = parts[i]
+                let col = SIMD3<Float>(p.rgba.0, p.rgba.1, p.rgba.2)
+                let m = trsMatrix(p.pos.0, p.pos.1, p.pos.2, p.rot.0, p.rot.1, p.rot.2, p.size.0, p.size.1, p.size.2)
+                if p.kind == Int32(PG_RIG_FILL) {
+                    if detailed {
+                        charTrans.append(castInst(m, SIMD3<Float>(1, 1, 1), p.rgba.3,
+                                                  region: Float(p.region), slice: Float(p.slice),
+                                                  rough: 0.42, glow: p.glow))
+                    } else {
+                        trans.append(inst(m, col, p.rgba.3, glow: p.glow))
+                    }
+                } else {
+                    glow.append(inst(m, col, p.rgba.3, glow: max(p.glow, 0.35)))
+                    trans.append(inst(m, col, min(p.rgba.3, 0.70), glow: p.glow))
+                }
+            }
+        }
+    }
+
     func appendCharacters(_ glow: inout [GPUInstance], _ cubes: inout [GPUInstance],
                           game: UnsafeMutablePointer<PgGame>, bv: PgView, time t: Float,
-                          eyeZ: Float = 0, detailed: Bool = false, cast: inout [GPUInstance]) {
+                          eyeZ: Float = 0, detailed: Bool = false, cast: inout [GPUInstance],
+                          trans: inout [GPUInstance], charTrans: inout [GPUInstance]) {
         if bv.phase == PG_PHASE_SELECT {
             let cur = Int(pg_char_cursor(game))
             let id = min(max(cur, 0), 29)
@@ -529,14 +558,10 @@ extension MetalRenderer {
                     atR.x += (atR.x >= 0 ? -sideOffset : sideOffset)
                 }
             }
-            let moveL = sin(t * 2.4) * 1.5 + (atL.x * 0.25)
-            let moveR = cos(t * 2.4) * 1.5 + (atR.x * 0.25)
-            appendCharFigure(&glow, &cubes, id: idL, at: atL, scale: 1.0,
-                             yaw: 0, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_LEFT)),
-                             detailed: detailed, cast: &cast, moveX: moveL)
-            appendCharFigure(&glow, &cubes, id: idR, at: atR, scale: 1.0,
-                             yaw: 3.14, time: t, hit: pg_char_hit(game, Int32(PG_SIDE_RIGHT)),
-                             detailed: detailed, cast: &cast, moveX: moveR)
+            /* En jeu : joueur et adversaire articulés, couleurs / textures du personnage,
+               surface très transparente pour laisser voir raquette et balle. */
+            appendWirePlayers(&glow, &trans, &charTrans, game: game, time: t, detailed: detailed)
+            _ = (idL, idR, atL, atR, eyeZ)
         }
     }
 

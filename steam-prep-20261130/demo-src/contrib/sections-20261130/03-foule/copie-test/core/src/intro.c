@@ -3,7 +3,7 @@
 
 #include <math.h>
 
-/* Même mécanisme que Bloc-Fugeur 3D : phase INTRO au lancement,
+/* Même mécanisme que Bloc Fugère 3D : phase INTRO au lancement,
  * deux lignes chronométrées, saut par Entrée / Espace (via
  * pg_menu_handle : PG_KEY_OK, que le client relie à Entrée et Espace).
  *

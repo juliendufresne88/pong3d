@@ -32,6 +32,8 @@ core/build/
 core/backup/
 windows/build/
 windows/out/
+linux/build/
+linux/dist/
 
 # Applications compilees et historiques de bundles
 *.app/
