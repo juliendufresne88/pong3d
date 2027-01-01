@@ -139,20 +139,26 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
                 float fx, fy, fz, yaw;
                 float scale = 1.f;
                 float aspect = (noc >= 0) ? pg_flag_aspect(noc) : (0.36f / 0.26f);
+                unsigned h0 = seed + (unsigned)(seat.global_row * 4096 + seat.slot * 17 + seat.section * 257) * 0x9E3779B9u;
+                unsigned x = h0;
+                float u0;
+                x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16;
+                u0 = (float)(x & 0x00FFFFFFu) / (float)0x01000000u;
+                /* Même échelle que SectionFoule : 1,12 seulement pour les grands. */
                 if (!scale_one) {
-                    unsigned h0 = seed + (unsigned)(seat.global_row * 4096 + seat.slot * 17 + seat.section * 257) * 0x9E3779B9u;
-                    unsigned x = h0;
-                    float u0;
-                    x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16;
-                    u0 = (float)(x & 0x00FFFFFFu) / (float)0x01000000u;
                     if (u0 < 0.10f) scale = 0.62f;
-                    else if (u0 < 0.32f) scale = 1.12f;
+                    else if (u0 >= 0.22f && u0 < 0.32f) scale = 1.12f;
                 }
                 if (aspect < 0.05f) aspect = 0.36f / 0.26f;
                 float fh = (big ? 0.26f : 0.18f) * std::fmax(scale, 0.7f);
                 float fw = fh * aspect;
                 float anchor = 0.16f * scale;
-                float head = sy + 0.32f * scale + bob + 0.36f * scale + 0.11f * scale * 0.95f;
+                /* Pose Mac : assis et trapus ont une tête plus basse. */
+                int sitting = (u0 >= 0.10f && u0 < 0.22f);
+                float leg = sitting ? 0.22f * scale : 0.32f * scale;
+                float torso = sitting ? 0.30f * scale : ((u0 >= 0.32f && u0 < 0.42f) ? 0.38f * scale : 0.36f * scale);
+                float hip = sy + (sitting ? 0.14f * scale : leg) + bob;
+                float head = hip + torso + 0.11f * scale * 0.95f;
                 if (foule_id != 0) {
                     fx = sx + anchor;
                     fy = head + 0.04f;
