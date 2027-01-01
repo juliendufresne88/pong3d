@@ -43,10 +43,10 @@
 #endif
 ; Pong3D.exe reste lié en statique : la DLL SDK n'entre pas dans l'installeur.
 #ifexist StageDir + "\pong3d_core.dll"
-  #error Stage refuse : pong3d_core.dll ne doit pas entrer dans l'installeur
+  #error REFUS pong3d_core.dll : installeur
 #endif
 #ifexist StageDir + "\libpong3d_core.dll"
-  #error Stage refuse : libpong3d_core.dll ne doit pas entrer dans l'installeur
+  #error REFUS pong3d_core.dll : installeur
 #endif
 
 #define HasNibblesExe 0

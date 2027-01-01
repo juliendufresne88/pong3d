@@ -10,16 +10,34 @@ SETUP="windows/dist/Pong3D-Nibbles3D-Setup-1.0.0.exe"
 
 fail_unless_rejected() {
     local label="$1"
-    shift
+    local expect="$2"
+    shift 2
+    local log status
+    log="$(mktemp)"
     set +e
-    "$@"
-    local status=$?
+    "$@" >"$log" 2>&1
+    status=$?
     set -e
     if [ "$status" -eq 0 ]; then
         echo "test négatif : $label a réussi alors que pong3d_core.dll était dans le stage" >&2
+        cat "$log" >&2
+        rm -f "$log"
+        exit 1
+    fi
+    if ! grep -F "$expect" "$log" >/dev/null; then
+        echo "test négatif : $label a échoué sans le message de refus attendu : $expect" >&2
+        cat "$log" >&2
+        rm -f "$log"
+        exit 1
+    fi
+    if [ "$label" = "verify-setup.sh" ] && grep -F "setup incomplet" "$log" >/dev/null; then
+        echo "test négatif : verify-setup.sh a échoué pour « setup incomplet », pas pour le refus de la DLL" >&2
+        cat "$log" >&2
+        rm -f "$log"
         exit 1
     fi
     echo "test négatif : $label a refusé la DLL (exit $status)"
+    rm -f "$log"
 }
 
 if [ ! -d "$STAGE_PACK" ] || [ ! -f "$SETUP" ]; then
@@ -28,11 +46,11 @@ if [ ! -d "$STAGE_PACK" ] || [ ! -f "$SETUP" ]; then
 fi
 
 # package.sh reconstruit son stage : le crochet plante la DLL après ce staging.
-fail_unless_rejected "package.sh" env PG_TEST_PLANT_SDK_DLL=1 bash windows/package.sh
+fail_unless_rejected "package.sh" "REFUS pong3d_core.dll : package.sh" env PG_TEST_PLANT_SDK_DLL=1 bash windows/package.sh
 rm -f "$STAGE_CI/pong3d_core.dll"
 
 # pack-windows.sh, sans recompiler : la DLL est plantée sur le dossier final.
-fail_unless_rejected "pack-windows.sh" env PG_SKIP_BUILD=1 PG_SKIP_INNO=1 PG_TEST_PLANT_SDK_DLL=1 bash windows/pack-windows.sh
+fail_unless_rejected "pack-windows.sh" "REFUS pong3d_core.dll : pack-windows.sh" env PG_SKIP_BUILD=1 PG_SKIP_INNO=1 PG_TEST_PLANT_SDK_DLL=1 bash windows/pack-windows.sh
 rm -f "$STAGE_PACK/pong3d_core.dll"
 
 # Exclusion de l'installeur : ISCC doit refuser un stage qui contient la DLL.
@@ -52,10 +70,10 @@ if [ -z "$ISCC" ]; then
     rm -f "$STAGE_PACK/pong3d_core.dll"
     exit 1
 fi
-fail_unless_rejected "installeur Inno" xvfb-run -a wine "$ISCC" windows/installer.iss
+fail_unless_rejected "installeur Inno" "REFUS pong3d_core.dll : installeur" xvfb-run -a wine "$ISCC" windows/installer.iss
 
 # verify-setup.sh doit refuser le stage contaminé, avant même de comparer l'arbre.
-fail_unless_rejected "verify-setup.sh" bash windows/verify-setup.sh
+fail_unless_rejected "verify-setup.sh" "REFUS pong3d_core.dll : verify-setup.sh" bash windows/verify-setup.sh
 rm -f "$STAGE_PACK/pong3d_core.dll"
 
 # pack-windows.sh a reconstruit le stage pendant le test négatif.

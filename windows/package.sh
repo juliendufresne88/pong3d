@@ -74,7 +74,7 @@ bash windows/stage-assets.sh "$STAGE"
 if [ "${PG_TEST_PLANT_SDK_DLL:-0}" = "1" ]; then
     printf 'fake sdk dll\n' > "$STAGE/pong3d_core.dll"
 fi
-bash windows/refuse-sdk-dll.sh "$STAGE" "zip CI"
+bash windows/refuse-sdk-dll.sh "$STAGE" "package.sh"
 
 if [ -e "$STAGE/installer.bat" ]; then
     echo "zip CI : installer.bat ne doit pas etre present" >&2
@@ -91,5 +91,5 @@ mkdir -p windows/dist
         exit 1
     fi
 )
-bash windows/refuse-sdk-dll.sh "windows/dist/Pong3D-${VER}.zip" "zip CI"
+bash windows/refuse-sdk-dll.sh "windows/dist/Pong3D-${VER}.zip" "package.sh"
 echo "Archive : $(pwd)/windows/dist/Pong3D-${VER}.zip"

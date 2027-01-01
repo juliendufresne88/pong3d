@@ -22,7 +22,7 @@ else
 fi
 
 if [ -n "$found" ]; then
-    echo "$LABEL refusé : pong3d_core.dll / libpong3d_core ne doit entrer ni dans le zip ni dans l'installeur tant que Pong3D.exe est lié en statique" >&2
+    echo "REFUS pong3d_core.dll : $LABEL" >&2
     printf '%s\n' "$found" >&2
     exit 1
 fi
