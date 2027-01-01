@@ -196,3 +196,6 @@ Le pack audio (sfx/ avec 21 WAV et manifest_sfx.json, intro-bed.wav,
 manifest.txt) est dans assets/audio, a cote de Pong3D.exe. pg_audio_fs.c
 le cherche dans le dossier de l'executable au lancement.
 EOF
+
+# Le stage peut déjà contenir l'exe : la DLL SDK ne doit pas y être copiée.
+bash "$ROOT/windows/refuse-sdk-dll.sh" "$STAGE" "stage-assets"

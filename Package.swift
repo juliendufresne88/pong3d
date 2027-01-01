@@ -13,7 +13,7 @@ let package = Package(
             path: "core",
             /* physx_ball.cpp : le Mac n'a pas PhysX. Hors PG_HAS_PHYSX ce fichier
                redéfinit pg_physx_* déjà fournis par physics.c, d'où des symboles en double. */
-            exclude: ["tests", "Makefile", "backup", "build", "src/lb_countries.inc", "src/physx_ball.cpp"],
+            exclude: ["tests", "Makefile", "backup", "build", "src/lb_countries.inc", "src/physx_ball.cpp", "CMakeLists.txt", "tools"],
             sources: ["src"],
             publicHeadersPath: "include",
             cSettings: [

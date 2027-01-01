@@ -30,6 +30,7 @@ jobs:
         run: |
           make -C core test CC=cc
           make -C core test-nibbles
+          make -C core test-dll CC=cc
 
       - name: Compilation Swift Pong 3D et Nibbles 3D
         run: |

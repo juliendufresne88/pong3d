@@ -18,6 +18,8 @@ if [ ! -d "$STAGE" ]; then
     echo "stage absent : $STAGE" >&2
     exit 1
 fi
+# Avant l'extraction et avant « setup incomplet » : le refus de la DLL est distinct.
+bash windows/refuse-sdk-dll.sh "$STAGE" "verify-setup.sh"
 if [ ! -f "$SUM" ]; then
     echo "sha256 du setup absent : $SUM" >&2
     exit 1
@@ -36,6 +38,11 @@ APP="$OUT/app"
 if [ ! -d "$APP" ]; then
     echo "extraction innoextract sans dossier app" >&2
     cat /tmp/pong3d-innoextract.log >&2 || true
+    exit 1
+fi
+bash windows/refuse-sdk-dll.sh "$APP" "verify-setup.sh"
+if "$INNOEXTRACT" -l "$SETUP" | grep -iE 'pong3d_core\.dll|libpong3d_core' >/dev/null; then
+    echo "REFUS pong3d_core.dll : verify-setup.sh" >&2
     exit 1
 fi
 
