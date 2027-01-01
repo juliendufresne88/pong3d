@@ -392,9 +392,16 @@ static void draw_sphere_rot(PgLinuxRenderer *r, float x, float y, float z, float
 }
 
 static void draw_pingpong_ball(PgLinuxRenderer *r, float x, float y, float z, float rad, float dt,
-                               const float vel[3], const float spin[2]) {
-    float white[4] = {0.96f, 0.96f, 0.94f, 1};
+                               const float vel[3], const float spin[2], int arena) {
+    float tint[3], white[4] = {0.96f, 0.96f, 0.94f, 1};
     float mark[4] = {0.86f, 0.18f, 0.16f, 1};
+    pg_ball_country_tint(arena, tint);
+    white[0] = white[0] * 0.42f + tint[0] * 0.58f;
+    white[1] = white[1] * 0.42f + tint[1] * 0.58f;
+    white[2] = white[2] * 0.42f + tint[2] * 0.58f;
+    mark[0] = mark[0] * 0.22f + tint[0] * 0.78f;
+    mark[1] = mark[1] * 0.22f + tint[1] * 0.78f;
+    mark[2] = mark[2] * 0.22f + tint[2] * 0.78f;
     float inv = 1.0f / fmaxf(rad, 0.05f);
     int k;
     static const float axes[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
@@ -1189,6 +1196,32 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
+    {
+        /* Même courbe pg_wall_wear_level sur les trois clients : taches sombres sur les parois. */
+        int wall;
+        for (wall = 0; wall < PG_WALL_COUNT; wall++) {
+            float lv = pg_wall_wear_level(g, wall);
+            int marks, m;
+            float stain[4];
+            if (lv <= 0.02f) continue;
+            marks = 1 + (int)(lv * 7.0f);
+            stain[0] = 0.12f; stain[1] = 0.09f; stain[2] = 0.07f; stain[3] = 0.25f + 0.55f * lv;
+            for (m = 0; m < marks; m++) {
+                float z = ((float)((m * 37 + wall * 11) % 100) / 100.0f - 0.5f) * cl * 0.86f;
+                float y = 0.18f + (float)((m * 13 + wall) % 5) * 0.16f;
+                if (wall == PG_WALL_SIDE_L)
+                    draw_box(r, -cw * 0.5f + 0.03f, y, z, 0.04f, 0.10f + lv * 0.18f, 0.22f + lv * 0.3f, stain, 0);
+                else if (wall == PG_WALL_SIDE_R)
+                    draw_box(r, cw * 0.5f - 0.03f, y, z, 0.04f, 0.10f + lv * 0.18f, 0.22f + lv * 0.3f, stain, 0);
+                else if (wall == PG_WALL_FLOOR)
+                    draw_box(r, ((float)((m * 29) % 100) / 100.0f - 0.5f) * cw * 0.7f, 0.04f, z,
+                             0.28f + lv * 0.4f, 0.02f, 0.08f, stain, 0);
+                else
+                    draw_box(r, ((float)((m * 29) % 100) / 100.0f - 0.5f) * cw * 0.7f, ch - 0.04f, z,
+                             0.28f + lv * 0.4f, 0.02f, 0.08f, stain, 0);
+            }
+        }
+    }
     draw_box(r, -cw * 0.5f, (PG_RINK_CAP_H + ch) * 0.5f, 0, PG_RINK_GLASS_T, ch - PG_RINK_CAP_H, cl, glass,
              0.2f);
     draw_box(r, cw * 0.5f, (PG_RINK_CAP_H + ch) * 0.5f, 0, PG_RINK_GLASS_T, ch - PG_RINK_CAP_H, cl, glass,
@@ -1231,15 +1264,34 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
     paddle_r[3] = 1;
     draw_paddle_model(r, pos[0], pos[1], pos[2], size, paddle_r, pg_opt_get(g, PG_OPT_PADDLE_MODEL), beat);
 
-    if (pg_opt_get(g, PG_OPT_CAMEO_OZZY)) {
-        float oz[4] = {0.08f, 0.08f, 0.10f, 1};
-        float skin[4] = {0.86f, 0.70f, 0.58f, 1};
-        draw_box(r, cw * 0.5f + 1.4f, 1.0f, 0, 0.40f, 1.4f, 0.32f, oz, 0.1f);
-        draw_sphere(r, cw * 0.5f + 1.4f, 1.85f, 0, 0.20f, skin, 0);
-        draw_box(r, cw * 0.5f + 1.4f, 1.88f, 0.12f, 0.28f, 0.08f, 0.06f, oz, 0.4f);
-    }
-
     pg_ball_get(g, bpos, bvel, &brad);
+    {
+        PgOzzy oz;
+        if (pg_ozzy_state(g, &oz)) {
+            float body[4] = {0.08f, 0.08f, 0.10f, 1};
+            float skin[4] = {0.86f, 0.70f, 0.58f, 1};
+            float arm[4] = {0.22f, 0.17f, 0.15f, 1};
+            float whistle[4] = {0.85f, 0.85f, 0.90f, 1};
+            float yaw = atan2f(oz.face[0], oz.face[1]);
+            float hx = oz.pos[0] + oz.face[0] * 0.45f + oz.face[1] * 0.30f;
+            float hy = oz.pos[1] + 1.05f + 0.62f * oz.raise;
+            float hz = oz.pos[2] + oz.face[1] * 0.45f - oz.face[0] * 0.30f;
+            draw_box_yaw(r, oz.pos[0], oz.pos[1] + 0.70f, oz.pos[2], 0.60f, 1.40f, 0.32f, yaw, body, 0.1f);
+            draw_sphere(r, oz.pos[0], oz.pos[1] + 1.55f, oz.pos[2], 0.20f, skin, 0);
+            draw_box_yaw(r, oz.pos[0] + oz.face[0] * 0.18f, oz.pos[1] + 1.58f, oz.pos[2] + oz.face[1] * 0.18f,
+                         0.28f, 0.08f, 0.06f, yaw, body, 0.4f);
+            draw_sphere(r, hx, hy, hz, 0.07f, arm, 0);
+            /* Compte à rebours : bras levé. Sifflet : même seuil que le cœur. */
+            if (pg_ozzy_whistle_on(&oz, v.phase))
+                draw_box_yaw(r, oz.pos[0] + oz.face[0] * 0.42f, oz.pos[1] + 1.28f, oz.pos[2] + oz.face[1] * 0.42f,
+                             0.10f, 0.04f, 0.04f, yaw, whistle, 0.55f);
+            if (oz.tossing) {
+                bpos[0] = oz.toss[0];
+                bpos[1] = oz.toss[1];
+                bpos[2] = oz.toss[2];
+            }
+        }
+    }
     ballc[0] = pal.ball[0];
     ballc[1] = pal.ball[1];
     ballc[2] = pal.ball[2];
@@ -1248,10 +1300,13 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
         pg_replay_active(g)) {
         {
             float spin[2] = {v.ball_spin[0], v.ball_spin[1]};
-            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin);
+            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin, pg_arena_current(g));
         }
         (void)ballc;
         if (pg_opt_get(g, PG_OPT_TRAIL)) {
+            float fx[3], ct[3];
+            pg_ball_fx_tint(pg_arena_current(g), fx);
+            pg_ball_country_tint(pg_arena_current(g), ct);
             r->trail[r->trail_i][0] = bpos[0];
             r->trail[r->trail_i][1] = bpos[1];
             r->trail[r->trail_i][2] = bpos[2];
@@ -1261,7 +1316,8 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
             for (i = 0; i < r->trail_n; i++) {
                 int idx = (r->trail_i - 1 - i + TRAIL * 2) % TRAIL;
                 float a = 1.0f - (float)i / (float)TRAIL;
-                float tc[4] = {pal.accent[0], pal.accent[1], pal.accent[2], 0.15f + 0.45f * a};
+                float tc[4] = {fx[0] * 0.25f + ct[0] * 0.75f, fx[1] * 0.25f + ct[1] * 0.75f,
+                               fx[2] * 0.25f + ct[2] * 0.75f, 0.15f + 0.45f * a};
                 draw_sphere(r, r->trail[idx][0], r->trail[idx][1], r->trail[idx][2], brad * (0.35f + 0.5f * a),
                             tc, 0.4f);
             }
@@ -1281,7 +1337,7 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
         pg_ball_get(g, bpos, bvel, &brad);
         {
             float spin[2] = {v.ball_spin[0], v.ball_spin[1]};
-            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin);
+            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin, pg_arena_current(g));
         }
     }
 
@@ -1383,6 +1439,15 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
         menu_body(r, (r->w - ttf_width(PG_FONT_BODY, 32.0f, line)) * 0.5f, 14, 32.0f, line, 1, 1, 1, 1);
         snprintf(line, sizeof(line), "Manche %d-%d   Echange %d", v.games_l, v.games_r, v.rally);
         menu_body(r, 20, 50, 20.0f, line, 0.75f, 0.85f, 1, 1);
+        if (v.phase == PG_PHASE_PLAY) {
+            const char *tension = pg_tension_text(pg_tension_flags(g));
+            const char *culture = pg_culture_name(pg_arena_culture(pg_arena_current(g)));
+            /* HUD en haut à gauche. Linux n'affiche pas de bandeau replay en bas. */
+            if (tension && tension[0])
+                menu_body(r, 20, 74, 18.0f, tension, 1.0f, 0.82f, 0.35f, 1);
+            if (culture && culture[0])
+                menu_body(r, 20, 96, 16.0f, culture, 0.75f, 0.80f, 0.90f, 1);
+        }
     }
 
     if (v.serve_ms > 0 && v.phase == PG_PHASE_PLAY) {

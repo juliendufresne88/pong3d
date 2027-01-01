@@ -2,7 +2,7 @@
 #ifndef PONG3D_BALL_PHYS_H
 #define PONG3D_BALL_PHYS_H
 
-/* Gravité en u/s². 4,5 garde le pas du ralenti 120 Hz dans la borne d'origine (1,08). */
+/* Mode ping-pong seulement. Pong classique : gravité 0, restitution 1, aucun Magnus. */
 #define PG_BALL_GRAVITY 4.5f
 #define PG_BALL_RESTITUTION 0.94f
 /* a = k (ω × v), même coefficient que physx_ball.cpp. */

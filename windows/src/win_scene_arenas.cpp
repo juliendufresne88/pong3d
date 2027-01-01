@@ -33,6 +33,18 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
               pal->accent[0], pal->accent[1], pal->accent[2], 1.f, 0.35f, 0, WIN_MAT_FLAT);
         w_box(api, bx, 1.48f, 0.f, 0.05f, 1.25f, view->court_len + 0.5f,
               0.72f, 0.86f, 0.98f, 0.22f, 0.05f, 1, WIN_MAT_GLASS);
+        /* Usure de partie : mêmes taches que Mac et Linux, intensité pg_wall_wear_level. */
+        {
+            int wall = (s < 0) ? PG_WALL_SIDE_L : PG_WALL_SIDE_R;
+            float lv = pg_wall_wear_level(game, wall);
+            int marks = lv <= 0.02f ? 0 : 1 + (int)(lv * 7.f);
+            for (int m = 0; m < marks; m++) {
+                float z = ((float)((m * 37 + wall * 11) % 100) / 100.f - 0.5f) * view->court_len * 0.86f;
+                float y = 0.18f + (float)((m * 13 + wall) % 5) * 0.16f;
+                w_box(api, bx - s * 0.08f, y, z, 0.04f, 0.10f + lv * 0.18f, 0.22f + lv * 0.3f,
+                      0.12f, 0.09f, 0.07f, 0.25f + 0.55f * lv, 0.f, 0, WIN_MAT_FLAT);
+            }
+        }
     }
     /* Bandes de bout : même gabarit que les côtés, face intérieure à hl+0,16. */
     for (int s = -1; s <= 1; s += 2) {
@@ -132,6 +144,25 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
             float z = ((i * 53) % 100) / 100.f * view->court_len - view->court_len * 0.5f;
             w_box(api, x, 0.03f, z, 0.35f + wear * 0.8f, 0.012f, 0.05f,
                   0.10f, 0.08f, 0.07f, 0.75f, 0.f, 0, WIN_MAT_FLAT);
+        }
+    }
+    {
+        float floor_lv = pg_wall_wear_level(game, PG_WALL_FLOOR);
+        float ceil_lv = pg_wall_wear_level(game, PG_WALL_CEIL);
+        int marks, m;
+        marks = floor_lv <= 0.02f ? 0 : 1 + (int)(floor_lv * 7.f);
+        for (m = 0; m < marks; m++) {
+            float x = ((float)((m * 29) % 100) / 100.f - 0.5f) * view->court_wid * 0.7f;
+            float z = ((float)((m * 37 + PG_WALL_FLOOR * 11) % 100) / 100.f - 0.5f) * view->court_len * 0.86f;
+            w_box(api, x, 0.04f, z, 0.28f + floor_lv * 0.4f, 0.02f, 0.08f,
+                  0.12f, 0.09f, 0.07f, 0.25f + 0.55f * floor_lv, 0.f, 0, WIN_MAT_FLAT);
+        }
+        marks = ceil_lv <= 0.02f ? 0 : 1 + (int)(ceil_lv * 7.f);
+        for (m = 0; m < marks; m++) {
+            float x = ((float)((m * 29) % 100) / 100.f - 0.5f) * view->court_wid * 0.7f;
+            float z = ((float)((m * 37 + PG_WALL_CEIL * 11) % 100) / 100.f - 0.5f) * view->court_len * 0.86f;
+            w_box(api, x, view->court_ht - 0.04f, z, 0.28f + ceil_lv * 0.4f, 0.02f, 0.08f,
+                  0.12f, 0.09f, 0.07f, 0.25f + 0.55f * ceil_lv, 0.f, 0, WIN_MAT_FLAT);
         }
     }
 

@@ -11,7 +11,9 @@ let package = Package(
         .target(
             name: "CPong3D",
             path: "core",
-            exclude: ["tests", "Makefile", "backup", "build", "src/lb_countries.inc"],
+            /* physx_ball.cpp : le Mac n'a pas PhysX. Hors PG_HAS_PHYSX ce fichier
+               redéfinit pg_physx_* déjà fournis par physics.c, d'où des symboles en double. */
+            exclude: ["tests", "Makefile", "backup", "build", "src/lb_countries.inc", "src/physx_ball.cpp"],
             sources: ["src"],
             publicHeadersPath: "include",
             cSettings: [
@@ -27,9 +29,13 @@ let package = Package(
             name: "MacInput",
             path: "macos/Sources/MacInput"
         ),
+        .target(
+            name: "BundleMigration",
+            path: "macos/Sources/BundleMigration"
+        ),
         .executableTarget(
             name: "Pong3D",
-            dependencies: ["CPong3D", "MacInput"],
+            dependencies: ["CPong3D", "MacInput", "BundleMigration"],
             path: "macos/Sources/Pong3D",
             swiftSettings: [
                 .unsafeFlags(["-O", "-wmo"], .when(configuration: .release))
@@ -49,6 +55,11 @@ let package = Package(
             name: "MacInputTests",
             dependencies: ["MacInput"],
             path: "macos/Tests/MacInputTests"
+        ),
+        .testTarget(
+            name: "BundleMigrationTests",
+            dependencies: ["BundleMigration"],
+            path: "macos/Tests/BundleMigrationTests"
         ),
     ],
     cLanguageStandard: .c11

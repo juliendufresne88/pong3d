@@ -1,5 +1,6 @@
 import AVFoundation
 import AudioToolbox
+import BundleMigration
 import CPong3D
 import Cocoa
 import GameController
@@ -45,6 +46,7 @@ final class SpeakerAudio: @unchecked Sendable {
         guard let queue else { return }
         /* Le cœur garde son bus musique. Le directeur Swift n'ajoute que l'intro. */
         let prime = frames * 3
+        director.bindGame(game)
         pg_audio_render(game, Int32(rate), Int32(prime))
         director.render(game: game, rate: rate, frames: prime)
         for _ in 0..<3 {
@@ -61,6 +63,7 @@ final class SpeakerAudio: @unchecked Sendable {
         if Bench.enabled, Int(pg_audio_queued(game)) < n { Bench.noteUnderrun() }
         let got = Int(pg_audio_read(game, ptr, Int32(n)))
         if got > 0 { director.mix(into: ptr, frames: got) }
+        pg_dust_hiss_mix(game, ptr, Int32(n), Int32(rate))
         if recover > 0 && got > 0 {
             let m = min(recover, got)
             var k = 0
@@ -934,6 +937,7 @@ final class GameView: MTKView {
                 latchLogoKeys = true
             }
         }
+        audio.director.bindGame(game)
         pg_game_tick(game, tickKeys, Int32(ms))
         if latchLogoKeys { pg_keys_latch(game, mask() | pad) }
         var after = PgView()
@@ -1425,6 +1429,8 @@ enum Pong3DMain {
 
     @MainActor
     static func start() {
+        /* Avant toute lecture de préférences : recopier l'ancien domaine, sans rien effacer. */
+        BundleMigration.migrateOnLaunch()
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
