@@ -4936,49 +4936,93 @@ static void test_flags(void) {
     }
 }
 
+static char *slurp_text(const char *path) {
+    FILE *f = fopen(path, "rb");
+    char *buf;
+    long n;
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    n = ftell(f);
+    if (n < 0) { fclose(f); return NULL; }
+    rewind(f);
+    buf = (char *)malloc((size_t)n + 1);
+    if (!buf) { fclose(f); return NULL; }
+    if (fread(buf, 1, (size_t)n, f) != (size_t)n) { free(buf); fclose(f); return NULL; }
+    fclose(f);
+    buf[n] = 0;
+    return buf;
+}
+
 /* Drapeaux de bande de côté : même pose que RinkBoards Mac.
  * Face intérieure sur le plan de rebond. La dalle (1,2 cm, saillie 1,6 cm)
  * reste hors de la bande et n'entre dans le volume de jeu que de cette saillie.
- * Au contact, la balle ne recouvre que cette saillie, pas les 6 cm d'avant. */
+ * Le rayon réel 0,28 m sert au centre de contact, à la face de balle et à la hauteur. */
 static void test_rink_flag_clearance(void) {
     float half_w = PG_COURT_WID * 0.5f;
     float rad = PG_BALL_RADIUS;
+    float face_y0 = 0.f, face_y1 = 0.f, yc = 0.f, max_h = 0.f;
     int sign;
     NEAR(PG_RINK_BOARD_T, 0.120f, 1e-6f);
     NEAR(PG_RINK_FLAG_T, 0.012f, 1e-6f);
     NEAR(PG_RINK_FLAG_PROUD, 0.016f, 1e-6f);
+    NEAR(rad, 0.28f, 1e-6f);
+    CHECK(rad > 0.27f);
+    pg_rink_flag_panel_y(&face_y0, &face_y1, &yc, &max_h);
+    NEAR(face_y0, PG_RINK_KICK_H + 0.045f, 1e-6f);
+    NEAR(face_y1, PG_RINK_BOARD_H - 0.035f, 1e-6f);
+    NEAR(yc, (face_y0 + face_y1) * 0.5f, 1e-6f);
+    NEAR(max_h, (face_y1 - face_y0) * 0.90f, 1e-6f);
     for (sign = -1; sign <= 1; sign += 2) {
-        float board_c = pg_rink_along((float)sign, half_w, PG_RINK_BOARD_T, 0.f);
+        float board_c = pg_rink_side_board_x((float)sign, half_w);
         float board_inner = board_c - (float)sign * PG_RINK_BOARD_T * 0.5f;
         float board_outer = board_c + (float)sign * PG_RINK_BOARD_T * 0.5f;
-        float flag_c = pg_rink_along((float)sign, half_w, PG_RINK_FLAG_T, PG_RINK_FLAG_PROUD);
+        float flag_c = pg_rink_side_flag_x((float)sign, half_w);
         float flag_play = flag_c - (float)sign * PG_RINK_FLAG_T * 0.5f;
         float flag_back = flag_c + (float)sign * PG_RINK_FLAG_T * 0.5f;
-        float ball_wall = (float)sign * (half_w - rad);
-        float ball_face = ball_wall + (float)sign * rad;
-        float overlap = (float)sign * (ball_face - flag_play);
+        float flag_y0 = yc - max_h * 0.5f;
+        float flag_y1 = yc + max_h * 0.5f;
+        /* Centre au contact : le rayon n'est pas annulé, la face de balle en dépend. */
+        float ball_cx = (float)sign * (half_w - rad);
+        float ball_face = ball_cx + (float)sign * rad;
+        float ball_y0 = yc - rad;
+        float ball_y1 = yc + rad;
+        float dist_cx_flag = (float)sign * (flag_play - ball_cx);
+        float penetration = rad - dist_cx_flag;
         float old_inner = (float)sign * (half_w - PG_RINK_BOARD_T * 0.5f);
         float old_flag = old_inner - (float)sign * 0.006f;
         float old_overlap = (float)sign * (ball_face - old_flag);
+        NEAR(board_c, pg_rink_along((float)sign, half_w, PG_RINK_BOARD_T, 0.f), 1e-6f);
+        NEAR(flag_c, pg_rink_along((float)sign, half_w, PG_RINK_FLAG_T, PG_RINK_FLAG_PROUD), 1e-6f);
+        CHECK((float)sign * flag_c > 0.f); /* mauvais signe : le drapeau change de côté */
         NEAR(board_inner, (float)sign * half_w, 1e-5f);
         CHECK((float)sign * (board_outer - board_inner) > 0.11f);
         NEAR(flag_play, (float)sign * (half_w - PG_RINK_FLAG_PROUD), 1e-5f);
         NEAR(flag_back, (float)sign * (half_w - PG_RINK_FLAG_PROUD + PG_RINK_FLAG_T), 1e-5f);
-        /* Le drapeau reste côté jeu de la face intérieure, sans entrer dans la bande. */
         CHECK((float)sign * (board_inner - flag_back) > 0.003f);
         CHECK((float)sign * (board_inner - flag_play) > 0.003f);
-        /* Dans le volume de jeu : au plus la saillie Mac, pas 6 cm. */
         CHECK((float)sign * ((float)sign * half_w - flag_play) <= PG_RINK_FLAG_PROUD + 1e-5f);
-        CHECK(overlap <= PG_RINK_FLAG_PROUD + 1e-5f);
-        CHECK(overlap > 0.010f);
-        /* Balle au centre : aucun contact avec le drapeau. */
+        /* Rayon réel : centre à 28 cm du plan, face de balle sur le plan de rebond. */
+        NEAR(ball_cx, (float)sign * (half_w - 0.28f), 1e-5f);
+        NEAR(half_w - fabsf(ball_cx), rad, 1e-5f);
+        NEAR(ball_face, (float)sign * half_w, 1e-5f);
+        CHECK(fabsf(ball_cx) < half_w - 0.27f);
+        NEAR(penetration, PG_RINK_FLAG_PROUD, 1e-5f);
+        CHECK(penetration <= PG_RINK_FLAG_PROUD + 1e-5f);
+        CHECK(penetration > 0.010f);
         CHECK(rad + 0.5f < half_w - PG_RINK_FLAG_PROUD);
-        /* L'ancienne pose Linux (quad à inner - 6 mm) recouvrait 6,6 cm. */
         NEAR(old_overlap, 0.066f, 1e-4f);
-        NEAR(overlap, PG_RINK_FLAG_PROUD, 1e-5f);
-        NEAR(old_overlap - overlap, 0.050f, 1e-4f);
+        NEAR(old_overlap - penetration, 0.050f, 1e-4f);
+        /* Hauteur : le drapeau tient dans la bande, la balle de rayon 0,28 le recoupe en y. */
+        CHECK(flag_y0 > 0.f);
+        CHECK(flag_y1 < PG_RINK_BOARD_H);
+        CHECK(flag_y0 >= face_y0 - 1e-5f);
+        CHECK(flag_y1 <= face_y1 + 1e-5f);
+        CHECK(flag_y1 - flag_y0 > 0.50f);
+        CHECK(ball_y1 > flag_y0 && ball_y0 < flag_y1);
+        CHECK(yc > flag_y0 && yc < flag_y1);
+        NEAR(ball_y1 - ball_y0, 2.f * rad, 1e-5f);
+        CHECK(ball_y0 > 0.f);
     }
-    /* Bouts : même plan Mac halfL + 0,34, hors d'atteinte de la balle au rebond latéral. */
     {
         float half_l = PG_COURT_LEN * 0.5f;
         float plane = half_l + 0.34f;
@@ -4986,6 +5030,24 @@ static void test_rink_flag_clearance(void) {
         float flag_play = flag_z - PG_RINK_FLAG_T * 0.5f;
         CHECK(flag_play > half_l + 0.30f);
         CHECK(flag_play - half_l > rad);
+        CHECK(yc - rad > 0.f);
+        CHECK(yc + rad < PG_COURT_HT);
+    }
+    /* Placement Linux réel : renderer.c passe par les mêmes aides, saillie Mac. */
+    {
+        char *src = slurp_text("../linux/src/renderer.c");
+        if (!src) src = slurp_text("linux/src/renderer.c");
+        CHECK(src != NULL);
+        if (src) {
+            CHECK(strstr(src, "pg_rink_side_flag_x((float)sign, half_w)") != NULL);
+            CHECK(strstr(src, "pg_rink_side_board_x(-1.f, cw * 0.5f)") != NULL);
+            CHECK(strstr(src, "pg_rink_side_board_x(1.f, cw * 0.5f)") != NULL);
+            CHECK(strstr(src, "pg_rink_flag_panel_y(NULL, NULL, &yc, &max_h)") != NULL);
+            CHECK(strstr(src, "PG_RINK_FLAG_T, PG_RINK_FLAG_PROUD") != NULL);
+            CHECK(strstr(src, "inner - 0.006f") == NULL);
+            CHECK(strstr(src, "proud = 0.06") == NULL);
+            free(src);
+        }
     }
 }
 

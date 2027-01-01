@@ -278,6 +278,23 @@ float pg_rink_along(float sign, float plane, float thick, float proud) {
     return face + sign * thick * 0.5f;
 }
 
+float pg_rink_side_board_x(float sign, float half_w) {
+    return pg_rink_along(sign, half_w, PG_RINK_BOARD_T, 0.f);
+}
+
+float pg_rink_side_flag_x(float sign, float half_w) {
+    return pg_rink_along(sign, half_w, PG_RINK_FLAG_T, PG_RINK_FLAG_PROUD);
+}
+
+void pg_rink_flag_panel_y(float *y0, float *y1, float *yc, float *max_h) {
+    float a = PG_RINK_KICK_H + 0.045f;
+    float b = PG_RINK_BOARD_H - 0.035f;
+    if (y0) *y0 = a;
+    if (y1) *y1 = b;
+    if (yc) *yc = (a + b) * 0.5f;
+    if (max_h) *max_h = (b - a) * 0.90f;
+}
+
 int pg_scene_boxes(const PgGame *g, PgSceneBox *out, int cap) {
     float cl, cw, ch, gl;
     PgSceneBox all[PG_SCENE_BOX_COUNT];

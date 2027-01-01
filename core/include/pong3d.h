@@ -14,6 +14,11 @@
 
 #include <stdint.h>
 
+/* #77 introduira pg_api.h. D'ici là, PG_API reste vide pour le lien statique. */
+#ifndef PG_API
+#define PG_API
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -201,7 +206,10 @@ typedef struct PgSceneBox {
 } PgSceneBox;
 int pg_scene_boxes(const PgGame *g, PgSceneBox *out, int cap);
 /* Centre d'une pièce Mac : face côté jeu sur `plane`, poussée de `proud` vers le jeu. */
-float pg_rink_along(float sign, float plane, float thick, float proud);
+PG_API float pg_rink_along(float sign, float plane, float thick, float proud);
+PG_API float pg_rink_side_board_x(float sign, float half_w);
+PG_API float pg_rink_side_flag_x(float sign, float half_w);
+PG_API void pg_rink_flag_panel_y(float *y0, float *y1, float *yc, float *max_h);
 
 /* Bandes style aréna (LNH) et carte d'usure de vitre.
  * Hauteurs en mètres, face intérieure alignée sur x = ±largeur/2 (le plan
