@@ -2326,6 +2326,8 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     nBoxes = pg_scene_boxes(game, boxes, 32);
     for (alphaPass = 0; alphaPass < 2; alphaPass++) {
         for (i = 0; i < nBoxes; i++) {
+            /* Mac RinkScene.hidesBox : les bandes LNH remplacent murs et rails. */
+            if (win_rink_hides_box(i)) continue;
             int translucent = boxes[i].rgba[3] < 0.99f;
             if (translucent != alphaPass) continue;
             int matKind = WIN_MAT_FLAT;

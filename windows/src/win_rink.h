@@ -1,0 +1,39 @@
+/* Géométrie des bandes LNH, copie locale de RinkBoards.swift (référence Mac).
+ * pg_rink_along, PG_RINK_FLAG_T et PG_RINK_FLAG_PROUD arriveront dans le cœur
+ * avec la PR #91. D'ici là, ce client Windows garde la même formule ici. */
+#ifndef PONG3D_WIN_RINK_H
+#define PONG3D_WIN_RINK_H
+
+#include "pong3d.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Dalle de drapeau Mac : épaisseur 1,2 cm, saillie 1,6 cm vers le jeu. */
+#define WIN_RINK_FLAG_T      0.012f
+#define WIN_RINK_FLAG_PROUD  0.016f
+/* Fonds de but Mac : plan intérieur à halfL + 0,34. */
+#define WIN_RINK_END_OFF     0.34f
+
+/* Centre d'une pièce dont la face côté jeu est sur `plane`, poussée de `proud`. */
+static inline float win_rink_along(float sign, float plane, float thick, float proud) {
+    float face = sign * plane - sign * proud;
+    return face + sign * thick * 0.5f;
+}
+
+/* Centre d'une pièce posée à l'extérieur du plan (vitre déjà au plan, puis montant). */
+static inline float win_rink_outside(float sign, float plane, float gap, float thick) {
+    return sign * (plane + gap) + sign * thick * 0.5f;
+}
+
+/* Mac RinkScene.hidesBox : murs 2-3 et rails 6-9 remplacés par les bandes. */
+static inline int win_rink_hides_box(int index) {
+    return index == 2 || index == 3 || (index >= 6 && index <= 9);
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
