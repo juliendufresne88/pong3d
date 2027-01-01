@@ -24,45 +24,33 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
     w_box(api, 0.f, 0.62f, 0.f, view->court_wid + 0.18f, 0.04f, 0.04f,
           0.95f, 0.96f, 0.98f, 1.f, 0.20f, 0, WIN_MAT_FLAT);
 
-    /* 2. Bandes de patinoire + drapeaux officiels + vitres PBR (RinkBoards) */
-    for (int s = -1; s <= 1; s += 2) {
-        float bx = s * (hw + 0.22f);
-        w_box(api, bx, 0.42f, 0.f, 0.12f, 0.74f, view->court_len + 0.6f,
-              0.92f, 0.93f, 0.96f, 1.f, 0.04f, 0, WIN_MAT_FLAT);
-        w_box(api, bx, 0.80f, 0.f, 0.16f, 0.08f, view->court_len + 0.6f,
-              pal->accent[0], pal->accent[1], pal->accent[2], 1.f, 0.35f, 0, WIN_MAT_FLAT);
-        w_box(api, bx, 1.48f, 0.f, 0.05f, 1.25f, view->court_len + 0.5f,
-              0.72f, 0.86f, 0.98f, 0.22f, 0.05f, 1, WIN_MAT_GLASS);
-        /* Usure de partie : mêmes taches que Mac et Linux, intensité pg_wall_wear_level. */
-        {
-            int wall = (s < 0) ? PG_WALL_SIDE_L : PG_WALL_SIDE_R;
-            float lv = pg_wall_wear_level(game, wall);
-            int marks = lv <= 0.02f ? 0 : 1 + (int)(lv * 7.f);
-            for (int m = 0; m < marks; m++) {
-                float z = ((float)((m * 37 + wall * 11) % 100) / 100.f - 0.5f) * view->court_len * 0.86f;
-                float y = 0.18f + (float)((m * 13 + wall) % 5) * 0.16f;
-                w_box(api, bx - s * 0.08f, y, z, 0.04f, 0.10f + lv * 0.18f, 0.22f + lv * 0.3f,
-                      0.12f, 0.09f, 0.07f, 0.25f + 0.55f * lv, 0.f, 0, WIN_MAT_FLAT);
-            }
-        }
-    }
-    /* Bandes de bout : même gabarit que les côtés, face intérieure à hl+0,16. */
-    for (int s = -1; s <= 1; s += 2) {
-        float bz = s * (hl + 0.22f);
-        w_box(api, 0.f, 0.42f, bz, view->court_wid + 0.6f, 0.74f, 0.12f,
-              0.92f, 0.93f, 0.96f, 1.f, 0.04f, 0, WIN_MAT_FLAT);
-        w_box(api, 0.f, 0.80f, bz, view->court_wid + 0.6f, 0.08f, 0.16f,
-              pal->accent[0], pal->accent[1], pal->accent[2], 1.f, 0.35f, 0, WIN_MAT_FLAT);
-        w_box(api, 0.f, 1.48f, bz, view->court_wid + 0.5f, 1.25f, 0.05f,
-              0.72f, 0.86f, 0.98f, 0.22f, 0.05f, 1, WIN_MAT_GLASS);
-    }
-    /* Placement et orientation Mac : baies de RinkBoards, un drapeau par panneau. */
+    /* 2. Bandes de patinoire + drapeaux officiels + vitres (RinkBoards Mac).
+     * Face intérieure des côtés sur le plan de rebond ±half_w.
+     * Fonds : face intérieure à half_l + 0,34. Drapeau : dalle 1,2 cm, saillie 1,6 cm. */
     {
+        const float kickH = PG_RINK_KICK_H;
+        const float boardH = PG_RINK_BOARD_H;
+        const float capH = PG_RINK_CAP_H;
+        const float boardT = PG_RINK_BOARD_T;
+        const float kickT = PG_RINK_KICK_T;
+        const float capT = PG_RINK_CAP_T;
+        const float glassT = PG_RINK_GLASS_T;
+        const float postW = PG_RINK_POST_W;
+        const float postT = PG_RINK_POST_T;
+        const float gap = PG_RINK_POST_GAP;
+        const float len = view->court_len;
+        const float wid = view->court_wid;
+        const float ht = view->court_ht > 1.f ? view->court_ht : 6.f;
+        const float yellow[3] = {0.95f, 0.74f, 0.08f};
+        const float rubber[3] = {0.07f, 0.07f, 0.08f};
+        const float white[3] = {0.93f, 0.94f, 0.95f};
+        const float alum[3] = {0.66f, 0.68f, 0.72f};
+        const float alumHi[3] = {0.88f, 0.90f, 0.93f};
+        const float frame[3] = {0.15f, 0.16f, 0.18f};
+        const float glassC[3] = {0.72f, 0.86f, 0.98f};
         unsigned seed = pg_arena_seed(pg_arena_current(game));
         int panel = 0;
-        /* Bandes Windows : centre à ±(hw+0,22), épaisseur 0,12. Face intérieure vers le jeu. */
-        const float sideFace = hw + 0.16f;
-        const float endFace = hl + 0.16f;
+
         auto mount = [&](float x, float y, float z, int wide_on_x, float max_w, float max_h) {
             int noc = pg_flag_index_for_slot(seed, panel++);
             float aspect = pg_flag_aspect(noc);
@@ -77,46 +65,139 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
             if (fw <= 0.05f || fh <= 0.05f) return;
             if (wide_on_x) {
                 yaw = (z >= 0.f) ? 3.14159265f : 0.f;
-                w_flag(api, x, y, z, fw, fh, 0.012f, yaw, noc);
+                w_flag(api, x, y, z, fw, fh, PG_RINK_FLAG_T, yaw, noc);
             } else {
                 yaw = (x >= 0.f) ? -1.57079633f : 1.57079633f;
-                w_flag(api, x, y, z, fw, fh, 0.012f, yaw, noc);
+                w_flag(api, x, y, z, fw, fh, PG_RINK_FLAG_T, yaw, noc);
             }
         };
-        for (int s = -1; s <= 1; s += 2) {
-            float z0 = -hl;
-            while (z0 < hl - 0.02f) {
-                float z1 = (hl < z0 + PG_RINK_POST_GAP) ? hl : (z0 + PG_RINK_POST_GAP);
-                float face_z0 = z0 + PG_RINK_POST_W * 0.5f + 0.025f;
-                float face_z1 = z1 - PG_RINK_POST_W * 0.5f - 0.025f;
-                if (face_z1 - face_z0 > 0.12f) {
-                    float zc = (face_z0 + face_z1) * 0.5f;
-                    float zs = face_z1 - face_z0;
-                    float face_y0 = PG_RINK_KICK_H + 0.045f;
-                    float face_y1 = PG_RINK_BOARD_H - 0.035f;
-                    float yc = (face_y0 + face_y1) * 0.5f;
-                    mount((float)s * (sideFace - 0.006f), yc, zc, 0,
-                          zs * 0.90f, (face_y1 - face_y0) * 0.90f);
+
+        if (ht > capH + 0.25f) {
+            for (int s = -1; s <= 1; s += 2) {
+                float sign = (float)s;
+                float kickX = pg_rink_along(sign, hw, kickT, 0.f);
+                float boardX = pg_rink_side_board_x(sign, hw);
+                float capX = pg_rink_along(sign, hw, capT, 0.f);
+                float glassX = pg_rink_along(sign, hw, glassT, 0.f);
+                w_box(api, kickX, 0.025f, 0.f, kickT, 0.05f, len,
+                      rubber[0], rubber[1], rubber[2], 1.f, 0.f, 0, WIN_MAT_FLAT);
+                w_box(api, kickX, kickH * 0.5f + 0.01f, 0.f, kickT, kickH - 0.04f, len,
+                      yellow[0], yellow[1], yellow[2], 1.f, 0.04f, 0, WIN_MAT_FLAT);
+                w_box(api, pg_rink_along(sign, hw, kickT, 0.004f), kickH - 0.012f, 0.f,
+                      kickT, 0.022f, len, white[0], white[1], white[2], 1.f, 0.f, 0, WIN_MAT_FLAT);
+                w_box(api, boardX, (kickH + boardH) * 0.5f, 0.f, boardT, boardH - kickH, len,
+                      frame[0], frame[1], frame[2], 1.f, 0.02f, 0, WIN_MAT_FLAT);
+                w_box(api, capX, (boardH + capH) * 0.5f, 0.f, capT, capH - boardH, len,
+                      alum[0], alum[1], alum[2], 1.f, 0.18f, 0, WIN_MAT_METAL);
+                w_box(api, pg_rink_along(sign, hw, capT * 0.72f, 0.f), capH - 0.018f, 0.f,
+                      capT * 0.72f, 0.028f, len, alumHi[0], alumHi[1], alumHi[2], 1.f, 0.28f, 0, WIN_MAT_METAL);
+                w_box(api, win_rink_outside(sign, hw, glassT, 0.028f), ht - 0.02f, 0.f,
+                      0.028f, 0.045f, len, alumHi[0], alumHi[1], alumHi[2], 1.f, 0.16f, 0, WIN_MAT_METAL);
+
+                /* Usure de partie : taches derrière le drapeau, face côté jeu sur son dos. */
+                {
+                    int wall = (s < 0) ? PG_WALL_SIDE_L : PG_WALL_SIDE_R;
+                    float lv = pg_wall_wear_level(game, wall);
+                    int marks = lv <= 0.02f ? 0 : 1 + (int)(lv * 7.f);
+                    for (int m = 0; m < marks; m++) {
+                        float z = ((float)((m * 37 + wall * 11) % 100) / 100.f - 0.5f) * len * 0.86f;
+                        float y = 0.18f + (float)((m * 13 + wall) % 5) * 0.16f;
+                        w_box(api, win_rink_wear_x(sign, hw), y, z, WIN_RINK_WEAR_T,
+                              0.10f + lv * 0.18f, 0.22f + lv * 0.3f,
+                              0.12f, 0.09f, 0.07f, 0.25f + 0.55f * lv, 0.f, 0, WIN_MAT_FLAT);
+                    }
                 }
-                z0 = z1;
+
+                float z0 = -hl;
+                while (z0 < hl - 0.02f) {
+                    float z1 = (hl < z0 + gap) ? hl : (z0 + gap);
+                    float face_z0 = z0 + postW * 0.5f + 0.025f;
+                    float face_z1 = z1 - postW * 0.5f - 0.025f;
+                    if (face_z1 - face_z0 > 0.12f) {
+                        float zc = (face_z0 + face_z1) * 0.5f;
+                        float zs = face_z1 - face_z0;
+                        float yc = 0.f, max_h = 0.f;
+                        pg_rink_flag_panel_y(NULL, NULL, &yc, &max_h);
+                        mount(pg_rink_side_flag_x(sign, hw), yc, zc, 0, zs * 0.90f, max_h);
+                    }
+                    float gz0 = z0 + postW * 0.5f + 0.01f;
+                    float gz1 = z1 - postW * 0.5f - 0.01f;
+                    if (gz1 - gz0 > 0.08f) {
+                        float y0 = capH + 0.005f;
+                        w_box(api, glassX, (y0 + ht) * 0.5f, (gz0 + gz1) * 0.5f,
+                              glassT, ht - y0, gz1 - gz0,
+                              glassC[0], glassC[1], glassC[2], 0.22f, 0.05f, 1, WIN_MAT_GLASS);
+                    }
+                    z0 = z1;
+                }
+                float z = -hl;
+                while (z <= hl + 0.001f) {
+                    float px = win_rink_outside(sign, hw, glassT, postT);
+                    w_box(api, px, (capH + ht) * 0.5f, z, postT, ht - capH, postW,
+                          alum[0], alum[1], alum[2], 1.f, 0.14f, 0, WIN_MAT_METAL);
+                    w_box(api, px + sign * 0.008f, capH + 0.02f, z, postT + 0.012f, 0.045f, postW + 0.02f,
+                          alumHi[0], alumHi[1], alumHi[2], 1.f, 0.20f, 0, WIN_MAT_METAL);
+                    z += gap;
+                }
             }
-        }
-        for (int s = -1; s <= 1; s += 2) {
-            float x0 = -hw;
-            while (x0 < hw - 0.02f) {
-                float x1 = (hw < x0 + PG_RINK_POST_GAP) ? hw : (x0 + PG_RINK_POST_GAP);
-                float a = x0 + PG_RINK_POST_W * 0.5f + 0.025f;
-                float d = x1 - PG_RINK_POST_W * 0.5f - 0.025f;
-                if (d - a > 0.12f) {
-                    float xc = (a + d) * 0.5f;
-                    float xs = d - a;
-                    float y0 = PG_RINK_KICK_H + 0.045f;
-                    float y1 = PG_RINK_BOARD_H - 0.035f;
-                    float yc = (y0 + y1) * 0.5f;
-                    mount(xc, yc, (float)s * (endFace - 0.006f), 1,
-                          xs * 0.90f, (y1 - y0) * 0.90f);
+
+            for (int s = -1; s <= 1; s += 2) {
+                float sign = (float)s;
+                float plane = hl + PG_RINK_END_OFF;
+                float kickZ = pg_rink_along(sign, plane, kickT, 0.f);
+                float boardZ = pg_rink_along(sign, plane, boardT, 0.f);
+                float capZ = pg_rink_along(sign, plane, capT, 0.f);
+                w_box(api, 0.f, 0.025f, kickZ, wid, 0.05f, kickT,
+                      rubber[0], rubber[1], rubber[2], 1.f, 0.f, 0, WIN_MAT_FLAT);
+                w_box(api, 0.f, kickH * 0.5f + 0.01f, kickZ, wid, kickH - 0.04f, kickT,
+                      yellow[0], yellow[1], yellow[2], 1.f, 0.04f, 0, WIN_MAT_FLAT);
+                w_box(api, 0.f, (kickH + boardH) * 0.5f, boardZ, wid, boardH - kickH, boardT,
+                      frame[0], frame[1], frame[2], 1.f, 0.02f, 0, WIN_MAT_FLAT);
+                w_box(api, 0.f, (boardH + capH) * 0.5f, capZ, wid, capH - boardH, capT,
+                      alum[0], alum[1], alum[2], 1.f, 0.18f, 0, WIN_MAT_METAL);
+                w_box(api, 0.f, capH - 0.018f, pg_rink_along(sign, plane, capT * 0.72f, 0.f),
+                      wid, 0.028f, capT * 0.72f, alumHi[0], alumHi[1], alumHi[2], 1.f, 0.28f, 0, WIN_MAT_METAL);
+
+                float x0 = -hw;
+                while (x0 < hw - 0.02f) {
+                    float x1 = (hw < x0 + gap) ? hw : (x0 + gap);
+                    float a = x0 + postW * 0.5f + 0.025f;
+                    float d = x1 - postW * 0.5f - 0.025f;
+                    if (d - a > 0.12f) {
+                        float xc = (a + d) * 0.5f;
+                        float xs = d - a;
+                        float yc = 0.f, max_h = 0.f;
+                        pg_rink_flag_panel_y(NULL, NULL, &yc, &max_h);
+                        mount(xc, yc, pg_rink_along(sign, plane, PG_RINK_FLAG_T, PG_RINK_FLAG_PROUD),
+                              1, xs * 0.90f, max_h);
+                    }
+                    float gz0 = x0 + postW * 0.5f + 0.01f;
+                    float gz1 = x1 - postW * 0.5f - 0.01f;
+                    if (gz1 - gz0 > 0.08f) {
+                        float y0 = capH + 0.005f;
+                        float zc = win_rink_outside(sign, plane, 0.f, glassT);
+                        w_box(api, (gz0 + gz1) * 0.5f, (y0 + ht) * 0.5f, zc,
+                              gz1 - gz0, ht - y0, glassT,
+                              glassC[0], glassC[1], glassC[2], 0.22f, 0.05f, 1, WIN_MAT_GLASS);
+                    }
+                    x0 = x1;
                 }
-                x0 = x1;
+                float x = -hw;
+                while (x <= hw + 0.001f) {
+                    float pz = win_rink_outside(sign, plane, glassT, postT);
+                    w_box(api, x, (capH + ht) * 0.5f, pz, postW, ht - capH, postT,
+                          alum[0], alum[1], alum[2], 1.f, 0.14f, 0, WIN_MAT_METAL);
+                    x += gap;
+                }
+            }
+
+            for (int sx = -1; sx <= 1; sx += 2) {
+                for (int sz = -1; sz <= 1; sz += 2) {
+                    float px = (float)sx * (hw + boardT + 0.06f);
+                    float pz = (float)sz * (hl + 0.14f);
+                    w_box(api, px, ht * 0.5f, pz, 0.12f, ht, 0.28f,
+                          alum[0], alum[1], alum[2], 1.f, 0.12f, 0, WIN_MAT_METAL);
+                }
             }
         }
     }

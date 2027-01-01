@@ -2,6 +2,7 @@
 #define PONG3D_WIN_RENDER_INTERNAL_H
 
 #include "pong3d.h"
+#include "win_rink.h"
 #include <cmath>
 
 enum WinMatKind {

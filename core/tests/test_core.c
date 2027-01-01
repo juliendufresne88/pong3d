@@ -5025,7 +5025,8 @@ static void test_rink_flag_clearance(void) {
     }
     {
         float half_l = PG_COURT_LEN * 0.5f;
-        float plane = half_l + 0.34f;
+        float plane = half_l + PG_RINK_END_OFF;
+        NEAR(PG_RINK_END_OFF, 0.34f, 1e-6f);
         float flag_z = pg_rink_along(1.f, plane, PG_RINK_FLAG_T, PG_RINK_FLAG_PROUD);
         float flag_play = flag_z - PG_RINK_FLAG_T * 0.5f;
         CHECK(flag_play > half_l + 0.30f);
