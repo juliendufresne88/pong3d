@@ -103,8 +103,9 @@ static int unfilter(unsigned char *dst, const unsigned char *src, int w, int h) 
     return 1;
 }
 
-/* Appelé sous le mutex. Un échec laisse l'état vide : l'appel suivant réessaie. */
-static int decode_locked(void) {
+/* Décode un PNG RGBA8. N'écrit pas l'atlas global. 0 si CRC, format ou inflate refuse. */
+static int decode_png(const unsigned char *png, unsigned png_len,
+                      unsigned char **out_pixels, int *out_w, int *out_h) {
     const unsigned char *p, *end, *sig = (const unsigned char *)"\x89PNG\r\n\x1a\n";
     unsigned char *idat = NULL, *raw = NULL, *pixels = NULL;
     size_t idat_len = 0, idat_cap = 0, raw_len;
@@ -112,10 +113,10 @@ static int decode_locked(void) {
     z_stream strm;
     int zinit = 0, rc;
 
-    if (atlas_state == 1 && atlas) return 1;
-    if (pg_flag_png_len < 8 || memcmp(pg_flag_png, sig, 8) != 0) goto fail;
-    p = pg_flag_png + 8;
-    end = pg_flag_png + pg_flag_png_len;
+    if (out_pixels) *out_pixels = NULL;
+    if (!png || png_len < 8 || memcmp(png, sig, 8) != 0) goto fail;
+    p = png + 8;
+    end = png + png_len;
     while (p + 12 <= end) {
         uint32_t len = be32(p);
         const unsigned char *type = p + 4;
@@ -173,19 +174,43 @@ static int decode_locked(void) {
     if (!unfilter(pixels, raw, w, h)) goto fail;
     free(raw);
     free(idat);
-    free(atlas);
-    atlas = pixels;
-    atlas_w = w;
-    atlas_h = h;
-    atlas_state = 1;
+    if (out_pixels) *out_pixels = pixels;
+    else free(pixels);
+    if (out_w) *out_w = w;
+    if (out_h) *out_h = h;
     return 1;
 fail:
     if (zinit) inflateEnd(&strm);
     free(raw);
     free(idat);
     free(pixels);
-    atlas_state = 0;
     return 0;
+}
+
+/* Appelé sous le mutex. Un échec laisse l'état vide : l'appel suivant réessaie. */
+static int decode_locked(void) {
+    unsigned char *pixels = NULL;
+    int w = 0, h = 0;
+    if (atlas_state == 1 && atlas) return 1;
+    if (!decode_png(pg_flag_png, pg_flag_png_len, &pixels, &w, &h)) {
+        atlas_state = 0;
+        return 0;
+    }
+    free(atlas);
+    atlas = pixels;
+    atlas_w = w;
+    atlas_h = h;
+    atlas_state = 1;
+    return 1;
+}
+
+/* Réservé aux tests : 1 si le PNG passe CRC, format et inflate. */
+int pg_flag_png_accepts(const unsigned char *png, unsigned len) {
+    unsigned char *pixels = NULL;
+    int w = 0, h = 0;
+    if (!decode_png(png, len, &pixels, &w, &h)) return 0;
+    free(pixels);
+    return w > 0 && h > 0;
 }
 
 static int flag_rect_in_atlas(const PgFlagGeom *g) {
@@ -269,6 +294,8 @@ int pg_flag_pixel(int i, int x, int y, unsigned char rgba[4]) {
 }
 
 int pg_flag_atlas(int *w, int *h, const unsigned char **rgba) {
+    unsigned char *copy = NULL;
+    size_t nbytes;
     flag_mutex_lock();
     if (!decode_locked()) {
         flag_mutex_unlock();
@@ -276,9 +303,22 @@ int pg_flag_atlas(int *w, int *h, const unsigned char **rgba) {
     }
     if (w) *w = atlas_w;
     if (h) *h = atlas_h;
-    if (rgba) *rgba = atlas;
+    if (rgba) {
+        nbytes = (size_t)atlas_w * (size_t)atlas_h * 4u;
+        copy = (unsigned char *)malloc(nbytes);
+        if (!copy) {
+            flag_mutex_unlock();
+            return 0;
+        }
+        memcpy(copy, atlas, nbytes);
+        *rgba = copy;
+    }
     flag_mutex_unlock();
     return 1;
+}
+
+void pg_flag_copy_free(const unsigned char *copy) {
+    free((void *)copy);
 }
 
 void pg_flag_atlas_release(void) {

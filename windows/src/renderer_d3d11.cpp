@@ -942,6 +942,7 @@ static int ensure_flag_atlas(PgWinRenderer *r) {
     int aw = 0, ah = 0;
     const unsigned char *rgba = nullptr;
     if (!pg_flag_atlas(&aw, &ah, &rgba) || !rgba || aw < 1 || ah < 1) {
+        pg_flag_copy_free(rgba);
         r->flagReady = -1;
         return 0;
     }
@@ -957,6 +958,7 @@ static int ensure_flag_atlas(PgWinRenderer *r) {
     td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
     td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
     if (FAILED(r->dev->CreateTexture2D(&td, nullptr, &r->flagTex)) || !r->flagTex) {
+        pg_flag_copy_free(rgba);
         r->flagReady = -1;
         return 0;
     }
@@ -968,12 +970,14 @@ static int ensure_flag_atlas(PgWinRenderer *r) {
         srvd.Texture2D.MostDetailedMip = 0;
         srvd.Texture2D.MipLevels = (UINT)-1;
         if (FAILED(r->dev->CreateShaderResourceView(r->flagTex, &srvd, &r->flagSRV)) || !r->flagSRV) {
+            pg_flag_copy_free(rgba);
             r->flagReady = -1;
             return 0;
         }
         r->ctx->GenerateMips(r->flagSRV);
     }
     (void)init;
+    pg_flag_copy_free(rgba);
     pg_flag_atlas_release();
     r->flagReady = 1;
     return 1;

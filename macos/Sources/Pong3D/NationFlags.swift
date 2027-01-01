@@ -90,6 +90,7 @@ enum NationFlags {
         var ptr: UnsafePointer<UInt8>?
         let ok = pg_flag_atlas(&aw, &ah, &ptr)
         guard ok == 1, aw > 0, ah > 0, let ptr else {
+            pg_flag_copy_free(ptr)
             fputs("Drapeaux : atlas illisible\n", stderr)
             return false
         }
@@ -97,7 +98,10 @@ enum NationFlags {
             pixelFormat: .rgba8Unorm, width: Int(aw), height: Int(ah), mipmapped: true)
         desc.usage = [.shaderRead]
         desc.storageMode = .shared
-        guard let tex = k.device.makeTexture(descriptor: desc) else { return false }
+        guard let tex = k.device.makeTexture(descriptor: desc) else {
+            pg_flag_copy_free(ptr)
+            return false
+        }
         tex.label = "drapeaux-nations"
         tex.replace(region: MTLRegionMake2D(0, 0, Int(aw), Int(ah)), mipmapLevel: 0,
                     withBytes: ptr, bytesPerRow: Int(aw) * 4)
@@ -107,6 +111,7 @@ enum NationFlags {
             blit.commit()
             blit.waitUntilCompleted()
         }
+        pg_flag_copy_free(ptr)
         pg_flag_atlas_release()
         let lib: MTLLibrary
         do {

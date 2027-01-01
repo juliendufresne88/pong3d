@@ -751,6 +751,7 @@ static int ensure_flag_atlas(PgLinuxRenderer *r) {
         return 0;
     }
     if (!pg_flag_atlas(&aw, &ah, &rgba) || !rgba || aw < 1 || ah < 1) {
+        pg_flag_copy_free(rgba);
         r->flag_ready = -1;
         return 0;
     }
@@ -762,6 +763,7 @@ static int ensure_flag_atlas(PgLinuxRenderer *r) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, aw, ah, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     glGenerateMipmap(GL_TEXTURE_2D);
+    pg_flag_copy_free(rgba);
     pg_flag_atlas_release();
     r->flag_ready = 1;
     return 1;
@@ -780,7 +782,7 @@ static void draw_flag_quad(PgLinuxRenderer *r, float x, float y, float z,
         -0.5f,  0.5f, 0.f, 1.f, 1.f,
     };
     float yaw;
-    GLboolean cull_was;
+    GLboolean cull_was, blend_was;
     if (!ensure_flag_atlas(r) || !pg_flag_uv(noc, uv)) return;
     yaw = atan2f(r->eye[0] - x, r->eye[2] - z);
     pg_mat4_trs(model, x, y, z, 0.f, yaw, 0.f, sx, sy, sz);
@@ -792,6 +794,7 @@ static void draw_flag_quad(PgLinuxRenderer *r, float x, float y, float z,
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, r->flag_tex);
     cull_was = glIsEnabled(GL_CULL_FACE);
+    blend_was = glIsEnabled(GL_BLEND);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -801,7 +804,8 @@ static void draw_flag_quad(PgLinuxRenderer *r, float x, float y, float z,
     glDrawArrays(GL_TRIANGLES, 0, 6);
     if (cull_was) glEnable(GL_CULL_FACE);
     else glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
+    if (blend_was) glEnable(GL_BLEND);
+    else glDisable(GL_BLEND);
     glUseProgram(r->prog);
 }
 

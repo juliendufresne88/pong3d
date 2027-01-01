@@ -4471,6 +4471,8 @@ static void test_flags(void) {
     CHECK(n == 109);
     CHECK(flag_code("KEN") < 0);
     CHECK(pg_flag_atlas(&aw, &ah, &rgba) == 1 && rgba && aw > 0 && ah > 0);
+    pg_flag_copy_free(rgba);
+    rgba = NULL;
     {
         float bad[4];
         CHECK(pg_flag_uv(-1, bad) == 0);
