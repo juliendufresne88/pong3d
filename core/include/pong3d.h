@@ -201,6 +201,11 @@ typedef struct PgSceneBox {
     float glow; /* 0 = mat, > 0 = lumineux (néon) */
 } PgSceneBox;
 PG_API int pg_scene_boxes(const PgGame *g, PgSceneBox *out, int cap);
+/* Centre d'une pièce Mac : face côté jeu sur `plane`, poussée de `proud` vers le jeu. */
+PG_API float pg_rink_along(float sign, float plane, float thick, float proud);
+PG_API float pg_rink_side_board_x(float sign, float half_w);
+PG_API float pg_rink_side_flag_x(float sign, float half_w);
+PG_API void pg_rink_flag_panel_y(float *y0, float *y1, float *yc, float *max_h);
 
 /* Bandes style aréna (LNH) et carte d'usure de vitre.
  * Hauteurs en mètres, face intérieure alignée sur x = ±largeur/2 (le plan
@@ -219,6 +224,9 @@ PG_API int pg_scene_boxes(const PgGame *g, PgSceneBox *out, int cap);
 #define PG_RINK_POST_GAP  2.00f
 #define PG_RINK_POST_W    0.055f
 #define PG_RINK_POST_T    0.040f
+/* Drapeau de bande : même dalle que RinkBoards Mac (épaisseur, saillie vers le jeu). */
+#define PG_RINK_FLAG_T     0.012f
+#define PG_RINK_FLAG_PROUD 0.016f
 #define PG_GLASS_MAP      1024
 #define PG_GLASS_CAP      12
 
