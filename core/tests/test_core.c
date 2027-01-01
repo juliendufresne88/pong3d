@@ -3150,6 +3150,7 @@ static void test_v2_spin(void) {
     PgGame *g = new_game(26);
     int k;
     float vx0;
+    pg_opt_set(g, PG_OPT_BALL_PHYSICS, 1);
     pg_debug_begin_play(g);
     g->ball[0] = 0.0f; g->ball[1] = 2.0f; g->ball[2] = 0.0f;
     g->ball_vel[0] = 0.0f; g->ball_vel[1] = 0.0f; g->ball_vel[2] = 4.0f;
@@ -3440,7 +3441,7 @@ static int facile_rally_streak(uint32_t seed) {
     for (n = 0; n < 8; n++) {
         float pos[3], vel[3];
         pos[0] = xs[n]; pos[1] = ys[n]; pos[2] = -5.0f;
-        vel[0] = vxs[n]; vel[1] = 2.4f; vel[2] = 8.0f; /* départ relevé : la gravité fait retomber la balle */
+        vel[0] = vxs[n]; vel[1] = 0.3f; vel[2] = 8.0f;
         pg_ball_set(g, pos, vel);
         g->ball_spin[0] = g->ball_spin[1] = 0.0f;
         for (guard = 0; guard < 400 && g->ball_vel[2] >= 0.0f && g->score_l == 0; guard++)
@@ -6748,6 +6749,184 @@ static void test_leaderboard(void) {
     pg_game_destroy(h);
 }
 
+static float classic_speed(const PgGame *g) {
+    return sqrtf(g->ball_vel[0] * g->ball_vel[0] + g->ball_vel[1] * g->ball_vel[1] +
+                 g->ball_vel[2] * g->ball_vel[2]);
+}
+
+static void classic_paddle(PgGame *g, float dx, float dy, float speed) {
+    float z = g->paddle_r[2] - g->paddle_size[2] * 0.5f - g->ball_radius - 0.01f;
+    g->paddle_r[0] = 0.0f;
+    g->paddle_r[1] = 3.0f;
+    g->paddle_vel_r[0] = g->paddle_vel_r[1] = 0.0f;
+    put_ball(g, dx, 3.0f + dy, z, 0.0f, 0.0f, speed);
+    pg_physics_tick(g, 4);
+}
+
+static void test_classic_ball_physics(void) {
+    PgGame *g = new_game(271), *h = new_game(272);
+    char prefs[8192];
+    float before, expected;
+    int model, level, k;
+
+    CHECK(pg_opt_default(PG_OPT_BALL_PHYSICS) == 0);
+    CHECK(pg_opt_get(g, PG_OPT_BALL_PHYSICS) == 0);
+    /* Anciennes préférences sans la nouvelle option : Pong classique. */
+    pg_prefs_load(g, "v=2;o9=1;");
+    CHECK(pg_opt_get(g, PG_OPT_BALL_PHYSICS) == 0);
+    CHECK(!pg_opt_set(g, PG_OPT_BALL_PHYSICS, 2));
+
+    for (model = 0; model < 6; model++) {
+        pg_debug_begin_play(g);
+        pg_opt_set(g, PG_OPT_PADDLE_MODEL, model);
+        put_ball(g, 0.0f, 3.0f, 0.0f, 2.0f, 1.0f, 8.0f);
+        g->ball_spin[0] = 5.0f;
+        g->ball_spin[1] = 2.0f;
+        pg_physics_tick(g, 800);
+        NEAR(g->ball[0], 1.6f, 0.002f);
+        NEAR(g->ball[1], 3.8f, 0.002f);
+        NEAR(g->ball[2], 6.4f, 0.002f);
+        NEAR(g->ball_vel[0], 2.0f, 1e-5f);
+        NEAR(g->ball_vel[1], 1.0f, 1e-5f);
+        NEAR(g->ball_vel[2], 8.0f, 1e-5f);
+    }
+
+    pg_debug_begin_play(g);
+    pg_phys_arm_serve(g, PG_SIDE_RIGHT);
+    pg_physics_tick(g, g->serve_ms);
+    CHECK(fabsf(g->ball_vel[1]) <= 1.0f + 1e-5f);
+    NEAR(g->ball_vel[2], 8.0f, 1e-5f);
+
+    /* Quatre parois : inversion exacte de la composante normale. */
+    for (k = 0; k < 4; k++) {
+        float x = 0.0f, y = 3.0f, vx = 1.0f, vy = 0.0f;
+        if (k == 0) { x = g->court_wid * 0.5f - g->ball_radius - 0.05f; vx = 5.0f; }
+        if (k == 1) { x = -g->court_wid * 0.5f + g->ball_radius + 0.05f; vx = -5.0f; }
+        if (k == 2) { y = g->ball_radius + 0.05f; vy = -5.0f; }
+        if (k == 3) { y = g->court_ht - g->ball_radius - 0.05f; vy = 5.0f; }
+        put_ball(g, x, y, 0.0f, vx, vy, 4.0f);
+        pg_physics_tick(g, 20);
+        NEAR(g->ball_vel[0], k < 2 ? -vx : vx, 1e-5f);
+        NEAR(g->ball_vel[1], k >= 2 ? -vy : vy, 1e-5f);
+        NEAR(g->ball_vel[2], 4.0f, 1e-5f);
+    }
+
+    for (level = 0; level < 3; level++) {
+        pg_opt_set(g, PG_OPT_BALLSPEED, level);
+        pg_debug_begin_play(g);
+        before = pg_rules_serve_speed(g);
+        classic_paddle(g, 0.0f, 0.0f, before);
+        expected = before * pg_rules_speedup(g);
+        NEAR(classic_speed(g), expected, 0.002f);
+        NEAR(g->ball_vel[0], 0.0f, 1e-5f);
+        NEAR(g->ball_vel[1], 0.0f, 1e-5f);
+        CHECK(g->ball_vel[2] < 0.0f);
+
+        classic_paddle(g, 0.3f, 0.0f, before);
+        before = g->ball_vel[0];
+        CHECK(before > 0.0f);
+        classic_paddle(g, 0.9f, 0.3f, pg_rules_serve_speed(g));
+        CHECK(g->ball_vel[0] > before && g->ball_vel[1] > 0.0f);
+        classic_paddle(g, -0.9f, -0.3f, pg_rules_serve_speed(g));
+        CHECK(g->ball_vel[0] < 0.0f && g->ball_vel[1] < 0.0f);
+
+        classic_paddle(g, 0.0f, 0.0f, pg_rules_max_speed(g));
+        NEAR(classic_speed(g), pg_rules_max_speed(g), 0.002f);
+    }
+
+    /* Le mode ping-pong reste disponible et persistant. */
+    pg_opt_set(g, PG_OPT_BALLSPEED, 1);
+    CHECK(pg_opt_set(g, PG_OPT_BALL_PHYSICS, 1));
+    pg_debug_begin_play(g);
+    put_ball(g, 0.0f, 3.0f, 0.0f, 0.0f, 0.0f, 8.0f);
+    pg_physics_tick(g, 200);
+    NEAR(g->ball_vel[1], -PG_BALL_GRAVITY * 0.2f, 0.002f);
+    CHECK(g->ball[1] < 3.0f);
+
+    put_ball(g, g->court_wid * 0.5f - g->ball_radius - 0.01f, 3.0f, 0.0f, 5.0f, 0.0f, 4.0f);
+    pg_physics_tick(g, 4);
+    NEAR(g->ball_vel[0], -5.0f * PG_BALL_RESTITUTION, 0.001f);
+
+    CHECK(pg_prefs_save(g, prefs, (int)sizeof(prefs)) > 0);
+    CHECK(pg_prefs_load(h, prefs) > 0);
+    CHECK(pg_opt_get(h, PG_OPT_BALL_PHYSICS) == 1);
+
+    CHECK(pg_opt_set(g, PG_OPT_BALL_PHYSICS, 0));
+    put_ball(g, 0.0f, 3.0f, 0.0f, 0.0f, 0.0f, 8.0f);
+    pg_physics_tick(g, 200);
+    NEAR(g->ball[1], 3.0f, 1e-5f);
+
+    /* LAN : le client suit le mode de l'hôte sans modifier ses préférences. */
+    {
+        PgGame *host = new_game(273), *cli = new_game(274);
+        PgNetSnap snap, back;
+        uint8_t pkt[512];
+        int mode, n;
+        pg_net_set_role(host, PG_NET_HOST);
+        pg_net_set_role(cli, PG_NET_CLIENT);
+        pg_prefs_clear_dirty(cli);
+        for (mode = 1; mode >= 0; mode--) {
+            pg_opt_set(host, PG_OPT_BALL_PHYSICS, mode);
+            pg_net_capture_snap(host, &snap);
+            n = pg_net_pack_snap(pkt, (int)sizeof(pkt), &snap);
+            CHECK(n > 0 && pg_net_unpack_snap(pkt, n, &back));
+            CHECK(back.ball_physics == mode + 1);
+            pg_net_apply_snap(cli, &back);
+            CHECK(pg_ball_pingpong(cli) == mode);
+            CHECK(pg_opt_get(cli, PG_OPT_BALL_PHYSICS) == mode);
+            CHECK(cli->opt[PG_OPT_BALL_PHYSICS] == 0);
+
+            pg_debug_begin_play(cli);
+            put_ball(cli, 0.0f, 3.0f, 0.0f, 0.0f, 0.0f, 8.0f);
+            cli->serve_ms = 0;
+            pg_physics_tick(cli, 200);
+            if (mode) CHECK(cli->ball[1] < 2.95f);
+            else NEAR(cli->ball[1], 3.0f, 1e-5f);
+        }
+        snap.ball_physics = 2;
+        pg_net_apply_snap(cli, &snap);
+        CHECK(pg_prefs_save(cli, prefs, (int)sizeof(prefs)) > 0);
+        pg_prefs_load(h, prefs);
+        CHECK(h->opt[PG_OPT_BALL_PHYSICS] == 0);
+
+        /* Ancien hôte (octet réservé à zéro) ou valeur invalide : réglage local. */
+        n = pg_net_pack_snap(pkt, (int)sizeof(pkt), &snap);
+        CHECK(n > 0);
+        pkt[8 + 4 + 4 + 8 * 4 + 6 * 4 + 6 * 4 + 6 * 2 + 6] = 0;
+        CHECK(pg_net_unpack_snap(pkt, n, &back) && back.ball_physics == 0);
+        pg_net_apply_snap(cli, &back);
+        CHECK(!pg_ball_pingpong(cli));
+        pkt[8 + 4 + 4 + 8 * 4 + 6 * 4 + 6 * 4 + 6 * 2 + 6] = 99;
+        CHECK(pg_net_unpack_snap(pkt, n, &back) && back.ball_physics == 0);
+
+        {
+            PgNetWelcome w, wb;
+            for (mode = 0; mode < 2; mode++) {
+                memset(&w, 0, sizeof(w));
+                w.ok = 1;
+                w.arena = mode ? 5 : -1;
+                w.opt[PG_OPT_GFX] = PG_GFX_LIGHT + 1;
+                n = pg_net_pack_welcome(pkt, (int)sizeof(pkt), &w);
+                CHECK(n == 16 + 27 * 2 + (mode ? 2 : 0));
+                CHECK(pg_net_unpack_welcome(pkt, n, &wb));
+                CHECK(wb.arena == w.arena);
+                CHECK(wb.opt[PG_OPT_GFX] == w.opt[PG_OPT_GFX]);
+            }
+        }
+
+        pg_net_apply_snap(cli, &snap);
+        pg_net_set_role(cli, PG_NET_OFF);
+        CHECK(!pg_ball_pingpong(cli));
+        pg_net_set_role(cli, PG_NET_CLIENT);
+        CHECK(!pg_ball_pingpong(cli));
+        pg_game_destroy(host);
+        pg_game_destroy(cli);
+    }
+
+    pg_game_destroy(g);
+    pg_game_destroy(h);
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -6768,6 +6947,7 @@ int main(void) {
     test_paddles();
     test_ball_state();
     test_physics_movement();
+    test_classic_ball_physics();
     test_physics_goal();
     test_serve_hold();
     test_physics_game_over();

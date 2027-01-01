@@ -185,6 +185,7 @@ struct PgGame {
     float net_remote_x, net_remote_y;
     int net_remote_ptr, net_event_flags, net_action;
     int net_lan_n, net_saved_players;
+    int net_ball_physics; /* 0 : aucun ; 1 + mode reçu de l'hôte, non sauvegardé */
     char net_ip[64], net_code[24], net_join[64], net_pub[48], net_status[128];
     char net_lan_name[8][48];
     char net_lan_addr[8][64];
@@ -282,6 +283,10 @@ struct PgGame {
     PgLbSlot lb_remote[PG_LB_CAP];
     int lb_remote_n;
 };
+
+static inline int pg_ball_pingpong(const PgGame *g) {
+    return pg_opt_get(g, PG_OPT_BALL_PHYSICS) == 1;
+}
 
 void pg_lb_init(PgGame *g);
 void pg_lb_note_game(PgGame *g, int winner);
