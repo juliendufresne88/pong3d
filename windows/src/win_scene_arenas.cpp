@@ -65,31 +65,31 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
             if (fw <= 0.05f || fh <= 0.05f) return;
             if (wide_on_x) {
                 yaw = (z >= 0.f) ? 3.14159265f : 0.f;
-                w_flag(api, x, y, z, fw, fh, WIN_RINK_FLAG_T, yaw, noc);
+                w_flag(api, x, y, z, fw, fh, PG_RINK_FLAG_T, yaw, noc);
             } else {
                 yaw = (x >= 0.f) ? -1.57079633f : 1.57079633f;
-                w_flag(api, x, y, z, fw, fh, WIN_RINK_FLAG_T, yaw, noc);
+                w_flag(api, x, y, z, fw, fh, PG_RINK_FLAG_T, yaw, noc);
             }
         };
 
         if (ht > capH + 0.25f) {
             for (int s = -1; s <= 1; s += 2) {
                 float sign = (float)s;
-                float kickX = win_rink_along(sign, hw, kickT, 0.f);
-                float boardX = win_rink_along(sign, hw, boardT, 0.f);
-                float capX = win_rink_along(sign, hw, capT, 0.f);
-                float glassX = win_rink_along(sign, hw, glassT, 0.f);
+                float kickX = pg_rink_along(sign, hw, kickT, 0.f);
+                float boardX = pg_rink_side_board_x(sign, hw);
+                float capX = pg_rink_along(sign, hw, capT, 0.f);
+                float glassX = pg_rink_along(sign, hw, glassT, 0.f);
                 w_box(api, kickX, 0.025f, 0.f, kickT, 0.05f, len,
                       rubber[0], rubber[1], rubber[2], 1.f, 0.f, 0, WIN_MAT_FLAT);
                 w_box(api, kickX, kickH * 0.5f + 0.01f, 0.f, kickT, kickH - 0.04f, len,
                       yellow[0], yellow[1], yellow[2], 1.f, 0.04f, 0, WIN_MAT_FLAT);
-                w_box(api, win_rink_along(sign, hw, kickT, 0.004f), kickH - 0.012f, 0.f,
+                w_box(api, pg_rink_along(sign, hw, kickT, 0.004f), kickH - 0.012f, 0.f,
                       kickT, 0.022f, len, white[0], white[1], white[2], 1.f, 0.f, 0, WIN_MAT_FLAT);
                 w_box(api, boardX, (kickH + boardH) * 0.5f, 0.f, boardT, boardH - kickH, len,
                       frame[0], frame[1], frame[2], 1.f, 0.02f, 0, WIN_MAT_FLAT);
                 w_box(api, capX, (boardH + capH) * 0.5f, 0.f, capT, capH - boardH, len,
                       alum[0], alum[1], alum[2], 1.f, 0.18f, 0, WIN_MAT_METAL);
-                w_box(api, win_rink_along(sign, hw, capT * 0.72f, 0.f), capH - 0.018f, 0.f,
+                w_box(api, pg_rink_along(sign, hw, capT * 0.72f, 0.f), capH - 0.018f, 0.f,
                       capT * 0.72f, 0.028f, len, alumHi[0], alumHi[1], alumHi[2], 1.f, 0.28f, 0, WIN_MAT_METAL);
                 w_box(api, win_rink_outside(sign, hw, glassT, 0.028f), ht - 0.02f, 0.f,
                       0.028f, 0.045f, len, alumHi[0], alumHi[1], alumHi[2], 1.f, 0.16f, 0, WIN_MAT_METAL);
@@ -116,11 +116,9 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
                     if (face_z1 - face_z0 > 0.12f) {
                         float zc = (face_z0 + face_z1) * 0.5f;
                         float zs = face_z1 - face_z0;
-                        float face_y0 = kickH + 0.045f;
-                        float face_y1 = boardH - 0.035f;
-                        float yc = (face_y0 + face_y1) * 0.5f;
-                        mount(win_rink_along(sign, hw, WIN_RINK_FLAG_T, WIN_RINK_FLAG_PROUD),
-                              yc, zc, 0, zs * 0.90f, (face_y1 - face_y0) * 0.90f);
+                        float yc = 0.f, max_h = 0.f;
+                        pg_rink_flag_panel_y(NULL, NULL, &yc, &max_h);
+                        mount(pg_rink_side_flag_x(sign, hw), yc, zc, 0, zs * 0.90f, max_h);
                     }
                     float gz0 = z0 + postW * 0.5f + 0.01f;
                     float gz1 = z1 - postW * 0.5f - 0.01f;
@@ -145,10 +143,10 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
 
             for (int s = -1; s <= 1; s += 2) {
                 float sign = (float)s;
-                float plane = hl + WIN_RINK_END_OFF;
-                float kickZ = win_rink_along(sign, plane, kickT, 0.f);
-                float boardZ = win_rink_along(sign, plane, boardT, 0.f);
-                float capZ = win_rink_along(sign, plane, capT, 0.f);
+                float plane = hl + PG_RINK_END_OFF;
+                float kickZ = pg_rink_along(sign, plane, kickT, 0.f);
+                float boardZ = pg_rink_along(sign, plane, boardT, 0.f);
+                float capZ = pg_rink_along(sign, plane, capT, 0.f);
                 w_box(api, 0.f, 0.025f, kickZ, wid, 0.05f, kickT,
                       rubber[0], rubber[1], rubber[2], 1.f, 0.f, 0, WIN_MAT_FLAT);
                 w_box(api, 0.f, kickH * 0.5f + 0.01f, kickZ, wid, kickH - 0.04f, kickT,
@@ -157,7 +155,7 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
                       frame[0], frame[1], frame[2], 1.f, 0.02f, 0, WIN_MAT_FLAT);
                 w_box(api, 0.f, (boardH + capH) * 0.5f, capZ, wid, capH - boardH, capT,
                       alum[0], alum[1], alum[2], 1.f, 0.18f, 0, WIN_MAT_METAL);
-                w_box(api, 0.f, capH - 0.018f, win_rink_along(sign, plane, capT * 0.72f, 0.f),
+                w_box(api, 0.f, capH - 0.018f, pg_rink_along(sign, plane, capT * 0.72f, 0.f),
                       wid, 0.028f, capT * 0.72f, alumHi[0], alumHi[1], alumHi[2], 1.f, 0.28f, 0, WIN_MAT_METAL);
 
                 float x0 = -hw;
@@ -168,11 +166,10 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
                     if (d - a > 0.12f) {
                         float xc = (a + d) * 0.5f;
                         float xs = d - a;
-                        float y0 = kickH + 0.045f;
-                        float y1 = boardH - 0.035f;
-                        float yc = (y0 + y1) * 0.5f;
-                        mount(xc, yc, win_rink_along(sign, plane, WIN_RINK_FLAG_T, WIN_RINK_FLAG_PROUD),
-                              1, xs * 0.90f, (y1 - y0) * 0.90f);
+                        float yc = 0.f, max_h = 0.f;
+                        pg_rink_flag_panel_y(NULL, NULL, &yc, &max_h);
+                        mount(xc, yc, pg_rink_along(sign, plane, PG_RINK_FLAG_T, PG_RINK_FLAG_PROUD),
+                              1, xs * 0.90f, max_h);
                     }
                     float gz0 = x0 + postW * 0.5f + 0.01f;
                     float gz1 = x1 - postW * 0.5f - 0.01f;

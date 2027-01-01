@@ -227,6 +227,8 @@ PG_API void pg_rink_flag_panel_y(float *y0, float *y1, float *yc, float *max_h);
 /* Drapeau de bande : même dalle que RinkBoards Mac (épaisseur, saillie vers le jeu). */
 #define PG_RINK_FLAG_T     0.012f
 #define PG_RINK_FLAG_PROUD 0.016f
+/* Fonds de but Mac (RinkBoards) : face intérieure à halfL + 0,34. */
+#define PG_RINK_END_OFF    0.34f
 #define PG_GLASS_MAP      1024
 #define PG_GLASS_CAP      12
 
