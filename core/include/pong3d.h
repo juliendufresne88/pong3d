@@ -598,8 +598,6 @@ typedef struct PgOverLayout {
     float glow_k; /* halo : largeur += 2 * size * glow_k */
 } PgOverLayout;
 PG_API void pg_over_layout(float W, float H, PgOverLayout *out);
-PG_API int pg_over_title_chars(const char *s);
-PG_API float pg_over_title_width_est(const char *s, float size);
 PG_API float pg_over_fit_title_size(float size, float text_w, float max_w, float glow_k);
 
 /* Adversaire : réglages par niveau (exposés pour les tests). */

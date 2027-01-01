@@ -638,6 +638,26 @@ static void menu_body(PgLinuxRenderer *r, float x, float y, float size, const ch
     ttf_text(r, x, y, size, s, PG_FONT_BODY, cr, cg, cb, ca);
 }
 
+static void ttf_text_c(PgLinuxRenderer *r, float cx, float y, float size, const char *s, int kind, float cr,
+                       float cg, float cb, float ca) {
+    float w = ttf_width(kind, size, s);
+    ttf_text(r, cx - w * 0.5f, y, size, s, kind, cr, cg, cb, ca);
+}
+
+/* Même halo que glowTitle Mac : six copies décalées, puis le titre. */
+static void glow_title(PgLinuxRenderer *r, float cx, float y, float size, const char *s, float ar, float ag,
+                       float ab, float br, float bg, float bb, float pulse) {
+    float rad = size * (0.035f + 0.02f * pulse);
+    float mr = br * 0.35f + 0.65f, mg = bg * 0.35f + 0.65f, mb = bb * 0.35f + 0.65f;
+    ttf_text_c(r, cx - rad, y, size, s, PG_FONT_TITLE, ar, ag, ab, 0.22f);
+    ttf_text_c(r, cx + rad, y, size, s, PG_FONT_TITLE, ar, ag, ab, 0.22f);
+    ttf_text_c(r, cx, y - rad, size, s, PG_FONT_TITLE, ar, ag, ab, 0.22f);
+    ttf_text_c(r, cx, y + rad, size, s, PG_FONT_TITLE, ar, ag, ab, 0.22f);
+    ttf_text_c(r, cx - rad, y - rad, size, s, PG_FONT_TITLE, ar, ag, ab, 0.22f);
+    ttf_text_c(r, cx + rad, y + rad, size, s, PG_FONT_TITLE, ar, ag, ab, 0.22f);
+    ttf_text_c(r, cx, y, size, s, PG_FONT_TITLE, mr, mg, mb, 1.0f);
+}
+
 static void menu_fit(char *dst, int cap, const char *src, float size, float max_w) {
     int n = 0;
     dst[0] = 0;
@@ -1595,28 +1615,60 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
                      0.9f, 0.8f, 1);
             r->menu_count = 0;
         } else if (v.phase == PG_PHASE_OVER) {
+            PgOverLayout lay;
+            PgPalette pal;
             const char *title = v.result_text ? v.result_text : "";
-            const char *hint = "Entree : continuer    Echap : menu";
-            float title_px = px * 1.5f;
-            float hint_px = px;
-            float max_w, title_w, hint_w, tx, hx, ty;
-            menu_layout(r, 3, 0);
-            hud_rect(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, (float)r->menu_h, 0.03f, 0.04f,
-                     0.10f, 0.82f);
+            const char *hint;
+            float title_size, title_w, title_y, beat, t, side_a;
+            float wr, wg, wb;
+            int d;
+            char line[96];
+            pg_over_layout((float)r->w, (float)r->h, &lay);
+            if (lay.w < 0.0f) lay.w = 0.0f;
+            if (lay.h < 0.0f) lay.h = 0.0f;
+            pg_world_palette(v.world, &pal);
+            beat = pg_audio_beat(g);
+            hint = (v.series > 1 && v.series_over == 0) ? pg_ui(PG_UI_NEXT_GAME) : pg_ui(PG_UI_BACK_MENU);
+            title_size = lay.title_size;
+            title_w = ttf_width(PG_FONT_TITLE, title_size, title);
+            title_size = pg_over_fit_title_size(title_size, title_w, lay.title_max_w, lay.glow_k);
+            title_y = lay.title_y + (lay.title_size - title_size) * 0.5f;
+            t = 3.0f * lay.u;
+            side_a = 0.60f;
+            hud_rect(r, lay.x, lay.y, lay.w, lay.h, pal.bg_bottom[0] * 0.6f, pal.bg_bottom[1] * 0.6f,
+                     pal.bg_bottom[2] * 0.6f, 0.78f);
+            hud_rect(r, lay.x, lay.y, lay.w, t, pal.accent[0], pal.accent[1], pal.accent[2], 1.0f);
+            hud_rect(r, lay.x, lay.y + lay.h - t, lay.w, t, pal.accent[0], pal.accent[1], pal.accent[2], 1.0f);
+            hud_rect(r, lay.x, lay.y, t, lay.h, pal.accent[0], pal.accent[1], pal.accent[2], side_a);
+            hud_rect(r, lay.x + lay.w - t, lay.y, t, lay.h, pal.accent[0], pal.accent[1], pal.accent[2], side_a);
             hud_flush(r, 0);
-            max_w = (float)r->menu_w - 48.0f;
-            if (max_w < 8.0f) max_w = (float)r->menu_w;
-            title_w = text_width(title, title_px);
-            title_px = pg_over_fit_title_size(title_px, title_w, max_w, 0.0f);
-            hint_w = text_width(hint, hint_px);
-            hint_px = pg_over_fit_title_size(hint_px, hint_w, max_w, 0.0f);
-            title_w = text_width(title, title_px);
-            hint_w = text_width(hint, hint_px);
-            tx = (float)r->menu_x + ((float)r->menu_w - title_w) * 0.5f;
-            hx = (float)r->menu_x + ((float)r->menu_w - hint_w) * 0.5f;
-            ty = (float)r->menu_y + 16.0f + (px * 1.5f - title_px) * 4.0f;
-            hud_text(r, tx, ty, title_px, title, 1, 0.85f, 0.4f, 1);
-            hud_text(r, hx, (float)r->menu_rows_y + 12, hint_px, hint, 0.85f, 0.9f, 1, 1);
+            if (v.winner == PG_SIDE_LEFT) {
+                wr = pal.paddle_l[0];
+                wg = pal.paddle_l[1];
+                wb = pal.paddle_l[2];
+            } else {
+                wr = pal.paddle_r[0];
+                wg = pal.paddle_r[1];
+                wb = pal.paddle_r[2];
+            }
+            glow_title(r, (float)r->w * 0.5f, title_y, title_size, title, wr, wg, wb, wr, wg, wb, beat);
+            snprintf(line, sizeof line, "%d  -  %d", v.score_l, v.score_r);
+            ttf_text_c(r, (float)r->w * 0.5f, lay.y + 120.0f * lay.u, 48.0f * lay.u, line, PG_FONT_TITLE, 1, 1, 1,
+                       1);
+            d = pg_rank_player_delta(g);
+            if (d != 0) {
+                snprintf(line, sizeof line, "Elo %s%d", d > 0 ? "+" : "", d);
+                ttf_text_c(r, (float)r->w * 0.5f, lay.y + 175.0f * lay.u, 22.0f * lay.u, line, PG_FONT_BODY,
+                           d > 0 ? pal.accent2[0] : 1.0f, d > 0 ? pal.accent2[1] : 0.5f,
+                           d > 0 ? pal.accent2[2] : 0.5f, 1);
+            }
+            if (v.series > 1) {
+                snprintf(line, sizeof line, "%s %d - %d", pg_ui(PG_UI_SERIES), v.games_l, v.games_r);
+                ttf_text_c(r, (float)r->w * 0.5f, lay.y + 196.0f * lay.u, 24.0f * lay.u, line, PG_FONT_BODY, 0.86f,
+                           0.88f, 0.95f, 1);
+            }
+            ttf_text_c(r, (float)r->w * 0.5f, lay.y + 250.0f * lay.u, 24.0f * lay.u, hint, PG_FONT_BODY,
+                       pal.accent2[0], pal.accent2[1], pal.accent2[2], 1);
             r->menu_count = 0;
         }
         if (r->note[0])

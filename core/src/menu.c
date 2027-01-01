@@ -682,6 +682,8 @@ void pg_over_layout(float W, float H, PgOverLayout *out) {
     if (pw < 8.0f) pw = W;
     if (ph > H - 2.0f * margin) ph = H - 2.0f * margin;
     if (ph < 8.0f) ph = H;
+    if (pw < 0.0f) pw = 0.0f;
+    if (ph < 0.0f) ph = 0.0f;
     x = (W - pw) * 0.5f;
     y = H * 0.34f;
     if (y + ph > H - margin) y = H - margin - ph;
@@ -690,6 +692,7 @@ void pg_over_layout(float W, float H, PgOverLayout *out) {
     if (inset * 2.0f > pw * 0.30f) inset = pw * 0.08f;
     max_w = pw - 2.0f * inset;
     if (max_w < 4.0f) max_w = pw;
+    if (max_w < 0.0f) max_w = 0.0f;
     out->u = u;
     out->x = x;
     out->y = y;

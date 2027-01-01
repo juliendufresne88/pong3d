@@ -142,6 +142,8 @@ typedef void (*fn_nib_start)(PgNibbles *, uint32_t);
 typedef void (*fn_nib_action)(PgNibbles *);
 typedef void (*fn_nib_tick)(PgNibbles *, float);
 typedef const char *(*fn_build_id)(void);
+typedef void (*fn_over_layout)(float, float, PgOverLayout *);
+typedef float (*fn_over_fit)(float, float, float, float);
 
 int main(int argc, char **argv) {
     char path[1024];
@@ -165,6 +167,8 @@ int main(int argc, char **argv) {
     fn_nib_action nib_action;
     fn_nib_tick nib_tick;
     fn_build_id build_id;
+    fn_over_layout over_layout;
+    fn_over_fit over_fit;
     PgGame *g;
     PgView v;
     PgTour tour;
@@ -203,6 +207,8 @@ int main(int argc, char **argv) {
     nib_action = (fn_nib_action)need(lib, "pg_nibbles_action");
     nib_tick = (fn_nib_tick)need(lib, "pg_nibbles_tick");
     build_id = (fn_build_id)need(lib, "pg_build_id");
+    over_layout = (fn_over_layout)need(lib, "pg_over_layout");
+    over_fit = (fn_over_fit)need(lib, "pg_over_fit_title_size");
     if (g_fails) {
         lib_close(lib);
         return 2;
@@ -217,6 +223,16 @@ int main(int argc, char **argv) {
         fail("entreprise attendue : Krackhead Productions");
     if (!hint || hint[0] == '\0') fail("pg_ui(PG_UI_SKIP_HINT) vide");
     if (!bid || strncmp(bid, "pong-3d", 7) != 0) fail("pg_build_id inattendu");
+    {
+        PgOverLayout lay;
+        float fitted;
+        over_layout(1280.f, 800.f, &lay);
+        if (lay.w <= 0.f || lay.h <= 0.f || lay.title_max_w <= 0.f)
+            fail("pg_over_layout : cadre de fin invalide");
+        fitted = over_fit(lay.title_size, lay.title_max_w * 2.f, lay.title_max_w, lay.glow_k);
+        if (!(fitted > 0.f && fitted < lay.title_size))
+            fail("pg_over_fit_title_size : le titre trop large doit rétrécir");
+    }
 
     g = game_create(1);
     if (!g) {

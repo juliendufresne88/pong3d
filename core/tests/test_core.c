@@ -2831,6 +2831,12 @@ static void test_over_title_in_frame(void) {
         CHECK(lay.y + lay.h <= H + 0.05f);
         CHECK(lay.title_max_w > 4.f && lay.title_max_w <= lay.w + 0.05f);
         NEAR(lay.u, H / 900.f < 0.20f ? 0.20f : H / 900.f, 0.002f);
+        NEAR(lay.title_size, 58.f * lay.u, 0.01f);
+        NEAR(lay.title_y, lay.y + 28.f * lay.u, 0.05f);
+        NEAR(lay.glow_k, 0.055f, 0.0001f);
+        CHECK(lay.h <= 330.f * lay.u + 0.05f);
+        CHECK(strcmp(pg_ui(PG_UI_BACK_MENU), "Appuyez sur Entrée : retour au menu") == 0);
+        CHECK(strcmp(pg_ui(PG_UI_NEXT_GAME), "Entrée : manche suivante · Échap : menu") == 0);
         for (kind = 0; kind < PG_COM_KIND_COUNT; kind++) {
             for (joual = 0; joual < 2; joual++) {
                 int n = pg_commentateur_variante_n(kind, joual);
@@ -2855,6 +2861,44 @@ static void test_over_title_in_frame(void) {
             CHECK(fitted < lay.title_size - 0.01f);
         /* Déjà assez court : l'échelle d'origine est conservée. */
         CHECK(pg_over_fit_title_size(40.f, 10.f, 80.f, 0.055f) == 40.f);
+    }
+    {
+        PgOverLayout tiny;
+        float fitted, w_acc, w_joual, need;
+        const char *acc = "Défaite, mais la revanche est dans le fond d'la cour !";
+        const char *joual = "T'as toute scrappe, mon sacrament de champion !";
+        pg_over_layout(10.f, 10.f, &tiny);
+        CHECK(tiny.w >= 0.f && tiny.h >= 0.f);
+        CHECK(tiny.title_max_w >= 0.f);
+        pg_over_layout(18.f, 18.f, &tiny);
+        CHECK(tiny.w >= 0.f && tiny.h >= 0.f);
+        /* max_w <= 1 : l'ajustement reste défini. */
+        fitted = pg_over_fit_title_size(58.f, 400.f, 0.f, 0.055f);
+        CHECK(fitted > 0.f && fitted < 58.f);
+        NEAR(fitted, 58.f * 0.20f, 0.001f);
+        fitted = pg_over_fit_title_size(58.f, 400.f, 1.f, 0.055f);
+        NEAR(fitted, 58.f * 0.20f, 0.001f);
+        /* Texte vide : largeur nulle, échelle conservée. */
+        CHECK(pg_over_title_chars("") == 0);
+        CHECK(pg_over_title_chars(NULL) == 0);
+        NEAR(pg_over_title_width_est("", 58.f), 0.f, 0.001f);
+        NEAR(pg_over_fit_title_size(58.f, 0.f, 200.f, 0.055f), 58.f, 0.001f);
+        /* UTF-8 : accents et joual comptent en points de code, pas en octets. */
+        CHECK(pg_over_title_chars(acc) < (int)strlen(acc));
+        CHECK(pg_over_title_chars("é") == 1);
+        CHECK(pg_over_title_chars(joual) == 47);
+        w_acc = pg_over_title_width_est(acc, 58.f);
+        w_joual = pg_over_title_width_est(joual, 58.f);
+        CHECK(w_acc > 0.f && w_joual > 0.f);
+        pg_over_layout(1280.f, 800.f, &tiny);
+        fitted = pg_over_fit_title_size(tiny.title_size, w_acc * (tiny.title_size / 58.f), tiny.title_max_w,
+                                        tiny.glow_k);
+        need = pg_over_title_width_est(acc, fitted) + 2.f * fitted * tiny.glow_k;
+        CHECK(need <= tiny.title_max_w + 0.08f);
+        fitted = pg_over_fit_title_size(tiny.title_size, w_joual * (tiny.title_size / 58.f), tiny.title_max_w,
+                                        tiny.glow_k);
+        need = pg_over_title_width_est(joual, fitted) + 2.f * fitted * tiny.glow_k;
+        CHECK(need <= tiny.title_max_w + 0.08f);
     }
 }
 
