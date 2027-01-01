@@ -655,3 +655,74 @@ int pg_pause_take_quit_request(PgGame *g) {
     g->quit_request = 0;
     return 1;
 }
+
+/* Fin de partie : même cadre que le HUD Mac (880×330 à u = H/900). */
+#define PG_OVER_REF_H 900.0f
+#define PG_OVER_FRAME_W 880.0f
+#define PG_OVER_FRAME_H 330.0f
+#define PG_OVER_TITLE 58.0f
+#define PG_OVER_MARGIN 16.0f
+#define PG_OVER_INSET 28.0f
+#define PG_OVER_GLOW_K 0.055f
+/* 1,12 em : au-dessus du plus large glyphe Audiowide des titres (œ ≈ 1,115). */
+#define PG_OVER_EM 1.12f
+
+void pg_over_layout(float W, float H, PgOverLayout *out) {
+    float u, pw, ph, x, y, inset, max_w, margin;
+    if (!out) return;
+    if (W < 1.0f) W = 1.0f;
+    if (H < 1.0f) H = 1.0f;
+    u = H / PG_OVER_REF_H;
+    if (u < 0.20f) u = 0.20f;
+    margin = PG_OVER_MARGIN * u;
+    if (margin * 2.0f > W * 0.20f) margin = W * 0.10f;
+    pw = PG_OVER_FRAME_W * u;
+    ph = PG_OVER_FRAME_H * u;
+    if (pw > W - 2.0f * margin) pw = W - 2.0f * margin;
+    if (pw < 8.0f) pw = W;
+    if (ph > H - 2.0f * margin) ph = H - 2.0f * margin;
+    if (ph < 8.0f) ph = H;
+    x = (W - pw) * 0.5f;
+    y = H * 0.34f;
+    if (y + ph > H - margin) y = H - margin - ph;
+    if (y < margin) y = margin;
+    inset = PG_OVER_INSET * u;
+    if (inset * 2.0f > pw * 0.30f) inset = pw * 0.08f;
+    max_w = pw - 2.0f * inset;
+    if (max_w < 4.0f) max_w = pw;
+    out->u = u;
+    out->x = x;
+    out->y = y;
+    out->w = pw;
+    out->h = ph;
+    out->title_size = PG_OVER_TITLE * u;
+    out->title_y = y + 28.0f * u;
+    out->title_max_w = max_w;
+    out->glow_k = PG_OVER_GLOW_K;
+}
+
+int pg_over_title_chars(const char *s) {
+    const char *p = s ? s : "";
+    int n = 0;
+    while (*p) {
+        if (pg_utf8_next(&p) == 0) break;
+        n++;
+    }
+    return n;
+}
+
+float pg_over_title_width_est(const char *s, float size) {
+    if (size < 0.0f) size = 0.0f;
+    return (float)pg_over_title_chars(s) * size * PG_OVER_EM;
+}
+
+float pg_over_fit_title_size(float size, float text_w, float max_w, float glow_k) {
+    float need;
+    if (size <= 0.0f) return 0.0f;
+    if (glow_k < 0.0f) glow_k = 0.0f;
+    if (text_w < 0.0f) text_w = 0.0f;
+    need = text_w + 2.0f * size * glow_k;
+    if (max_w <= 1.0f) return size * 0.20f;
+    if (need <= max_w) return size;
+    return size * (max_w / need);
+}

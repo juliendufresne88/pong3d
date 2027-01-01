@@ -1437,12 +1437,28 @@ void draw_pause(PgWinRenderer *r, PgGame *g, float W, float H, float u, const Pg
 void draw_over(PgWinRenderer *r, const PgView *v, float W, float H, float u, const PgPalette *pal) {
     Rgba panel = {0.04f, 0.03f, 0.08f, 0.88f};
     float pw = 760.f * u, ph = 220.f * u;
+    float margin = 16.f * u;
+    float inset = 24.f * u;
+    float title_size = 28.f * u;
+    float hint_size = 16.f * u;
+    float max_w, title_w, hint_w, px, py;
+    const char *title = v->result_text ? v->result_text : "";
     const char *hint = (v->series > 1 && !v->series_over) ? pg_ui(PG_UI_NEXT_GAME) : pg_ui(PG_UI_BACK_MENU);
+    if (pw > W - 2.f * margin) pw = W - 2.f * margin;
+    if (ph > H - 2.f * margin) ph = H - 2.f * margin;
+    px = (W - pw) * 0.5f;
+    py = (H - ph) * 0.5f;
+    max_w = pw - 2.f * inset;
+    if (max_w < 8.f) max_w = pw;
+    title_w = measure(title, title_size);
+    title_size = pg_over_fit_title_size(title_size, title_w, max_w, 0.f);
+    hint_w = measure(hint, hint_size);
+    hint_size = pg_over_fit_title_size(hint_size, hint_w, max_w, 0.f);
     solid(r, 0, 0, W, H, Rgba{0, 0, 0, 0.35f});
-    frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph, panel, rgb3(pal->accent, 1), 2.f * u);
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 24.f * u, 22.f * u, pg_ui(PG_UI_OVER), rgb3(pal->accent2, 1));
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 70.f * u, 28.f * u, v->result_text ? v->result_text : "", Rgba{1, 1, 1, 1});
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 130.f * u, 16.f * u, hint, Rgba{0.8f, 0.84f, 0.9f, 1});
+    frame_box(r, px, py, pw, ph, panel, rgb3(pal->accent, 1), 2.f * u);
+    text_c(r, W * 0.5f, py + 24.f * u, 22.f * u, pg_ui(PG_UI_OVER), rgb3(pal->accent2, 1));
+    text_c(r, W * 0.5f, py + 70.f * u + (28.f * u - title_size) * 0.5f, title_size, title, Rgba{1, 1, 1, 1});
+    text_c(r, W * 0.5f, py + 130.f * u, hint_size, hint, Rgba{0.8f, 0.84f, 0.9f, 1});
 }
 
 void draw_hud(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, float u, const PgPalette *pal) {

@@ -3413,11 +3413,17 @@ final class MetalRenderer {
                 navStart = ui.count
                 drawPauseMenu(&ui, game: game, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat, panelFill: panelFill)
             } else if bv.phase == PG_PHASE_OVER {
-                let pw = 880 * u, ph = 330 * u
-                let py = H * 0.34
-                frame(&ui, (W - pw) * 0.5, py, pw, ph, panelFill, A4, 3 * u)
+                var lay = PgOverLayout()
+                pg_over_layout(W, H, &lay)
+                let pw = lay.w, py = lay.y
+                frame(&ui, lay.x, py, pw, lay.h, panelFill, A4, 3 * u)
                 let wc = bv.winner == Int32(PG_SIDE_LEFT) ? v3(pal.paddle_l) : v3(pal.paddle_r)
-                glowTitle(&ui, W * 0.5, py + 28 * u, 58 * u, cstr(bv.result_text), wc, wc, beat)
+                let title = cstr(bv.result_text)
+                var titleSize = lay.title_size
+                let titleW = measure(title, titleSize, .title)
+                titleSize = pg_over_fit_title_size(titleSize, titleW, lay.title_max_w, lay.glow_k)
+                let titleY = lay.title_y + (lay.title_size - titleSize) * 0.5
+                glowTitle(&ui, W * 0.5, titleY, titleSize, title, wc, wc, beat)
                 textC(&ui, W * 0.5, py + 120 * u, 48 * u, "\(bv.score_l)  -  \(bv.score_r)", white, .title)
                 let d = Int(pg_rank_player_delta(game))
                 if d != 0 {

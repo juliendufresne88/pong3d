@@ -1595,13 +1595,28 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
                      0.9f, 0.8f, 1);
             r->menu_count = 0;
         } else if (v.phase == PG_PHASE_OVER) {
+            const char *title = v.result_text ? v.result_text : "";
+            const char *hint = "Entree : continuer    Echap : menu";
+            float title_px = px * 1.5f;
+            float hint_px = px;
+            float max_w, title_w, hint_w, tx, hx, ty;
             menu_layout(r, 3, 0);
             hud_rect(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, (float)r->menu_h, 0.03f, 0.04f,
                      0.10f, 0.82f);
             hud_flush(r, 0);
-            hud_text(r, r->menu_x + 24, r->menu_y + 16, px * 1.5f, v.result_text, 1, 0.85f, 0.4f, 1);
-            hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 12, px, "Entree : continuer    Echap : menu", 0.85f,
-                     0.9f, 1, 1);
+            max_w = (float)r->menu_w - 48.0f;
+            if (max_w < 8.0f) max_w = (float)r->menu_w;
+            title_w = text_width(title, title_px);
+            title_px = pg_over_fit_title_size(title_px, title_w, max_w, 0.0f);
+            hint_w = text_width(hint, hint_px);
+            hint_px = pg_over_fit_title_size(hint_px, hint_w, max_w, 0.0f);
+            title_w = text_width(title, title_px);
+            hint_w = text_width(hint, hint_px);
+            tx = (float)r->menu_x + ((float)r->menu_w - title_w) * 0.5f;
+            hx = (float)r->menu_x + ((float)r->menu_w - hint_w) * 0.5f;
+            ty = (float)r->menu_y + 16.0f + (px * 1.5f - title_px) * 4.0f;
+            hud_text(r, tx, ty, title_px, title, 1, 0.85f, 0.4f, 1);
+            hud_text(r, hx, (float)r->menu_rows_y + 12, hint_px, hint, 0.85f, 0.9f, 1, 1);
             r->menu_count = 0;
         }
         if (r->note[0])

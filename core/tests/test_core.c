@@ -2792,6 +2792,72 @@ static void test_full_solo_match_ends(void) {
     pg_game_destroy(g);
 }
 
+static void test_over_title_in_frame(void) {
+    /* Le titre le plus long (et tous les autres) doit tenir dans le cadre Mac,
+     * halo compris, aux résolutions demandées et en fenêtre étroite. */
+    static const float kRes[][2] = {
+        {960.f, 640.f}, {1280.f, 800.f}, {1440.f, 900.f}, {1920.f, 1080.f}, {2560.f, 1440.f},
+        {640.f, 900.f}, {500.f, 800.f}, {800.f, 600.f}, {1280.f, 720.f},
+    };
+    const char *longest = "";
+    int longest_n = -1;
+    int kind, joual, i, r, nres;
+    nres = (int)(sizeof(kRes) / sizeof(kRes[0]));
+    for (kind = 0; kind < PG_COM_KIND_COUNT; kind++) {
+        for (joual = 0; joual < 2; joual++) {
+            int n = pg_commentateur_variante_n(kind, joual);
+            for (i = 0; i < n; i++) {
+                const char *s = pg_commentateur_variante(kind, i, joual);
+                int c = pg_over_title_chars(s);
+                CHECK(s != NULL && s[0] != 0);
+                CHECK(pg_commentateur_resultat_connu(kind, s));
+                if (c > longest_n) {
+                    longest_n = c;
+                    longest = s;
+                }
+            }
+        }
+    }
+    CHECK(longest_n >= 50);
+    CHECK(strstr(longest, " ") != NULL);
+    for (r = 0; r < nres; r++) {
+        PgOverLayout lay;
+        float W = kRes[r][0], H = kRes[r][1];
+        float fitted, w0, w1, need;
+        pg_over_layout(W, H, &lay);
+        CHECK(lay.w > 8.f && lay.h > 8.f);
+        CHECK(lay.x >= -0.05f && lay.y >= -0.05f);
+        CHECK(lay.x + lay.w <= W + 0.05f);
+        CHECK(lay.y + lay.h <= H + 0.05f);
+        CHECK(lay.title_max_w > 4.f && lay.title_max_w <= lay.w + 0.05f);
+        NEAR(lay.u, H / 900.f < 0.20f ? 0.20f : H / 900.f, 0.002f);
+        for (kind = 0; kind < PG_COM_KIND_COUNT; kind++) {
+            for (joual = 0; joual < 2; joual++) {
+                int n = pg_commentateur_variante_n(kind, joual);
+                for (i = 0; i < n; i++) {
+                    const char *s = pg_commentateur_variante(kind, i, joual);
+                    w0 = pg_over_title_width_est(s, lay.title_size);
+                    fitted = pg_over_fit_title_size(lay.title_size, w0, lay.title_max_w, lay.glow_k);
+                    CHECK(fitted > 0.f && fitted <= lay.title_size + 0.001f);
+                    w1 = pg_over_title_width_est(s, fitted);
+                    need = w1 + 2.f * fitted * lay.glow_k;
+                    CHECK(need <= lay.title_max_w + 0.08f);
+                }
+            }
+        }
+        /* Le plus long, mesuré à part, rentre encore après réduction. */
+        w0 = pg_over_title_width_est(longest, lay.title_size);
+        fitted = pg_over_fit_title_size(lay.title_size, w0, lay.title_max_w, lay.glow_k);
+        w1 = pg_over_title_width_est(longest, fitted);
+        need = w1 + 2.f * fitted * lay.glow_k;
+        CHECK(need <= lay.title_max_w + 0.08f);
+        if (w0 + 2.f * lay.title_size * lay.glow_k > lay.title_max_w)
+            CHECK(fitted < lay.title_size - 0.01f);
+        /* Déjà assez court : l'échelle d'origine est conservée. */
+        CHECK(pg_over_fit_title_size(40.f, 10.f, 80.f, 0.055f) == 40.f);
+    }
+}
+
 
 /* ====================== v2 : règles, physique, IA, touches, mondes, musique ====================== */
 
@@ -7381,6 +7447,7 @@ int main(void) {
     test_ai_arrows_drive_left_in_1p();
     test_winner_screen();
     test_full_solo_match_ends();
+    test_over_title_in_frame();
     test_replay();
     test_replay_120hz();
     test_stand_rake();

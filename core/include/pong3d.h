@@ -587,6 +587,21 @@ PG_API int pg_menu_arg(const PgGame *g, int i);
 PG_API const char *pg_menu_label(const PgGame *g, int i);
 PG_API const char *pg_menu_value(PgGame *g, int i); /* tampon interne, valide jusqu'au prochain appel pour i */
 
+/* Cadre Mac de fin de partie (réf. 900 px de haut). Le cadre est borné à la
+ * fenêtre, y compris en fenêtre étroite. title_max_w laisse une marge intérieure. */
+typedef struct PgOverLayout {
+    float u;
+    float x, y, w, h;
+    float title_size;
+    float title_y;
+    float title_max_w;
+    float glow_k; /* halo : largeur += 2 * size * glow_k */
+} PgOverLayout;
+PG_API void pg_over_layout(float W, float H, PgOverLayout *out);
+PG_API int pg_over_title_chars(const char *s);
+PG_API float pg_over_title_width_est(const char *s, float size);
+PG_API float pg_over_fit_title_size(float size, float text_w, float max_w, float glow_k);
+
 /* Adversaire : réglages par niveau (exposés pour les tests). */
 PG_API int pg_ai_side(const PgGame *g);
 PG_API void pg_ai_params(int level, int *react_ms, float *vmax, float *err, int *predict);
