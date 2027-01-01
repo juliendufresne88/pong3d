@@ -219,8 +219,9 @@ void win_draw_fx_and_cinema(const WinSceneApi *api, PgGame *game, const PgView *
         w_box(api, ox + fx * 0.25f, oy + 1.31f, oz + fz * 0.25f, 0.18f, 0.03f, 0.03f, 0.10f, 0.07f, 0.05f);
         w_box(api, ox + fx * 0.35f, oy + 1.34f, oz + fz * 0.35f, 0.07f, 0.09f, 0.07f, 0.28f, 0.13f, 0.06f);
         w_box(api, ox + fx * 0.35f, oy + 1.39f, oz + fz * 0.35f, 0.045f, 0.02f, 0.045f, 0.95f, 0.35f, 0.05f, 1.f, 0.8f);
-        /* Sifflet d'arbitre, visible pendant le compte à rebours. */
-        w_box(api, ox + fx * 0.42f, oy + 1.28f, oz + fz * 0.42f, 0.10f, 0.04f, 0.04f, 0.85f, 0.85f, 0.90f, 1.f, 0.55f);
+        /* Sifflet : tossing ou fin de manche, même seuil que Linux. */
+        if (haveOz && pg_ozzy_whistle_on(&ozst, view->phase))
+            w_box(api, ox + fx * 0.42f, oy + 1.28f, oz + fz * 0.42f, 0.10f, 0.04f, 0.04f, 0.85f, 0.85f, 0.90f, 1.f, 0.55f);
         for (int k = 0; k < 6; k++) {
             float ph = fmodf(tNow * 0.85f + (float)k * 0.167f, 1.f);
             w_sphere(api, ox + fx * (0.35f + ph * 0.22f), oy + 1.42f + ph * 0.85f, oz + fz * (0.35f + ph * 0.22f),

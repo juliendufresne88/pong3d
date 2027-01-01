@@ -2149,7 +2149,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                               rad * (0.14f + 0.08f * spinK), swirl, 0.6f, 1);
                 }
             }
-            sphere_at(r, &L, view.ball[0], 0.05f, view.ball[2], rad * 1.15f,
+            sphere_at(r, &L, bx, 0.05f, bz, rad * 1.15f,
                       Rgba{0, 0, 0, 0.35f}, 0, 1);
         }
         /* Raquettes redessinées après le fil de fer pour rester lisibles à 100 %. */

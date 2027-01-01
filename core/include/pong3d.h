@@ -455,6 +455,10 @@ typedef struct PgOzzy {
 } PgOzzy;
 /* 0 si Ozzy est désactivé (out mis à zéro). */
 int pg_ozzy_state(const PgGame *g, PgOzzy *out);
+/* Bras : 0 au départ, 1 dès 38 % du délai. u est la progression du service (0..1). */
+float pg_ozzy_raise_at(float u);
+/* Sifflet visible : pendant le lancer, et en fin de manche. oz vient d'un pg_ozzy_state réussi. */
+int pg_ozzy_whistle_on(const PgOzzy *oz, int phase);
 
 /* Mondes (couleurs, décor, musique) */
 typedef struct PgPalette {

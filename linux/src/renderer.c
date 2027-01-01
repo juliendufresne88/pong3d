@@ -888,8 +888,8 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
             draw_box_yaw(r, oz.pos[0] + oz.face[0] * 0.18f, oz.pos[1] + 1.58f, oz.pos[2] + oz.face[1] * 0.18f,
                          0.28f, 0.08f, 0.06f, yaw, body, 0.4f);
             draw_sphere(r, hx, hy, hz, 0.07f, arm, 0);
-            /* Compte à rebours : bras levé. Sifflet visible au service et en fin de manche. */
-            if (oz.tossing || v.phase == PG_PHASE_OVER)
+            /* Compte à rebours : bras levé. Sifflet : même seuil que le cœur. */
+            if (pg_ozzy_whistle_on(&oz, v.phase))
                 draw_box_yaw(r, oz.pos[0] + oz.face[0] * 0.42f, oz.pos[1] + 1.28f, oz.pos[2] + oz.face[1] * 0.42f,
                              0.10f, 0.04f, 0.04f, yaw, whistle, 0.55f);
             if (oz.tossing) {

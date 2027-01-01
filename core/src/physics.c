@@ -134,10 +134,7 @@ int pg_ozzy_state(const PgGame *g, PgOzzy *out) {
     if (len > 1e-4f) { out->face[0] /= len; out->face[1] /= len; } else { out->face[0] = -1.0f; out->face[1] = 0.0f; }
     if (g->phase != PG_PHASE_PLAY || g->serve_ms <= 0) return 1;
     u = 1.0f - (float)g->serve_ms / (float)PG_SERVE_HOLD_MS;
-    if (u < 0.0f) u = 0.0f;
-    if (u > 1.0f) u = 1.0f;
-    out->raise = u / PG_OZZY_RAISE_END;
-    if (out->raise > 1.0f) out->raise = 1.0f;
+    out->raise = pg_ozzy_raise_at(u);
     /* Main du bras lanceur (côté droit d'Ozzy), devant l'épaule, qui monte avec le bras. */
     hand[0] = out->pos[0] + out->face[0] * 0.45f + out->face[1] * 0.30f;
     hand[1] = out->pos[1] + 1.05f + 0.62f * out->raise;
@@ -156,6 +153,20 @@ int pg_ozzy_state(const PgGame *g, PgOzzy *out) {
     out->toss[2] = hand[2] + (dst[2] - hand[2]) * f;
     out->tossing = 1;
     return 1;
+}
+
+float pg_ozzy_raise_at(float u) {
+    float r;
+    if (u < 0.0f) u = 0.0f;
+    if (u > 1.0f) u = 1.0f;
+    r = u / PG_OZZY_RAISE_END;
+    if (r > 1.0f) r = 1.0f;
+    return r;
+}
+
+int pg_ozzy_whistle_on(const PgOzzy *oz, int phase) {
+    if (!oz) return 0;
+    return (oz->tossing || phase == PG_PHASE_OVER) ? 1 : 0;
 }
 
 /* Remise en service vers toward_side, avec une petite dérive. */

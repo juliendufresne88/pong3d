@@ -305,11 +305,11 @@ extension MetalRenderer {
             let yaw: Float = haveOz ? atan2(oz.face.0, oz.face.1) : -.pi / 2
             Nibbles3D.shared.registerOzzy(worldPos: SIMD3<Float>(x, yOz, zOz))
             let tossing = tossU != nil || (haveOz && oz.tossing != 0) || servingNow
-            /* u = progression du service (0..1). oz.raise est déjà u/0,38 : ne pas le repasser comme tossU. */
+            /* u = progression du service (0..1), pour le ventilateur. Le bras suit pg_ozzy_raise_at. */
             let u = tossU ?? (tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0)
+            let raise: Float = haveOz && tossU == nil ? oz.raise : (tossing ? pg_ozzy_raise_at(u) : 0)
             if detailed {
-                /* CharacterDetail divise tossU par 0,38 : lui passer la progression, pas oz.raise. */
-                let body = CharacterDetail.place(CharacterDetail.ozzy(time: t, tossing: tossing, tossU: u),
+                let body = CharacterDetail.place(CharacterDetail.ozzy(time: t, tossing: tossing, raise: raise),
                                                  at: SIMD3<Float>(x, yOz, zOz), yaw: yaw)
                 emitCast(body, into: &cast)
             } else {
@@ -321,7 +321,6 @@ extension MetalRenderer {
                 let bowl = SIMD3<Float>(x, yOz + 1.34, zOz) + face * 0.35
                 cubes.append(inst(trs(bowl.x, bowl.y, bowl.z, 0.07, 0.09, 0.07, ry: yaw), SIMD3<Float>(0.28, 0.13, 0.06), 1))
                 glow.append(inst(trs(bowl.x, yOz + 1.39, bowl.z, 0.045, 0.02, 0.045, ry: yaw), SIMD3<Float>(0.95, 0.35, 0.05), 0.9, glow: 0.9))
-                let raise = haveOz ? oz.raise : (tossing ? min(1, u / 0.38) : 0)
                 let shoulder = SIMD3<Float>(x, yOz + 1.05, zOz) + face * 0.32
                 let dir = simd_normalize(face * (0.2 + 0.45 * raise) + SIMD3<Float>(0, -0.62 + 1.45 * raise, 0))
                 for s in 0..<4 {
@@ -333,8 +332,8 @@ extension MetalRenderer {
             let glass = SIMD3<Float>(x, yOz + 1.44, zOz) + faceG * 0.18
             glow.append(inst(trs(glass.x, glass.y, glass.z, 0.06, 0.06, 0.24, ry: yaw), SIMD3<Float>(0.3, 0.15, 0.05), 0.6, glow: 0.4)) /* lunettes */
             glow.append(inst(trs(glass.x, yOz + 0.95, glass.z, 0.04, 0.28, 0.08, ry: yaw), SIMD3<Float>(0.8, 0.8, 0.85), 0.9, glow: 0.6))
-            /* Sifflet visible pendant le compte à rebours, au GO et tant que le bras est levé. */
-            if servingNow || (haveOz && oz.raise > 0.85) {
+            /* Sifflet : tossing ou fin de manche, comme Linux. */
+            if haveOz && pg_ozzy_whistle_on(&oz, bv.phase) != 0 {
                 let wh = SIMD3<Float>(x, yOz + 1.28, zOz) + faceG * 0.42
                 glow.append(inst(trs(wh.x, wh.y, wh.z, 0.10, 0.04, 0.04, ry: yaw), SIMD3<Float>(0.85, 0.85, 0.90), 0.95, glow: 0.7))
             }

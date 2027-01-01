@@ -159,4 +159,6 @@ extern "C" void win_draw_ozzy_cameo(const WinSceneApi *api, PgGame *game, const 
     w_sphere(api, ox, oy + 1.42f + bob, oz, 0.20f, 0.82f, 0.66f, 0.54f);
     w_box(api, ox + fx * 0.25f, oy + 1.31f + bob, oz + fz * 0.25f, 0.18f, 0.03f, 0.03f, 0.10f, 0.07f, 0.05f);
     w_sphere(api, ox + fx * 0.35f, oy + 1.39f + bob, oz + fz * 0.35f, 0.04f, 0.95f, 0.35f, 0.05f, 1.f, 0.8f);
+    if (haveOz && pg_ozzy_whistle_on(&ozst, view->phase))
+        w_box(api, ox + fx * 0.42f, oy + 1.28f + bob, oz + fz * 0.42f, 0.10f, 0.04f, 0.04f, 0.85f, 0.85f, 0.90f, 1.f, 0.55f);
 }

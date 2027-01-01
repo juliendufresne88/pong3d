@@ -5298,6 +5298,13 @@ static void test_ozzy_serve(void) {
     pg_match_start(g, 1);
     CHECK(pg_ozzy_state(g, &oz) == 1 && oz.tossing == 1);
     /* Jalons partagés : bras levé à 38 % du délai, éventail client à 40 %. */
+    NEAR(pg_ozzy_raise_at(0.0f), 0.0f, 1e-6f);
+    NEAR(pg_ozzy_raise_at(0.19f), 0.5f, 1e-4f);
+    NEAR(pg_ozzy_raise_at(0.38f), 1.0f, 1e-4f);
+    NEAR(pg_ozzy_raise_at(0.40f), 1.0f, 1e-4f);
+    NEAR(pg_ozzy_raise_at(1.0f), 1.0f, 1e-6f);
+    CHECK(pg_ozzy_whistle_on(NULL, PG_PHASE_OVER) == 0);
+    CHECK(pg_ozzy_whistle_on(&oz, g->phase) == 1);
     CHECK(oz.raise == 0.0f);
     g->serve_ms = (int)(PG_SERVE_HOLD_MS * 0.62f); /* u = 0,38 */
     CHECK(pg_ozzy_state(g, &oz) == 1 && oz.tossing == 1);
@@ -5339,6 +5346,12 @@ static void test_ozzy_serve(void) {
     /* GO : la vraie balle part, Ozzy ne la tient plus, et il siffle. */
     CHECK(g->serve_ms == 0 && g->ball_vel[2] > 0.0f);
     CHECK(pg_ozzy_state(g, &oz) == 1 && oz.tossing == 0 && oz.raise == 0.0f);
+    /* Après le GO, le sifflet visuel s'éteint ; raise > 0,85 ne le rallume pas. */
+    CHECK(pg_ozzy_whistle_on(&oz, g->phase) == 0);
+    oz.raise = 0.90f;
+    CHECK(pg_ozzy_whistle_on(&oz, PG_PHASE_PLAY) == 0);
+    CHECK(pg_ozzy_whistle_on(&oz, PG_PHASE_OVER) == 1);
+    CHECK(pg_ozzy_state(g, &oz) == 1);
     CHECK(ozzy_whistling(g));
     CHECK(g->ozzy_whistle_n == 1);
     for (k = 0; k < 10; k++) { float pl, pr; render_peak(g, 4800, &pl, &pr); }
