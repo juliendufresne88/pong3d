@@ -273,6 +273,11 @@ static void pg_box(PgSceneBox *b, float x, float y, float z,
     b->glow = glow;
 }
 
+float pg_rink_along(float sign, float plane, float thick, float proud) {
+    float face = sign * plane - sign * proud;
+    return face + sign * thick * 0.5f;
+}
+
 int pg_scene_boxes(const PgGame *g, PgSceneBox *out, int cap) {
     float cl, cw, ch, gl;
     PgSceneBox all[PG_SCENE_BOX_COUNT];

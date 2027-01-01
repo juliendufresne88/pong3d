@@ -4936,6 +4936,59 @@ static void test_flags(void) {
     }
 }
 
+/* Drapeaux de bande de côté : même pose que RinkBoards Mac.
+ * Face intérieure sur le plan de rebond. La dalle (1,2 cm, saillie 1,6 cm)
+ * reste hors de la bande et n'entre dans le volume de jeu que de cette saillie.
+ * Au contact, la balle ne recouvre que cette saillie, pas les 6 cm d'avant. */
+static void test_rink_flag_clearance(void) {
+    float half_w = PG_COURT_WID * 0.5f;
+    float rad = PG_BALL_RADIUS;
+    int sign;
+    NEAR(PG_RINK_BOARD_T, 0.120f, 1e-6f);
+    NEAR(PG_RINK_FLAG_T, 0.012f, 1e-6f);
+    NEAR(PG_RINK_FLAG_PROUD, 0.016f, 1e-6f);
+    for (sign = -1; sign <= 1; sign += 2) {
+        float board_c = pg_rink_along((float)sign, half_w, PG_RINK_BOARD_T, 0.f);
+        float board_inner = board_c - (float)sign * PG_RINK_BOARD_T * 0.5f;
+        float board_outer = board_c + (float)sign * PG_RINK_BOARD_T * 0.5f;
+        float flag_c = pg_rink_along((float)sign, half_w, PG_RINK_FLAG_T, PG_RINK_FLAG_PROUD);
+        float flag_play = flag_c - (float)sign * PG_RINK_FLAG_T * 0.5f;
+        float flag_back = flag_c + (float)sign * PG_RINK_FLAG_T * 0.5f;
+        float ball_wall = (float)sign * (half_w - rad);
+        float ball_face = ball_wall + (float)sign * rad;
+        float overlap = (float)sign * (ball_face - flag_play);
+        float old_inner = (float)sign * (half_w - PG_RINK_BOARD_T * 0.5f);
+        float old_flag = old_inner - (float)sign * 0.006f;
+        float old_overlap = (float)sign * (ball_face - old_flag);
+        NEAR(board_inner, (float)sign * half_w, 1e-5f);
+        CHECK((float)sign * (board_outer - board_inner) > 0.11f);
+        NEAR(flag_play, (float)sign * (half_w - PG_RINK_FLAG_PROUD), 1e-5f);
+        NEAR(flag_back, (float)sign * (half_w - PG_RINK_FLAG_PROUD + PG_RINK_FLAG_T), 1e-5f);
+        /* Le drapeau reste côté jeu de la face intérieure, sans entrer dans la bande. */
+        CHECK((float)sign * (board_inner - flag_back) > 0.003f);
+        CHECK((float)sign * (board_inner - flag_play) > 0.003f);
+        /* Dans le volume de jeu : au plus la saillie Mac, pas 6 cm. */
+        CHECK((float)sign * ((float)sign * half_w - flag_play) <= PG_RINK_FLAG_PROUD + 1e-5f);
+        CHECK(overlap <= PG_RINK_FLAG_PROUD + 1e-5f);
+        CHECK(overlap > 0.010f);
+        /* Balle au centre : aucun contact avec le drapeau. */
+        CHECK(rad + 0.5f < half_w - PG_RINK_FLAG_PROUD);
+        /* L'ancienne pose Linux (quad à inner - 6 mm) recouvrait 6,6 cm. */
+        NEAR(old_overlap, 0.066f, 1e-4f);
+        NEAR(overlap, PG_RINK_FLAG_PROUD, 1e-5f);
+        NEAR(old_overlap - overlap, 0.050f, 1e-4f);
+    }
+    /* Bouts : même plan Mac halfL + 0,34, hors d'atteinte de la balle au rebond latéral. */
+    {
+        float half_l = PG_COURT_LEN * 0.5f;
+        float plane = half_l + 0.34f;
+        float flag_z = pg_rink_along(1.f, plane, PG_RINK_FLAG_T, PG_RINK_FLAG_PROUD);
+        float flag_play = flag_z - PG_RINK_FLAG_T * 0.5f;
+        CHECK(flag_play > half_l + 0.30f);
+        CHECK(flag_play - half_l > rad);
+    }
+}
+
 /* ---------- pongiste du menu Échap : CNO olympiques ---------- */
 static void test_noc_pick(void) {
     int n = pg_noc_count(), i, prev = -1, seen_all = 1, differ = 0;
@@ -7325,6 +7378,7 @@ int main(void) {
     test_tournament();
     test_noc_pick();
     test_flags();
+    test_rink_flag_clearance();
     test_crowd_support();
     test_scene_boxes();
     test_audio_blips();
