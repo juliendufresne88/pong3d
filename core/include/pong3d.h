@@ -529,7 +529,7 @@ void pg_prefs_clear_dirty(PgGame *g);
 enum { PG_PAGE_MAIN = 0, PG_PAGE_MODE, PG_PAGE_RULES, PG_PAGE_WORLD, PG_PAGE_CONTROLS, PG_PAGE_OPTIONS, PG_PAGE_STATS, PG_PAGE_NET, PG_PAGE_PADDLE, PG_PAGE_CAMEOS, PG_PAGE_RANKING, PG_PAGE_ARENA, PG_PAGE_BOARD, PG_PAGE_IDENTITY, PG_PAGE_COUNT };
 enum { PG_ITEM_PLAY = 0, PG_ITEM_PAGE, PG_ITEM_OPTION, PG_ITEM_BIND, PG_ITEM_RESET_BINDS, PG_ITEM_RESET_STATS, PG_ITEM_STAT, PG_ITEM_WORLD, PG_ITEM_BACK, PG_ITEM_NET, PG_ITEM_PADDLE, PG_ITEM_INFO, PG_ITEM_QUIT /* « Quitter » : lève pg_pause_take_quit_request */,
        PG_ITEM_TOURNAMENT /* « Tournoi des nations » : lève pg_menu_take_tournament_request */,
-       PG_ITEM_REPLAY /* conservé : la cinématique se relance encore par pg_intro_start, plus depuis le menu */,
+       PG_ITEM_REPLAY /* « Revoir l'intro » : relance la cinématique depuis le menu avec pg_intro_start */,
        PG_ITEM_IDENT /* nom et pays : 0 nom, 1 lettre, 2 ajouter, 3 effacer, 4 pays, 5 confirmer */ };
 
 /* Classement des joueurs (top 10 local + cache du classement mondial).
@@ -602,6 +602,12 @@ int pg_lb_hist_at(const PgGame *g, int i, PgLbMatch *out);
 int pg_lb_export(const PgGame *g, char *buf, int cap);
 int pg_lb_import(PgGame *g, const char *text);
 int pg_lb_merge_import(PgGame *g, const char *text);
+/* Charge le classement UTF-8 et fusionne <path>.bak sans jamais modifier la sauvegarde.
+ * Un fichier illisible est renommé <path>.bad-AAAAMMJJ-HHMMSS (suffixe unique).
+ * 0 : chargé ou absent ; 1 : fichier illisible mis de côté ; -1 : ne pas écraser le fichier actuel. */
+int pg_lb_load_file(PgGame *g, const char *path);
+/* Export dynamique : l'appelant libère avec free(). NULL en cas d'échec. */
+char *pg_lb_export_alloc(const PgGame *g, int *len);
 int pg_lb_sha256_selftest(void);
 int pg_menu_page(const PgGame *g);
 const char *pg_menu_page_title(int page);
@@ -786,7 +792,7 @@ const char *pg_paddle_model_stats(int model); /* tampon court, stats affichées 
 
 /* Réseau (protocole hôte-autorité, pas de serveur public) */
 enum { PG_NET_OFF = 0, PG_NET_HOST = 1, PG_NET_CLIENT = 2, PG_NET_VERSION = 1, PG_NET_PORT_DEFAULT = 47474 };
-enum { PG_NET_FEAT_V1 = 1, PG_NET_FEAT_ARENA = 2, PG_NET_FEAT_BALLPHYS = 4 }; /* HELLO : salle/usure et choix de physique */
+enum { PG_NET_FEAT_V1 = 1, PG_NET_FEAT_ARENA = 2, PG_NET_FEAT_BALLPHYS = 4, PG_NET_FEAT_SMASH = 8 }; /* HELLO : salle/usure, choix de physique, Coup Smash */
 enum {
     PG_NET_P1_MOVE = 0x0Fu, PG_NET_P2_MOVE = 0xF0u,
     PG_NET_REMOTE_KEYS = 0xF0u

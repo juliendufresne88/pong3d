@@ -215,7 +215,9 @@ static int pg_phys_paddle_hit(const PgGame *g, int side, float pos[3], float vel
     speed = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
     if (speed < pg_rules_serve_speed(g)) speed = pg_rules_serve_speed(g);
     speed *= pg_rules_speedup(g);
-    if (record && pg_opt_get(g, PG_OPT_SMASH) && g->smash_ms[side] > 0) {
+    if (record && g->net_role != PG_NET_CLIENT &&
+        ((g->net_role != PG_NET_HOST) || pg_net_smash_negotiated(g)) &&
+        pg_opt_get(g, PG_OPT_SMASH) && g->smash_ms[side] > 0) {
         speed *= 1.18f;
         ((PgGame *)g)->smash_ms[side] = 0;
         ((PgGame *)g)->smash_fx = 1.0f;

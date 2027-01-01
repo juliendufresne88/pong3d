@@ -20,6 +20,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <time.h>
+#include <dirent.h>
+#include <sys/stat.h>
 
 static int g_fail = 0;
 static int g_checks = 0;
@@ -6804,7 +6806,7 @@ static void test_retour_5_decembre(void) {
         CHECK(pg_opt_get(h, PG_OPT_SHOW_FPS) == 1);
         CHECK(pg_opt_get(h, PG_OPT_SMASH) == 1);
 
-        /* Paquet réseau PgNetWelcome avec les 33 options + arena (#79). */
+        /* Paquet réseau PgNetWelcome avec les 27 options + arena (#79). */
         {
             PgNetWelcome w, u;
             uint8_t pkt[256];
@@ -7235,7 +7237,8 @@ static void test_lan_ball_physics_negotiation(void) {
                 CHECK(n > off + 7);
                 if (scenario == 2) {
                     CHECK(pkt[off + 6] == mode);
-                    CHECK(pkt[off + 7] == PG_NET_FEAT_BALLPHYS);
+                    CHECK((pkt[off + 7] & PG_NET_FEAT_BALLPHYS) != 0);
+                    CHECK(pkt[off + 7] == (PG_NET_FEAT_BALLPHYS | PG_NET_FEAT_SMASH | PG_NET_OPT_REPLAY_ON));
                 } else {
                     CHECK(pkt[off + 6] == 0);
                     CHECK(pkt[off + 7] == 0);
@@ -7289,7 +7292,398 @@ static void test_lan_ball_physics_negotiation(void) {
     pg_succes_reset();
 }
 
+static void smash_neutral(PgGame *g) {
+    g->serve_ms = 0;
+    put_ball(g, 0.0f, 3.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+static void smash_reset(PgGame *host, PgGame *cli);
+
+static void smash_sync(PgGame *host, PgGame *cli, int scenario, PgNetSnap *out) {
+    PgNetSnap s, back;
+    uint8_t pkt[512];
+    int n;
+    pg_net_capture_snap(host, &s);
+    if (scenario == 1) {
+        s.ball_features &= (uint8_t)~(PG_NET_FEAT_SMASH | PG_NET_OPT_SMASH_ON | PG_NET_OPT_REPLAY_ON);
+        s.events &= PG_NET_EV_BASE;
+    }
+    n = pg_net_pack_snap(pkt, (int)sizeof(pkt), &s);
+    CHECK(n > 0 && pg_net_unpack_snap(pkt, n, &back));
+    pg_net_apply_snap(cli, &back);
+    if (out) *out = back;
+}
+
+static uint32_t smash_send(PgGame *host, PgGame *cli, uint32_t keys, int forge) {
+    PgNetInput in, back;
+    uint8_t pkt[128];
+    int n;
+    pg_net_local_input(cli, keys, &in);
+    if (forge) in.keys |= (uint32_t)PG_KEY_SMASH;
+    n = pg_net_pack_input(pkt, (int)sizeof(pkt), &in);
+    CHECK(n > 0 && pg_net_unpack_input(pkt, n, &back));
+    pg_net_set_remote_input(host, &back);
+    return back.keys;
+}
+
+static void smash_reset(PgGame *host, PgGame *cli) {
+    pg_debug_begin_play(host);
+    pg_debug_begin_play(cli);
+    host->keys_prev = cli->keys_prev = 0;
+    host->net_smash_local_prev = host->net_smash_remote_prev = 0;
+    host->net_remote_keys = 0;
+    host->net_smash_remote_pending = cli->net_smash_client_pending = 0;
+    host->net_smash_flash[0] = host->net_smash_flash[1] = 0.0f;
+    cli->net_smash_seen = 0;
+    smash_neutral(host);
+}
+
+static int smash_count_events(PgGame *g, int side) {
+    int n = 0;
+    while (pg_poll_event(g))
+        if (pg_event_type(g) == PG_EVT_HIT && pg_event_a(g) == side && pg_event_b(g) == 1)
+            n++;
+    return n;
+}
+
+static void smash_hit(PgGame *g, int side) {
+    float pp[3], ps[3], z;
+    pg_paddle_get(g, side, pp, ps);
+    g->serve_ms = 0;
+    g->paddle_vel_l[0] = g->paddle_vel_l[1] = 0.0f;
+    g->paddle_vel_r[0] = g->paddle_vel_r[1] = 0.0f;
+    if (side == PG_SIDE_LEFT) {
+        z = pp[2] + ps[2] * 0.5f + g->ball_radius + 0.01f;
+        put_ball(g, pp[0], pp[1], z, 0, 0, -pg_rules_serve_speed(g));
+    } else {
+        z = pp[2] - ps[2] * 0.5f - g->ball_radius - 0.01f;
+        put_ball(g, pp[0], pp[1], z, 0, 0, pg_rules_serve_speed(g));
+    }
+    pg_physics_tick(g, 4);
+}
+
+/* 0 : nouvel hôte / ancien client ; 1 : ancien hôte / nouveau client ; 2 : deux nouveaux. */
+static void test_lan_smash_negotiation(void) {
+    int scenario;
+    CHECK(PG_NET_FEAT_SMASH == 8);
+    CHECK((PG_NET_FEAT_SMASH & (PG_NET_FEAT_V1 | PG_NET_FEAT_ARENA | PG_NET_FEAT_BALLPHYS)) == 0);
+    CHECK((pg_net_feat_local() & PG_NET_FEAT_SMASH) != 0);
+
+    for (scenario = 0; scenario < 3; scenario++) {
+        PgGame *host = new_game(290), *cli = new_game(291), *saved = new_game(292);
+        PgNetSnap s;
+        uint8_t pkt[512];
+        uint32_t feat = 0, sent;
+        int n;
+        char prefs[8192];
+        float normal;
+
+        pg_succes_reset();
+        CHECK(pg_opt_set(host, PG_OPT_SMASH, 1));
+        CHECK(pg_opt_set(cli, PG_OPT_SMASH, 1));
+        pg_opt_set(host, PG_OPT_BALL_PHYSICS, 0);
+        pg_opt_set(cli, PG_OPT_BALL_PHYSICS, 0);
+        pg_opt_set(host, PG_OPT_SHOW_FPS, 0);
+        pg_opt_set(cli, PG_OPT_SHOW_FPS, 1);
+        pg_opt_set(cli, PG_OPT_BLOOM, PG_BLOOM_SPECTACLE);
+        pg_opt_set(cli, PG_OPT_CROWD, PG_CROWD_REDUCED);
+        pg_opt_set(cli, PG_OPT_BALL_COLOR, PG_BALLCOL_CYAN);
+
+        pg_net_set_role(host, PG_NET_HOST);
+        pg_net_set_role(cli, PG_NET_CLIENT);
+        n = pg_net_pack_hello(pkt, (int)sizeof(pkt), scenario == 0
+            ? (pg_net_feat_local() & ~(uint32_t)PG_NET_FEAT_SMASH) : pg_net_feat_local());
+        CHECK(n > 0 && pg_net_unpack_hello(pkt, n, &feat));
+        pg_net_set_peer_feat(host, feat);
+        pg_net_set_peer(host, 1);
+        pg_net_set_peer(cli, 1);
+        smash_reset(host, cli);
+        smash_sync(host, cli, scenario, &s);
+
+        CHECK(pg_opt_get(cli, PG_OPT_SHOW_FPS) == 1);
+        CHECK(pg_opt_get(cli, PG_OPT_BLOOM) == PG_BLOOM_SPECTACLE);
+        CHECK(pg_opt_get(cli, PG_OPT_CROWD) == PG_CROWD_REDUCED);
+        CHECK(pg_opt_get(cli, PG_OPT_BALL_COLOR) == PG_BALLCOL_CYAN);
+
+        if (scenario != 2) {
+            PgGame *current = scenario == 0 ? host : cli;
+            CHECK(pg_opt_get(current, PG_OPT_SMASH) == 0);
+            CHECK(pg_opt_get(current, PG_OPT_REPLAY) == 1);
+            current->phase = PG_PHASE_PLAY;
+            pg_game_tick(current, 0, 1);
+            CHECK(strcmp(pg_succes_toast(), PG_LAN_SMASH_MESSAGE) == 0);
+            smash_reset(host, cli);
+
+            sent = smash_send(host, cli, PG_KEY_SMASH, 0);
+            CHECK((sent & PG_KEY_SMASH) == 0 || scenario == 1);
+            smash_send(host, cli, 0, scenario == 1); /* même un paquet forcé est filtré sans négociation */
+            pg_game_tick(host, PG_KEY_SMASH, 1);
+            pg_game_tick(cli, PG_KEY_SMASH, 1);
+            CHECK(!pg_smash_armed(cli, PG_SIDE_LEFT) && !pg_smash_armed(cli, PG_SIDE_RIGHT));
+            if (scenario == 0) {
+                CHECK(!pg_smash_armed(host, PG_SIDE_LEFT) && !pg_smash_armed(host, PG_SIDE_RIGHT));
+                CHECK((host->net_remote_keys & PG_KEY_SMASH) == 0);
+                smash_reset(host, cli);
+                smash_hit(host, PG_SIDE_RIGHT);
+                CHECK(pg_smash_fx(host) == 0.0f);
+                host->smash_ms[0] = 170;
+                host->net_smash_flash[0] = 1.0f;
+                pg_net_capture_snap(host, &s);
+                CHECK((s.events & ~PG_NET_EV_BASE) == 0);
+                CHECK((s.ball_features & (PG_NET_FEAT_SMASH | PG_NET_OPT_SMASH_ON)) == 0);
+            } else {
+                /* Un ancien hôte n'envoie jamais d'effet Smash interprété par le nouveau client. */
+                host->smash_fx = 1.0f;
+                host->smash_ms[0] = 170;
+                host->net_smash_flash[0] = 1.0f;
+                drain_events(cli);
+                smash_sync(host, cli, scenario, &s);
+                CHECK(pg_smash_fx(cli) == 0.0f);
+                CHECK(!pg_smash_armed(cli, PG_SIDE_LEFT));
+                CHECK(smash_count_events(cli, PG_SIDE_LEFT) == 0);
+            }
+            CHECK(pg_prefs_save(current, prefs, (int)sizeof(prefs)) > 0);
+            CHECK(pg_prefs_load(saved, prefs) > 0);
+            CHECK(saved->opt[PG_OPT_SMASH] == 1);
+            pg_net_set_role(current, PG_NET_OFF);
+            CHECK(pg_opt_get(current, PG_OPT_SMASH) == 1);
+        } else {
+            CHECK(pg_opt_get(host, PG_OPT_SMASH) == 1);
+            CHECK(pg_opt_get(cli, PG_OPT_SMASH) == 1);
+
+            /* L'hôte arme seulement sa raquette, même si la balle va vers le client. */
+            smash_reset(host, cli);
+            put_ball(host, 0, 3, 0, 0, 0, pg_rules_serve_speed(host));
+            pg_game_tick(host, PG_KEY_SMASH, 1);
+            CHECK(pg_smash_armed(host, PG_SIDE_LEFT));
+            CHECK(!pg_smash_armed(host, PG_SIDE_RIGHT));
+            smash_sync(host, cli, scenario, &s);
+            CHECK(pg_smash_armed(cli, PG_SIDE_LEFT));
+            CHECK(!pg_smash_armed(cli, PG_SIDE_RIGHT));
+
+            drain_events(cli);
+            smash_hit(host, PG_SIDE_RIGHT);
+            CHECK(pg_smash_fx(host) == 0.0f); /* le client n'a rien demandé */
+            smash_hit(host, PG_SIDE_LEFT);
+            CHECK(pg_smash_fx(host) > 0.99f);
+            smash_sync(host, cli, scenario, &s);
+            CHECK((s.events & PG_NET_EV_SMASH_L) != 0);
+            CHECK(pg_smash_fx(cli) > 0.99f);
+            CHECK(smash_count_events(cli, PG_SIDE_LEFT) == 1);
+            smash_sync(host, cli, scenario, &s);
+            CHECK(smash_count_events(cli, PG_SIDE_LEFT) == 0); /* pas de doublon */
+
+            /* Le client demande son Smash : seule sa raquette est armée. */
+            smash_reset(host, cli);
+            normal = 0;
+            smash_hit(host, PG_SIDE_RIGHT);
+            normal = classic_speed(host);
+            smash_reset(host, cli);
+            pg_game_tick(cli, PG_KEY_SMASH, 0);
+            CHECK(!pg_smash_armed(cli, PG_SIDE_RIGHT)); /* le client n'arme rien lui-même */
+            sent = smash_send(host, cli, PG_KEY_SMASH, 0);
+            CHECK((sent & PG_KEY_SMASH) != 0);
+            CHECK((host->net_remote_keys & PG_KEY_SMASH) != 0);
+            pg_game_tick(host, 0, 1);
+            CHECK(pg_smash_armed(host, PG_SIDE_RIGHT));
+            CHECK(!pg_smash_armed(host, PG_SIDE_LEFT));
+            drain_events(cli);
+            smash_hit(host, PG_SIDE_RIGHT);
+            CHECK(pg_smash_fx(host) > 0.99f);
+            CHECK(classic_speed(host) > normal * 1.10f);
+            smash_sync(host, cli, scenario, &s);
+            CHECK((s.events & PG_NET_EV_SMASH_R) != 0);
+            CHECK(pg_smash_fx(cli) > 0.99f);
+            CHECK(smash_count_events(cli, PG_SIDE_RIGHT) == 1);
+
+            /* Le front distant reste indépendant : l'hôte maintient déjà sa touche. */
+            smash_reset(host, cli);
+            pg_game_tick(host, PG_KEY_SMASH, 1);
+            host->smash_ms[0] = host->smash_ms[1] = 0;
+            host->smash_cd[0] = host->smash_cd[1] = 0;
+            smash_send(host, cli, PG_KEY_SMASH, 0);
+            pg_game_tick(host, PG_KEY_SMASH, 1);
+            CHECK(pg_smash_armed(host, PG_SIDE_RIGHT));
+            CHECK(!pg_smash_armed(host, PG_SIDE_LEFT));
+
+            /* Appui bref relâché avant le tick de l'hôte, et clic transmis sans touche clavier. */
+            smash_reset(host, cli);
+            pg_game_tick(cli, PG_KEY_SMASH, 0);
+            sent = smash_send(host, cli, 0, 0);
+            CHECK((sent & PG_KEY_SMASH) != 0);
+            smash_send(host, cli, 0, 0);
+            pg_game_tick(host, 0, 1);
+            CHECK(pg_smash_armed(host, PG_SIDE_RIGHT));
+            CHECK(!pg_smash_armed(host, PG_SIDE_LEFT));
+
+            /* Les choix du match suivent l'hôte, sans écraser les préférences du client. */
+            pg_opt_set(host, PG_OPT_SMASH, 0);
+            pg_opt_set(host, PG_OPT_REPLAY, 0);
+            smash_sync(host, cli, scenario, &s);
+            CHECK(pg_opt_get(cli, PG_OPT_SMASH) == 0);
+            CHECK(pg_opt_get(cli, PG_OPT_REPLAY) == 0);
+            CHECK(cli->opt[PG_OPT_SMASH] == 1);
+        }
+        pg_game_destroy(host);
+        pg_game_destroy(cli);
+        pg_game_destroy(saved);
+    }
+    pg_succes_reset();
+}
+
+static void test_classic_smash_physics(void) {
+    PgGame *g = new_game(293);
+    float normal, vx, vy;
+    int enabled;
+    CHECK(pg_opt_default(PG_OPT_BALL_PHYSICS) == 0);
+    pg_opt_set(g, PG_OPT_BALL_PHYSICS, 0);
+    pg_opt_set(g, PG_OPT_SMASH, 1);
+    pg_debug_begin_play(g);
+    smash_hit(g, PG_SIDE_LEFT);
+    normal = classic_speed(g);
+    pg_debug_begin_play(g);
+    for (enabled = 0; enabled < 2; enabled++) {
+        pg_opt_set(g, PG_OPT_SMASH, enabled);
+        pg_debug_begin_play(g);
+        smash_neutral(g);
+        g->keys_prev = 0;
+        g->ball_vel[2] = -pg_rules_serve_speed(g);
+        pg_game_tick(g, PG_KEY_SMASH, 1);
+        CHECK(pg_smash_armed(g, PG_SIDE_LEFT) == enabled);
+        smash_hit(g, PG_SIDE_LEFT);
+        NEAR(classic_speed(g), normal * (enabled ? 1.18f : 1.0f), 0.01f);
+        CHECK((pg_smash_fx(g) > 0.0f) == enabled);
+        put_ball(g, 0, 3, 0, 0, 0, g->ball_vel[2]);
+        vx = g->ball_vel[0]; vy = g->ball_vel[1];
+        pg_physics_tick(g, 200);
+        NEAR(g->ball[1], 3.0f, 1e-5f);
+        NEAR(g->ball_vel[0], vx, 1e-5f);
+        NEAR(g->ball_vel[1], vy, 1e-5f);
+        NEAR(g->ball_spin[0], 0.0f, 1e-5f);
+        NEAR(g->ball_spin[1], 0.0f, 1e-5f);
+    }
+    pg_game_destroy(g);
+}
+
+static void lb_test_write(const char *path, const char *text) {
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (!f) return;
+    CHECK(fwrite(text, 1, strlen(text), f) == strlen(text));
+    fclose(f);
+}
+
+static int lb_test_equal(const char *path, const char *text) {
+    FILE *f = fopen(path, "rb");
+    char buf[16384];
+    size_t n;
+    if (!f) return 0;
+    n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    return strcmp(buf, text) == 0;
+}
+
+static void test_lb_merge_and_backups(void) {
+    char dir[128];
+    int dir_n;
+    char path[256], bak[280];
+    PgGame *a, *b, *g;
+    char *one, *two, *before, *after;
+    int i, pass;
+    DIR *d;
+    struct dirent *e;
+
+    for (dir_n = 0; dir_n < 1000; dir_n++) {
+        snprintf(dir, sizeof(dir), "/tmp/pong3d-lb-test-%ld-%d", (long)getpid(), dir_n);
+        if (mkdir(dir, 0700) == 0) break;
+    }
+    if (dir_n == 1000) { CHECK(0); return; }
+    snprintf(path, sizeof(path), "%s/classement.json", dir);
+    snprintf(bak, sizeof(bak), "%s.bak", path);
+    a = new_game(294); b = new_game(295); g = new_game(296);
+    CHECK(pg_lb_offer(a, "Bob", "CAN", 50, 1, 1, 0, 10, 5, 1000) == 1);
+    CHECK(pg_lb_offer(b, "Bob", "CAN", 70, 1, 1, 0, 10, 5, 1000) == 1);
+    CHECK(pg_lb_offer(b, "Ana", "FRA", 80, 1, 2, 0, 20, 8, 2000) == 1);
+    one = pg_lb_export_alloc(a, NULL);
+    two = pg_lb_export_alloc(b, NULL);
+    CHECK(one != NULL && two != NULL);
+    if (!one || !two) goto done;
+
+    lb_test_write(path, one);
+    lb_test_write(bak, two);
+    CHECK(pg_lb_load_file(g, path) == 0);
+    CHECK(pg_lb_local_count(g) == 2);
+    CHECK(pg_lb_hist_count(g) >= pg_lb_hist_count(b));
+    CHECK(lb_test_equal(bak, two));
+    before = pg_lb_export_alloc(g, NULL);
+    pg_lb_clear_dirty(g);
+    for (i = 0; i < 3; i++) CHECK(pg_lb_merge_import(g, two) == 0);
+    after = pg_lb_export_alloc(g, NULL);
+    CHECK(before && after && strcmp(before, after) == 0);
+    CHECK(!pg_lb_dirty(g));
+    free(before); free(after);
+    before = pg_lb_export_alloc(g, NULL);
+    CHECK(pg_lb_load_file(g, path) == 0);
+    after = pg_lb_export_alloc(g, NULL);
+    CHECK(before && after && strcmp(before, after) == 0);
+    free(before); free(after);
+    CHECK(pg_lb_merge_import(g, "invalide") != 0);
+
+    /* Trois corruptions successives : la sauvegarde et chaque ancienne copie restent intactes. */
+    for (pass = 0; pass < 4; pass++) {
+        char corrupt[64];
+        int files = 0;
+        PgGame *r = new_game(297 + (uint32_t)pass);
+        snprintf(corrupt, sizeof(corrupt), "corrompu-%d", pass);
+        if (pass < 3) lb_test_write(path, corrupt);
+        else {
+            /* Une sauvegarde elle-même corrompue n'est ni remplacée ni supprimée. */
+            lb_test_write(path, one);
+            lb_test_write(bak, "sauvegarde corrompue");
+        }
+        CHECK(pg_lb_load_file(r, path) == (pass < 3 ? 1 : 0));
+        CHECK(pg_lb_local_count(r) == (pass < 3 ? 2 : 1));
+        CHECK(lb_test_equal(bak, pass < 3 ? two : "sauvegarde corrompue"));
+        d = opendir(dir);
+        CHECK(d != NULL);
+        while (d && (e = readdir(d)) != NULL) {
+            if (strncmp(e->d_name, "classement.json.bad-", 20) == 0) {
+                char full[512], found[64];
+                int j, exists = 0;
+                snprintf(full, sizeof(full), "%s/%s", dir, e->d_name);
+                for (j = 0; j < 3; j++) {
+                    snprintf(found, sizeof(found), "corrompu-%d", j);
+                    if (lb_test_equal(full, found)) exists = 1;
+                }
+                CHECK(exists);
+                files++;
+            }
+        }
+        if (d) closedir(d);
+        CHECK(files == (pass < 3 ? pass + 1 : 3));
+        pg_game_destroy(r);
+    }
+
+done:
+    free(one); free(two);
+    d = opendir(dir);
+    while (d && (e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) {
+            char full[512];
+            snprintf(full, sizeof(full), "%s/%s", dir, e->d_name);
+            unlink(full);
+        }
+    }
+    if (d) closedir(d);
+    rmdir(dir);
+    pg_game_destroy(a); pg_game_destroy(b); pg_game_destroy(g);
+}
+
 int main(void) {
+    test_lan_smash_negotiation();
+    test_classic_smash_physics();
+    test_lb_merge_and_backups();
     test_strings();
     test_utf8();
     test_font_contract();

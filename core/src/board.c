@@ -1,3 +1,10 @@
+#if !defined(_WIN32)
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE 1
+#else
+#define _GNU_SOURCE 1
+#endif
+#endif
 /* Classement local (top 10) et formule de score.
  *
  * score = (points marqués par le joueur × multiplicateur) + manches gagnées × 50
@@ -997,14 +1004,18 @@ int pg_lb_merge_import(PgGame *g, const char *text) {
             }
         }
         if (found >= 0) {
+            /* Deux copies du même classement : garder le maximum, sans additionner deux fois. */
             PgLbSlot *s = &g->lb_local[found];
-            s->wins += in->wins;
-            s->losses += in->losses;
-            s->played += in->played;
-            s->sets += in->sets;
+            PgLbSlot before = *s;
+            if (in->wins > s->wins) s->wins = in->wins;
+            if (in->losses > s->losses) s->losses = in->losses;
+            if (in->played > s->played) s->played = in->played;
+            if (in->sets > s->sets) s->sets = in->sets;
             if (in->score > s->score) s->score = in->score;
             if (in->best_rally > s->best_rally) s->best_rally = in->best_rally;
-            g->lb_dirty = 1;
+            if (before.wins != s->wins || before.losses != s->losses || before.played != s->played ||
+                before.sets != s->sets || before.score != s->score || before.best_rally != s->best_rally)
+                g->lb_dirty = 1;
         } else if (g->lb_local_n < PG_LB_CAP) {
             g->lb_local[g->lb_local_n++] = *in;
             g->lb_dirty = 1;
@@ -1035,6 +1046,199 @@ int pg_lb_merge_import(PgGame *g, const char *text) {
         pg_lb_sort_hist(g->lb_hist, g->lb_hist_n);
     }
     return 0;
+}
+
+#include <errno.h>
+#include <limits.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+static int lb_wide(const char *s, wchar_t *w, int cap) {
+    return MultiByteToWideChar(CP_UTF8, 0, s, -1, w, cap) > 0;
+}
+static FILE *lb_open(const char *path) {
+    wchar_t w[2048];
+    if (!lb_wide(path, w, 2048)) return NULL;
+    return _wfopen(w, L"rb");
+}
+static int lb_exists(const char *path) {
+    wchar_t w[2048];
+    DWORD err;
+    if (!lb_wide(path, w, 2048)) return 1;
+    if (GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES) return 1;
+    err = GetLastError();
+    return !(err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND);
+}
+static int lb_move_exclusive(const char *from, const char *to) {
+    wchar_t a[2048], b[2048];
+    if (!lb_wide(from, a, 2048) || !lb_wide(to, b, 2048)) return -1;
+    if (MoveFileW(a, b)) return 0;
+    {
+        DWORD e = GetLastError();
+        return (e == ERROR_ALREADY_EXISTS || e == ERROR_FILE_EXISTS) ? 1 : -1;
+    }
+}
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+static FILE *lb_open(const char *path) { return fopen(path, "rb"); }
+static int lb_exists(const char *path) {
+    struct stat st;
+    if (lstat(path, &st) == 0) return 1;
+    return errno != ENOENT;
+}
+/* 0 : déplacé ; 1 : nom déjà pris ; -1 : erreur. Ne remplace jamais la destination. */
+static int lb_move_exclusive(const char *from, const char *to) {
+    int in, out, ok = 1;
+    struct stat st;
+    char buf[4096];
+    if (lstat(from, &st) < 0) return -1;
+    in = open(from, O_RDONLY);
+    if (in < 0) return -1;
+    out = open(to, O_WRONLY | O_CREAT | O_EXCL, (mode_t)(st.st_mode & 0777));
+    if (out < 0) {
+        int e = errno;
+        close(in);
+        return e == EEXIST ? 1 : -1;
+    }
+    for (;;) {
+        ssize_t n = read(in, buf, sizeof buf);
+        ssize_t off = 0;
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) { ok = 0; break; }
+        if (n == 0) break;
+        while (off < n) {
+            ssize_t w = write(out, buf + off, (size_t)(n - off));
+            if (w < 0 && errno == EINTR) continue;
+            if (w <= 0) { ok = 0; break; }
+            off += w;
+        }
+        if (!ok) break;
+    }
+    close(in);
+    if (close(out) != 0) ok = 0;
+    if (!ok) { unlink(to); return -1; }
+    if (unlink(from) != 0) return -1;
+    return 0;
+}
+#endif
+
+static int lb_quarantine(const char *path) {
+    time_t now = time(NULL);
+    struct tm tmv;
+    char stamp[32];
+    int i;
+    memset(&tmv, 0, sizeof tmv);
+#ifdef _WIN32
+    localtime_s(&tmv, &now);
+#else
+    localtime_r(&now, &tmv);
+#endif
+    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tmv);
+    for (i = 0; i < 10000; i++) {
+        char dst[4096];
+        int n, r;
+        if (i == 0) n = snprintf(dst, sizeof dst, "%s.bad-%s", path, stamp);
+        else n = snprintf(dst, sizeof dst, "%s.bad-%s-%d", path, stamp, i);
+        if (n < 0 || n >= (int)sizeof dst) return -1;
+        if (lb_exists(dst)) continue;
+        r = lb_move_exclusive(path, dst);
+        if (r == 1) continue;
+        return r;
+    }
+    return -1;
+}
+
+/* Lecture dynamique. NULL si absent ou illisible. */
+static char *lb_read_file(const char *path) {
+    FILE *f = lb_open(path);
+    size_t cap = 8192, n = 0;
+    char *buf;
+    if (!f) return NULL;
+    buf = (char *)malloc(cap);
+    if (!buf) { fclose(f); return NULL; }
+    for (;;) {
+        size_t got = fread(buf + n, 1, cap - n - 1, f);
+        n += got;
+        if (ferror(f)) { free(buf); fclose(f); return NULL; }
+        if (feof(f)) break;
+        if (n + 1 >= cap) {
+            char *next;
+            if (cap >= 16u * 1024u * 1024u) { free(buf); fclose(f); return NULL; }
+            cap *= 2;
+            next = (char *)realloc(buf, cap);
+            if (!next) { free(buf); fclose(f); return NULL; }
+            buf = next;
+        }
+    }
+    fclose(f);
+    buf[n] = 0;
+    /* Un octet nul au milieu rend le fichier corrompu. */
+    if (memchr(buf, 0, n) != NULL) buf[0] = 'x';
+    return buf;
+}
+
+int pg_lb_load_file(PgGame *g, const char *path) {
+    char bak[4096];
+    char *text;
+    int result = 0, loaded = 0, n;
+    if (!g || !path || !path[0]) return -1;
+    n = snprintf(bak, sizeof bak, "%s.bak", path);
+    if (n < 0 || n >= (int)sizeof bak) return -1;
+
+    if (lb_exists(path)) {
+        text = lb_read_file(path);
+        if (!text) {
+            /* Erreur de lecture : conserver le fichier sur place et interdire son écrasement. */
+            result = -1;
+        } else {
+            if (pg_lb_import(g, text) == 0) loaded = 1;
+            else result = lb_quarantine(path) == 0 ? 1 : -1;
+            free(text);
+        }
+    }
+    if (lb_exists(bak)) {
+        text = lb_read_file(bak);
+        if (text) {
+            if (!loaded) {
+                PgLbParsed d;
+                if (pg_lb_parse_doc(text, &d) == 0) {
+                    snprintf(g->lb_name, sizeof g->lb_name, "%s", d.name);
+                    pg_lb_set_cc(g, d.cci);
+                    if (g->lb_remote_n == 0 && d.remote_n > 0) {
+                        memcpy(g->lb_remote, d.remote, sizeof d.remote);
+                        g->lb_remote_n = d.remote_n;
+                    }
+                    g->lb_dirty = 1;
+                }
+            }
+            (void)pg_lb_merge_import(g, text); /* sauvegarde invalide : laissée intacte */
+            free(text);
+        }
+    }
+    return result;
+}
+
+char *pg_lb_export_alloc(const PgGame *g, int *len) {
+    int cap = 8192;
+    if (len) *len = 0;
+    if (!g) return NULL;
+    while (cap <= 16 * 1024 * 1024) {
+        char *buf = (char *)malloc((size_t)cap);
+        int n;
+        if (!buf) return NULL;
+        n = pg_lb_export(g, buf, cap);
+        if (n > 0 && n < cap) {
+            if (len) *len = n;
+            return buf;
+        }
+        free(buf);
+        cap *= 2;
+    }
+    return NULL;
 }
 
 int pg_lb_sha256_selftest(void) {

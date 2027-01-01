@@ -9,6 +9,7 @@ final class LeaderboardNet: @unchecked Sendable {
     private var postFlight = false
     private var opened = false
     private var online = false
+    private var saveBlocked = false
     private(set) var status = "Hors ligne — classement de cet appareil"
 
     init() {
@@ -52,24 +53,16 @@ final class LeaderboardNet: @unchecked Sendable {
 
     func load(_ game: UnsafeMutablePointer<PgGame>) {
         let url = Self.fileURL
-        guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else {
-            refreshStatus(game)
-            return
-        }
-        let ok = text.withCString { pg_lb_import(game, $0) }
-        if ok != 0 {
-            let bak = url.deletingPathExtension().appendingPathExtension("json.bak")
-            try? FileManager.default.removeItem(at: bak)
-            try? FileManager.default.moveItem(at: url, to: bak)
-        }
+        let result = url.path.withCString { pg_lb_load_file(game, $0) }
+        saveBlocked = result < 0
         refreshStatus(game)
     }
 
     func save(_ game: UnsafeMutablePointer<PgGame>) {
-        guard pg_lb_dirty(game) != 0 else { return }
-        var buf = [CChar](repeating: 0, count: 16384)
-        let n = buf.withUnsafeMutableBufferPointer { pg_lb_export(game, $0.baseAddress, Int32($0.count)) }
-        guard n > 0 else { return }
+        guard !saveBlocked, pg_lb_dirty(game) != 0 else { return }
+        var n: Int32 = 0
+        guard let buf = pg_lb_export_alloc(game, &n), n > 0 else { return }
+        defer { free(buf) }
         let url = Self.fileURL
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let data = Data(bytes: buf, count: Int(n))

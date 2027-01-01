@@ -93,17 +93,6 @@ void read_env_ascii(const wchar_t *name, char *out, int cap) {
         out[--L] = 0;
 }
 
-int read_file_utf8(const wchar_t *path, char *buf, int cap) {
-    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return 0;
-    DWORD n = 0;
-    BOOL ok = ReadFile(f, buf, (DWORD)(cap - 1), &n, nullptr);
-    CloseHandle(f);
-    if (!ok) return 0;
-    buf[n] = 0;
-    return (int)n;
-}
-
 int write_file_utf8(const wchar_t *path, const char *buf, int n) {
     HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return 0;
@@ -402,32 +391,28 @@ extern "C" void win_lb_boot(PgGame *game) {
     refresh_status(game);
 }
 
+static int g_lb_save_blocked = 0;
+
 extern "C" void win_lb_load(PgGame *game) {
     if (!game || !g_file[0]) return;
-    char buf[kJsonCap];
-    if (!read_file_utf8(g_file, buf, kJsonCap)) {
+    char path[MAX_PATH * 4];
+    int n = WideCharToMultiByte(CP_UTF8, 0, g_file, -1, path, (int)sizeof(path), nullptr, nullptr);
+    if (n <= 0) {
+        g_lb_save_blocked = 1;
         refresh_status(game);
         return;
     }
-    if (pg_lb_import(game, buf) != 0) {
-        wchar_t bak[MAX_PATH];
-        wcsncpy(bak, g_file, MAX_PATH - 1);
-        bak[MAX_PATH - 1] = 0;
-        wchar_t *dot = wcsrchr(bak, L'.');
-        if (dot) wcscpy(dot, L".json.bak");
-        DeleteFileW(bak);
-        MoveFileW(g_file, bak);
-    }
-    pg_lb_clear_dirty(game);
+    g_lb_save_blocked = pg_lb_load_file(game, path) < 0;
     refresh_status(game);
 }
 
 extern "C" void win_lb_save(PgGame *game) {
-    if (!game || !g_file[0] || !pg_lb_dirty(game)) return;
-    char buf[kJsonCap];
-    int n = pg_lb_export(game, buf, kJsonCap);
-    if (n <= 0) return;
+    if (!game || !g_file[0] || g_lb_save_blocked || !pg_lb_dirty(game)) return;
+    int n = 0;
+    char *buf = pg_lb_export_alloc(game, &n);
+    if (!buf) return;
     if (write_file_utf8(g_file, buf, n)) pg_lb_clear_dirty(game);
+    std::free(buf);
 }
 
 extern "C" void win_lb_service(PgGame *game) {

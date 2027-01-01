@@ -2565,6 +2565,22 @@ final class MetalRenderer {
                                lockFace: replaying)
         }
         let haloK: Float = useRackets ? 0.30 : 1.0
+        if (bv.phase == PG_PHASE_PLAY || bv.phase == PG_PHASE_PAUSE) && !replaying {
+            if pg_smash_armed(game, Int32(PG_SIDE_LEFT)) != 0 {
+                priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.85, ps.y * 2.05, 1.35), SIMD3<Float>(1.0, 0.82, 0.18), 0.42, glow: 1.2))
+            }
+            if pg_smash_armed(game, Int32(PG_SIDE_RIGHT)) != 0 {
+                priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.85, ps.y * 2.05, 1.35), SIMD3<Float>(1.0, 0.82, 0.18), 0.42, glow: 1.2))
+            }
+            let smash = pg_smash_fx(game)
+            if smash > 0 {
+                let br = bv.ball_radius
+                let d1 = br * (2.6 + 2.4 * (1 - smash))
+                let d2 = br * (4.0 + 4.0 * (1 - smash))
+                priorityGlow.append(inst(trs(ball.x, ball.y, ball.z, d1, d1, d1), SIMD3<Float>(1.0, 0.90, 0.40), 0.65 * smash, glow: 1.5))
+                priorityGlow.append(inst(trs(ball.x, ball.y, ball.z, d2, d2, d2), SIMD3<Float>(1.0, 0.62, 0.12), 0.30 * smash, glow: 1.2))
+            }
+        }
         priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
         priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * fx.padR) * haloK))
         if hardFrame && fx.padL > 0.04 {

@@ -62,11 +62,11 @@ final class SectionFoule: PongSection {
         used = 0
         drinkLabels.removeAll(keepingCapacity: true)
         let crowdOpt = Int(pg_opt_get(c.game, Int32(PG_OPT_CROWD)))
-        if c.phase != PG_PHASE_INTRO && crowdOpt == Int(PG_CROWD_OFF) { return }
+        if crowdOpt == Int(PG_CROWD_OFF) { return }
         let gfx = Int(pg_opt_get(c.game, Int32(PG_OPT_GFX)))
         let hard = gfx == Int(PG_GFX_HARD) || c.phase == PG_PHASE_INTRO
         let baseCap = (c.phase == PG_PHASE_INTRO) ? budget : (gfx <= Int(PG_GFX_LIGHT) ? 700 : (gfx == Int(PG_GFX_MEDIUM) ? 1400 : budget))
-        let crowdCap = (c.phase != PG_PHASE_INTRO && crowdOpt == Int(PG_CROWD_REDUCED)) ? max(240, baseCap / 2) : baseCap
+        let crowdCap = (crowdOpt == Int(PG_CROWD_REDUCED)) ? max(240, baseCap / 2) : baseCap
         if GfxProfile.current.crowdFullDetail {
             fouleEmitFixtures(&b, c)
         }

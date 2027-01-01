@@ -60,55 +60,74 @@ static void data_dir(char *out, int cap) {
     mkdir_p(out);
 }
 
+static int g_lb_save_blocked = 0;
+
 static void prefs_load(PgGame *g) {
     FILE *f = fopen(g_prefs, "rb");
-    char buf[8192];
-    size_t n;
+    size_t cap = 8192, n = 0;
+    char *buf;
     if (!f) return;
-    n = fread(buf, 1, sizeof(buf) - 1, f);
+    buf = (char *)malloc(cap);
+    if (!buf) { fclose(f); return; }
+    for (;;) {
+        n += fread(buf + n, 1, cap - n - 1, f);
+        if (ferror(f)) { free(buf); fclose(f); return; }
+        if (feof(f)) break;
+        if (n + 1 >= cap) {
+            char *next;
+            if (cap >= 16u * 1024u * 1024u) { free(buf); fclose(f); return; }
+            cap *= 2;
+            next = (char *)realloc(buf, cap);
+            if (!next) { free(buf); fclose(f); return; }
+            buf = next;
+        }
+    }
     fclose(f);
     buf[n] = 0;
     pg_prefs_load(g, buf);
     pg_prefs_clear_dirty(g);
+    free(buf);
+}
+
+static int write_local_file(const char *path, const char *buf, int n) {
+    FILE *f = fopen(path, "wb");
+    int ok;
+    if (!f) return 0;
+    ok = fwrite(buf, 1, (size_t)n, f) == (size_t)n;
+    if (fclose(f) != 0) ok = 0;
+    return ok;
 }
 
 static void prefs_save(PgGame *g) {
-    char buf[8192];
-    FILE *f;
-    int n;
     if (!pg_prefs_dirty(g) && !pg_lb_dirty(g)) return;
-    n = pg_prefs_save(g, buf, (int)sizeof(buf));
-    if (n > 0) {
-        f = fopen(g_prefs, "wb");
-        if (f) {
-            fwrite(buf, 1, (size_t)n, f);
-            fclose(f);
-        }
-        pg_prefs_clear_dirty(g);
-    }
-    if (pg_lb_dirty(g)) {
-        n = pg_lb_export(g, buf, (int)sizeof(buf));
-        if (n > 0) {
-            f = fopen(g_lb, "wb");
-            if (f) {
-                fwrite(buf, 1, (size_t)n, f);
-                fclose(f);
+    if (pg_prefs_dirty(g)) {
+        int cap;
+        for (cap = 8192; cap <= 16 * 1024 * 1024; cap *= 2) {
+            char *buf = (char *)malloc((size_t)cap);
+            int n;
+            if (!buf) break;
+            n = pg_prefs_save(g, buf, cap);
+            if (n > 0 && n < cap) {
+                if (write_local_file(g_prefs, buf, n)) pg_prefs_clear_dirty(g);
+                free(buf);
+                break;
             }
+            free(buf);
         }
-        pg_lb_clear_dirty(g);
+    }
+    if (!g_lb_save_blocked && pg_lb_dirty(g)) {
+        int n = 0;
+        char *buf = pg_lb_export_alloc(g, &n);
+        if (buf) {
+            if (write_local_file(g_lb, buf, n)) pg_lb_clear_dirty(g);
+            free(buf);
+        }
     }
 }
 
 static void lb_load(PgGame *g) {
-    FILE *f = fopen(g_lb, "rb");
-    char buf[16384];
-    size_t n;
-    if (!f) return;
-    n = fread(buf, 1, sizeof(buf) - 1, f);
-    fclose(f);
-    buf[n] = 0;
-    pg_lb_import(g, buf);
-    pg_lb_clear_dirty(g);
+    if (!g_lb[0]) return;
+    g_lb_save_blocked = pg_lb_load_file(g, g_lb) < 0;
 }
 
 static void audio_cb(void *userdata, Uint8 *stream, int len) {

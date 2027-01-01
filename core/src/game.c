@@ -60,6 +60,7 @@ void pg_emit_event(PgGame *g, int type, int a, int b) {
         g->rally++;
         g->char_hit[a == PG_SIDE_RIGHT ? 1 : 0] = 0.45f;
         g->net_event_flags |= 1u << (a == PG_SIDE_RIGHT ? 1 : 0);
+        if (b > 0) g->net_smash_flash[a == PG_SIDE_RIGHT ? 1 : 0] = 1.0f;
         pg_replay_note_hit(g, a == PG_SIDE_RIGHT ? 2 : 1);
     } else if (type == PG_EVT_HIT) {
         pg_replay_note_hit(g, 3);
@@ -292,6 +293,8 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
     if (dt_ms < 0) dt_ms = 0;
     if (dt_ms > 5000) dt_ms = 5000;
     uint32_t edges = keys & ~g->keys_prev;
+    uint32_t local_keys = keys;
+    uint32_t remote_edges = 0;
     if (g->phase != PG_PHASE_PLAY && g->phase != PG_PHASE_INTRO && !g->replay_on) {
         const uint32_t nav_mask = PG_KEY_P1_UP | PG_KEY_P1_DOWN | PG_KEY_P1_LEFT | PG_KEY_P1_RIGHT |
                                   PG_KEY_P2_UP | PG_KEY_P2_DOWN | PG_KEY_P2_LEFT | PG_KEY_P2_RIGHT;
@@ -325,8 +328,32 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
     pg_briefing_tick(g, dt_ms);
     if (g->char_hit[0] > 0.0f) { g->char_hit[0] -= (float)dt_ms / 1000.0f; if (g->char_hit[0] < 0) g->char_hit[0] = 0; }
     if (g->char_hit[1] > 0.0f) { g->char_hit[1] -= (float)dt_ms / 1000.0f; if (g->char_hit[1] < 0) g->char_hit[1] = 0; }
-    if (g->net_role == PG_NET_HOST && g->net_peer_ok)
-        keys |= g->net_remote_keys;
+    if (g->net_role == PG_NET_HOST || g->net_role == PG_NET_CLIENT)
+        pg_net_smash_notice(g);
+    if (g->net_role == PG_NET_HOST && g->net_peer_ok) {
+        uint32_t remote_mask = PG_NET_REMOTE_KEYS;
+        uint32_t remote, remote_smash;
+        if (pg_net_smash_negotiated(g)) remote_mask |= (uint32_t)PG_KEY_SMASH;
+        remote = g->net_remote_keys & remote_mask;
+        keys |= remote;
+        /* Front du Smash distant calculé après la fusion, indépendamment de l'hôte. */
+        remote_smash = (keys & remote & (uint32_t)PG_KEY_SMASH);
+        remote_edges = remote_smash & ~g->net_smash_remote_prev;
+        if (pg_net_smash_negotiated(g) && g->net_smash_remote_pending)
+            remote_edges |= (uint32_t)PG_KEY_SMASH;
+        g->net_smash_remote_prev = remote_smash;
+        g->net_smash_remote_pending = 0;
+    }
+    if (g->net_role == PG_NET_HOST) {
+        uint32_t local_smash = local_keys & (uint32_t)(PG_KEY_SMASH | PG_KEY_OK);
+        edges = (edges & ~(uint32_t)(PG_KEY_SMASH | PG_KEY_OK)) |
+                (local_smash & ~g->net_smash_local_prev);
+        g->net_smash_local_prev = local_smash;
+    } else if (g->net_role == PG_NET_CLIENT) {
+        if (pg_net_smash_negotiated(g) && pg_opt_get(g, PG_OPT_SMASH) &&
+            g->phase == PG_PHASE_PLAY && (edges & (PG_KEY_SMASH | PG_KEY_OK)))
+            g->net_smash_client_pending = 1;
+    }
     if (g->phase != PG_PHASE_PAUSE) {
         g->time_sec += (double)dt_ms / 1000.0;
         if (g->phase == PG_PHASE_INTRO) {
@@ -342,7 +369,27 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
                 g->smash_fx -= (float)dt_ms / 450.0f;
                 if (g->smash_fx < 0.0f) g->smash_fx = 0.0f;
             }
-            if (pg_opt_get(g, PG_OPT_SMASH) && g->serve_ms <= 0 && (edges & (PG_KEY_SMASH | PG_KEY_OK))) {
+            for (s = 0; s < 2; s++) {
+                if (g->net_smash_flash[s] > 0.0f) {
+                    g->net_smash_flash[s] -= (float)dt_ms / 450.0f;
+                    if (g->net_smash_flash[s] < 0.0f) g->net_smash_flash[s] = 0.0f;
+                }
+            }
+            if (g->net_role == PG_NET_HOST) {
+                if (pg_net_smash_negotiated(g) && pg_opt_get(g, PG_OPT_SMASH) && g->serve_ms <= 0) {
+                    int side;
+                    for (side = 0; side < 2; side++) {
+                        int asked = side == PG_SIDE_LEFT
+                            ? (edges & (PG_KEY_SMASH | PG_KEY_OK)) != 0
+                            : (remote_edges & PG_KEY_SMASH) != 0;
+                        if (asked && g->smash_cd[side] <= 0) {
+                            g->smash_ms[side] = 170;
+                            g->smash_cd[side] = 750;
+                        }
+                    }
+                }
+            } else if (g->net_role != PG_NET_CLIENT &&
+                       pg_opt_get(g, PG_OPT_SMASH) && g->serve_ms <= 0 && (edges & (PG_KEY_SMASH | PG_KEY_OK))) {
                 int side = (g->players == 1)
                     ? pg_human_side(g)
                     : (g->ball_vel[2] < 0.0f ? PG_SIDE_LEFT : PG_SIDE_RIGHT);
@@ -562,7 +609,11 @@ float pg_char_hit(const PgGame *g, int side) {
 }
 
 float pg_smash_fx(const PgGame *g) {
-    return g ? g->smash_fx : 0.0f;
+    if (!g) return 0.0f;
+    if ((g->net_role == PG_NET_HOST || g->net_role == PG_NET_CLIENT) &&
+        (!pg_net_smash_negotiated(g) || !pg_opt_get(g, PG_OPT_SMASH)))
+        return 0.0f;
+    return g->smash_fx;
 }
 
 int pg_smash_armed(const PgGame *g, int side) {

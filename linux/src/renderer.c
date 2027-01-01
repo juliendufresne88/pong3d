@@ -34,6 +34,10 @@ struct PgLinuxRenderer {
     GLint h_tex, h_use_tex;
     GLint f_vp, f_tex;
     float live_fps;
+    GLuint bloom_prog, bloom_vao, bloom_depth;
+    GLuint bloom_fbo[3], bloom_tex[3]; /* 0 : scène HDR, 1 et 2 : demi-résolution */
+    int bloom_w, bloom_h, bloom_failed;
+    GLint bloom_prev_fbo;
     Vtx verts[MAX_VERTS];
     int nverts;
     HudV hud[MAX_HUD];
@@ -97,6 +101,16 @@ static PFNGLUNIFORM3FPROC glUniform3f;
 static PFNGLUNIFORM1FPROC glUniform1f;
 static PFNGLUNIFORM1IPROC glUniform1i;
 static PFNGLUNIFORM2FPROC glUniform2f;
+static PFNGLGENFRAMEBUFFERSPROC pbGenFramebuffers;
+static PFNGLBINDFRAMEBUFFERPROC pbBindFramebuffer;
+static PFNGLFRAMEBUFFERTEXTURE2DPROC pbFramebufferTexture2D;
+static PFNGLCHECKFRAMEBUFFERSTATUSPROC pbCheckFramebufferStatus;
+static PFNGLDELETEFRAMEBUFFERSPROC pbDeleteFramebuffers;
+static PFNGLGENRENDERBUFFERSPROC pbGenRenderbuffers;
+static PFNGLBINDRENDERBUFFERPROC pbBindRenderbuffer;
+static PFNGLRENDERBUFFERSTORAGEPROC pbRenderbufferStorage;
+static PFNGLFRAMEBUFFERRENDERBUFFERPROC pbFramebufferRenderbuffer;
+static PFNGLDELETERENDERBUFFERSPROC pbDeleteRenderbuffers;
 
 static int load_gl(void) {
     LOAD(glCreateShader, PFNGLCREATESHADERPROC);
@@ -365,8 +379,6 @@ static void draw_pingpong_ball(PgLinuxRenderer *r, const PgGame *g, float x, flo
     float tint[3], white[4] = {0.96f, 0.96f, 0.94f, 1};
     float mark[4] = {0.86f, 0.18f, 0.16f, 1};
     int bcol = pg_opt_get(g, PG_OPT_BALL_COLOR);
-    int bloom = pg_opt_get(g, PG_OPT_BLOOM);
-    float b_glow = (bloom == PG_BLOOM_OFF) ? 0.0f : (bloom == PG_BLOOM_SPECTACLE ? 0.35f : (bloom == PG_BLOOM_NORMAL ? 0.18f : 0.08f));
     if (bcol != PG_BALLCOL_AUTO) {
         pg_ball_color_rgb(g, tint);
         white[0] = tint[0]; white[1] = tint[1]; white[2] = tint[2];
@@ -388,7 +400,7 @@ static void draw_pingpong_ball(PgLinuxRenderer *r, const PgGame *g, float x, flo
     r->ball_rx += (spin[1] * 2.8f + vel[2] * inv * 0.55f) * dt;
     r->ball_ry += (spin[0] * 3.0f + vel[0] * inv * 0.45f) * dt;
     r->ball_rz += (-vel[0] * inv * 0.45f + spin[0] * 1.1f) * dt;
-    draw_sphere_rot(r, x, y, z, rad * 2, rad * 2, rad * 2, r->ball_rx, r->ball_ry, r->ball_rz, white, b_glow);
+    draw_sphere_rot(r, x, y, z, rad * 2, rad * 2, rad * 2, r->ball_rx, r->ball_ry, r->ball_rz, white, 0.0f);
     draw_sphere_rot(r, x, y, z, rad * 0.22f, rad * 2.08f, rad * 2.08f, r->ball_rx, r->ball_ry, r->ball_rz, mark, 0.0f);
     draw_sphere_rot(r, x, y, z, rad * 2.08f, rad * 0.16f, rad * 2.08f, r->ball_rx, r->ball_ry, r->ball_rz, mark, 0.0f);
     for (k = 0; k < 6; k++) {
@@ -1073,6 +1085,33 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
         }
     }
 
+    if ((v.phase == PG_PHASE_PLAY || v.phase == PG_PHASE_PAUSE) && !pg_replay_active(g)) {
+        int side;
+        float smash = pg_smash_fx(g);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        for (side = 0; side < 2; side++) {
+            if (pg_smash_armed(g, side)) {
+                float pp[3], ps2[3], m[16];
+                float gold[4] = {1.0f, 0.82f, 0.18f, 0.42f};
+                pg_paddle_get(g, side, pp, ps2);
+                pg_mat4_trs(m, pp[0], pp[1], pp[2], 0, 0, 0, ps2[0] * 1.85f, ps2[1] * 2.05f, 1.35f);
+                draw_mesh(r, g_sph, g_sph_n, m, gold, 1.2f);
+            }
+        }
+        if (smash > 0.0f) {
+            float d1 = brad * (2.6f + 2.4f * (1.0f - smash));
+            float d2 = brad * (4.0f + 4.0f * (1.0f - smash));
+            float c1[4] = {1.0f, 0.90f, 0.40f, 0.65f * smash};
+            float c2[4] = {1.0f, 0.62f, 0.12f, 0.30f * smash};
+            draw_sphere(r, bpos[0], bpos[1], bpos[2], d1 * 0.5f, c1, 1.5f);
+            draw_sphere(r, bpos[0], bpos[1], bpos[2], d2 * 0.5f, c2, 1.2f);
+        }
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
+
     if (pg_opt_get(g, PG_OPT_AIM) && v.phase == PG_PHASE_PLAY) {
         float path[PG_AIM_MAX][3];
         int np = pg_aim_path(g, path, PG_AIM_MAX);
@@ -1179,14 +1218,6 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
                 menu_body(r, 20, 74, 18.0f, tension, 1.0f, 0.82f, 0.35f, 1);
             if (culture && culture[0])
                 menu_body(r, 20, 96, 16.0f, culture, 0.75f, 0.80f, 0.90f, 1);
-            if (pg_opt_get(g, PG_OPT_SHOW_FPS)) {
-                char ftxt[64];
-                int fps_i = (int)(r->live_fps + 0.5f);
-                int ping = pg_net_ping_ms(g);
-                if (ping > 0) snprintf(ftxt, sizeof(ftxt), "%d FPS  ·  %d ms", fps_i, ping);
-                else snprintf(ftxt, sizeof(ftxt), "%d FPS", fps_i);
-                menu_body(r, (float)r->w - 170.0f, 18.0f, 16.0f, ftxt, 0.78f, 0.96f, 1.0f, 0.95f);
-            }
         }
     }
 
@@ -1515,8 +1546,12 @@ PgLinuxRenderer *pg_linux_renderer_create(int w, int h) {
 
 const char *pg_linux_renderer_last_error(void) { return g_err[0] ? g_err : "erreur rendu Linux"; }
 
+static void bloom_free(PgLinuxRenderer *r);
 void pg_linux_renderer_destroy(PgLinuxRenderer *r) {
     if (!r) return;
+    bloom_free(r);
+    if (r->bloom_prog) glDeleteProgram(r->bloom_prog);
+    if (r->bloom_vao) glDeleteVertexArrays(1, &r->bloom_vao);
     if (r->vbo) glDeleteBuffers(1, &r->vbo);
     if (r->hud_vbo) glDeleteBuffers(1, &r->hud_vbo);
     if (r->vao) glDeleteVertexArrays(1, &r->vao);
@@ -1582,6 +1617,163 @@ void pg_linux_renderer_cycle_ball_stripe(PgLinuxRenderer *r) {
     if (r) r->stripe = (r->stripe + 1) % 8;
 }
 
+/* Bloom plein écran : scène HDR, extraction des hautes lumières, flou séparable, composition. */
+static void bloom_free(PgLinuxRenderer *r) {
+    int i;
+    for (i = 0; i < 3; i++) {
+        if (r->bloom_fbo[i] && pbDeleteFramebuffers) pbDeleteFramebuffers(1, &r->bloom_fbo[i]);
+        if (r->bloom_tex[i]) glDeleteTextures(1, &r->bloom_tex[i]);
+        r->bloom_fbo[i] = r->bloom_tex[i] = 0;
+    }
+    if (r->bloom_depth && pbDeleteRenderbuffers) pbDeleteRenderbuffers(1, &r->bloom_depth);
+    r->bloom_depth = 0;
+    r->bloom_w = r->bloom_h = 0;
+}
+
+static int bloom_prepare(PgLinuxRenderer *r) {
+    static const char *bvs =
+        "#version 330 core\n"
+        "out vec2 vUV;\n"
+        "void main(){ vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);\n"
+        " vUV = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }\n";
+    static const char *bfs =
+        "#version 330 core\n"
+        "in vec2 vUV; out vec4 Frag;\n"
+        "uniform sampler2D uTex; uniform sampler2D uBloom;\n"
+        "uniform int uMode; uniform vec2 uStep; uniform float uIntensity;\n"
+        "vec3 bright(vec3 c){\n"
+        " float br=max(c.r,max(c.g,c.b)); float th=0.95; float knee=0.35;\n"
+        " float soft=clamp(br-th+knee,0.0,2.0*knee); soft=soft*soft/(4.0*knee);\n"
+        " return c*(max(br-th,soft)/max(br,1e-4)); }\n"
+        "void main(){\n"
+        " if(uMode==0){\n"
+        "   vec3 c=texture(uTex,vUV+uStep*vec2(-1,-1)).rgb+texture(uTex,vUV+uStep*vec2(1,-1)).rgb\n"
+        "         +texture(uTex,vUV+uStep*vec2(-1,1)).rgb+texture(uTex,vUV+uStep*vec2(1,1)).rgb;\n"
+        "   Frag=vec4(bright(c*0.25),1.0);\n"
+        " } else if(uMode==1){\n"
+        "   vec3 c=texture(uTex,vUV).rgb*0.227027;\n"
+        "   c+=(texture(uTex,vUV+uStep*1.384615).rgb+texture(uTex,vUV-uStep*1.384615).rgb)*0.316216;\n"
+        "   c+=(texture(uTex,vUV+uStep*3.230769).rgb+texture(uTex,vUV-uStep*3.230769).rgb)*0.070270;\n"
+        "   Frag=vec4(c,1.0);\n"
+        " } else {\n"
+        "   vec3 c=clamp(texture(uTex,vUV).rgb,0.0,1.0);\n"
+        "   Frag=vec4(clamp(c+texture(uBloom,vUV).rgb*uIntensity,0.0,1.0),1.0);\n"
+        " }\n"
+        "}\n";
+    int i, ok = 1;
+    if (r->bloom_failed || r->w < 1 || r->h < 1) return 0;
+    if (r->bloom_fbo[0] && r->bloom_w == r->w && r->bloom_h == r->h) return 1;
+    if (!r->bloom_prog) {
+        pbGenFramebuffers = (PFNGLGENFRAMEBUFFERSPROC)glp("glGenFramebuffers");
+        pbBindFramebuffer = (PFNGLBINDFRAMEBUFFERPROC)glp("glBindFramebuffer");
+        pbFramebufferTexture2D = (PFNGLFRAMEBUFFERTEXTURE2DPROC)glp("glFramebufferTexture2D");
+        pbCheckFramebufferStatus = (PFNGLCHECKFRAMEBUFFERSTATUSPROC)glp("glCheckFramebufferStatus");
+        pbDeleteFramebuffers = (PFNGLDELETEFRAMEBUFFERSPROC)glp("glDeleteFramebuffers");
+        pbGenRenderbuffers = (PFNGLGENRENDERBUFFERSPROC)glp("glGenRenderbuffers");
+        pbBindRenderbuffer = (PFNGLBINDRENDERBUFFERPROC)glp("glBindRenderbuffer");
+        pbRenderbufferStorage = (PFNGLRENDERBUFFERSTORAGEPROC)glp("glRenderbufferStorage");
+        pbFramebufferRenderbuffer = (PFNGLFRAMEBUFFERRENDERBUFFERPROC)glp("glFramebufferRenderbuffer");
+        pbDeleteRenderbuffers = (PFNGLDELETERENDERBUFFERSPROC)glp("glDeleteRenderbuffers");
+        if (!pbGenFramebuffers || !pbBindFramebuffer || !pbFramebufferTexture2D || !pbCheckFramebufferStatus ||
+            !pbDeleteFramebuffers || !pbGenRenderbuffers || !pbBindRenderbuffer || !pbRenderbufferStorage ||
+            !pbFramebufferRenderbuffer || !pbDeleteRenderbuffers) {
+            r->bloom_failed = 1;
+            return 0;
+        }
+        r->bloom_prog = link_prog(bvs, bfs);
+        if (!r->bloom_prog) { r->bloom_failed = 1; return 0; }
+        glGenVertexArrays(1, &r->bloom_vao);
+    }
+    bloom_free(r);
+    for (i = 0; i < 3; i++) {
+        int w = i == 0 ? r->w : (r->w / 2 > 0 ? r->w / 2 : 1);
+        int h = i == 0 ? r->h : (r->h / 2 > 0 ? r->h / 2 : 1);
+        glGenTextures(1, &r->bloom_tex[i]);
+        glBindTexture(GL_TEXTURE_2D, r->bloom_tex[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_FLOAT, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        pbGenFramebuffers(1, &r->bloom_fbo[i]);
+        pbBindFramebuffer(GL_FRAMEBUFFER, r->bloom_fbo[i]);
+        pbFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->bloom_tex[i], 0);
+        if (i == 0) {
+            pbGenRenderbuffers(1, &r->bloom_depth);
+            pbBindRenderbuffer(GL_RENDERBUFFER, r->bloom_depth);
+            pbRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
+            pbFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, r->bloom_depth);
+        }
+        if (pbCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) ok = 0;
+    }
+    if (!ok) {
+        bloom_free(r);
+        r->bloom_failed = 1;
+        fprintf(stderr, "Pong 3D : bloom HDR indisponible, rendu direct.\n");
+        return 0;
+    }
+    r->bloom_w = r->w;
+    r->bloom_h = r->h;
+    return 1;
+}
+
+static int bloom_begin(PgLinuxRenderer *r, const PgGame *g) {
+    if (pg_opt_get(g, PG_OPT_BLOOM) == PG_BLOOM_OFF) return 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &r->bloom_prev_fbo);
+    glActiveTexture(GL_TEXTURE0);
+    if (!bloom_prepare(r)) {
+        if (pbBindFramebuffer) pbBindFramebuffer(GL_FRAMEBUFFER, (GLuint)r->bloom_prev_fbo);
+        return 0;
+    }
+    pbBindFramebuffer(GL_FRAMEBUFFER, r->bloom_fbo[0]);
+    return 1;
+}
+
+static void bloom_pass(PgLinuxRenderer *r, int target, int source, int mode, float sx, float sy, float intensity) {
+    int w = target < 0 ? r->w : (r->w / 2 > 0 ? r->w / 2 : 1);
+    int h = target < 0 ? r->h : (r->h / 2 > 0 ? r->h / 2 : 1);
+    pbBindFramebuffer(GL_FRAMEBUFFER, target < 0 ? (GLuint)r->bloom_prev_fbo : r->bloom_fbo[target]);
+    glViewport(0, 0, w, h);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, r->bloom_tex[source]);
+    glUniform1i(glGetUniformLocation(r->bloom_prog, "uMode"), mode);
+    glUniform2f(glGetUniformLocation(r->bloom_prog, "uStep"), sx, sy);
+    glUniform1f(glGetUniformLocation(r->bloom_prog, "uIntensity"), intensity);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+static void bloom_end(PgLinuxRenderer *r, const PgGame *g) {
+    int opt = pg_opt_get(g, PG_OPT_BLOOM);
+    int hw = r->w / 2 > 0 ? r->w / 2 : 1;
+    int hh = r->h / 2 > 0 ? r->h / 2 : 1;
+    float intensity = 0.65f; /* Normal ; mêmes rapports Doux / Normal / Spectacle que sur Mac */
+    if (opt == PG_BLOOM_SOFT) intensity *= 0.65f;
+    else if (opt == PG_BLOOM_SPECTACLE) intensity *= 1.55f;
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDepthMask(GL_FALSE);
+    glUseProgram(r->bloom_prog);
+    glBindVertexArray(r->bloom_vao);
+    glUniform1i(glGetUniformLocation(r->bloom_prog, "uTex"), 0);
+    glUniform1i(glGetUniformLocation(r->bloom_prog, "uBloom"), 1);
+    bloom_pass(r, 1, 0, 0, 0.5f / (float)r->w, 0.5f / (float)r->h, 0);
+    bloom_pass(r, 2, 1, 1, 1.5f / (float)hw, 0, 0);
+    bloom_pass(r, 1, 2, 1, 0, 1.5f / (float)hh, 0);
+    bloom_pass(r, 2, 1, 1, 3.0f / (float)hw, 0, 0);
+    bloom_pass(r, 1, 2, 1, 0, 3.0f / (float)hh, 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, r->bloom_tex[1]);
+    bloom_pass(r, -1, 0, 2, 0, 0, intensity);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glViewport(0, 0, r->w, r->h);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+}
+
 int pg_linux_renderer_frame(PgLinuxRenderer *r, PgGame *game, float dt_sec, const char *shot, int *bright) {
     PgPalette pal;
     float eye[3], tgt[3], up[3], fov = 50.0f;
@@ -1595,15 +1787,33 @@ int pg_linux_renderer_frame(PgLinuxRenderer *r, PgGame *game, float dt_sec, cons
     mat4_perspective_gl(r->proj, fov, (float)r->w / (float)r->h, 0.12f, 180.0f);
     pg_mat4_mul(r->vp, r->proj, r->view);
 
+    int bloom = bloom_begin(r, game);
     glViewport(0, 0, r->w, r->h);
+    glDepthMask(GL_TRUE);
     glClearColor(pal.bg_top[0], pal.bg_top[1], pal.bg_top[2], 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glDisable(GL_CULL_FACE);
     draw_world(r, game, dt_sec);
+    if (bloom) bloom_end(r, game);
     glUseProgram(r->hud_prog);
     glUniform2f(glGetUniformLocation(r->hud_prog, "uView"), (float)r->w, (float)r->h);
     glUniform1i(r->h_tex, 0);
     draw_hud(r, game);
+    if (pg_opt_get(game, PG_OPT_SHOW_FPS)) {
+        char ftxt[64];
+        int fps_i = r->live_fps > 0 ? (int)floorf(r->live_fps + 0.5f) : 0;
+        int ping = pg_net_ping_ms(game);
+        float fu = (float)r->h / 900.0f;
+        float sz = 15.0f * fu, pad_x = 10.0f * fu, pad_y = 5.0f * fu;
+        if (ping > 0) snprintf(ftxt, sizeof(ftxt), "%d FPS  ·  %d ms", fps_i, ping);
+        else snprintf(ftxt, sizeof(ftxt), "%d FPS", fps_i);
+        float bw = ttf_width(PG_FONT_BODY, sz, ftxt) + pad_x * 2.0f;
+        float bx = (float)r->w - 16.0f * fu - bw, by = 14.0f * fu;
+        hud_flush(r, 0);
+        hud_rect(r, bx, by, bw, sz + pad_y * 2.0f, 0.04f, 0.06f, 0.12f, 0.72f);
+        hud_flush(r, 0);
+        menu_body(r, bx + pad_x, by + pad_y, sz, ftxt, 0.78f, 0.96f, 1.0f, 0.95f);
+    }
     if (shot && shot[0]) write_bmp(shot, r->w, r->h, bright);
     return 1;
 }

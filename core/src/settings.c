@@ -91,6 +91,14 @@ int pg_opt_get(const PgGame *g, int opt) {
             return 1; /* adversaire en ancienne version : physique de cette version */
         if (g->net_role == PG_NET_CLIENT) return g->net_ball_physics;
     }
+    if ((opt == PG_OPT_SMASH || opt == PG_OPT_REPLAY) &&
+        (g->net_role == PG_NET_HOST || g->net_role == PG_NET_CLIENT) &&
+        (g->net_ball_peer || g->net_peer_ok)) {
+        if (!pg_net_smash_negotiated(g))
+            return opt == PG_OPT_SMASH ? 0 : 1; /* ancien pair : pas de Smash, ralentis d'origine */
+        if (g->net_role == PG_NET_CLIENT)
+            return opt == PG_OPT_SMASH ? g->net_smash_enabled : g->net_replay_enabled;
+    }
     return g->opt[opt];
 }
 
@@ -329,7 +337,7 @@ int pg_prefs_save(const PgGame *g, char *buf, int cap) {
     if (!pg_put(buf, cap, &len, "v=%d;", 2, 0, 0, 0)) return -1;
     for (i = 0; i < PG_OPT_COUNT; i++)
         if (!pg_put(buf, cap, &len, "o%d=%d;", i,
-                    i == PG_OPT_BALL_PHYSICS ? g->opt[i] : pg_opt_get(g, i), 0, 0)) return -1;
+                    (i == PG_OPT_BALL_PHYSICS || i == PG_OPT_SMASH || i == PG_OPT_REPLAY) ? g->opt[i] : pg_opt_get(g, i), 0, 0)) return -1;
     for (i = 0; i < PG_ACT_COUNT; i++)
         if (!pg_put(buf, cap, &len, "b%d=%d,%d,%d;", i, g->bind[i][0], g->bind[i][1], g->bind[i][2])) return -1;
     for (i = 0; i < PG_STAT_COUNT; i++)
