@@ -412,7 +412,7 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
             {
                 int follow = g->ptr_on && !pg_human_dir_held(g, keys);
                 int hs = pg_human_side(g);
-                float sp[3], sv[2];
+                float sp[3] = {0.0f, 0.0f, 0.0f}, sv[2] = {0.0f, 0.0f};
                 float *hp = hs == PG_SIDE_RIGHT ? g->paddle_r : g->paddle_l;
                 float *hv = hs == PG_SIDE_RIGHT ? g->paddle_vel_r : g->paddle_vel_l;
                 if (follow) {
@@ -421,7 +421,7 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
                 }
                 int rfollow = g->net_role == PG_NET_HOST && g->net_peer_ok && g->players != 1 &&
                               g->net_remote_ptr && (g->net_remote_keys & PG_NET_P2_MOVE) == 0;
-                float rp[3], rv[2];
+                float rp[3] = {0.0f, 0.0f, 0.0f}, rv[2] = {0.0f, 0.0f};
                 if (rfollow) {
                     rp[0] = g->paddle_r[0]; rp[1] = g->paddle_r[1]; rp[2] = g->paddle_r[2];
                     rv[0] = g->paddle_vel_r[0]; rv[1] = g->paddle_vel_r[1];

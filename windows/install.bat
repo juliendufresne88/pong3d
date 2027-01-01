@@ -3,7 +3,10 @@ setlocal
 set DEST=%LOCALAPPDATA%\Pong3D
 if not exist "%DEST%" mkdir "%DEST%"
 copy /Y "%~dp0Pong3D.exe" "%DEST%\Pong3D.exe" >nul
-if exist "%~dp0*.dll" copy /Y "%~dp0*.dll" "%DEST%\" >nul
+rem pong3d_core.dll est un SDK separe : Pong3D.exe reste lie en statique.
+for %%F in ("%~dp0*.dll") do (
+  if /I not "%%~nxF"=="pong3d_core.dll" copy /Y "%%F" "%DEST%\" >nul
+)
 if exist "%~dp0assets\audio" (
   if not exist "%DEST%\assets" mkdir "%DEST%\assets"
   xcopy /E /I /Y "%~dp0assets\audio" "%DEST%\assets\audio" >nul

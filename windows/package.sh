@@ -39,6 +39,10 @@ for line in out.splitlines():
     if not line.startswith("DLL Name:"):
         continue
     name = line.split(":", 1)[1].strip()
+    # Pong3D.exe reste lié en statique : pong3d_core.dll est un SDK séparé,
+    # hors zip et hors installeur.
+    if name.lower() == "pong3d_core.dll":
+        continue
     if name.lower() in system or name.lower().startswith("api-ms-"):
         continue
     found = None
@@ -66,6 +70,12 @@ if [ -f LICENCES.md ]; then cp LICENCES.md "$STAGE/LICENCES.md"; fi
 # Copie + verification communes avec pack-windows.sh, dont assets/audio au complet.
 bash windows/stage-assets.sh "$STAGE"
 
+# Contrôle après le staging : stage-assets.sh et les copies précédentes sont terminés.
+if [ "${PG_TEST_PLANT_SDK_DLL:-0}" = "1" ]; then
+    printf 'fake sdk dll\n' > "$STAGE/pong3d_core.dll"
+fi
+bash windows/refuse-sdk-dll.sh "$STAGE" "package.sh"
+
 if [ -e "$STAGE/installer.bat" ]; then
     echo "zip CI : installer.bat ne doit pas etre present" >&2
     exit 1
@@ -81,4 +91,5 @@ mkdir -p windows/dist
         exit 1
     fi
 )
+bash windows/refuse-sdk-dll.sh "windows/dist/Pong3D-${VER}.zip" "package.sh"
 echo "Archive : $(pwd)/windows/dist/Pong3D-${VER}.zip"

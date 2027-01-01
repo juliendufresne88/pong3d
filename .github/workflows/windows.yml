@@ -18,7 +18,9 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y g++-mingw-w64-x86-64 cmake zip wine wine32 wine64 xvfb x11-utils python3 mesa-utils libgl1-mesa-dri curl libz-mingw-w64-dev
+          sudo apt-get install -y gcc g++-mingw-w64-x86-64 libz-mingw-w64-dev cmake zip wine wine32 wine64 xvfb x11-utils python3 mesa-utils libgl1-mesa-dri curl
+      - name: dll_smoke Linux
+        run: make -C core test-dll
       - name: Paquet
         run: |
           set -euo pipefail
@@ -33,6 +35,17 @@ jobs:
             echo "le zip CI ne doit pas contenir installer.bat" >&2
             exit 1
           fi
+          if unzip -l "${zips[0]}" | grep -F 'pong3d_core.dll'; then
+            echo "le zip CI ne doit pas contenir pong3d_core.dll" >&2
+            exit 1
+          fi
+      - name: dll_smoke Wine
+        run: |
+          export WINEPREFIX="${WINEPREFIX:-$HOME/.wine-pong3d-dll}"
+          export WINEDEBUG="${WINEDEBUG:--all}"
+          mkdir -p "$WINEPREFIX"
+          wineboot -u >/dev/null 2>&1 || true
+          wine windows/build/bin/pong3d_dll_smoke.exe "$(pwd)/windows/build/bin/pong3d_core.dll"
       - name: Wine
         run: bash windows/smoke.sh
       - name: Inno Setup
@@ -76,11 +89,17 @@ jobs:
             echo "le pack portable ne doit pas contenir installer.bat" >&2
             exit 1
           fi
+          if unzip -l "${packs[0]}" | grep -F 'pong3d_core.dll'; then
+            echo "le pack portable ne doit pas contenir pong3d_core.dll" >&2
+            exit 1
+          fi
           curl -fsSL -o /tmp/innoextract-linux-amd64 \
             https://github.com/crazy-max/innoextract/releases/download/v1.13.0/innoextract-linux-amd64
           echo "c898db2ecc282ff8d943e9868d03dd6f1fc6069ddd40430341b211f93826b360  /tmp/innoextract-linux-amd64" | sha256sum -c
           chmod +x /tmp/innoextract-linux-amd64
           INNOEXTRACT=/tmp/innoextract-linux-amd64 bash windows/verify-setup.sh
+      - name: Refus de pong3d_core.dll
+        run: INNOEXTRACT=/tmp/innoextract-linux-amd64 bash windows/test-sdk-dll-exclu.sh
       - uses: actions/upload-artifact@v4
         with:
           name: pong3d-windows

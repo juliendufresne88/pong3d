@@ -9,6 +9,7 @@ if [ ! -f "$EXE" ]; then
     bash windows/package.sh
 fi
 EXE="$(readlink -f "$EXE")"
+bash windows/refuse-sdk-dll.sh "$(dirname "$EXE")" "smoke"
 OUT="${PG_SMOKE_DIR:-/tmp/pong3d-smoke}"
 rm -rf "$OUT"
 mkdir -p "$OUT"
