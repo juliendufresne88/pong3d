@@ -871,15 +871,34 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
     paddle_r[3] = 1;
     draw_paddle_model(r, pos[0], pos[1], pos[2], size, paddle_r, pg_opt_get(g, PG_OPT_PADDLE_MODEL), beat);
 
-    if (pg_opt_get(g, PG_OPT_CAMEO_OZZY)) {
-        float oz[4] = {0.08f, 0.08f, 0.10f, 1};
-        float skin[4] = {0.86f, 0.70f, 0.58f, 1};
-        draw_box(r, cw * 0.5f + 1.4f, 1.0f, 0, 0.40f, 1.4f, 0.32f, oz, 0.1f);
-        draw_sphere(r, cw * 0.5f + 1.4f, 1.85f, 0, 0.20f, skin, 0);
-        draw_box(r, cw * 0.5f + 1.4f, 1.88f, 0.12f, 0.28f, 0.08f, 0.06f, oz, 0.4f);
-    }
-
     pg_ball_get(g, bpos, bvel, &brad);
+    {
+        PgOzzy oz;
+        if (pg_ozzy_state(g, &oz)) {
+            float body[4] = {0.08f, 0.08f, 0.10f, 1};
+            float skin[4] = {0.86f, 0.70f, 0.58f, 1};
+            float arm[4] = {0.22f, 0.17f, 0.15f, 1};
+            float whistle[4] = {0.85f, 0.85f, 0.90f, 1};
+            float yaw = atan2f(oz.face[0], oz.face[1]);
+            float hx = oz.pos[0] + oz.face[0] * 0.45f + oz.face[1] * 0.30f;
+            float hy = oz.pos[1] + 1.05f + 0.62f * oz.raise;
+            float hz = oz.pos[2] + oz.face[1] * 0.45f - oz.face[0] * 0.30f;
+            draw_box_yaw(r, oz.pos[0], oz.pos[1] + 0.70f, oz.pos[2], 0.60f, 1.40f, 0.32f, yaw, body, 0.1f);
+            draw_sphere(r, oz.pos[0], oz.pos[1] + 1.55f, oz.pos[2], 0.20f, skin, 0);
+            draw_box_yaw(r, oz.pos[0] + oz.face[0] * 0.18f, oz.pos[1] + 1.58f, oz.pos[2] + oz.face[1] * 0.18f,
+                         0.28f, 0.08f, 0.06f, yaw, body, 0.4f);
+            draw_sphere(r, hx, hy, hz, 0.07f, arm, 0);
+            /* Compte à rebours : bras levé. Sifflet : même seuil que le cœur. */
+            if (pg_ozzy_whistle_on(&oz, v.phase))
+                draw_box_yaw(r, oz.pos[0] + oz.face[0] * 0.42f, oz.pos[1] + 1.28f, oz.pos[2] + oz.face[1] * 0.42f,
+                             0.10f, 0.04f, 0.04f, yaw, whistle, 0.55f);
+            if (oz.tossing) {
+                bpos[0] = oz.toss[0];
+                bpos[1] = oz.toss[1];
+                bpos[2] = oz.toss[2];
+            }
+        }
+    }
     ballc[0] = pal.ball[0];
     ballc[1] = pal.ball[1];
     ballc[2] = pal.ball[2];

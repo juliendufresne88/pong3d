@@ -2094,14 +2094,21 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             Rgba stripe = kBallStripeColors[r->ballStripeIndex % 7];
             /* Balle blanche non lumineuse (glow = 0) avec rotation 3D réelle, bandes et 6 repères colorés (touche B). */
             float mBall[16];
-            pg_mat4_trs(mBall, view.ball[0], view.ball[1], view.ball[2],
+            float bx = view.ball[0], by = view.ball[1], bz = view.ball[2];
+            {
+                PgOzzy ozst;
+                if (pg_ozzy_state(game, &ozst) && ozst.tossing) {
+                    bx = ozst.toss[0]; by = ozst.toss[1]; bz = ozst.toss[2];
+                }
+            }
+            pg_mat4_trs(mBall, bx, by, bz,
                         r->ballRotX, r->ballRotY, r->ballRotZ, rad * 2.f, rad * 2.f, rad * 2.f);
             draw_lit(r, &L, r->sphere, r->sphereN, mBall, ball, 0.f, 0);
             float mBand1[16], mBand2[16];
-            pg_mat4_trs(mBand1, view.ball[0], view.ball[1], view.ball[2],
+            pg_mat4_trs(mBand1, bx, by, bz,
                         r->ballRotX, r->ballRotY, r->ballRotZ, rad * 0.22f, rad * 2.10f, rad * 2.10f);
             draw_lit(r, &L, r->sphere, r->sphereN, mBand1, stripe, 0.f, 0);
-            pg_mat4_trs(mBand2, view.ball[0], view.ball[1], view.ball[2],
+            pg_mat4_trs(mBand2, bx, by, bz,
                         r->ballRotX, r->ballRotY, r->ballRotZ, rad * 2.10f, rad * 0.18f, rad * 2.10f);
             draw_lit(r, &L, r->sphere, r->sphereN, mBand2, stripe, 0.f, 0);
             static const float kAxes[6][3] = {
@@ -2116,9 +2123,9 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                 float y2 = y1 * cx - z1 * sx, z2 = y1 * sx + z1 * cx, x2 = x1;
                 float x3 = x2 * cy + z2 * sy, z3 = -x2 * sy + z2 * cy, y3 = y2;
                 float ms = rad * ((k % 2 == 0) ? 0.36f : 0.28f);
-                sphere_at(r, &L, view.ball[0] + x3 * rad * 0.94f,
-                          view.ball[1] + y3 * rad * 0.94f,
-                          view.ball[2] + z3 * rad * 0.94f, ms * 0.5f, stripe, 0.f, 0);
+                sphere_at(r, &L, bx + x3 * rad * 0.94f,
+                          by + y3 * rad * 0.94f,
+                          bz + z3 * rad * 0.94f, ms * 0.5f, stripe, 0.f, 0);
             }
             /* Traînée lumineuse de la grandeur de celle sur Mac derrière la balle. */
             float spd = sqrtf(view.ball_vel[0]*view.ball_vel[0] + view.ball_vel[1]*view.ball_vel[1] + view.ball_vel[2]*view.ball_vel[2]);
@@ -2149,7 +2156,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                               rad * (0.14f + 0.08f * spinK), swirl, 0.6f, 1);
                 }
             }
-            sphere_at(r, &L, view.ball[0], 0.05f, view.ball[2], rad * 1.15f,
+            sphere_at(r, &L, bx, 0.05f, bz, rad * 1.15f,
                       Rgba{0, 0, 0, 0.35f}, 0, 1);
         }
         /* Raquettes redessinées après le fil de fer pour rester lisibles à 100 %. */

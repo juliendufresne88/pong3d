@@ -2551,6 +2551,12 @@ final class MetalRenderer {
                 scriptedBall = true
                 drawBall = SIMD3<Float>(sp[0], sp[1], sp[2])
             }
+        } else if !replaying {
+            var oz = PgOzzy()
+            if pg_ozzy_state(game, &oz) != 0 && oz.tossing != 0 {
+                scriptedBall = true
+                drawBall = SIMD3<Float>(oz.toss.0, oz.toss.1, oz.toss.2)
+            }
         }
         let rad = bv.ball_radius * (1 + 0.35 * fx.ball)
         let ballArena = introOn ? shownArena : arenaNow

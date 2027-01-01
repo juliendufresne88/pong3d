@@ -24,6 +24,7 @@
  *
  *   But : centre de la balle au-delà de z = ±len/2. Le camp opposé marque.
  *   La balle est remise au centre, immobile, pendant PG_SERVE_HOLD_MS.
+ *   pg_match_start arme aussi le premier service de la manche.
  *   Au bout du délai elle est servie vers le joueur qui a encaissé,
  *   avec une légère dérive latérale tirée de pg_rng (déterministe par graine).
  *   La pause gèle ce délai, parce que pg_game_tick n'appelle pas la physique.
@@ -55,6 +56,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
 
 enum {
     PG_PHYS_DT_CAP_MS = 5000,
@@ -94,7 +96,8 @@ static float pg_phys_rand_pm1(PgGame *g) {
 }
 
 /* Pose la balle au centre, vitesse nulle, et arme le compte à rebours. */
-static void pg_phys_arm_serve(PgGame *g, int toward_side) {
+void pg_phys_arm_serve(PgGame *g, int toward_side) {
+    if (!g) return;
     pg_ball_reset(g, toward_side);
     g->ball_vel[0] = g->ball_vel[1] = g->ball_vel[2] = 0.0f;
     g->ball_spin[0] = g->ball_spin[1] = 0.0f;
@@ -108,6 +111,62 @@ void pg_debug_arm_serve(PgGame *g, int toward) {
     if (!g) return;
     if (g->phase != PG_PHASE_PLAY) pg_debug_begin_play(g);
     pg_phys_arm_serve(g, toward);
+}
+
+/* Lancer d'Ozzy, en fraction du délai de service : bras levé à 38 %, balle en vol de 20 % à 92 %,
+ * puis posée sur la balle de service jusqu'au GO. */
+#define PG_OZZY_RAISE_END 0.38f
+#define PG_OZZY_FLIGHT_A  0.20f
+#define PG_OZZY_FLIGHT_B  0.92f
+
+int pg_ozzy_state(const PgGame *g, PgOzzy *out) {
+    float hand[3], dst[3], u, f, len, apex;
+    if (!out) return 0;
+    memset(out, 0, sizeof(*out));
+    if (!g || !pg_opt_get(g, PG_OPT_CAMEO_OZZY)) return 0;
+    out->pos[0] = g->court_wid * 0.5f + 2.0f;
+    out->pos[1] = 1.2f;
+    /* Caméra de côté (œil sur l'axe x, z = 0) : Ozzy recule vers le fond pour ne pas masquer le filet. */
+    out->pos[2] = pg_opt_get(g, PG_OPT_CAMERA) == PG_CAM_COTE ? -g->court_len * 0.25f : 0.0f;
+    out->face[0] = -out->pos[0];
+    out->face[1] = -out->pos[2];
+    len = sqrtf(out->face[0] * out->face[0] + out->face[1] * out->face[1]);
+    if (len > 1e-4f) { out->face[0] /= len; out->face[1] /= len; } else { out->face[0] = -1.0f; out->face[1] = 0.0f; }
+    if (g->phase != PG_PHASE_PLAY || g->serve_ms <= 0) return 1;
+    u = 1.0f - (float)g->serve_ms / (float)PG_SERVE_HOLD_MS;
+    out->raise = pg_ozzy_raise_at(u);
+    /* Main du bras lanceur (côté droit d'Ozzy), devant l'épaule, qui monte avec le bras. */
+    hand[0] = out->pos[0] + out->face[0] * 0.45f + out->face[1] * 0.30f;
+    hand[1] = out->pos[1] + 1.05f + 0.62f * out->raise;
+    hand[2] = out->pos[2] + out->face[1] * 0.45f - out->face[0] * 0.30f;
+    dst[0] = g->ball[0];
+    dst[1] = g->ball[1];
+    dst[2] = g->ball[2];
+    f = (u - PG_OZZY_FLIGHT_A) / (PG_OZZY_FLIGHT_B - PG_OZZY_FLIGHT_A);
+    if (f < 0.0f) f = 0.0f;
+    if (f > 1.0f) f = 1.0f;
+    apex = 1.6f;
+    if (hand[1] + apex > g->court_ht - g->ball_radius) apex = g->court_ht - g->ball_radius - hand[1];
+    if (apex < 0.0f) apex = 0.0f;
+    out->toss[0] = hand[0] + (dst[0] - hand[0]) * f;
+    out->toss[1] = hand[1] + (dst[1] - hand[1]) * f + sinf(f * 3.14159265f) * apex;
+    out->toss[2] = hand[2] + (dst[2] - hand[2]) * f;
+    out->tossing = 1;
+    return 1;
+}
+
+float pg_ozzy_raise_at(float u) {
+    float r;
+    if (u < 0.0f) u = 0.0f;
+    if (u > 1.0f) u = 1.0f;
+    r = u / PG_OZZY_RAISE_END;
+    if (r > 1.0f) r = 1.0f;
+    return r;
+}
+
+int pg_ozzy_whistle_on(const PgOzzy *oz, int phase) {
+    if (!oz) return 0;
+    return (oz->tossing || phase == PG_PHASE_OVER) ? 1 : 0;
 }
 
 /* Remise en service vers toward_side, avec une petite dérive. */
