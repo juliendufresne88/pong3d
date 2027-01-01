@@ -359,3 +359,131 @@ int pg_crowd_seat_flag(unsigned seed, int seat_index, int *noc) {
     if (noc) *noc = pg_flag_index_for_slot(seed, seat.index);
     return 1;
 }
+
+/* Mêmes constantes que FouleNod.swift. */
+enum {
+    PG_FOULE_QUEBEC = 18,
+    PG_FOULE_PASS_ROW = 1,
+    PG_FOULE_PASS_FILE = 0,
+    PG_FOULE_PASS_SLOT0 = 10,
+    PG_FOULE_PASS_COUNT = 5,
+    PG_FOULE_SIGN_ROW = 1,
+    PG_FOULE_SIGN_FILE = 0,
+    PG_FOULE_SIGN_SLOT = 18,
+    PG_FOULE_POCKET_ROW = 0,
+    PG_FOULE_POCKET_FILE = 1,
+    PG_FOULE_POCKET_SLOT0 = 0,
+    PG_FOULE_CANADA_ROW = 0,
+    PG_FOULE_CANADA_FILE = 0,
+    PG_FOULE_CANADA_SLOT0 = 22,
+    PG_FOULE_CANADA_SHOWCASE = 4,
+    PG_FOULE_FLAG_COUNT = 8,
+    PG_FOULE_FLAG_CANADA = 4
+};
+
+static int noc_by_code(const char *code) {
+    int i, n = pg_noc_count();
+    if (!code) return -1;
+    for (i = 0; i < n; i++) {
+        const char *c = pg_noc_code(i);
+        if (c && strcmp(c, code) == 0) return i;
+    }
+    return -1;
+}
+
+/* Uruguay, Géorgie et Malte ne sont pas dans l'atlas des 109 : le Mac les stylise. */
+static int foule_flag_noc(int id) {
+    switch (id) {
+    case 3: return noc_by_code("RSA");
+    case 4: return noc_by_code("CAN");
+    case 6: return noc_by_code("LUX");
+    case 7: return noc_by_code("GER");
+    case 8: return noc_by_code("CZE");
+    default: return -1;
+    }
+}
+
+static int canada_arena(int arena) {
+    return arena >= 18;
+}
+
+static int pocket_count(int arena) {
+    return PG_FOULE_FLAG_COUNT - (canada_arena(arena) ? 1 : 0);
+}
+
+static int pocket_flag_id(int arena, int index) {
+    int i = 0, flag;
+    for (flag = 1; flag <= PG_FOULE_FLAG_COUNT; flag++) {
+        if (canada_arena(arena) && flag == PG_FOULE_FLAG_CANADA) continue;
+        if (i == index) return flag;
+        i++;
+    }
+    return 0;
+}
+
+/* nod : 1 passage, 2 pancarte, 3 poche, 4 vitrine Canada. flag_id 0 si aucun. */
+static void seat_role(int arena, int row, int file, int slot, int *nod, int *flag_id) {
+    *nod = 0;
+    *flag_id = 0;
+    if (arena == PG_FOULE_QUEBEC && row == PG_FOULE_PASS_ROW && file == PG_FOULE_PASS_FILE
+        && slot >= PG_FOULE_PASS_SLOT0 && slot < PG_FOULE_PASS_SLOT0 + PG_FOULE_PASS_COUNT) {
+        *nod = 1;
+        return;
+    }
+    if (arena == PG_FOULE_QUEBEC && row == PG_FOULE_SIGN_ROW && file == PG_FOULE_SIGN_FILE
+        && slot == PG_FOULE_SIGN_SLOT) {
+        *nod = 2;
+        return;
+    }
+    if (row == PG_FOULE_POCKET_ROW && file == PG_FOULE_POCKET_FILE && slot >= PG_FOULE_POCKET_SLOT0) {
+        int i = slot - PG_FOULE_POCKET_SLOT0;
+        if (i < pocket_count(arena)) {
+            *nod = 3;
+            *flag_id = pocket_flag_id(arena, i);
+            return;
+        }
+    }
+    if (canada_arena(arena) && row == PG_FOULE_CANADA_ROW && file == PG_FOULE_CANADA_FILE
+        && slot >= PG_FOULE_CANADA_SLOT0 && slot < PG_FOULE_CANADA_SLOT0 + PG_FOULE_CANADA_SHOWCASE) {
+        *nod = 4;
+        *flag_id = PG_FOULE_FLAG_CANADA;
+    }
+}
+
+int pg_crowd_seat_drawn_flag(unsigned seed, int arena, int seat_index, int full_detail,
+                             int *noc, int *foule_id, int *big, int *scale_one) {
+    PgStandSeat seat;
+    int row, file, slot, nod = 0, flag_id = 0, has, lod, atlas = -1;
+    if (noc) *noc = -1;
+    if (foule_id) *foule_id = 0;
+    if (big) *big = 0;
+    if (scale_one) *scale_one = 0;
+    if (!pg_stand_seat(seat_index, &seat)) return 0;
+    row = seat_index / (PG_STAND_FILES * PG_STAND_SLOTS);
+    file = (seat_index / PG_STAND_SLOTS) % PG_STAND_FILES;
+    slot = seat_index % PG_STAND_SLOTS;
+    seat_role(arena, row, file, slot, &nod, &flag_id);
+    if (scale_one && ((arena == PG_FOULE_QUEBEC && row == PG_FOULE_PASS_ROW) || nod != 0))
+        *scale_one = 1;
+    has = pg_crowd_seat_flag(seed, seat_index, &atlas);
+    /* Passage et pancarte : le Mac retire le drapeau de foule. */
+    if (nod == 1 || nod == 2) has = 0;
+    lod = seat.lod;
+    if (nod == 3 || nod == 4) lod = 0;
+    if (full_detail && flag_id != 0) {
+        if (noc) *noc = foule_flag_noc(flag_id);
+        if (foule_id) *foule_id = flag_id;
+        if (big) *big = 1;
+        return 1;
+    }
+    if (has && lod <= 2 && full_detail && canada_arena(arena)) {
+        if (noc) *noc = foule_flag_noc(PG_FOULE_FLAG_CANADA);
+        if (foule_id) *foule_id = PG_FOULE_FLAG_CANADA;
+        return 1;
+    }
+    if (has && lod <= 2) {
+        if (noc) *noc = atlas;
+        return 1;
+    }
+    return 0;
+}
