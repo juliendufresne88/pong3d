@@ -56,12 +56,12 @@ static const char *kLigue =
     "les deux cotes s'affichent. À la fin, on voit ce que le match a changé. Rien n'est "
     "figé, pas même un numéro un.";
 
-static const char *kRegles =
+static const char *kReglesTete =
     "Règlements officiels\n\n"
     "Le match se joue selon des règles claires, affichées ici pour qu'on n'ait pas à les "
-    "chercher au moment du service.\n\n"
-    "• On joue au premier qui atteint 11 points.\n"
-    "• Il faut gagner par 2 points. À 10-10, on continue jusqu'à un écart de deux.\n"
+    "chercher au moment du service.\n\n";
+
+static const char *kReglesQueue =
     "• Le service change de côté, et c'est l'arbitre Ozzy qui met la balle en jeu, à sa "
     "manière, au bord du filet.\n"
     "• Une série peut se jouer en une, trois ou cinq manches, selon le réglage choisi "
@@ -75,12 +75,38 @@ static const char *kRegles =
     "On peut tout régler dans les menus. Une fois la transition commencée, c'est "
     "le match qui parle.";
 
+/* Page Règlements : le nombre de points et l'écart de 2 suivent les réglages. */
+static const char *pg_brief_regles(const PgGame *g) {
+    static char buf[2048];
+    int pts = pg_rules_target(g);
+    int n;
+    if (pts < 1) pts = pg_opt_default(PG_OPT_POINTS);
+    n = snprintf(buf, sizeof(buf),
+                 "%s• On joue au premier qui atteint %d points.\n",
+                 kReglesTete, pts);
+    if (n < 0 || n >= (int)sizeof(buf)) {
+        buf[sizeof(buf) - 1] = 0;
+        return buf;
+    }
+    if (pg_opt_get(g, PG_OPT_WINBY2)) {
+        int m = snprintf(buf + n, sizeof(buf) - (size_t)n,
+                         "• Il faut gagner par 2 points. À %d-%d, on continue jusqu'à un écart de deux.\n",
+                         pts - 1, pts - 1);
+        if (m < 0 || n + m >= (int)sizeof(buf)) {
+            buf[sizeof(buf) - 1] = 0;
+            return buf;
+        }
+        n += m;
+    }
+    snprintf(buf + n, sizeof(buf) - (size_t)n, "%s", kReglesQueue);
+    return buf;
+}
+
 static const char *pg_brief_static(int page) {
     switch (page) {
     case 0: return kMonde;
     case 1: return kSalles;
     case 2: return kLigue;
-    case 3: return kRegles;
     default: return "";
     }
 }
@@ -94,8 +120,9 @@ const char *pg_briefing_title(int page) {
     return kTitle[page];
 }
 
-const char *pg_briefing_page(int page) {
+const char *pg_briefing_page(const PgGame *g, int page) {
     if (page < 0 || page > 3) return "";
+    if (page == 3) return pg_brief_regles(g);
     return pg_brief_static(page);
 }
 
