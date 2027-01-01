@@ -11,6 +11,9 @@ extern "C" {
 #endif
 int pg_physx_step_ball(PgGame *g, float pos[3], float vel[3], float spin[2], float rad, float dt);
 int pg_physx_boot(void);
+/* Estimation de largeur pour les tests du cadre de fin. Pas dans l'API clients. */
+int pg_over_title_chars(const char *s);
+float pg_over_title_width_est(const char *s, float size);
 #ifdef __cplusplus
 }
 #endif

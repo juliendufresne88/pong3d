@@ -534,17 +534,25 @@ void add_hit(PgWinRenderer *r, int kind, int id, float x, float y, float w, floa
     r->hits.push_back(Hit{kind, id, x, y, w, h});
 }
 
+/* Avance 0,75 ; le glyphe dessiné occupe 0,78. La mesure suit le bord droit réel. */
+constexpr float kGlyphAdvance = 0.75f;
+constexpr float kGlyphDraw = 0.78f;
+
 float measure(const char *s, float size) {
-    float w = 0, line = 0;
+    float w = 0, pen = 0, line = 0;
     const char *p = s ? s : "";
     uint32_t cp;
     while ((cp = pg_utf8_next(&p)) != 0) {
+        float right;
         if (cp == '\n') {
             if (line > w) w = line;
+            pen = 0;
             line = 0;
             continue;
         }
-        line += size * 0.75f;
+        right = pen + size * (cp == ' ' ? kGlyphAdvance : kGlyphDraw);
+        if (right > line) line = right;
+        pen += size * kGlyphAdvance;
     }
     return line > w ? line : w;
 }
@@ -577,9 +585,9 @@ void text_at(PgWinRenderer *r, float x, float y, float size, const char *s, Rgba
             float v0 = (row * kAtlasCell + 4) / (float)kAtlasH;
             float u1 = (col * kAtlasCell + 54) / (float)kAtlasW;
             float v1 = (row * kAtlasCell + 60) / (float)kAtlasH;
-            quad(r, x, y, size * 0.78f, size * 1.02f, u0, v0, u1, v1, c);
+            quad(r, x, y, size * kGlyphDraw, size * 1.02f, u0, v0, u1, v1, c);
         }
-        x += size * 0.75f;
+        x += size * kGlyphAdvance;
     }
 }
 
@@ -1434,15 +1442,64 @@ void draw_pause(PgWinRenderer *r, PgGame *g, float W, float H, float u, const Pg
     }
 }
 
-void draw_over(PgWinRenderer *r, const PgView *v, float W, float H, float u, const PgPalette *pal) {
-    Rgba panel = {0.04f, 0.03f, 0.08f, 0.88f};
-    float pw = 760.f * u, ph = 220.f * u;
-    const char *hint = (v->series > 1 && !v->series_over) ? pg_ui(PG_UI_NEXT_GAME) : pg_ui(PG_UI_BACK_MENU);
-    solid(r, 0, 0, W, H, Rgba{0, 0, 0, 0.35f});
-    frame_box(r, (W - pw) * 0.5f, (H - ph) * 0.5f, pw, ph, panel, rgb3(pal->accent, 1), 2.f * u);
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 24.f * u, 22.f * u, pg_ui(PG_UI_OVER), rgb3(pal->accent2, 1));
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 70.f * u, 28.f * u, v->result_text ? v->result_text : "", Rgba{1, 1, 1, 1});
-    text_c(r, W * 0.5f, (H - ph) * 0.5f + 130.f * u, 16.f * u, hint, Rgba{0.8f, 0.84f, 0.9f, 1});
+void glow_text_c(PgWinRenderer *r, float cx, float y, float size, const char *s, Rgba accent, Rgba fill,
+                 float pulse) {
+    float rad = size * (0.035f + 0.02f * pulse);
+    Rgba glow = {accent.r, accent.g, accent.b, 0.22f};
+    text_c(r, cx - rad, y, size, s, glow);
+    text_c(r, cx + rad, y, size, s, glow);
+    text_c(r, cx, y - rad, size, s, glow);
+    text_c(r, cx, y + rad, size, s, glow);
+    text_c(r, cx - rad, y - rad, size, s, glow);
+    text_c(r, cx + rad, y + rad, size, s, glow);
+    text_c(r, cx, y, size, s, fill);
+}
+
+void draw_over(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, float u, const PgPalette *pal) {
+    PgOverLayout lay;
+    Rgba panel, edge, side, wc, fill, soft, white = {1, 1, 1, 1};
+    const char *title = v->result_text ? v->result_text : "";
+    const char *hint;
+    float title_size, title_w, title_y, beat, t;
+    char line[96];
+    int d;
+    (void)u;
+    pg_over_layout(W, H, &lay);
+    if (lay.w < 0.f) lay.w = 0.f;
+    if (lay.h < 0.f) lay.h = 0.f;
+    hint = (v->series > 1 && !v->series_over) ? pg_ui(PG_UI_NEXT_GAME) : pg_ui(PG_UI_BACK_MENU);
+    title_size = lay.title_size;
+    title_w = measure(title, title_size);
+    title_size = pg_over_fit_title_size(title_size, title_w, lay.title_max_w, lay.glow_k);
+    title_y = lay.title_y + (lay.title_size - title_size) * 0.5f;
+    panel = {pal->bg_bottom[0] * 0.6f, pal->bg_bottom[1] * 0.6f, pal->bg_bottom[2] * 0.6f, 0.78f};
+    edge = rgb3(pal->accent, 1);
+    side = {edge.r, edge.g, edge.b, 0.60f};
+    t = 3.f * lay.u;
+    beat = g ? pg_audio_beat(g) : 0.f;
+    if (v->winner == PG_SIDE_LEFT) wc = rgb3(pal->paddle_l, 1);
+    else wc = rgb3(pal->paddle_r, 1);
+    fill = {wc.r * 0.35f + 0.65f, wc.g * 0.35f + 0.65f, wc.b * 0.35f + 0.65f, 1};
+    soft = {0.86f, 0.88f, 0.95f, 1};
+    solid(r, lay.x, lay.y, lay.w, lay.h, panel);
+    solid(r, lay.x, lay.y, lay.w, t, edge);
+    solid(r, lay.x, lay.y + lay.h - t, lay.w, t, edge);
+    solid(r, lay.x, lay.y, t, lay.h, side);
+    solid(r, lay.x + lay.w - t, lay.y, t, lay.h, side);
+    glow_text_c(r, W * 0.5f, title_y, title_size, title, wc, fill, beat);
+    std::snprintf(line, sizeof(line), "%d  -  %d", v->score_l, v->score_r);
+    text_c(r, W * 0.5f, lay.y + 120.f * lay.u, 48.f * lay.u, line, white);
+    d = g ? pg_rank_player_delta(g) : 0;
+    if (d != 0) {
+        std::snprintf(line, sizeof(line), "Elo %s%d", d > 0 ? "+" : "", d);
+        text_c(r, W * 0.5f, lay.y + 175.f * lay.u, 22.f * lay.u, line,
+               d > 0 ? rgb3(pal->accent2, 1) : Rgba{1, 0.5f, 0.5f, 1});
+    }
+    if (v->series > 1) {
+        std::snprintf(line, sizeof(line), "%s %d - %d", pg_ui(PG_UI_SERIES), v->games_l, v->games_r);
+        text_c(r, W * 0.5f, lay.y + 196.f * lay.u, 24.f * lay.u, line, soft);
+    }
+    text_c(r, W * 0.5f, lay.y + 250.f * lay.u, 24.f * lay.u, hint, rgb3(pal->accent2, 1));
 }
 
 void draw_hud(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, float u, const PgPalette *pal) {
@@ -2632,7 +2689,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         break;
     case PG_PHASE_OVER:
         draw_hud(r, game, &view, W, H, u, &pal);
-        draw_over(r, &view, W, H, u, &pal);
+        draw_over(r, game, &view, W, H, u, &pal);
         break;
     default:
         break;
