@@ -203,9 +203,12 @@ static void test_nibbles_textes(void) {
     n.phase = PG_NIB_DEAD;
     n.death_cause = PG_NIB_DIE_QUEUE;
     r = pg_nibbles_replique(&n);
-    CHECK(strstr(r, "queue") != NULL || strstr(r, "Queue") != NULL ||
-          strstr(r, "mordu") != NULL || strstr(r, "Mordu") != NULL);
+    /* Plus de HUD de mort par la queue : repli sur le texte de mur. */
+    CHECK(strstr(r, "queue") == NULL && strstr(r, "Queue") == NULL &&
+          strstr(r, "mordu") == NULL && strstr(r, "Mordu") == NULL);
     utf8_ok(r);
+    pg_nibbles_hud_lignes(&n, l1, (int)sizeof l1, l2, (int)sizeof l2, l3, (int)sizeof l3);
+    CHECK(strstr(l3, "queue") == NULL && strstr(l3, "mordu") == NULL);
     n.death_cause = PG_NIB_DIE_MUR;
     utf8_ok(pg_nibbles_replique(&n));
     n.death_cause = PG_NIB_DIE_OBSTACLE;
@@ -286,6 +289,13 @@ static void test_succes(void) {
     pg_joual_reset();
     CHECK(pg_succes_count() >= 26 && pg_succes_count() <= 32);
     CHECK(PG_SUC_COUNT == pg_succes_count());
+    /* Indices stables : les sauvegardes succes=%u restent compatibles. */
+    CHECK(PG_SUC_CABANE == 0);
+    CHECK(PG_SUC_QUEUE == 4);
+    CHECK(PG_SUC_SURVIE == 13);
+    CHECK(PG_SUC_RALLY20 == 14);
+    CHECK(PG_SUC_PRESQUE == 25);
+    CHECK(PG_SUC_COUNT == 26);
     CHECK(pg_succes_total() == 0);
     for (i = 0; i < pg_succes_count(); i++) {
         CHECK(pg_succes_nom(i)[0] != 0);
@@ -326,11 +336,35 @@ static void test_succes(void) {
 
     pg_nibbles_start(&n, 3);
     n.phase = PG_NIB_DEAD;
-    n.death_cause = PG_NIB_DIE_QUEUE;
+    n.death_cause = PG_NIB_DIE_MUR;
     n.lives = 2;
     pg_succes_observe_nibbles(&n);
-    CHECK(pg_succes_debloque(PG_SUC_QUEUE));
+    CHECK(!pg_succes_debloque(PG_SUC_QUEUE));
     CHECK(pg_succes_debloque(PG_SUC_SURVIE));
+    CHECK(strstr(pg_succes_nom(PG_SUC_QUEUE), "fantôme") != NULL ||
+          strstr(pg_succes_nom(PG_SUC_QUEUE), "fantome") != NULL);
+    /* Croiser son corps débloque le nouveau trophée, sans mourir. */
+    pg_nibbles_start(&n, 3);
+    n.phase = PG_NIB_PLAY;
+    n.len = 6;
+    n.grow = 0;
+    n.sx[0] = 10; n.sy[0] = 8;
+    n.sx[1] = 10; n.sy[1] = 9;
+    n.sx[2] = 11; n.sy[2] = 9;
+    n.sx[3] = 11; n.sy[3] = 8;
+    n.sx[4] = 11; n.sy[4] = 7;
+    n.sx[5] = 10; n.sy[5] = 7;
+    n.dir = PG_NIB_DIR_RIGHT;
+    n.next_dir = PG_NIB_DIR_RIGHT;
+    n.step_accum = 0.0f;
+    n.bat_x = 20;
+    n.bat_y = 20;
+    pg_nibbles_tick(&n, 0.1f);
+    pg_nibbles_tick(&n, 0.1f);
+    pg_nibbles_tick(&n, 0.1f);
+    CHECK(n.phase == PG_NIB_PLAY);
+    CHECK(n.sx[0] == 11 && n.sy[0] == 8);
+    CHECK(pg_succes_debloque(PG_SUC_QUEUE));
     n.phase = PG_NIB_PLAY;
     pg_succes_observe_nibbles(&n);
     n.phase = PG_NIB_DEAD;
@@ -349,6 +383,18 @@ static void test_succes(void) {
     CHECK(pg_succes_debloque(PG_SUC_OZZY));
     CHECK(pg_succes_save(buf2, 4) == -1);
     CHECK(pg_succes_load(NULL) == 0);
+
+    /* Ancienne sauvegarde : bits 0..13, dont l'ancien trophée de queue (bit 4). */
+    pg_succes_reset();
+    CHECK(pg_succes_load("succes=16;joual=0;") >= 1); /* 1 << 4 */
+    CHECK(pg_succes_debloque(PG_SUC_QUEUE));
+    CHECK(!pg_succes_debloque(PG_SUC_RALLY20));
+    pg_succes_reset();
+    CHECK(pg_succes_load("succes=16383;joual=0;") >= 1); /* bits 0..13 */
+    CHECK(pg_succes_debloque(PG_SUC_CABANE));
+    CHECK(pg_succes_debloque(PG_SUC_SURVIE));
+    CHECK(!pg_succes_debloque(PG_SUC_RALLY20));
+    CHECK(!pg_succes_debloque(PG_SUC_PRESQUE));
     pg_game_destroy(g);
 }
 
@@ -533,11 +579,13 @@ static void test_nibbles_mort(void) {
     n.sy[0] = 3;
     n.dir = PG_NIB_DIR_RIGHT;
     n.next_dir = PG_NIB_DIR_RIGHT;
-    pg_nibbles_tick(&n, 0.08f);
-    pg_nibbles_tick(&n, 0.08f);
+    pg_nibbles_tick(&n, 0.1f);
+    pg_nibbles_tick(&n, 0.1f);
+    pg_nibbles_tick(&n, 0.1f);
     CHECK(n.phase == PG_NIB_DEAD);
     CHECK(n.death_cause == PG_NIB_DIE_MUR);
 
+    /* Auto-collision retirée : croiser son corps ne tue plus. */
     pg_nibbles_start(&n, 9);
     n.phase = PG_NIB_PLAY;
     n.len = 6;
@@ -550,10 +598,13 @@ static void test_nibbles_mort(void) {
     n.dir = PG_NIB_DIR_DOWN;
     n.next_dir = PG_NIB_DIR_DOWN;
     n.grow = 0;
-    pg_nibbles_tick(&n, 0.08f);
-    pg_nibbles_tick(&n, 0.08f);
-    CHECK(n.phase == PG_NIB_DEAD || n.phase == PG_NIB_GAME_OVER);
-    CHECK(n.death_cause == PG_NIB_DIE_QUEUE);
+    n.step_accum = 0.0f;
+    pg_nibbles_tick(&n, 0.1f);
+    pg_nibbles_tick(&n, 0.1f);
+    pg_nibbles_tick(&n, 0.1f);
+    CHECK(n.phase == PG_NIB_PLAY);
+    CHECK(n.lives == 3);
+    CHECK(n.sx[0] == 10 && n.sy[0] == 11);
 }
 
 int main(void) {

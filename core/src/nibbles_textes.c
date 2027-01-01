@@ -65,17 +65,6 @@ static const char *const kMurJ[] = {
     "Le plexiglas t'a rincé, sacrament !",
     "Face contre la bande, la taverne a grimacé !",
 };
-static const char *const kQueue[] = {
-    "T'as mangé ton propre bout de queue, champion !",
-    "Le serpent s'est mordu, ça goûte le regret !",
-    "Ta queue était dans le chemin, mon homme !",
-    "Mordu par derrière, fallait laisser de l'espace !",
-};
-static const char *const kQueueJ[] = {
-    "T'as mangé ta propre queue, sacrament de champion !",
-    "Calvaire, le serpent s'est mordu tout seul !",
-    "Queue dans les dents, la taverne a ri jaune !",
-};
 static const char *const kObs[] = {
     "Obstacle en pleine face, fallait tourner !",
     "Le bloc t'attendait, t'as pas swigné !",
@@ -101,7 +90,7 @@ static const char *const kOverJ[] = {
     "Le serpent plie bagage. La taverne garde ta place !",
 };
 static const char *const kPlay[] = {
-    "Mange les chauves-souris, évite ta queue !",
+    "Mange les chauves-souris, seuls les murs tuent !",
     "WASD ou flèches : le serpent t'écoute.",
     "Neuf bouchées et le niveau est à toi !",
     "Garde le museau loin des coins, champion !",
@@ -140,7 +129,7 @@ static const char *const kSlogan[] = {
     "Le serpent d'Ozzy sur le plexiglas !",
     "Neuf bouchées, zéro niaisage !",
     "Le serpent possédé veut tout le salon !",
-    "Chauves-souris au menu, queue à éviter !",
+    "Chauves-souris au menu, watch les murs !",
     "Plexiglas chaud, virages serrés, cœur solide !",
     "Ozzy a faim, le serpent aussi, champion !",
     "Une run de plus, le record peut tomber !",
@@ -172,8 +161,6 @@ const char *pg_nibbles_controles(void) {
 static const char *mort_ligne(const PgNibbles *n, int joual) {
     unsigned s = spin_of(n);
     if (!n) return kMur[0];
-    if (n->death_cause == PG_NIB_DIE_QUEUE)
-        return pick(joual ? kQueueJ : kQueue, joual ? PG_NIB_N(kQueueJ) : PG_NIB_N(kQueue), s);
     if (n->death_cause == PG_NIB_DIE_OBSTACLE)
         return pick(joual ? kObsJ : kObs, joual ? PG_NIB_N(kObsJ) : PG_NIB_N(kObs), s);
     return pick(joual ? kMurJ : kMur, joual ? PG_NIB_N(kMurJ) : PG_NIB_N(kMur), s);

@@ -15,7 +15,7 @@ enum {
     PG_SUC_MUR,            /* Mur de brique */
     PG_SUC_REMONTEE,       /* Remontée de fin de 3e période */
     PG_SUC_GLOUTON,        /* Serpent glouton */
-    PG_SUC_QUEUE,          /* Mordu par sa propre queue */
+    PG_SUC_QUEUE,          /* Queue fantôme : croiser sa queue sans mourir */
     PG_SUC_OZZY,           /* 5 clics sur Ozzy */
     PG_SUC_SMASH,          /* Smash de taverne */
     PG_SUC_JOUAL,          /* Joual en feu */
