@@ -98,7 +98,7 @@ static const PgItem kRules[] = {
     {PG_ITEM_OPTION, PG_OPT_POINTS, 0}, {PG_ITEM_OPTION, PG_OPT_WINBY2, 0}, {PG_ITEM_OPTION, PG_OPT_BALLSPEED, 0},
     {PG_ITEM_OPTION, PG_OPT_PADDLE, 0}, {PG_ITEM_OPTION, PG_OPT_BALL_PHYSICS, 0}, {PG_ITEM_OPTION, PG_OPT_SPIN, 0},
     {PG_ITEM_OPTION, PG_OPT_SMASH, 0},
-    {PG_ITEM_INFO, 212, "Smash : J1 Espace, clic, X ou R2 ; J2 Entrée ou 2e manette"},
+    {PG_ITEM_INFO, 0, "Smash : J1 Espace, clic, X ou R2 ; J2 Entrée ou 2e manette"},
     {PG_ITEM_BACK, 0, "Retour"},
 };
 static const PgItem kWorlds[] = {
@@ -109,8 +109,8 @@ static const PgItem kControls[] = {
     {PG_ITEM_BIND, 0, 0}, {PG_ITEM_BIND, 1, 0}, {PG_ITEM_BIND, 2, 0}, {PG_ITEM_BIND, 3, 0},
     {PG_ITEM_BIND, 4, 0}, {PG_ITEM_BIND, 5, 0}, {PG_ITEM_BIND, 6, 0}, {PG_ITEM_BIND, 7, 0},
     {PG_ITEM_BIND, 8, 0}, {PG_ITEM_BIND, 9, 0}, {PG_ITEM_BIND, 10, 0}, {PG_ITEM_BIND, 11, 0},
-    {PG_ITEM_INFO, 210, "Manettes / Joysticks : fonctionnels"},
-    {PG_ITEM_INFO, 211, "Calibration joystick : zone morte 0.20 (OK)"},
+    {PG_ITEM_INFO, 0, "Manettes / Joysticks : fonctionnels"},
+    {PG_ITEM_INFO, 0, "Calibration joystick : zone morte 0.20 (OK)"},
     {PG_ITEM_RESET_BINDS, 0, "Touches par défaut"}, {PG_ITEM_BACK, 0, "Retour"},
 };
 static const PgItem kOptions[] = {

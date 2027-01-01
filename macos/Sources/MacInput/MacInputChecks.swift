@@ -100,6 +100,35 @@ public enum MacInputChecks {
             check(MacPad.smashPlayers(bits: single, localTwo: true) == 1, "une seule manette : J1")
         }
 
+        do {
+            let left = dev("A", -1, 0, slot: 0)
+            let right = dev("B", 0, 1, [.b], slot: 1)
+            let idle = dev("A", 0, 0, slot: 0)
+            let third = dev("C", 0, 0, [.right], slot: 2)
+            check(MacPad.separatesPlayers(players: 2, networked: false), "local à deux : manettes séparées")
+            check(!MacPad.separatesPlayers(players: 2, networked: true), "LAN : manettes non séparées")
+            check(!MacPad.separatesPlayers(players: 1, networked: false), "solo : manettes non séparées")
+            let lan = MacPad.actions(devices: [idle, right], twoPlayers: MacPad.separatesPlayers(players: 2, networked: true),
+                                     inPlay: true, shouldersTurnPages: false, networked: true)
+            check(lan.directions == GameKey.p1Up, "LAN : la deuxième manette commande le joueur local")
+            let lan3 = MacPad.actions(devices: [idle, right, third], twoPlayers: false,
+                                      inPlay: true, shouldersTurnPages: false, networked: true)
+            check(lan3.directions == GameKey.p1Up | GameKey.p1Right, "LAN : toutes les manettes vers le joueur local")
+            let opposite = MacPad.actions(devices: [left, dev("B", 1, 0, slot: 1)], twoPlayers: false,
+                                          inPlay: true, shouldersTurnPages: false, networked: true)
+            check(opposite.directions == 0, "LAN : directions opposées annulées")
+            let local = MacPad.actions(devices: [left, right], twoPlayers: MacPad.separatesPlayers(players: 2, networked: false),
+                                       inPlay: true, shouldersTurnPages: false)
+            check(local.directions == GameKey.p1Left | GameKey.p2Up, "local : mouvements toujours séparés")
+            let menu = MacPad.actions(devices: [idle, right], twoPlayers: false,
+                                      inPlay: false, shouldersTurnPages: false, networked: true)
+            check(menu.directions == GameKey.p1Up, "LAN : navigation dans les menus")
+            for button in [PadButtons.b, PadButtons.menu] {
+                let pause = MacPad.separatedFaces(devices: [idle, dev("B", 0, 0, button, slot: 1)], localTwo: true, inPlay: true)
+                check(pause.face == button.rawValue && !pause.p2A, "deuxième manette : pause pour les deux joueurs")
+            }
+        }
+
         let onlySecond = MacPad.actions(
             devices: [dev("DualSense Edge", -1, 0, index: 2, slot: 4)],
             twoPlayers: true, inPlay: true, shouldersTurnPages: false

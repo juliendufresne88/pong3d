@@ -64,6 +64,7 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
     /* Même pas que le Mac : stride = sièges / (plafond / 14). Hard : 1 siège sur 2. */
     int crowdOpt = pg_opt_get(game, PG_OPT_CROWD);
     int crowdCap = pg_vis_crowd_cap(gfx, view->phase == PG_PHASE_INTRO, crowdOpt);
+    const bool crowdFullDetail = gfx >= PG_GFX_HARD; /* drapeaux : palier courant, même pendant l'intro */
     if (view->phase == PG_PHASE_INTRO) gfx = PG_GFX_HARD; /* intro : détail Hard, budget du palier courant */
     int stride = crowdCap > 0 ? seatN / (crowdCap / 14) : 1;
     int drawn = 0;
@@ -136,8 +137,7 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
         /* Comme sur Mac : le drapeau n'existe que si le corps de ce siège est dessiné. */
         {
             int noc = -1, foule_id = 0, big = 0, scale_one = 0;
-            int full = (gfx >= PG_GFX_HARD);
-            if (pg_crowd_seat_drawn_flag(seed, arenaIdx, seat.index, full, &noc, &foule_id, &big, &scale_one)) {
+            if (pg_crowd_seat_drawn_flag(seed, arenaIdx, seat.index, crowdFullDetail ? 1 : 0, &noc, &foule_id, &big, &scale_one)) {
                 float eye[3], tgt[3], up[3], fov = 50.f;
                 float fx, fy, fz, yaw;
                 float scale = 1.f;

@@ -7913,11 +7913,49 @@ static void test_two_gamepads(void) {
     g->phase = PG_PHASE_TITLE;
     g->menu_page = PG_PAGE_RULES;
     {
-        int i, found = 0;
+        int i, found = 0, page;
         for (i = 0; i < pg_menu_count(g); i++)
-            if (strcmp(pg_menu_label(g, i), "Smash : J1 Espace, clic, X ou R2 ; J2 Entrée ou 2e manette") == 0)
+            if (strcmp(pg_menu_label(g, i), "Smash : J1 Espace, clic, X ou R2 ; J2 Entrée ou 2e manette") == 0) {
                 found++;
+                CHECK(pg_menu_kind(g, i) == PG_ITEM_INFO);
+                CHECK(pg_menu_value(g, i)[0] == '\0');
+            }
         CHECK(found == 1);
+        /* Seule la page des arènes peut utiliser les identifiants de salle. */
+        for (page = 0; page < PG_PAGE_COUNT; page++) {
+            g->menu_page = page;
+            for (i = 0; i < pg_menu_count(g); i++) {
+                int arg = pg_menu_arg(g, i);
+                if (page != PG_PAGE_ARENA && pg_menu_kind(g, i) == PG_ITEM_INFO) {
+                    if (arg >= 201 && arg < 201 + PG_ARENA_COUNT)
+                        fprintf(stderr, "page %d, ligne %d : identifiant de salle %d\n", page, i, arg);
+                    CHECK(arg < 201 || arg >= 201 + PG_ARENA_COUNT);
+                }
+            }
+        }
+    }
+    /* B et Menu de la deuxième manette mettent en pause les deux joueurs.
+       Une nouvelle pression reprend la partie, sans jamais la quitter. */
+    for (mode = 0; mode < 2; mode++) {
+        uint32_t k;
+        CHECK(pg_opt_set(g, PG_OPT_PLAYERS, 2));
+        g->players = 2;
+        pg_debug_begin_play(g);
+        g->phase = PG_PHASE_PLAY;
+        g->keys_prev = 0;
+        g->quit_request = 0;
+        k = pg_pad_slot_mask(g, 1, 0.0f, 0.0f, mode == 0 ? PG_PAD_B : PG_PAD_MENU, 0);
+        CHECK((k & (PG_KEY_BACK | PG_KEY_PAUSE)) == (uint32_t)(mode == 0 ? PG_KEY_BACK : PG_KEY_PAUSE));
+        pg_game_tick(g, k, 16);
+        CHECK(g->phase == PG_PHASE_PAUSE);
+        CHECK(g->pause_cursor == PG_PAUSE_RESUME);
+        pg_game_tick(g, k, 16);
+        CHECK(g->phase == PG_PHASE_PAUSE);
+        CHECK(!g->quit_request);
+        pg_game_tick(g, 0, 16);
+        pg_game_tick(g, k, 16);
+        CHECK(g->phase == PG_PHASE_PLAY);
+        CHECK(!g->quit_request);
     }
 
     pg_game_destroy(g);

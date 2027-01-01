@@ -1100,7 +1100,7 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
         intro = crowd_view.phase == PG_PHASE_INTRO;
         int level = gfx;
         if (intro) gfx = PG_GFX_HARD; /* intro : détail Hard, budget du palier courant */
-        int full = (gfx >= PG_GFX_HARD);
+        int crowdFullDetail = (level >= PG_GFX_HARD); /* drapeaux : palier courant, même pendant l'intro */
         int stride;
         int crowd_opt = pg_opt_get(g, PG_OPT_CROWD);
         int crowd_cap = pg_vis_crowd_cap(level, intro, crowd_opt);
@@ -1121,7 +1121,7 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
             draw_box(r, seat.foot_x, seat.foot_y + 0.55f + bob, seat.foot_z, 0.28f, 0.70f, 0.22f, rgba, 0.0f);
             draw_sphere(r, seat.foot_x, seat.foot_y + 1.05f + bob, seat.foot_z, 0.13f, rgba, 0.0f);
             /* Comme sur Mac : le drapeau n'existe que si le corps de ce siège est dessiné. */
-            if (pg_crowd_seat_drawn_flag(seed, arena, seat.index, full, &noc, &foule_id, &big, &scale_one)) {
+            if (pg_crowd_seat_drawn_flag(seed, arena, seat.index, crowdFullDetail, &noc, &foule_id, &big, &scale_one)) {
                 float scale = scale_one ? 1.f : crowd_mac_scale(seed, &seat);
                 float head = crowd_mac_head_y(seat.foot_y, scale, bob, crowd_mac_u0(seed, &seat));
                 float fh = (big ? 0.26f : 0.18f) * fmaxf(scale, 0.7f), fw;
@@ -1574,10 +1574,6 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
                     if (idx >= n) break;
                     lab = pg_menu_label(g, idx);
                     val = pg_menu_value(g, idx);
-                    if (pg_menu_kind(g, idx) == PG_ITEM_INFO) {
-                        int arg = pg_menu_arg(g, idx);
-                        if (arg == 210 || arg == 211) val = "";
-                    }
                     sel = (idx == pg_menu_cursor(g));
                     y = (float)(r->menu_rows_y + i * r->menu_row_h + (r->menu_row_h - (int)(px * 8)) / 2);
                     if (sel) {

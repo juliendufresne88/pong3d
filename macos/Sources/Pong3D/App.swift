@@ -285,17 +285,19 @@ final class GameView: MTKView {
         let pages = bv.phase == PG_PHASE_ARENA || (bv.phase == PG_PHASE_TITLE && pg_menu_page(game) == Int32(PG_PAGE_ARENA))
         let devices = readControllers()
         smashPadBits = MacPad.smashBits(devices: devices)
+        let networked = pg_net_role(game) != Int32(PG_NET_OFF)
+        let localTwo = MacPad.separatesPlayers(players: Int(pg_players(game)), networked: networked)
         let action = MacPad.actions(
             devices: devices,
-            twoPlayers: pg_players(game) == 2,
+            twoPlayers: localTwo,
             inPlay: bv.phase == PG_PHASE_PLAY,
-            shouldersTurnPages: pages
+            shouldersTurnPages: pages,
+            networked: networked
         )
         renderer.padName = action.label
         padNeutral = action.neutral
         if !inputFocused || pg_bind_capturing(game) >= 0 { return 0 }
         if resumeGuard.blocks(neutral: action.neutral) { return 0 }
-        let localTwo = pg_players(game) == 2 && pg_net_role(game) == Int32(PG_NET_OFF)
         let faces = MacPad.separatedFaces(devices: devices, localTwo: localTwo, inPlay: bv.phase == PG_PHASE_PLAY)
         let face = pg_pad_mask(game, 0, 0, faces.face)
         var m = action.directions | face

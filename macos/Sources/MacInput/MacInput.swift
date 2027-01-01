@@ -167,12 +167,24 @@ public enum MacPad {
         return lc >= rc ? left : right
     }
 
-    public static func actions(devices: [PadDeviceSample], twoPlayers: Bool, inPlay: Bool, shouldersTurnPages: Bool) -> PadAction {
+    /// Les manettes ne sont séparées qu'en partie locale à deux, hors réseau.
+    public static func separatesPlayers(players: Int, networked: Bool) -> Bool {
+        players == 2 && !networked
+    }
+
+    public static func actions(devices: [PadDeviceSample], twoPlayers: Bool, inPlay: Bool, shouldersTurnPages: Bool, networked: Bool = false) -> PadAction {
         let (p1, p2) = assign(devices)
         let d1 = p1.map { directionBits($0, player: 1, shoulders: shouldersTurnPages) } ?? 0
         let d2 = p2.map { directionBits($0, player: 2, shoulders: shouldersTurnPages) } ?? 0
         let dirs: UInt32
-        if inPlay && twoPlayers {
+        if inPlay && networked {
+            /* LAN : toutes les manettes locales commandent le joueur local. */
+            var merged: UInt32 = 0
+            for d in devices {
+                merged |= directionBits(d, player: 1, shoulders: shouldersTurnPages)
+            }
+            dirs = menuDirections(p1: merged, p2: 0)
+        } else if inPlay && twoPlayers {
             dirs = d1 | d2
         } else if inPlay {
             dirs = d1
