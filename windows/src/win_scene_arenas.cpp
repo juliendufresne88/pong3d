@@ -94,7 +94,7 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
                 w_box(api, win_rink_outside(sign, hw, glassT, 0.028f), ht - 0.02f, 0.f,
                       0.028f, 0.045f, len, alumHi[0], alumHi[1], alumHi[2], 1.f, 0.16f, 0, WIN_MAT_METAL);
 
-                /* Usure de partie : taches sur la face intérieure, désormais au plan de rebond. */
+                /* Usure de partie : taches derrière le drapeau, face côté jeu sur son dos. */
                 {
                     int wall = (s < 0) ? PG_WALL_SIDE_L : PG_WALL_SIDE_R;
                     float lv = pg_wall_wear_level(game, wall);
@@ -102,7 +102,8 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
                     for (int m = 0; m < marks; m++) {
                         float z = ((float)((m * 37 + wall * 11) % 100) / 100.f - 0.5f) * len * 0.86f;
                         float y = 0.18f + (float)((m * 13 + wall) % 5) * 0.16f;
-                        w_box(api, sign * (hw - 0.02f), y, z, 0.04f, 0.10f + lv * 0.18f, 0.22f + lv * 0.3f,
+                        w_box(api, win_rink_wear_x(sign, hw), y, z, WIN_RINK_WEAR_T,
+                              0.10f + lv * 0.18f, 0.22f + lv * 0.3f,
                               0.12f, 0.09f, 0.07f, 0.25f + 0.55f * lv, 0.f, 0, WIN_MAT_FLAT);
                     }
                 }

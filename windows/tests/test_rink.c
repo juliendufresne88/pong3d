@@ -75,6 +75,27 @@ int main(void) {
 
         /* L'ancienne pose Windows (hw+0,154) était hors du plan, derrière l'ancienne bande. */
         CHECK((float)sign * ((float)sign * (half_w + 0.154f) - (float)sign * half_w) > 0.15f);
+
+        /* Taches d'usure : derrière le quad, face côté jeu sur le dos du drapeau.
+         * L'ancienne pose hw-0,02 (épaisseur 0,04) entrait de 4 cm dans le terrain. */
+        {
+            float wear_c = win_rink_wear_x((float)sign, half_w);
+            float wear_play = wear_c - (float)sign * WIN_RINK_WEAR_T * 0.5f;
+            float wear_back = wear_c + (float)sign * WIN_RINK_WEAR_T * 0.5f;
+            float old_c = (float)sign * (half_w - 0.02f);
+            float old_play = old_c - (float)sign * WIN_RINK_WEAR_T * 0.5f;
+            NEAR(wear_play, flag_back, 1e-5f);
+            NEAR(win_rink_flag_back((float)sign, half_w), flag_back, 1e-5f);
+            /* Pas devant le drapeau : la face jeu de la tache ne dépasse pas le dos du quad. */
+            CHECK((float)sign * (wear_play - flag_back) >= -1e-5f);
+            CHECK((float)sign * (wear_play - flag_play) > 0.010f);
+            /* La tache entre dans la bande, sans rester dans le terrain. */
+            CHECK((float)sign * (wear_back - board_inner) > 0.02f);
+            CHECK((float)sign * (board_inner - wear_play) < 0.006f);
+            /* Ancienne pose : face jeu à hw-0,04, donc 4 cm dans le terrain, devant le drapeau. */
+            NEAR(old_play, (float)sign * (half_w - 0.04f), 1e-5f);
+            CHECK((float)sign * (flag_play - old_play) > 0.02f);
+        }
     }
 
     /* Hauteurs Mac : bandeau jusqu'à 1,02, rebord jusqu'à 1,14, vitre dès 1,145. */
