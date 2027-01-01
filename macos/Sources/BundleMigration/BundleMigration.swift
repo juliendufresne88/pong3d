@@ -11,8 +11,15 @@ public enum BundleMigration {
     public static let newBundleID = "ca.krackhead.pong3d"
     public static let oldWIPBundleID = "com.crackheads.pong3d.wip"
     public static let newWIPBundleID = "ca.krackhead.pong3d.wip"
+    /// L'app embarquée dans Bloc Fugère 3D a son propre CFBundleIdentifier,
+    /// donc son propre domaine UserDefaults.standard. Pas de suite séparée.
+    public static let oldEmbeddedBundleID = "com.crackheads.pong3d.embedded"
+    public static let oldEmbeddedBundleIDCA = "ca.crackheads.pong3d.embedded"
+    public static let newEmbeddedBundleID = "ca.krackhead.pong3d.embedded"
     public static let flagKey = "pong3d.migratedFrom.ca.crackheads.pong3d"
     public static let filesFlagKey = "pong3d.migratedFilesFrom.ca.crackheads.pong3d"
+    public static let embeddedFlagKey = "pong3d.migratedFrom.com.crackheads.pong3d.embedded"
+    public static let embeddedFilesFlagKey = "pong3d.migratedFilesFrom.com.crackheads.pong3d.embedded"
     public static let currentSaveFolder = "Pong3D"
     public static let oldAppFolderNames = ["Pong 3D", "Pong3D"]
 
@@ -78,7 +85,7 @@ public enum BundleMigration {
             store: store,
             fileManager: fileManager
         )
-        report.flagSet = store.bool(forKey: flagKey)
+        report.flagSet = store.bool(forKey: defaultsFlagKey(for: currentBundleID))
         let files = migrateFiles(
             oldBundleIDs: oldIDs,
             currentBundleID: currentBundleID,
@@ -88,7 +95,7 @@ public enum BundleMigration {
         )
         report.filesCopied = files.copied
         report.filesSkipped = files.skipped
-        report.filesFlagSet = store.bool(forKey: filesFlagKey)
+        report.filesFlagSet = store.bool(forKey: filesMigrationFlagKey(for: currentBundleID))
         return report
     }
 
@@ -102,7 +109,8 @@ public enum BundleMigration {
         store: DefaultsStore,
         fileManager: FileManager = .default
     ) -> Int {
-        if store.bool(forKey: flagKey) { return 0 }
+        let flag = defaultsFlagKey(for: currentBundleID)
+        if store.bool(forKey: flag) { return 0 }
         var current = store.persistentDomain(forName: currentBundleID) ?? [:]
         var copied = 0
         var errors = 0
@@ -116,7 +124,7 @@ public enum BundleMigration {
             errors += loaded.errors
             for domain in loaded.domains {
                 for (key, value) in domain {
-                    if key == flagKey || key == filesFlagKey { continue }
+                    if isMigrationFlag(key) { continue }
                     if current[key] != nil { continue }
                     if store.object(forKey: key) != nil { continue }
                     store.set(value, forKey: key)
@@ -126,7 +134,7 @@ public enum BundleMigration {
             }
         }
         if errors == 0 {
-            store.set(true, forKey: flagKey)
+            store.set(true, forKey: flag)
         } else {
             log("migration des préférences incomplète : \(errors) plist illisible(s)")
         }
@@ -137,7 +145,26 @@ public enum BundleMigration {
         if currentBundleID == newWIPBundleID || currentBundleID.hasSuffix(".wip") {
             return [oldWIPBundleID, oldBundleID + ".wip"]
         }
+        if isEmbeddedBundleID(currentBundleID) {
+            return [oldEmbeddedBundleID, oldEmbeddedBundleIDCA]
+        }
         return [oldBundleID]
+    }
+
+    public static func isEmbeddedBundleID(_ bundleID: String) -> Bool {
+        bundleID == newEmbeddedBundleID || bundleID.hasSuffix(".embedded")
+    }
+
+    public static func defaultsFlagKey(for currentBundleID: String) -> String {
+        isEmbeddedBundleID(currentBundleID) ? embeddedFlagKey : flagKey
+    }
+
+    public static func filesMigrationFlagKey(for currentBundleID: String) -> String {
+        isEmbeddedBundleID(currentBundleID) ? embeddedFilesFlagKey : filesFlagKey
+    }
+
+    static func isMigrationFlag(_ key: String) -> Bool {
+        key == flagKey || key == filesFlagKey || key == embeddedFlagKey || key == embeddedFilesFlagKey
     }
 
     static func oldDefaultDomains(
@@ -199,7 +226,8 @@ public enum BundleMigration {
         store: DefaultsStore,
         fileManager: FileManager = .default
     ) -> (copied: Int, skipped: Int) {
-        if store.bool(forKey: filesFlagKey) { return (0, 0) }
+        let filesFlag = filesMigrationFlagKey(for: currentBundleID)
+        if store.bool(forKey: filesFlag) { return (0, 0) }
         var tally = FileTally()
         let support = libraryRoot.appendingPathComponent("Application Support", isDirectory: true)
         let caches = libraryRoot.appendingPathComponent("Caches", isDirectory: true)
@@ -287,7 +315,7 @@ public enum BundleMigration {
         if tally.errors > 0 {
             log("migration fichiers partielle : \(tally.errors) copie(s) en échec, \(tally.copied) copiée(s)")
         } else {
-            store.set(true, forKey: filesFlagKey)
+            store.set(true, forKey: filesFlag)
         }
         return (tally.copied, tally.skipped)
     }

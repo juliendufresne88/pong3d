@@ -650,6 +650,182 @@ final class BundleMigrationTests: XCTestCase {
             [BundleMigration.oldWIPBundleID, BundleMigration.oldBundleID + ".wip"]
         )
         XCTAssertEqual(BundleMigration.oldIdentifiers(for: BundleMigration.newBundleID), [BundleMigration.oldBundleID])
+        XCTAssertEqual(
+            BundleMigration.oldIdentifiers(for: BundleMigration.newEmbeddedBundleID),
+            [BundleMigration.oldEmbeddedBundleID, BundleMigration.oldEmbeddedBundleIDCA]
+        )
+    }
+
+    func testEmbeddedCopiesMissingDefaultKeysAndKeepsExistingNewValues() {
+        let store = MemoryDefaults(currentName: BundleMigration.newEmbeddedBundleID)
+        store.domains[BundleMigration.oldEmbeddedBundleID] = [
+            "pong3d.prefs": "old-embedded",
+            "pong3d.succes": "old-succes",
+            "pong3d.nibbles.highscore": 12,
+        ]
+        store.domains[BundleMigration.oldEmbeddedBundleIDCA] = [
+            "pong3d.prefs": "ca-embedded",
+            "pong3d.extra": "from-ca",
+        ]
+        store.domains[BundleMigration.newEmbeddedBundleID] = [
+            "pong3d.prefs": "already-new",
+        ]
+        store.domains[BundleMigration.oldBundleID] = [
+            "pong3d.prefs": "main-old",
+            "pong3d.main-only": "ne-pas-copier",
+        ]
+        let copied = BundleMigration.migrateDefaults(
+            oldBundleIDs: BundleMigration.oldIdentifiers(for: BundleMigration.newEmbeddedBundleID),
+            currentBundleID: BundleMigration.newEmbeddedBundleID,
+            libraryRoot: temporaryLibrary(),
+            store: store
+        )
+        XCTAssertEqual(copied, 3)
+        XCTAssertEqual(store.object(forKey: "pong3d.prefs") as? String, "already-new")
+        XCTAssertEqual(store.object(forKey: "pong3d.succes") as? String, "old-succes")
+        XCTAssertEqual(store.object(forKey: "pong3d.nibbles.highscore") as? Int, 12)
+        XCTAssertEqual(store.object(forKey: "pong3d.extra") as? String, "from-ca")
+        XCTAssertNil(store.object(forKey: "pong3d.main-only"))
+        XCTAssertTrue(store.bool(forKey: BundleMigration.embeddedFlagKey))
+        XCTAssertFalse(store.bool(forKey: BundleMigration.flagKey))
+        XCTAssertEqual(store.domains[BundleMigration.oldEmbeddedBundleID]?["pong3d.prefs"] as? String, "old-embedded")
+    }
+
+    func testEmbeddedDefaultsMigrationRunsOnce() {
+        let store = MemoryDefaults(currentName: BundleMigration.newEmbeddedBundleID)
+        store.domains[BundleMigration.oldEmbeddedBundleID] = ["pong3d.prefs": "first"]
+        let lib = temporaryLibrary()
+        _ = BundleMigration.migrateDefaults(
+            oldBundleIDs: BundleMigration.oldIdentifiers(for: BundleMigration.newEmbeddedBundleID),
+            currentBundleID: BundleMigration.newEmbeddedBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        store.domains[BundleMigration.oldEmbeddedBundleID]?["pong3d.succes"] = "later"
+        let second = BundleMigration.migrateDefaults(
+            oldBundleIDs: BundleMigration.oldIdentifiers(for: BundleMigration.newEmbeddedBundleID),
+            currentBundleID: BundleMigration.newEmbeddedBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertEqual(second, 0)
+        XCTAssertNil(store.object(forKey: "pong3d.succes"))
+        XCTAssertEqual(store.object(forKey: "pong3d.prefs") as? String, "first")
+    }
+
+    func testEmbeddedReadsOldPreferencesPlistWhenDomainIsMissing() throws {
+        let store = MemoryDefaults(currentName: BundleMigration.newEmbeddedBundleID)
+        let lib = temporaryLibrary()
+        let prefs = lib.appendingPathComponent("Preferences", isDirectory: true)
+        try FileManager.default.createDirectory(at: prefs, withIntermediateDirectories: true)
+        let plist = prefs.appendingPathComponent("\(BundleMigration.oldEmbeddedBundleID).plist")
+        let data = try PropertyListSerialization.data(
+            fromPropertyList: ["pong3d.prefs": "from-embedded-plist"],
+            format: .xml,
+            options: 0
+        )
+        try data.write(to: plist)
+        let copied = BundleMigration.migrateDefaults(
+            oldBundleIDs: BundleMigration.oldIdentifiers(for: BundleMigration.newEmbeddedBundleID),
+            currentBundleID: BundleMigration.newEmbeddedBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertEqual(copied, 1)
+        XCTAssertEqual(store.object(forKey: "pong3d.prefs") as? String, "from-embedded-plist")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: plist.path))
+        XCTAssertTrue(store.bool(forKey: BundleMigration.embeddedFlagKey))
+    }
+
+    func testEmbeddedUnreadablePlistDoesNotSetDefaultsFlag() throws {
+        let store = MemoryDefaults(currentName: BundleMigration.newEmbeddedBundleID)
+        let lib = temporaryLibrary()
+        let prefs = lib.appendingPathComponent("Preferences", isDirectory: true)
+        try FileManager.default.createDirectory(at: prefs, withIntermediateDirectories: true)
+        let plist = prefs.appendingPathComponent("\(BundleMigration.oldEmbeddedBundleID).plist")
+        try "pas-un-plist".write(to: plist, atomically: true, encoding: .utf8)
+        let copied = BundleMigration.migrateDefaults(
+            oldBundleIDs: BundleMigration.oldIdentifiers(for: BundleMigration.newEmbeddedBundleID),
+            currentBundleID: BundleMigration.newEmbeddedBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertEqual(copied, 0)
+        XCTAssertFalse(store.bool(forKey: BundleMigration.embeddedFlagKey))
+        XCTAssertEqual(try String(contentsOf: plist, encoding: .utf8), "pas-un-plist")
+    }
+
+    func testEmbeddedCopiesMissingSaveFilesAndKeepsExistingDestination() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults(currentName: BundleMigration.newEmbeddedBundleID)
+        let fm = FileManager.default
+        let oldDir = lib.appendingPathComponent("Application Support/\(BundleMigration.oldEmbeddedBundleID)", isDirectory: true)
+        let liveDir = lib.appendingPathComponent("Application Support/Pong3D", isDirectory: true)
+        try fm.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: liveDir, withIntermediateDirectories: true)
+        try "old-board".write(to: oldDir.appendingPathComponent("classement.json"), atomically: true, encoding: .utf8)
+        try "old-tour".write(to: oldDir.appendingPathComponent("tournoi.txt"), atomically: true, encoding: .utf8)
+        try "new-board".write(to: liveDir.appendingPathComponent("classement.json"), atomically: true, encoding: .utf8)
+
+        let report = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newEmbeddedBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertGreaterThanOrEqual(report.filesCopied, 1)
+        XCTAssertTrue(report.filesFlagSet)
+        XCTAssertTrue(store.bool(forKey: BundleMigration.embeddedFilesFlagKey))
+        XCTAssertFalse(store.bool(forKey: BundleMigration.filesFlagKey))
+        XCTAssertEqual(try String(contentsOf: liveDir.appendingPathComponent("classement.json"), encoding: .utf8), "new-board")
+        XCTAssertEqual(try String(contentsOf: liveDir.appendingPathComponent("tournoi.txt"), encoding: .utf8), "old-tour")
+        XCTAssertEqual(
+            try String(contentsOf: lib.appendingPathComponent("Application Support/\(BundleMigration.newEmbeddedBundleID)/tournoi.txt"), encoding: .utf8),
+            "old-tour"
+        )
+        XCTAssertEqual(try String(contentsOf: oldDir.appendingPathComponent("classement.json"), encoding: .utf8), "old-board")
+        XCTAssertTrue(fm.fileExists(atPath: oldDir.path))
+    }
+
+    func testEmbeddedSecondLaunchDoesNotRerunFileMigration() throws {
+        let lib = temporaryLibrary()
+        let store = MemoryDefaults(currentName: BundleMigration.newEmbeddedBundleID)
+        let fm = FileManager.default
+        let oldDir = lib.appendingPathComponent("Application Support/\(BundleMigration.oldEmbeddedBundleIDCA)", isDirectory: true)
+        try fm.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        try "old-board".write(to: oldDir.appendingPathComponent("classement.json"), atomically: true, encoding: .utf8)
+
+        let first = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newEmbeddedBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertGreaterThanOrEqual(first.filesCopied, 1)
+        XCTAssertTrue(first.filesFlagSet)
+
+        try "later".write(to: oldDir.appendingPathComponent("nouveau.txt"), atomically: true, encoding: .utf8)
+        let second = BundleMigration.migrate(
+            currentBundleID: BundleMigration.newEmbeddedBundleID,
+            libraryRoot: lib,
+            store: store
+        )
+        XCTAssertEqual(second.filesCopied, 0)
+        XCTAssertFalse(fm.fileExists(atPath: lib.appendingPathComponent("Application Support/Pong3D/nouveau.txt").path))
+        XCTAssertTrue(fm.fileExists(atPath: oldDir.appendingPathComponent("nouveau.txt").path))
+    }
+
+    func testMainMigrationDoesNotReadEmbeddedDomain() {
+        let store = MemoryDefaults()
+        store.domains[BundleMigration.oldEmbeddedBundleID] = ["pong3d.prefs": "embedded-only"]
+        let copied = BundleMigration.migrateDefaults(
+            oldBundleIDs: BundleMigration.oldIdentifiers(for: BundleMigration.newBundleID),
+            currentBundleID: BundleMigration.newBundleID,
+            libraryRoot: temporaryLibrary(),
+            store: store
+        )
+        XCTAssertEqual(copied, 0)
+        XCTAssertNil(store.object(forKey: "pong3d.prefs"))
+        XCTAssertTrue(store.bool(forKey: BundleMigration.flagKey))
+        XCTAssertEqual(store.domains[BundleMigration.oldEmbeddedBundleID]?["pong3d.prefs"] as? String, "embedded-only")
     }
 
     private func posixMode(_ url: URL) -> Int {
