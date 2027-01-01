@@ -62,7 +62,9 @@ enum {
     /* Posé par le client quand N'IMPORTE QUELLE touche est enfoncée : sert à sauter l'intro. */
     PG_KEY_ANY = 1u << 12,
     /* Coup Smash (Espace / clic / R2 en jeu lorsque l'option PG_OPT_SMASH est active). */
-    PG_KEY_SMASH = 1u << 13
+    PG_KEY_SMASH = 1u << 13,
+    /* Smash du joueur 2 en local à deux joueurs (Entrée / Entrée du pavé numérique). */
+    PG_KEY_P2_SMASH = 1u << 14
 };
 
 enum {

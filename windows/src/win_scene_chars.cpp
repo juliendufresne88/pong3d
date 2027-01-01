@@ -1,4 +1,5 @@
 #include "win_render_internal.h"
+#include "../../core/src/pg_visual_parity.h"
 #include "pg_player_rig.h"
 #include <cmath>
 
@@ -60,11 +61,10 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
     unsigned seed = pg_arena_seed(arenaIdx);
 
     int seatN = pg_stand_seat_count();
+    if (view->phase == PG_PHASE_INTRO) gfx = PG_GFX_HARD; /* intro : budget plein et détail Hard, comme sur Mac */
     /* Même pas que le Mac : stride = sièges / (plafond / 14). Hard : 1 siège sur 2. */
-    int crowdCap = (gfx <= PG_GFX_LIGHT) ? 700 : ((gfx == PG_GFX_MEDIUM) ? 1400 : 12000);
     int crowdOpt = pg_opt_get(game, PG_OPT_CROWD);
-    if (crowdOpt == PG_CROWD_OFF) crowdCap = 0;
-    else if (crowdOpt == PG_CROWD_REDUCED) crowdCap /= 2;
+    int crowdCap = pg_vis_crowd_cap(gfx, view->phase == PG_PHASE_INTRO, crowdOpt);
     int stride = crowdCap > 0 ? seatN / (crowdCap / 14) : 1;
     int drawn = 0;
     if (stride < 1) stride = 1;

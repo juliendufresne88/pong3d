@@ -1,6 +1,7 @@
 /* Client Linux OpenGL 3.3 — arène, raquettes, balle, foule, menus, intro. */
 #define _POSIX_C_SOURCE 200809L
 #include "renderer.h"
+#include "../../core/src/pg_visual_parity.h"
 #include "font_atlas.h"
 #include "table_flags.h"
 #include "pg_player_rig.h"
@@ -39,7 +40,8 @@ struct PgLinuxRenderer {
     GLint h_tex, h_use_tex;
     float live_fps;
     GLuint bloom_prog, bloom_vao, bloom_depth;
-    GLuint bloom_fbo[3], bloom_tex[3]; /* 0 : scène HDR, 1 et 2 : demi-résolution */
+    GLuint bloom_fbo[10], bloom_tex[10]; /* 0 : scène HDR, 1 à 5 : descente, 6 à 9 : remontée */
+    int bloom_tw[10], bloom_th[10];
     int bloom_w, bloom_h, bloom_failed;
     GLint bloom_prev_fbo;
     Vtx verts[MAX_VERTS];
@@ -1092,12 +1094,15 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
     {
         unsigned seed = (unsigned)pg_arena_seed(pg_arena_current(g));
         int arena = pg_arena_current(g);
+        PgView crowd_view;
+        int intro;
+        pg_view(g, &crowd_view);
+        intro = crowd_view.phase == PG_PHASE_INTRO;
+        if (intro) gfx = PG_GFX_HARD; /* intro : budget plein et détail Hard, comme sur Mac */
         int full = (gfx >= PG_GFX_HARD);
-        int crowd_cap = (gfx <= PG_GFX_LIGHT) ? 700 : (gfx == PG_GFX_MEDIUM ? 1400 : 12000);
         int stride;
         int crowd_opt = pg_opt_get(g, PG_OPT_CROWD);
-        if (crowd_opt == PG_CROWD_OFF) crowd_cap = 0;
-        else if (crowd_opt == PG_CROWD_REDUCED) crowd_cap /= 2;
+        int crowd_cap = pg_vis_crowd_cap(gfx, intro, crowd_opt);
         stride = crowd_cap > 0 ? nseat / (crowd_cap / 14) : 1;
         int drawn = 0;
         if (stride < 1) stride = 1;
@@ -1332,9 +1337,7 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
         }
         (void)ballc;
         if (pg_opt_get(g, PG_OPT_TRAIL)) {
-            float fx[3], ct[3];
-            pg_ball_fx_tint(pg_arena_current(g), fx);
-            pg_ball_country_tint(pg_arena_current(g), ct);
+            int trail_arena = pg_arena_current(g);
             r->trail[r->trail_i][0] = bpos[0];
             r->trail[r->trail_i][1] = bpos[1];
             r->trail[r->trail_i][2] = bpos[2];
@@ -1344,8 +1347,9 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
             for (i = 0; i < r->trail_n; i++) {
                 int idx = (r->trail_i - 1 - i + TRAIL * 2) % TRAIL;
                 float a = 1.0f - (float)i / (float)TRAIL;
-                float tc[4] = {fx[0] * 0.25f + ct[0] * 0.75f, fx[1] * 0.25f + ct[1] * 0.75f,
-                               fx[2] * 0.25f + ct[2] * 0.75f, 0.15f + 0.45f * a};
+                float tc[4];
+                pg_vis_trail_rgb(trail_arena, i, tc);
+                tc[3] = 0.15f + 0.45f * a;
                 draw_sphere(r, r->trail[idx][0], r->trail[idx][1], r->trail[idx][2], brad * (0.35f + 0.5f * a),
                             tc, 0.4f);
             }
@@ -1920,10 +1924,10 @@ void pg_linux_renderer_cycle_ball_stripe(PgLinuxRenderer *r) {
     if (r) r->stripe = (r->stripe + 1) % 8;
 }
 
-/* Bloom plein écran : scène HDR, extraction des hautes lumières, flou séparable, composition. */
+/* Bloom plein écran : scène HDR, 13 échantillons, 5 niveaux dual-Kawase, composition ACES. */
 static void bloom_free(PgLinuxRenderer *r) {
     int i;
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < 10; i++) {
         if (r->bloom_fbo[i] && pbDeleteFramebuffers) pbDeleteFramebuffers(1, &r->bloom_fbo[i]);
         if (r->bloom_tex[i]) glDeleteTextures(1, &r->bloom_tex[i]);
         r->bloom_fbo[i] = r->bloom_tex[i] = 0;
@@ -1944,23 +1948,54 @@ static int bloom_prepare(PgLinuxRenderer *r) {
         "in vec2 vUV; out vec4 Frag;\n"
         "uniform sampler2D uTex; uniform sampler2D uBloom;\n"
         "uniform int uMode; uniform vec2 uStep; uniform float uIntensity;\n"
-        "vec3 bright(vec3 c){\n"
-        " float br=max(c.r,max(c.g,c.b)); float th=0.95; float knee=0.35;\n"
-        " float soft=clamp(br-th+knee,0.0,2.0*knee); soft=soft*soft/(4.0*knee);\n"
-        " return c*(max(br-th,soft)/max(br,1e-4)); }\n"
         "void main(){\n"
         " if(uMode==0){\n"
-        "   vec3 c=texture(uTex,vUV+uStep*vec2(-1,-1)).rgb+texture(uTex,vUV+uStep*vec2(1,-1)).rgb\n"
-        "         +texture(uTex,vUV+uStep*vec2(-1,1)).rgb+texture(uTex,vUV+uStep*vec2(1,1)).rgb;\n"
-        "   Frag=vec4(bright(c*0.25),1.0);\n"
-        " } else if(uMode==1){\n"
-        "   vec3 c=texture(uTex,vUV).rgb*0.227027;\n"
-        "   c+=(texture(uTex,vUV+uStep*1.384615).rgb+texture(uTex,vUV-uStep*1.384615).rgb)*0.316216;\n"
-        "   c+=(texture(uTex,vUV+uStep*3.230769).rgb+texture(uTex,vUV-uStep*3.230769).rgb)*0.070270;\n"
+        "   vec3 c=texture(uTex,vUV+uStep*vec2(0,0)).rgb*0.125;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,0)).rgb*0.10;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-1,0)).rgb*0.10;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(0,1)).rgb*0.10;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(0,-1)).rgb*0.10;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,1)).rgb*0.07;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-1,1)).rgb*0.07;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,-1)).rgb*0.07;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-1,-1)).rgb*0.07;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(2,0)).rgb*0.04875;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-2,0)).rgb*0.04875;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(0,2)).rgb*0.04875;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(0,-2)).rgb*0.04875;\n"
+        "   float br=max(c.r,max(c.g,c.b)); float th=1.45; float knee=0.35;\n"
+        "   float soft=clamp(br-th+knee,0.0,2.0*knee); soft=soft*soft/(4.0*knee);\n"
+        "   Frag=vec4(c*(max(br-th,soft)/max(br,1e-4)),1.0);\n"
+        "   } else if(uMode==1){\n"
+        "   vec3 c=texture(uTex,vUV+uStep*vec2(0,0)).rgb*4.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-1,-1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,-1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-1,1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,1)).rgb*1.0;\n"
+        "   c*=0.125;\n"
         "   Frag=vec4(c,1.0);\n"
-        " } else {\n"
-        "   vec3 c=clamp(texture(uTex,vUV).rgb,0.0,1.0);\n"
-        "   Frag=vec4(clamp(c+texture(uBloom,vUV).rgb*uIntensity,0.0,1.0),1.0);\n"
+        "   } else if(uMode==3){\n"
+        "   vec3 c=texture(uTex,vUV+uStep*vec2(-1,-1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,-1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-1,1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-2,0)).rgb*2.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(2,0)).rgb*2.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(0,-2)).rgb*2.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(0,2)).rgb*2.0;\n"
+        "   c*=1.0/12.0;\n"
+        "   Frag=vec4(c*0.5+texture(uBloom,vUV).rgb,1.0);\n"
+        "   } else {\n"
+        "   vec3 x=texture(uTex,vUV).rgb*0.72;\n"
+        "   if(uIntensity>0.0) x+=texture(uBloom,vUV).rgb*uIntensity;\n"
+        "   x=max((x-0.18)*1.02+0.18,vec3(0.0));\n"
+        "   float y=max(dot(x,vec3(0.2126,0.7152,0.0722)),1e-5);\n"
+        "   float sat=length(x-y);\n"
+        "   float vib=1.0+0.28*(1.0-clamp(sat*1.6,0.0,1.0));\n"
+        "   x=vec3(y)+(x-vec3(y))*vib;\n"
+        "   y=max(dot(x,vec3(0.2126,0.7152,0.0722)),1e-5);\n"
+        "   float m=(y*(2.80*y+0.15))/(y*(0.875*y+1.825)+0.25);\n"
+        "   Frag=vec4(max((x/y)*m,vec3(0.0)),1.0);\n"
         " }\n"
         "}\n";
     int i, ok = 1;
@@ -1988,9 +2023,23 @@ static int bloom_prepare(PgLinuxRenderer *r) {
         glGenVertexArrays(1, &r->bloom_vao);
     }
     bloom_free(r);
-    for (i = 0; i < 3; i++) {
-        int w = i == 0 ? r->w : (r->w / 2 > 0 ? r->w / 2 : 1);
-        int h = i == 0 ? r->h : (r->h / 2 > 0 ? r->h / 2 : 1);
+    for (i = 0; i < 10; i++) {
+        int w = r->w, h = r->h;
+        if (i >= 1 && i <= 5) {
+            int level;
+            int div = ((long long)r->w * (long long)r->h > 3456LL * 2234LL) ? 4 : 2;
+            for (level = 0; level < i; level++) {
+                w = w / (level == 0 ? div : 2);
+                h = h / (level == 0 ? div : 2);
+                if (w < 1) w = 1;
+                if (h < 1) h = 1;
+            }
+        } else if (i >= 6) {
+            w = r->bloom_tw[i - 5];
+            h = r->bloom_th[i - 5];
+        }
+        r->bloom_tw[i] = w;
+        r->bloom_th[i] = h;
         glGenTextures(1, &r->bloom_tex[i]);
         glBindTexture(GL_TEXTURE_2D, r->bloom_tex[i]);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_FLOAT, NULL);
@@ -2021,7 +2070,8 @@ static int bloom_prepare(PgLinuxRenderer *r) {
 }
 
 static int bloom_begin(PgLinuxRenderer *r, const PgGame *g) {
-    if (pg_opt_get(g, PG_OPT_BLOOM) == PG_BLOOM_OFF) return 0;
+    /* Comme sur Mac : bloom et ACES uniquement au palier Hard as Fuck. */
+    if (pg_opt_get(g, PG_OPT_GFX) != PG_GFX_HARD) return 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &r->bloom_prev_fbo);
     glActiveTexture(GL_TEXTURE0);
     if (!bloom_prepare(r)) {
@@ -2032,25 +2082,28 @@ static int bloom_begin(PgLinuxRenderer *r, const PgGame *g) {
     return 1;
 }
 
-static void bloom_pass(PgLinuxRenderer *r, int target, int source, int mode, float sx, float sy, float intensity) {
-    int w = target < 0 ? r->w : (r->w / 2 > 0 ? r->w / 2 : 1);
-    int h = target < 0 ? r->h : (r->h / 2 > 0 ? r->h / 2 : 1);
+static void bloom_pass(PgLinuxRenderer *r, int target, int source, int detail, int mode, float intensity) {
+    int w = target < 0 ? r->w : r->bloom_tw[target];
+    int h = target < 0 ? r->h : r->bloom_th[target];
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, detail >= 0 ? r->bloom_tex[detail] : 0);
     pbBindFramebuffer(GL_FRAMEBUFFER, target < 0 ? (GLuint)r->bloom_prev_fbo : r->bloom_fbo[target]);
     glViewport(0, 0, w, h);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, r->bloom_tex[source]);
     glUniform1i(glGetUniformLocation(r->bloom_prog, "uMode"), mode);
-    glUniform2f(glGetUniformLocation(r->bloom_prog, "uStep"), sx, sy);
+    glUniform2f(glGetUniformLocation(r->bloom_prog, "uStep"),
+                1.0f / (float)r->bloom_tw[source], 1.0f / (float)r->bloom_th[source]);
     glUniform1f(glGetUniformLocation(r->bloom_prog, "uIntensity"), intensity);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
 static void bloom_end(PgLinuxRenderer *r, const PgGame *g) {
     int opt = pg_opt_get(g, PG_OPT_BLOOM);
-    int hw = r->w / 2 > 0 ? r->w / 2 : 1;
-    int hh = r->h / 2 > 0 ? r->h / 2 : 1;
-    float intensity = 0.65f; /* Normal ; mêmes rapports Doux / Normal / Spectacle que sur Mac */
-    if (opt == PG_BLOOM_SOFT) intensity *= 0.65f;
+    int i;
+    float intensity = 0.28f; /* Normal ; mêmes rapports et gain que sur Mac */
+    if (opt == PG_BLOOM_OFF) intensity = 0.0f;
+    else if (opt == PG_BLOOM_SOFT) intensity *= 0.65f;
     else if (opt == PG_BLOOM_SPECTACLE) intensity *= 1.55f;
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
@@ -2060,14 +2113,14 @@ static void bloom_end(PgLinuxRenderer *r, const PgGame *g) {
     glBindVertexArray(r->bloom_vao);
     glUniform1i(glGetUniformLocation(r->bloom_prog, "uTex"), 0);
     glUniform1i(glGetUniformLocation(r->bloom_prog, "uBloom"), 1);
-    bloom_pass(r, 1, 0, 0, 0.5f / (float)r->w, 0.5f / (float)r->h, 0);
-    bloom_pass(r, 2, 1, 1, 1.5f / (float)hw, 0, 0);
-    bloom_pass(r, 1, 2, 1, 0, 1.5f / (float)hh, 0);
-    bloom_pass(r, 2, 1, 1, 3.0f / (float)hw, 0, 0);
-    bloom_pass(r, 1, 2, 1, 0, 3.0f / (float)hh, 0);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, r->bloom_tex[1]);
-    bloom_pass(r, -1, 0, 2, 0, 0, intensity);
+    if (opt != PG_BLOOM_OFF) {
+        bloom_pass(r, 1, 0, -1, 0, 0);
+        for (i = 1; i < 5; i++)
+            bloom_pass(r, 1 + i, i, -1, 1, 0);
+        for (i = 3; i >= 0; i--)
+            bloom_pass(r, 6 + i, i == 3 ? 5 : 7 + i, 1 + i, 3, 0);
+    }
+    bloom_pass(r, -1, 0, 6, 2, intensity);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);

@@ -275,7 +275,14 @@ uint32_t pg_bind_mask(const PgGame *g, const uint16_t *held, int count) {
     for (k = 0; k < count; k++) {
         for (a = 0; a < PG_ACT_COUNT; a++)
             for (s = 0; s < PG_BIND_SLOTS; s++)
-                if (g->bind[a][s] != PG_KEYCODE_NONE && g->bind[a][s] == held[k]) m |= 1u << a;
+                if (g->bind[a][s] != PG_KEYCODE_NONE && g->bind[a][s] == held[k]) {
+                    if (a == 10 && (held[k] == 36 || held[k] == 76) &&
+                        g->players == 2 && g->net_role == PG_NET_OFF &&
+                        g->phase == PG_PHASE_PLAY && pg_opt_get(g, PG_OPT_SMASH))
+                        m |= (uint32_t)PG_KEY_P2_SMASH; /* Espace reste le Smash du joueur 1 */
+                    else
+                        m |= 1u << a;
+                }
     }
     return m | PG_KEY_ANY;
 }

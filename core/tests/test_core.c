@@ -4,6 +4,7 @@
  * Les tests évitent de figer les valeurs de réglage des autres modules
  * (vitesses, effets) : ils vérifient des invariants et des contrats. */
 #include "../src/internal.h"
+#include "../src/pg_visual_parity.h"
 #include "pg_commentateur.h"
 #include "pg_joual.h"
 #include "pg_nibbles.h"
@@ -7770,6 +7771,98 @@ static void test_lan_smash_negotiation(void) {
     pg_succes_reset();
 }
 
+static void test_local_two_player_smash(void) {
+    PgGame *g = new_game(301);
+    const uint16_t space = 49, enter = 36, keypad = 76;
+    int direction, player;
+    CHECK(pg_opt_set(g, PG_OPT_PLAYERS, 2));
+    g->players = 2;
+    CHECK(pg_opt_set(g, PG_OPT_SMASH, 1));
+    for (direction = -1; direction <= 1; direction += 2) {
+        for (player = 0; player < 3; player++) {
+            uint32_t keys;
+            pg_debug_begin_play(g);
+            g->players = 2;
+            g->phase = PG_PHASE_PLAY;
+            g->keys_prev = 0;
+            smash_neutral(g);
+            g->ball_vel[2] = (float)direction * 2.0f;
+            if (player == 0) keys = pg_bind_mask(g, &space, 1);
+            else if (player == 1) keys = pg_bind_mask(g, direction < 0 ? &enter : &keypad, 1);
+            else keys = PG_KEY_SMASH | PG_KEY_P2_SMASH;
+            if (player == 1) {
+                CHECK((keys & PG_KEY_P2_SMASH) != 0);
+                CHECK((keys & PG_KEY_OK) == 0);
+            }
+            pg_game_tick(g, keys, 1);
+            CHECK(pg_smash_armed(g, PG_SIDE_LEFT) == (player == 0 || player == 2));
+            CHECK(pg_smash_armed(g, PG_SIDE_RIGHT) == (player == 1 || player == 2));
+        }
+    }
+    /* Hors jeu, Entrée conserve son rôle de validation des menus. */
+    g->phase = PG_PHASE_TITLE;
+    CHECK((pg_bind_mask(g, &enter, 1) & PG_KEY_OK) != 0);
+    CHECK((pg_bind_mask(g, &enter, 1) & PG_KEY_P2_SMASH) == 0);
+    pg_game_destroy(g);
+}
+
+static void test_visual_parity(void) {
+    const float red[3] = {0.86f, 0.10f, 0.13f};
+    const float ny[3] = {1.0f, 0.55f, 0.15f};
+    float out[3], fx[3], country[3];
+    int a, c, gfx, intro, k;
+    for (a = 0; a < PG_ARENA_COUNT; a++) {
+        pg_ball_fx_tint(a, fx);
+        pg_ball_country_tint(a, country);
+        for (k = 0; k < 4; k++) {
+            pg_vis_trail_rgb(a, k, out);
+            for (c = 0; c < 3; c++) {
+                CHECK(out[c] >= 0.0f && out[c] <= 1.0f);
+                /* Retirer la part de teinte doit redonner une couleur de style valide. */
+                float tint = fx[c] * 0.25f + country[c] * 0.75f;
+                float style = (out[c] - tint * 0.60f) / 0.40f;
+                CHECK(style >= -0.0001f && style <= 1.0001f);
+            }
+        }
+    }
+    pg_ball_fx_tint(0, fx);
+    pg_vis_trail_rgb(0, 0, out);
+    {
+        const float us[3] = {0.05f, 0.22f, 0.88f};
+        for (c = 0; c < 3; c++)
+            NEAR(out[c], ny[c] * 0.40f + (fx[c] * 0.25f + us[c] * 0.75f) * 0.60f, 1e-5f);
+    }
+    /* Floride : confettis, la couleur de style change selon le segment. */
+    pg_ball_fx_tint(4, fx);
+    pg_ball_country_tint(4, country);
+    pg_vis_trail_rgb(4, 1, out);
+    NEAR(out[0], 0.40f * 0.40f + (fx[0] * 0.25f + country[0] * 0.75f) * 0.60f, 1e-5f);
+    NEAR(out[1], 0.90f * 0.40f + (fx[1] * 0.25f + country[1] * 0.75f) * 0.60f, 1e-5f);
+    NEAR(out[2], 0.85f * 0.40f + (fx[2] * 0.25f + country[2] * 0.75f) * 0.60f, 1e-5f);
+
+    CHECK(pg_arena_country_code(-1)[0] == 0);
+    pg_ball_country_tint(-1, country);
+    pg_ball_fx_tint(-1, fx);
+    pg_vis_trail_rgb(-1, 0, out);
+    for (c = 0; c < 3; c++) {
+        NEAR(country[c], red[c], 1e-6f);
+        NEAR(out[c], ny[c] * 0.40f + (fx[c] * 0.25f + red[c] * 0.75f) * 0.60f, 1e-5f);
+    }
+
+    for (gfx = PG_GFX_LIGHT; gfx <= PG_GFX_HARD; gfx++) {
+        for (intro = 0; intro <= 1; intro++) {
+            CHECK(pg_vis_crowd_cap(gfx, intro, PG_CROWD_OFF) == 0);
+            if (intro) {
+                CHECK(pg_vis_crowd_cap(gfx, intro, PG_CROWD_FULL) == 12000);
+                CHECK(pg_vis_crowd_cap(gfx, intro, PG_CROWD_REDUCED) == 6000);
+            }
+        }
+    }
+    CHECK(pg_vis_crowd_cap(PG_GFX_LIGHT, 0, PG_CROWD_FULL) == 700);
+    CHECK(pg_vis_crowd_cap(PG_GFX_MEDIUM, 0, PG_CROWD_FULL) == 1400);
+    CHECK(pg_vis_crowd_cap(PG_GFX_HARD, 0, PG_CROWD_FULL) == 12000);
+}
+
 static void test_classic_smash_physics(void) {
     PgGame *g = new_game(293);
     float normal, vx, vy;
@@ -7922,6 +8015,8 @@ done:
 int main(void) {
     test_lan_smash_negotiation();
     test_classic_smash_physics();
+    test_local_two_player_smash();
+    test_visual_parity();
     test_lb_merge_and_backups();
     test_strings();
     test_utf8();

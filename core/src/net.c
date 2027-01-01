@@ -817,8 +817,8 @@ int pg_net_loopback_test(int duration_ms, int latency_ms, int loss_pct, char *er
         while ((n = pg_q_pop_due(&to_h, t, buf, (int)sizeof(buf))) > 0) {
             PgNetInput rec;
             if (pg_net_unpack_input(buf, n, &rec)) {
-                /* Sur l'hôte, J2 est le distant : transposer en bits P2 déjà présents. */
-                host->net_remote_keys = rec.keys;
+                /* Sur l'hôte, J2 est le distant : même filtrage que les entrées réseau normales. */
+                pg_net_set_remote_input(host, &rec);
                 host->net_in_seq = rec.seq;
             }
         }

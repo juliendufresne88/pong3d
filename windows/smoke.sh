@@ -27,6 +27,9 @@ fi
 lvp="$(ls /usr/share/vulkan/icd.d/*lvp* 2>/dev/null | head -1 || true)"
 if [ -n "$lvp" ]; then export VK_ICD_FILENAMES="$lvp"; fi
 
+x86_64-w64-mingw32-g++ -std=c++17 -Wall -Wextra -Werror -static -o "$OUT/test_atomic_save.exe" windows/tests/test_atomic_save.cpp
+timeout 60 xvfb-run -a wine "$OUT/test_atomic_save.exe"
+
 WINSHOT='Z:\tmp\pong3d-smoke\shot.bmp'
 if [ "$OUT" != "/tmp/pong3d-smoke" ]; then
     echo "PG_SMOKE_DIR doit rester /tmp/pong3d-smoke pour le chemin Wine Z:" >&2

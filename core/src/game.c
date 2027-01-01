@@ -388,11 +388,21 @@ void pg_game_tick(PgGame *g, uint32_t keys, int dt_ms) {
                         }
                     }
                 }
+            } else if (g->net_role != PG_NET_CLIENT && g->players == 2 &&
+                       pg_opt_get(g, PG_OPT_SMASH) && g->serve_ms <= 0) {
+                /* Local à deux : chaque joueur arme sa propre raquette. */
+                for (s = 0; s < 2; s++) {
+                    uint32_t wanted = s == PG_SIDE_LEFT
+                        ? (uint32_t)(PG_KEY_SMASH | PG_KEY_OK)
+                        : (uint32_t)PG_KEY_P2_SMASH;
+                    if ((edges & wanted) && g->smash_cd[s] <= 0) {
+                        g->smash_ms[s] = 170;
+                        g->smash_cd[s] = 750;
+                    }
+                }
             } else if (g->net_role != PG_NET_CLIENT &&
                        pg_opt_get(g, PG_OPT_SMASH) && g->serve_ms <= 0 && (edges & (PG_KEY_SMASH | PG_KEY_OK))) {
-                int side = (g->players == 1)
-                    ? pg_human_side(g)
-                    : (g->ball_vel[2] < 0.0f ? PG_SIDE_LEFT : PG_SIDE_RIGHT);
+                int side = pg_human_side(g);
                 if (side >= 0 && side <= 1 && g->smash_cd[side] <= 0) {
                     g->smash_ms[side] = 170;
                     g->smash_cd[side] = 750;

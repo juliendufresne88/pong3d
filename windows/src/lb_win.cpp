@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include "win_parity.h"
+#include "atomic_save.h"
 
 namespace {
 
@@ -94,12 +95,7 @@ void read_env_ascii(const wchar_t *name, char *out, int cap) {
 }
 
 int write_file_utf8(const wchar_t *path, const char *buf, int n) {
-    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return 0;
-    DWORD wrote = 0;
-    BOOL ok = WriteFile(f, buf, (DWORD)n, &wrote, nullptr);
-    CloseHandle(f);
-    return ok && (int)wrote == n;
+    return pg_win_write_atomic(path, buf, n);
 }
 
 int http_once(const char *url, const char *method, const char *body, const char *sign,

@@ -89,14 +89,7 @@ static void prefs_load(PgGame *g) {
     free(buf);
 }
 
-static int write_local_file(const char *path, const char *buf, int n) {
-    FILE *f = fopen(path, "wb");
-    int ok;
-    if (!f) return 0;
-    ok = fwrite(buf, 1, (size_t)n, f) == (size_t)n;
-    if (fclose(f) != 0) ok = 0;
-    return ok;
-}
+#include "atomic_save.h"
 
 static void prefs_save(PgGame *g) {
     if (!pg_prefs_dirty(g) && !pg_lb_dirty(g)) return;

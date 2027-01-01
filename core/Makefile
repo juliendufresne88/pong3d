@@ -23,7 +23,8 @@ PHYSX_LIBS := $(PHYSX_LIB)/libPhysX_static_64.a $(PHYSX_LIB)/libPhysXExtensions_
 	$(PHYSX_LIB)/libPhysXPvdSDK_static_64.a
 PHYSX_SRCS := $(filter-out src/physics.c,$(SRCS))
 
-test: build/test_core build/test_nibbles build/test_creatif
+test: build/test_core build/test_nibbles build/test_creatif build/test_atomic_save
+	./build/test_atomic_save
 	./build/test_core
 	./build/test_nibbles
 	./build/test_creatif
@@ -34,7 +35,7 @@ ifneq ($(wildcard $(PHYSX_LIB)/libPhysX_static_64.a),)
 endif
 endif
 
-build/test_core: tests/test_core.c $(SRCS) include/pong3d.h include/pg_nibbles_guides.h include/pg_player_rig.h include/pg_succes.h
+build/test_core: tests/test_core.c src/pg_visual_parity.h $(SRCS) include/pong3d.h include/pg_nibbles_guides.h include/pg_player_rig.h include/pg_succes.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tests/test_core.c $(SRCS) $(LDFLAGS)
 
@@ -58,3 +59,8 @@ build/test_creatif: tests/test_creatif.c $(SRCS) include/pong3d.h include/pg_nib
 
 clean:
 	rm -rf build
+
+# Sauvegarde atomique POSIX (Linux ; aussi exécutée par la CI macOS).
+build/test_atomic_save: ../linux/tests/test_atomic_save.c ../linux/src/atomic_save.h
+	mkdir -p build
+	$(CC) $(CFLAGS) -o $@ ../linux/tests/test_atomic_save.c
