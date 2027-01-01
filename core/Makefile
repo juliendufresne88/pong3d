@@ -1,8 +1,8 @@
 CC = gcc
 CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O1 -g -Iinclude -fno-omit-frame-pointer -fsanitize=address,undefined
-LDFLAGS ?= -fsanitize=address,undefined -lm -pthread
+LDFLAGS ?= -fsanitize=address,undefined -lm -pthread -lz
 
-SRCS = src/game.c src/scene.c src/paddles.c src/ball.c src/intro.c src/physics.c src/ai.c src/menu.c src/font.c src/math3d.c src/mesh.c src/audio.c src/settings.c src/world.c src/pad.c src/characters.c src/net.c src/ranking.c src/arenas.c src/briefing.c src/tournament.c src/noc.c src/crowd.c src/glass.c src/replay.c src/stands.c src/drinks.c src/faces.c src/board.c src/nibbles.c src/nibbles_textes.c src/commentateur.c src/succes.c src/joual.c src/nibbles_guides.c src/player_rig.c
+SRCS = src/game.c src/scene.c src/paddles.c src/ball.c src/intro.c src/physics.c src/ai.c src/menu.c src/font.c src/math3d.c src/mesh.c src/audio.c src/settings.c src/world.c src/pad.c src/characters.c src/net.c src/ranking.c src/arenas.c src/briefing.c src/tournament.c src/noc.c src/crowd.c src/glass.c src/replay.c src/stands.c src/drinks.c src/faces.c src/board.c src/nibbles.c src/nibbles_textes.c src/commentateur.c src/succes.c src/joual.c src/nibbles_guides.c src/player_rig.c src/flags.c src/flags_atlas.c
 
 .PHONY: test test-nibbles clean crowd-render
 
@@ -14,7 +14,7 @@ crowd-render: build/crowd_harness
 
 build/crowd_harness: tools/crowd_harness.c tools/crowd_analyze.py $(SRCS) include/pong3d.h src/internal.h
 	mkdir -p build
-	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Iinclude -Isrc -o $@ tools/crowd_harness.c $(SRCS) -lm -pthread
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Iinclude -Isrc -o $@ tools/crowd_harness.c $(SRCS) -lm -pthread -lz
 
 PHYSX_ROOT := ../linux/third_party/physx
 PHYSX_LIB := $(PHYSX_ROOT)/lib

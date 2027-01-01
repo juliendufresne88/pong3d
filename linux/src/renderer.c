@@ -29,7 +29,9 @@ typedef struct {
 
 struct PgLinuxRenderer {
     int w, h;
-    GLuint prog, hud_prog, vao, vbo, hud_vao, hud_vbo, glyph_tex, hud_tex;
+    GLuint prog, hud_prog, flag_prog, vao, vbo, hud_vao, hud_vbo, flag_vao, flag_vbo, glyph_tex, hud_tex, flag_tex;
+    GLint f_mvp, f_model, f_uv, f_atlas;
+    int flag_ready;
     GLint u_mvp, u_model, u_color, u_light_dir, u_light_col, u_ambient, u_glow, u_eye;
     GLint h_tex, h_use_tex;
     Vtx verts[MAX_VERTS];
@@ -95,6 +97,7 @@ static PFNGLUNIFORM3FPROC glUniform3f;
 static PFNGLUNIFORM1FPROC glUniform1f;
 static PFNGLUNIFORM1IPROC glUniform1i;
 static PFNGLUNIFORM2FPROC glUniform2f;
+static PFNGLGENERATEMIPMAPPROC glGenerateMipmap;
 
 static int load_gl(void) {
     LOAD(glCreateShader, PFNGLCREATESHADERPROC);
@@ -126,6 +129,7 @@ static int load_gl(void) {
     LOAD(glUniform1f, PFNGLUNIFORM1FPROC);
     LOAD(glUniform1i, PFNGLUNIFORM1IPROC);
     LOAD(glUniform2f, PFNGLUNIFORM2FPROC);
+    LOAD(glGenerateMipmap, PFNGLGENERATEMIPMAPPROC);
     return 1;
 }
 
@@ -192,6 +196,30 @@ static const char *HFS =
     "  if (uUseTex != 0) a *= texture(uTex, vUV).r;\n"
     "  if (a < 0.02) discard;\n"
     "  Frag = vec4(vCol.rgb, a);\n"
+    "}\n";
+
+static const char *FVS =
+    "#version 330 core\n"
+    "layout(location=0) in vec3 aPos;\n"
+    "layout(location=1) in vec2 aUV;\n"
+    "uniform mat4 uMVP;\n"
+    "uniform mat4 uModel;\n"
+    "uniform vec4 uUV;\n"
+    "out vec2 vUV;\n"
+    "void main(){\n"
+    "  vUV = vec2(mix(uUV.x, uUV.z, aUV.x), mix(uUV.w, uUV.y, aUV.y));\n"
+    "  gl_Position = uMVP * uModel * vec4(aPos, 1.0);\n"
+    "}\n";
+
+static const char *FFS =
+    "#version 330 core\n"
+    "in vec2 vUV;\n"
+    "uniform sampler2D uAtlas;\n"
+    "out vec4 Frag;\n"
+    "void main(){\n"
+    "  vec4 t = texture(uAtlas, vUV);\n"
+    "  if (t.a < 0.02) discard;\n"
+    "  Frag = t;\n"
     "}\n";
 
 static GLuint compile(GLenum type, const char *src) {
@@ -720,6 +748,74 @@ static void make_glyph_atlas(PgLinuxRenderer *r) {
     (void)i;
 }
 
+static int ensure_flag_atlas(PgLinuxRenderer *r) {
+    int aw = 0, ah = 0;
+    const unsigned char *rgba = NULL;
+    if (r->flag_ready > 0) return 1;
+    if (r->flag_ready < 0) return 0;
+    if (!r->flag_prog) {
+        r->flag_ready = -1;
+        return 0;
+    }
+    if (!pg_flag_atlas(&aw, &ah, &rgba) || !rgba || aw < 1 || ah < 1) {
+        pg_flag_copy_free(rgba);
+        r->flag_ready = -1;
+        return 0;
+    }
+    glGenTextures(1, &r->flag_tex);
+    glBindTexture(GL_TEXTURE_2D, r->flag_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, aw, ah, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    pg_flag_copy_free(rgba);
+    pg_flag_atlas_release();
+    r->flag_ready = 1;
+    return 1;
+}
+
+static void draw_flag_quad(PgLinuxRenderer *r, float x, float y, float z,
+                           float sx, float sy, float sz, int noc) {
+    float model[16], uv[4];
+    /* Face +Z du Mac : u croît vers +X. Miroir demandé sur les faces +X et +Z. */
+    float q[6 * 5] = {
+        -0.5f, -0.5f, 0.f, 1.f, 0.f,
+         0.5f, -0.5f, 0.f, 0.f, 0.f,
+         0.5f,  0.5f, 0.f, 0.f, 1.f,
+        -0.5f, -0.5f, 0.f, 1.f, 0.f,
+         0.5f,  0.5f, 0.f, 0.f, 1.f,
+        -0.5f,  0.5f, 0.f, 1.f, 1.f,
+    };
+    float yaw;
+    GLboolean cull_was, blend_was;
+    if (!ensure_flag_atlas(r) || !pg_flag_uv(noc, uv)) return;
+    yaw = atan2f(r->eye[0] - x, r->eye[2] - z);
+    pg_mat4_trs(model, x, y, z, 0.f, yaw, 0.f, sx, sy, sz);
+    glUseProgram(r->flag_prog);
+    glUniformMatrix4fv(r->f_mvp, 1, GL_FALSE, r->vp);
+    glUniformMatrix4fv(r->f_model, 1, GL_FALSE, model);
+    glUniform4f(r->f_uv, uv[0], uv[1], uv[2], uv[3]);
+    glUniform1i(r->f_atlas, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, r->flag_tex);
+    cull_was = glIsEnabled(GL_CULL_FACE);
+    blend_was = glIsEnabled(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glBindVertexArray(r->flag_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, r->flag_vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof(q), q, GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    if (cull_was) glEnable(GL_CULL_FACE);
+    else glDisable(GL_CULL_FACE);
+    if (blend_was) glEnable(GL_BLEND);
+    else glDisable(GL_BLEND);
+    glUseProgram(r->prog);
+}
+
 static void draw_box_r(PgLinuxRenderer *r, float x, float y, float z, float rx, float ry, float rz,
                        float sx, float sy, float sz, const float rgba[4], float glow) {
     float m[16];
@@ -766,19 +862,34 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
             draw_box(r, box.x, box.y, box.z, box.sx, box.sy, box.sz, wood, 0.0f);
     }
     nseat = pg_stand_seat_count();
-    for (i = 0; i < nseat; i++) {
-        float rgba[4];
-        float bob;
-        int skip = (gfx == PG_GFX_LIGHT) ? 3 : (gfx == PG_GFX_MEDIUM ? 2 : 1);
-        if ((i % skip) != 0) continue;
-        if (!pg_stand_seat(i, &seat)) continue;
-        bob = 0.04f * sinf(beat * 6.2831853f + (float)i * 0.37f);
-        rgba[0] = 0.25f + 0.55f * ((i * 37) % 100) / 100.0f;
-        rgba[1] = 0.20f + 0.50f * ((i * 53) % 100) / 100.0f;
-        rgba[2] = 0.28f + 0.50f * ((i * 19) % 100) / 100.0f;
-        rgba[3] = 1.0f;
-        draw_box(r, seat.foot_x, seat.foot_y + 0.55f + bob, seat.foot_z, 0.28f, 0.70f, 0.22f, rgba, 0.0f);
-        draw_sphere(r, seat.foot_x, seat.foot_y + 1.05f + bob, seat.foot_z, 0.13f, rgba, 0.0f);
+    {
+        unsigned seed = (unsigned)pg_arena_seed(pg_arena_current(g));
+        for (i = 0; i < nseat; i++) {
+            float rgba[4];
+            float bob;
+            int skip = (gfx == PG_GFX_LIGHT) ? 3 : (gfx == PG_GFX_MEDIUM ? 2 : 1);
+            int noc = -1;
+            if ((i % skip) != 0) continue;
+            if (!pg_stand_seat(i, &seat)) continue;
+            bob = 0.04f * sinf(beat * 6.2831853f + (float)i * 0.37f);
+            rgba[0] = 0.25f + 0.55f * ((i * 37) % 100) / 100.0f;
+            rgba[1] = 0.20f + 0.50f * ((i * 53) % 100) / 100.0f;
+            rgba[2] = 0.28f + 0.50f * ((i * 19) % 100) / 100.0f;
+            rgba[3] = 1.0f;
+            draw_box(r, seat.foot_x, seat.foot_y + 0.55f + bob, seat.foot_z, 0.28f, 0.70f, 0.22f, rgba, 0.0f);
+            draw_sphere(r, seat.foot_x, seat.foot_y + 1.05f + bob, seat.foot_z, 0.13f, rgba, 0.0f);
+            /* Comme sur Mac : le drapeau n'existe que si le corps de ce siège est dessiné. */
+            if (pg_crowd_seat_flag(seed, seat.index, &noc)) {
+                float aspect = pg_flag_aspect(noc);
+                float fh = 0.18f, fw;
+                float pole[4] = {0.55f, 0.55f, 0.58f, 1.f};
+                if (aspect < 0.05f) aspect = 1.5f;
+                fw = fh * aspect;
+                draw_box(r, seat.foot_x + 0.20f, seat.foot_y + 0.78f + bob, seat.foot_z + 0.04f, 0.025f, 0.42f, 0.025f, pole, 0.f);
+                draw_flag_quad(r, seat.foot_x + 0.22f + fw * 0.5f, seat.foot_y + 0.94f + bob, seat.foot_z + 0.04f,
+                               fw, fh, 0.012f, noc);
+            }
+        }
     }
 }
 
@@ -1343,10 +1454,14 @@ PgLinuxRenderer *pg_linux_renderer_create(int w, int h) {
     r->h = h > 0 ? h : 720;
     r->prog = link_prog(VS, FS);
     r->hud_prog = link_prog(HVS, HFS);
+    r->flag_prog = link_prog(FVS, FFS);
     if (!r->prog || !r->hud_prog) {
         snprintf(r->err, sizeof(r->err), "%s", g_err);
         pg_linux_renderer_destroy(r);
         return NULL;
+    }
+    if (!r->flag_prog) {
+        fprintf(stderr, "Drapeaux Linux : nuanceur indisponible (%s)\n", g_err[0] ? g_err : "erreur inconnue");
     }
     r->u_mvp = glGetUniformLocation(r->prog, "uMVP");
     r->u_model = glGetUniformLocation(r->prog, "uModel");
@@ -1358,6 +1473,20 @@ PgLinuxRenderer *pg_linux_renderer_create(int w, int h) {
     r->u_eye = glGetUniformLocation(r->prog, "uEye");
     r->h_tex = glGetUniformLocation(r->hud_prog, "uTex");
     r->h_use_tex = glGetUniformLocation(r->hud_prog, "uUseTex");
+    if (r->flag_prog) {
+        r->f_mvp = glGetUniformLocation(r->flag_prog, "uMVP");
+        r->f_model = glGetUniformLocation(r->flag_prog, "uModel");
+        r->f_uv = glGetUniformLocation(r->flag_prog, "uUV");
+        r->f_atlas = glGetUniformLocation(r->flag_prog, "uAtlas");
+        glGenVertexArrays(1, &r->flag_vao);
+        glBindVertexArray(r->flag_vao);
+        glGenBuffers(1, &r->flag_vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, r->flag_vbo);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void *)0);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void *)(3 * sizeof(float)));
+    }
     glUseProgram(r->hud_prog);
     glUniform1i(r->h_tex, 0);
     glGenVertexArrays(1, &r->vao);
@@ -1392,11 +1521,15 @@ void pg_linux_renderer_destroy(PgLinuxRenderer *r) {
     if (!r) return;
     if (r->vbo) glDeleteBuffers(1, &r->vbo);
     if (r->hud_vbo) glDeleteBuffers(1, &r->hud_vbo);
+    if (r->flag_vbo) glDeleteBuffers(1, &r->flag_vbo);
     if (r->vao) glDeleteVertexArrays(1, &r->vao);
     if (r->hud_vao) glDeleteVertexArrays(1, &r->hud_vao);
+    if (r->flag_vao) glDeleteVertexArrays(1, &r->flag_vao);
     if (r->prog) glDeleteProgram(r->prog);
     if (r->hud_prog) glDeleteProgram(r->hud_prog);
+    if (r->flag_prog) glDeleteProgram(r->flag_prog);
     if (r->glyph_tex) glDeleteTextures(1, &r->glyph_tex);
+    if (r->flag_tex) glDeleteTextures(1, &r->flag_tex);
     pg_font_shutdown();
     free(r);
 }

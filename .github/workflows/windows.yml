@@ -18,7 +18,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y g++-mingw-w64-x86-64 cmake zip wine wine32 wine64 xvfb x11-utils python3 mesa-utils libgl1-mesa-dri curl
+          sudo apt-get install -y g++-mingw-w64-x86-64 cmake zip wine wine32 wine64 xvfb x11-utils python3 mesa-utils libgl1-mesa-dri curl libz-mingw-w64-dev
       - name: Paquet
         run: |
           set -euo pipefail

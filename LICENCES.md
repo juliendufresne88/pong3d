@@ -20,3 +20,29 @@ par core/src/audio.c (oscillateurs sinus / carré / triangle / dent de scie, bru
 Les thèmes des 5 mondes (gammes, suites d'accords, rythmes) ont été écrits pour ce jeu et
 les mélodies sont générées par un hachage déterministe : aucune œuvre existante n'est
 reprise, aucun échantillon. Musique originale de l'équipe Pong 3D.
+
+## Drapeaux des 109 nations
+
+L'atlas livré est **figé** dans `core/src/flags_atlas.c`. Il a été généré par
+`tools/build_flag_atlas.py` à partir des SVG de construction publiés sur
+Wikimedia Commons, dans le même ordre que `core/src/noc.c`. Une régénération
+éventuelle se fait uniquement avec ce script.
+
+| Fichier | Rôle | Licence |
+|---|---|---|
+| `core/src/flags.c` | Décodeur PNG de l'atlas | Code original du dépôt Pong 3D |
+| `core/src/flags_atlas.c` | PNG RGBA8 figé des 109 drapeaux | Dérivé raster des SVG Commons ci-dessous ; le fichier C lui-même est produit pour ce dépôt |
+| `tools/build_flag_atlas.py` | Générateur de l'atlas | Code original du dépôt Pong 3D |
+| `macos/Sources/Pong3D/NationFlags.swift` | Rendu Metal de l'atlas | Code original du dépôt Pong 3D |
+
+Les drapeaux nationaux et la plupart de ces SVG sont dans le domaine public
+(géométrie officielle, seuil d'originalité). Commons rappelle toutefois que
+l'usage d'un drapeau peut être encadré par le droit des marques ou des règles
+d'insignes, indépendamment du droit d'auteur. Le Canada, par exemple, est
+domaine public au Canada, avec une mention d'insigne et de marque.
+
+Taipei chinois (`TPE`, `Flag_of_Chinese_Taipei_for_Olympic_Games.svg`) porte
+les **anneaux olympiques**. Commons indique que ce fichier est dans le domaine
+public pour le droit d'auteur, et que les anneaux olympiques sont une marque.
+Ils sont reproduits ici uniquement comme drapeau de la délégation TPE déjà
+présente dans les 109 nations, sans autre usage de la marque.
