@@ -5,6 +5,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <zlib.h>
 #include <stdint.h>
 
 #ifdef _WIN32
@@ -64,15 +65,9 @@ static uint32_t be32(const unsigned char *p) {
 }
 
 static int chunk_crc_ok(const unsigned char *type, uint32_t len, const unsigned char *crc_bytes) {
-    uint32_t crc = 0xFFFFFFFFu;
-    size_t i, n = (size_t)len + 4u;
-    for (i = 0; i < n; i++) {
-        int b;
-        crc ^= type[i];
-        for (b = 0; b < 8; b++)
-            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)(-(int32_t)(crc & 1u)));
-    }
-    return (~crc) == be32(crc_bytes);
+    uLong crc = crc32(0L, Z_NULL, 0);
+    crc = crc32(crc, type, (uInt)(4u + len));
+    return (uint32_t)crc == be32(crc_bytes);
 }
 
 static int paeth(int a, int b, int c) {
@@ -108,205 +103,6 @@ static int unfilter(unsigned char *dst, const unsigned char *src, int w, int h) 
     return 1;
 }
 
-
-/* Décompresseur zlib (RFC 1950) + DEFLATE (RFC 1951) pur C11, autonome (sans libz). */
-typedef struct {
-    const unsigned char *in;
-    size_t len, pos;
-    uint32_t bitbuf;
-    int bitcnt;
-} PgInflBits;
-
-static int pg_ib_bits(PgInflBits *b, int n, uint32_t *out) {
-    while (b->bitcnt < n) {
-        if (b->pos >= b->len) return 0;
-        b->bitbuf |= (uint32_t)b->in[b->pos++] << b->bitcnt;
-        b->bitcnt += 8;
-    }
-    *out = b->bitbuf & ((1u << n) - 1u);
-    b->bitbuf >>= n;
-    b->bitcnt -= n;
-    return 1;
-}
-
-typedef struct {
-    uint16_t count[16];
-    uint16_t sym[288];
-} PgInflHuff;
-
-static int pg_ih_build(PgInflHuff *h, const uint8_t *lens, int n) {
-    uint16_t offs[16];
-    int i, left = 1;
-    memset(h->count, 0, sizeof h->count);
-    for (i = 0; i < n; i++) {
-        if (lens[i] > 15) return 0;
-        h->count[lens[i]]++;
-    }
-    if (h->count[0] == (uint16_t)n) return 1;
-    for (i = 1; i <= 15; i++) {
-        left <<= 1;
-        left -= h->count[i];
-        if (left < 0) return 0;
-    }
-    offs[1] = 0;
-    for (i = 1; i < 15; i++) offs[i + 1] = (uint16_t)(offs[i] + h->count[i]);
-    for (i = 0; i < n; i++) {
-        if (lens[i] != 0) h->sym[offs[lens[i]]++] = (uint16_t)i;
-    }
-    return 1;
-}
-
-static int pg_ih_dec(PgInflBits *b, const PgInflHuff *h, int *out) {
-    int code = 0, first = 0, idx = 0, len;
-    for (len = 1; len <= 15; len++) {
-        uint32_t bit = 0;
-        if (!pg_ib_bits(b, 1, &bit)) return 0;
-        code |= (int)bit;
-        if (code - h->count[len] < first) {
-            *out = h->sym[idx + (code - first)];
-            return 1;
-        }
-        idx += h->count[len];
-        first = (first + h->count[len]) << 1;
-        code <<= 1;
-    }
-    return 0;
-}
-
-static int pg_infl_codes(PgInflBits *b, const PgInflHuff *lit, const PgInflHuff *dist,
-                         unsigned char *out, size_t out_cap, size_t *out_pos) {
-    static const uint16_t lbase[29] = {
-        3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258
-    };
-    static const uint8_t lext[29] = {
-        0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0
-    };
-    static const uint16_t dbase[30] = {
-        1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577
-    };
-    static const uint8_t dext[30] = {
-        0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13
-    };
-    for (;;) {
-        int sym = 0;
-        if (!pg_ih_dec(b, lit, &sym)) return 0;
-        if (sym < 256) {
-            if (*out_pos >= out_cap) return 0;
-            out[(*out_pos)++] = (unsigned char)sym;
-        } else if (sym == 256) {
-            return 1;
-        } else {
-            int li = sym - 257, dsym = 0;
-            uint32_t ex = 0, mlen, mdist;
-            if (li < 0 || li >= 29) return 0;
-            if (lext[li] && !pg_ib_bits(b, lext[li], &ex)) return 0;
-            mlen = (uint32_t)lbase[li] + ex;
-            if (!pg_ih_dec(b, dist, &dsym) || dsym < 0 || dsym >= 30) return 0;
-            ex = 0;
-            if (dext[dsym] && !pg_ib_bits(b, dext[dsym], &ex)) return 0;
-            mdist = (uint32_t)dbase[dsym] + ex;
-            if (mdist == 0 || mdist > *out_pos || *out_pos + mlen > out_cap) return 0;
-            while (mlen--) {
-                out[*out_pos] = out[*out_pos - mdist];
-                (*out_pos)++;
-            }
-        }
-    }
-}
-
-static int pg_zlib_inflate(const unsigned char *in, size_t in_len,
-                           unsigned char *out, size_t out_len) {
-    PgInflBits b;
-    size_t out_pos = 0;
-    uint32_t cmf, flg, bfinal = 0, btype = 0, s1 = 1, s2 = 0, want_adler;
-    size_t i;
-    if (!in || !out || in_len < 6) return 0;
-    cmf = in[0]; flg = in[1];
-    if ((cmf & 0x0Fu) != 8u || ((cmf >> 4) > 7u) || (((cmf << 8) + flg) % 31u != 0u) || (flg & 0x20u))
-        return 0;
-    b.in = in + 2;
-    b.len = in_len - 6;
-    b.pos = 0;
-    b.bitbuf = 0;
-    b.bitcnt = 0;
-    do {
-        if (!pg_ib_bits(&b, 1, &bfinal) || !pg_ib_bits(&b, 2, &btype)) return 0;
-        if (btype == 0) {
-            uint16_t len, nlen;
-            b.bitbuf = 0; b.bitcnt = 0;
-            if (b.pos + 4 > b.len) return 0;
-            len = (uint16_t)(b.in[b.pos] | ((uint16_t)b.in[b.pos + 1] << 8));
-            nlen = (uint16_t)(b.in[b.pos + 2] | ((uint16_t)b.in[b.pos + 3] << 8));
-            b.pos += 4;
-            if ((uint16_t)(~len) != nlen || b.pos + len > b.len || out_pos + len > out_len) return 0;
-            memcpy(out + out_pos, b.in + b.pos, len);
-            b.pos += len;
-            out_pos += len;
-        } else if (btype == 1) {
-            uint8_t ll[288], dl[30];
-            PgInflHuff lh, dh;
-            for (i = 0; i <= 143; i++) ll[i] = 8;
-            for (; i <= 255; i++) ll[i] = 9;
-            for (; i <= 279; i++) ll[i] = 7;
-            for (; i <= 287; i++) ll[i] = 8;
-            for (i = 0; i < 30; i++) dl[i] = 5;
-            if (!pg_ih_build(&lh, ll, 288) || !pg_ih_build(&dh, dl, 30)) return 0;
-            if (!pg_infl_codes(&b, &lh, &dh, out, out_len, &out_pos)) return 0;
-        } else if (btype == 2) {
-            static const uint8_t order[19] = {16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15};
-            uint32_t hlit = 0, hdist = 0, hclen = 0, v = 0;
-            uint8_t cl[19], lens[288 + 32];
-            PgInflHuff ch, lh, dh;
-            int total, idx = 0;
-            if (!pg_ib_bits(&b, 5, &hlit) || !pg_ib_bits(&b, 5, &hdist) || !pg_ib_bits(&b, 4, &hclen))
-                return 0;
-            hlit += 257; hdist += 1; hclen += 4;
-            if (hlit > 286 || hdist > 30) return 0;
-            memset(cl, 0, sizeof cl);
-            for (i = 0; i < hclen; i++) {
-                if (!pg_ib_bits(&b, 3, &v)) return 0;
-                cl[order[i]] = (uint8_t)v;
-            }
-            if (!pg_ih_build(&ch, cl, 19)) return 0;
-            total = (int)(hlit + hdist);
-            while (idx < total) {
-                int sym = 0, rep = 0;
-                uint8_t val = 0;
-                if (!pg_ih_dec(&b, &ch, &sym)) return 0;
-                if (sym < 16) {
-                    lens[idx++] = (uint8_t)sym;
-                } else {
-                    if (sym == 16) {
-                        if (idx == 0 || !pg_ib_bits(&b, 2, &v)) return 0;
-                        val = lens[idx - 1]; rep = (int)v + 3;
-                    } else if (sym == 17) {
-                        if (!pg_ib_bits(&b, 3, &v)) return 0;
-                        val = 0; rep = (int)v + 3;
-                    } else if (sym == 18) {
-                        if (!pg_ib_bits(&b, 7, &v)) return 0;
-                        val = 0; rep = (int)v + 11;
-                    } else return 0;
-                    if (idx + rep > total) return 0;
-                    while (rep--) lens[idx++] = val;
-                }
-            }
-            if (lens[256] == 0) return 0;
-            if (!pg_ih_build(&lh, lens, (int)hlit) || !pg_ih_build(&dh, lens + hlit, (int)hdist)) return 0;
-            if (!pg_infl_codes(&b, &lh, &dh, out, out_len, &out_pos)) return 0;
-        } else {
-            return 0;
-        }
-    } while (!bfinal);
-    if (out_pos != out_len) return 0;
-    for (i = 0; i < out_len; i++) {
-        s1 = (s1 + out[i]) % 65521u;
-        s2 = (s2 + s1) % 65521u;
-    }
-    want_adler = ((uint32_t)in[in_len - 4] << 24) | ((uint32_t)in[in_len - 3] << 16) |
-                 ((uint32_t)in[in_len - 2] << 8) | (uint32_t)in[in_len - 1];
-    return ((s2 << 16) | s1) == want_adler;
-}
-
 /* Décode un PNG RGBA8. N'écrit pas l'atlas global. 0 si CRC, format ou inflate refuse. */
 static int decode_png(const unsigned char *png, unsigned png_len,
                       unsigned char **out_pixels, int *out_w, int *out_h) {
@@ -314,7 +110,8 @@ static int decode_png(const unsigned char *png, unsigned png_len,
     unsigned char *idat = NULL, *raw = NULL, *pixels = NULL;
     size_t idat_len = 0, idat_cap = 0, raw_len;
     int w = 0, h = 0, bit = 0, ctype = 0, inter = 0;
-
+    z_stream strm;
+    int zinit = 0, rc;
 
     if (out_pixels) *out_pixels = NULL;
     if (!png || png_len < 8 || memcmp(png, sig, 8) != 0) goto fail;
@@ -363,7 +160,17 @@ static int decode_png(const unsigned char *png, unsigned png_len,
     raw = (unsigned char *)malloc(raw_len);
     pixels = (unsigned char *)malloc((size_t)w * (size_t)h * 4u);
     if (!raw || !pixels) goto fail;
-    if (!pg_zlib_inflate(idat, idat_len, raw, raw_len)) goto fail;
+    memset(&strm, 0, sizeof strm);
+    if (inflateInit(&strm) != Z_OK) goto fail;
+    zinit = 1;
+    strm.next_in = idat;
+    strm.avail_in = (uInt)idat_len;
+    strm.next_out = raw;
+    strm.avail_out = (uInt)raw_len;
+    rc = inflate(&strm, Z_FINISH);
+    if (rc != Z_STREAM_END || strm.total_out != raw_len) goto fail;
+    inflateEnd(&strm);
+    zinit = 0;
     if (!unfilter(pixels, raw, w, h)) goto fail;
     free(raw);
     free(idat);
@@ -373,6 +180,7 @@ static int decode_png(const unsigned char *png, unsigned png_len,
     if (out_h) *out_h = h;
     return 1;
 fail:
+    if (zinit) inflateEnd(&strm);
     free(raw);
     free(idat);
     free(pixels);
@@ -550,4 +358,132 @@ int pg_crowd_seat_flag(unsigned seed, int seat_index, int *noc) {
     if (!(u2 > 0.78f && seat.lod <= 2 && !(u0 < 0.10f) && !(u0 >= 0.42f && u0 < 0.50f))) return 0;
     if (noc) *noc = pg_flag_index_for_slot(seed, seat.index);
     return 1;
+}
+
+/* Mêmes constantes que FouleNod.swift. */
+enum {
+    PG_FOULE_QUEBEC = 18,
+    PG_FOULE_PASS_ROW = 1,
+    PG_FOULE_PASS_FILE = 0,
+    PG_FOULE_PASS_SLOT0 = 10,
+    PG_FOULE_PASS_COUNT = 5,
+    PG_FOULE_SIGN_ROW = 1,
+    PG_FOULE_SIGN_FILE = 0,
+    PG_FOULE_SIGN_SLOT = 18,
+    PG_FOULE_POCKET_ROW = 0,
+    PG_FOULE_POCKET_FILE = 1,
+    PG_FOULE_POCKET_SLOT0 = 0,
+    PG_FOULE_CANADA_ROW = 0,
+    PG_FOULE_CANADA_FILE = 0,
+    PG_FOULE_CANADA_SLOT0 = 22,
+    PG_FOULE_CANADA_SHOWCASE = 4,
+    PG_FOULE_FLAG_COUNT = 8,
+    PG_FOULE_FLAG_CANADA = 4
+};
+
+static int noc_by_code(const char *code) {
+    int i, n = pg_noc_count();
+    if (!code) return -1;
+    for (i = 0; i < n; i++) {
+        const char *c = pg_noc_code(i);
+        if (c && strcmp(c, code) == 0) return i;
+    }
+    return -1;
+}
+
+/* Uruguay, Géorgie et Malte ne sont pas dans l'atlas des 109 : le Mac les stylise. */
+static int foule_flag_noc(int id) {
+    switch (id) {
+    case 3: return noc_by_code("RSA");
+    case 4: return noc_by_code("CAN");
+    case 6: return noc_by_code("LUX");
+    case 7: return noc_by_code("GER");
+    case 8: return noc_by_code("CZE");
+    default: return -1;
+    }
+}
+
+static int canada_arena(int arena) {
+    return arena >= 18;
+}
+
+static int pocket_count(int arena) {
+    return PG_FOULE_FLAG_COUNT - (canada_arena(arena) ? 1 : 0);
+}
+
+static int pocket_flag_id(int arena, int index) {
+    int i = 0, flag;
+    for (flag = 1; flag <= PG_FOULE_FLAG_COUNT; flag++) {
+        if (canada_arena(arena) && flag == PG_FOULE_FLAG_CANADA) continue;
+        if (i == index) return flag;
+        i++;
+    }
+    return 0;
+}
+
+/* nod : 1 passage, 2 pancarte, 3 poche, 4 vitrine Canada. flag_id 0 si aucun. */
+static void seat_role(int arena, int row, int file, int slot, int *nod, int *flag_id) {
+    *nod = 0;
+    *flag_id = 0;
+    if (arena == PG_FOULE_QUEBEC && row == PG_FOULE_PASS_ROW && file == PG_FOULE_PASS_FILE
+        && slot >= PG_FOULE_PASS_SLOT0 && slot < PG_FOULE_PASS_SLOT0 + PG_FOULE_PASS_COUNT) {
+        *nod = 1;
+        return;
+    }
+    if (arena == PG_FOULE_QUEBEC && row == PG_FOULE_SIGN_ROW && file == PG_FOULE_SIGN_FILE
+        && slot == PG_FOULE_SIGN_SLOT) {
+        *nod = 2;
+        return;
+    }
+    if (row == PG_FOULE_POCKET_ROW && file == PG_FOULE_POCKET_FILE && slot >= PG_FOULE_POCKET_SLOT0) {
+        int i = slot - PG_FOULE_POCKET_SLOT0;
+        if (i < pocket_count(arena)) {
+            *nod = 3;
+            *flag_id = pocket_flag_id(arena, i);
+            return;
+        }
+    }
+    if (canada_arena(arena) && row == PG_FOULE_CANADA_ROW && file == PG_FOULE_CANADA_FILE
+        && slot >= PG_FOULE_CANADA_SLOT0 && slot < PG_FOULE_CANADA_SLOT0 + PG_FOULE_CANADA_SHOWCASE) {
+        *nod = 4;
+        *flag_id = PG_FOULE_FLAG_CANADA;
+    }
+}
+
+int pg_crowd_seat_drawn_flag(unsigned seed, int arena, int seat_index, int full_detail,
+                             int *noc, int *foule_id, int *big, int *scale_one) {
+    PgStandSeat seat;
+    int row, file, slot, nod = 0, flag_id = 0, has, lod, atlas = -1;
+    if (noc) *noc = -1;
+    if (foule_id) *foule_id = 0;
+    if (big) *big = 0;
+    if (scale_one) *scale_one = 0;
+    if (!pg_stand_seat(seat_index, &seat)) return 0;
+    row = seat_index / (PG_STAND_FILES * PG_STAND_SLOTS);
+    file = (seat_index / PG_STAND_SLOTS) % PG_STAND_FILES;
+    slot = seat_index % PG_STAND_SLOTS;
+    seat_role(arena, row, file, slot, &nod, &flag_id);
+    if (scale_one && ((arena == PG_FOULE_QUEBEC && row == PG_FOULE_PASS_ROW) || nod != 0))
+        *scale_one = 1;
+    has = pg_crowd_seat_flag(seed, seat_index, &atlas);
+    /* Passage et pancarte : le Mac retire le drapeau de foule. */
+    if (nod == 1 || nod == 2) has = 0;
+    lod = seat.lod;
+    if (nod == 3 || nod == 4) lod = 0;
+    if (full_detail && flag_id != 0) {
+        if (noc) *noc = foule_flag_noc(flag_id);
+        if (foule_id) *foule_id = flag_id;
+        if (big) *big = 1;
+        return 1;
+    }
+    if (has && lod <= 2 && full_detail && canada_arena(arena)) {
+        if (noc) *noc = foule_flag_noc(PG_FOULE_FLAG_CANADA);
+        if (foule_id) *foule_id = PG_FOULE_FLAG_CANADA;
+        return 1;
+    }
+    if (has && lod <= 2) {
+        if (noc) *noc = atlas;
+        return 1;
+    }
+    return 0;
 }

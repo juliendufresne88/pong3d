@@ -118,10 +118,7 @@ const char *kMeshHlsl =
     "  float3 an = abs(i.nrm);\n"
     "  float2 boxUv = (an.y > 0.6) ? (i.pos.xz * sx.xz * 0.25) : ((an.x > 0.6) ? (i.pos.zy * sx.zy * 0.30) : (i.pos.xy * sx.xy * 0.30));\n"
     "  o.uv = boxUv + 0.5;\n"
-    "  if (extra.x > 5.5) {\n"
-    "    float2 q = (an.x > 0.6) ? float2(i.pos.z + 0.5, 0.5 - i.pos.y) : float2(i.pos.x + 0.5, 0.5 - i.pos.y);\n"
-    "    o.uv = lerp(color.xy, color.zw, saturate(q));\n"
-    "  } else if (extra.x > 4.5) {\n"
+    "  if (extra.x > 4.5) {\n"
     "    float3 lp = i.pos;\n"
     "    float llen = length(lp);\n"
     "    if (llen > 1e-4) lp /= llen;\n"
@@ -130,11 +127,6 @@ const char *kMeshHlsl =
     "  return o;\n"
     "}\n"
     "float4 ps_main(Vout i) : SV_Target {\n"
-    "  if (extra.x > 5.5) {\n"
-    "    float4 t = tex0.Sample(smp0, i.uv);\n"
-    "    if (t.a < 0.05) discard;\n"
-    "    return float4(t.rgb, 1.0);\n"
-    "  }\n"
     "  if (extra.x > 4.5) {\n"
     "    float3 n = normalize(i.nrm);\n"
     "    float3 v = normalize(camera.xyz - i.wp);\n"
@@ -210,6 +202,42 @@ const char *kUiHlsl =
     "float4 ui_ps(Vout i) : SV_Target {\n"
     "  float a = font.Sample(smp, i.uv).r;\n"
     "  return float4(i.col.rgb, i.col.a * a);\n"
+    "}\n";
+
+const char *kFlagHlsl =
+    "cbuffer C : register(b0) {\n"
+    "  float4x4 viewProj;\n"
+    "  float4 camera;\n"
+    "  float4 fog;\n"
+    "};\n"
+    "Texture2D atlas : register(t0);\n"
+    "SamplerState smp : register(s0);\n"
+    "struct Vin {\n"
+    "  float3 pos : POSITION;\n"
+    "  float2 uv : TEXCOORD0;\n"
+    "  float4 m0 : TEXCOORD1;\n"
+    "  float4 m1 : TEXCOORD2;\n"
+    "  float4 m2 : TEXCOORD3;\n"
+    "  float4 m3 : TEXCOORD4;\n"
+    "  float4 uvRect : TEXCOORD5;\n"
+    "};\n"
+    "struct Vout { float4 pos : SV_Position; float2 uv : TEXCOORD0; float3 wp : TEXCOORD1; };\n"
+    "Vout flag_vs(Vin i) {\n"
+    "  Vout o;\n"
+    "  float4x4 world = transpose(float4x4(i.m0, i.m1, i.m2, i.m3));\n"
+    "  float4 wp = mul(world, float4(i.pos, 1));\n"
+    "  o.pos = mul(viewProj, wp);\n"
+    "  o.wp = wp.xyz;\n"
+    "  o.uv = float2(lerp(i.uvRect.x, i.uvRect.z, i.uv.x), lerp(i.uvRect.w, i.uvRect.y, i.uv.y));\n"
+    "  return o;\n"
+    "}\n"
+    "float4 flag_ps(Vout i) : SV_Target {\n"
+    "  float4 t = atlas.Sample(smp, i.uv);\n"
+    "  if (t.a < 0.02) discard;\n"
+    "  float dist = length(i.wp - camera.xyz);\n"
+    "  float fk = saturate(1.0 - exp(-fog.w * max(dist - 6.0, 0.0)));\n"
+    "  float3 col = lerp(t.rgb, fog.rgb, fk);\n"
+    "  return float4(col, t.a);\n"
     "}\n";
 
 const char *key_name(int code) {
@@ -311,8 +339,20 @@ struct PgWinRenderer {
     ID3D11PixelShader *psMesh = nullptr;
     ID3D11VertexShader *vsUi = nullptr;
     ID3D11PixelShader *psUi = nullptr;
+    ID3D11VertexShader *vsFlag = nullptr;
+    ID3D11PixelShader *psFlag = nullptr;
     ID3D11InputLayout *ilMesh = nullptr;
     ID3D11InputLayout *ilUi = nullptr;
+    ID3D11InputLayout *ilFlag = nullptr;
+    ID3D11Buffer *flagVB = nullptr;
+    ID3D11Buffer *flagIB = nullptr;
+    ID3D11Buffer *flagCB = nullptr;
+    ID3D11Texture2D *flagTex = nullptr;
+    ID3D11ShaderResourceView *flagSRV = nullptr;
+    int flagReady = 0;
+    int flagCap = 0;
+    std::vector<float> flagInst;
+    float flagFog[4] = {0.04f, 0.05f, 0.10f, 0.031f};
     ID3D11Buffer *cube = nullptr;
     ID3D11Buffer *sphere = nullptr;
     ID3D11Buffer *cyl = nullptr;
@@ -374,7 +414,6 @@ struct PgWinRenderer {
     ID3D11ShaderResourceView *skyCache[4] = {};
     ID3D11ShaderResourceView *planetSRV = nullptr;
     ID3D11ShaderResourceView *planetNight = nullptr;
-    ID3D11ShaderResourceView *flagSRV = nullptr;
     float liveFps = 0.f;
     ID3D11SamplerState *wrapSamp = nullptr;
     int courtKitLoaded = -1;
@@ -655,9 +694,6 @@ void draw_lit(PgWinRenderer *r, const LightPack *L, ID3D11Buffer *vb, int count,
         srvs[0] = r->planetSRV;
         srvs[1] = r->planetNight;
         cb.extra[0] = 5.f;
-    } else if (matKind == WIN_MAT_FLAG && r->flagSRV) {
-        srvs[0] = r->flagSRV;
-        cb.extra[0] = 6.f;
     } else if (matKind == WIN_MAT_SKY && r->skyCache[0]) {
         /* bound directly in frame */
     }
@@ -922,6 +958,161 @@ static void cb_box_trs(void *vr, float x, float y, float z,
     float m[16];
     pg_mat4_trs(m, x, y, z, rx, ry, rz, sx, sy, sz);
     draw_lit(r, (const LightPack *)r->curLights, r->cube, r->cubeN, m, Rgba{cr, cg, cb, ca}, glow, alpha, matKind);
+}
+
+struct FlagCB {
+    float viewProj[16];
+    float camera[4];
+    float fog[4];
+};
+
+struct FlagVert {
+    float x, y, z, u, v;
+};
+
+struct FlagInst {
+    float world[16];
+    float uv[4];
+};
+
+static int ensure_flag_atlas(PgWinRenderer *r) {
+    if (r->flagReady > 0) return 1;
+    if (r->flagReady < 0) return 0;
+    int aw = 0, ah = 0;
+    const unsigned char *rgba = nullptr;
+    if (!pg_flag_atlas(&aw, &ah, &rgba) || !rgba || aw < 1 || ah < 1) {
+        pg_flag_copy_free(rgba);
+        r->flagReady = -1;
+        return 0;
+    }
+    D3D11_TEXTURE2D_DESC td = {};
+    D3D11_SUBRESOURCE_DATA init = {};
+    td.Width = (UINT)aw;
+    td.Height = (UINT)ah;
+    td.MipLevels = 0;
+    td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    if (FAILED(r->dev->CreateTexture2D(&td, nullptr, &r->flagTex)) || !r->flagTex) {
+        pg_flag_copy_free(rgba);
+        r->flagReady = -1;
+        return 0;
+    }
+    r->ctx->UpdateSubresource(r->flagTex, 0, nullptr, rgba, (UINT)aw * 4u, 0);
+    {
+        D3D11_SHADER_RESOURCE_VIEW_DESC srvd = {};
+        srvd.Format = td.Format;
+        srvd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        srvd.Texture2D.MostDetailedMip = 0;
+        srvd.Texture2D.MipLevels = (UINT)-1;
+        if (FAILED(r->dev->CreateShaderResourceView(r->flagTex, &srvd, &r->flagSRV)) || !r->flagSRV) {
+            pg_flag_copy_free(rgba);
+            r->flagReady = -1;
+            return 0;
+        }
+        r->ctx->GenerateMips(r->flagSRV);
+    }
+    (void)init;
+    pg_flag_copy_free(rgba);
+    pg_flag_atlas_release();
+    r->flagReady = 1;
+    return 1;
+}
+
+static void enqueue_flag_quad(PgWinRenderer *r, float x, float y, float z,
+                              float sx, float sy, float sz, float yaw, int noc) {
+    FlagInst inst;
+    if (!r || !ensure_flag_atlas(r)) return;
+    if (!pg_flag_uv(noc, inst.uv)) return;
+    pg_mat4_trs(inst.world, x, y, z, 0.f, yaw, 0.f, sx, sy, sz);
+    r->flagInst.insert(r->flagInst.end(), inst.world, inst.world + 16);
+    r->flagInst.insert(r->flagInst.end(), inst.uv, inst.uv + 4);
+}
+
+static int ensure_flag_instances(PgWinRenderer *r, int n) {
+    if (n <= r->flagCap && r->flagIB) return 1;
+    int cap = r->flagCap > 0 ? r->flagCap : 64;
+    while (cap < n) cap *= 2;
+    rel(r->flagIB);
+    D3D11_BUFFER_DESC bd = {};
+    bd.ByteWidth = (UINT)(sizeof(FlagInst) * (size_t)cap);
+    bd.Usage = D3D11_USAGE_DYNAMIC;
+    bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (FAILED(r->dev->CreateBuffer(&bd, nullptr, &r->flagIB)) || !r->flagIB) {
+        r->flagCap = 0;
+        return 0;
+    }
+    r->flagCap = cap;
+    return 1;
+}
+
+static void flush_flags(PgWinRenderer *r) {
+    int n;
+    if (!r) return;
+    n = (int)(r->flagInst.size() / 20u);
+    if (n <= 0 || !r->vsFlag || !r->psFlag || !r->ilFlag || !r->flagVB || !r->flagCB) {
+        r->flagInst.clear();
+        return;
+    }
+    if (!ensure_flag_atlas(r) || !ensure_flag_instances(r, n)) {
+        r->flagInst.clear();
+        return;
+    }
+    D3D11_MAPPED_SUBRESOURCE map = {};
+    if (FAILED(r->ctx->Map(r->flagIB, 0, D3D11_MAP_WRITE_DISCARD, 0, &map)) || !map.pData) {
+        r->flagInst.clear();
+        return;
+    }
+    std::memcpy(map.pData, r->flagInst.data(), sizeof(float) * (size_t)n * 20u);
+    r->ctx->Unmap(r->flagIB, 0);
+
+    FlagCB cb;
+    const LightPack *L = (const LightPack *)r->curLights;
+    std::memset(&cb, 0, sizeof(cb));
+    std::memcpy(cb.viewProj, r->viewProj, sizeof(cb.viewProj));
+    if (L) {
+        std::memcpy(cb.camera, L->camera, sizeof(cb.camera));
+        std::memcpy(cb.fog, r->flagFog, sizeof(cb.fog));
+    }
+    r->ctx->UpdateSubresource(r->flagCB, 0, nullptr, &cb, 0, 0);
+
+    UINT strides[2] = {(UINT)sizeof(FlagVert), (UINT)sizeof(FlagInst)};
+    UINT offsets[2] = {0, 0};
+    ID3D11Buffer *vbs[2] = {r->flagVB, r->flagIB};
+    r->ctx->IASetInputLayout(r->ilFlag);
+    r->ctx->IASetVertexBuffers(0, 2, vbs, strides, offsets);
+    r->ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    r->ctx->VSSetShader(r->vsFlag, nullptr, 0);
+    r->ctx->PSSetShader(r->psFlag, nullptr, 0);
+    r->ctx->VSSetConstantBuffers(0, 1, &r->flagCB);
+    r->ctx->PSSetConstantBuffers(0, 1, &r->flagCB);
+    r->ctx->PSSetShaderResources(0, 1, &r->flagSRV);
+    r->ctx->PSSetSamplers(0, 1, &r->samp);
+    r->ctx->RSSetState(r->rsNone);
+    r->ctx->OMSetBlendState(r->bsAlpha, nullptr, 0xFFFFFFFFu);
+    r->ctx->OMSetDepthStencilState(r->dsWrite, 0);
+    r->ctx->DrawInstanced(6, (UINT)n, 0, 0);
+    r->ctx->IASetInputLayout(r->ilMesh);
+    r->ctx->VSSetShader(r->vsMesh, nullptr, 0);
+    r->ctx->PSSetShader(r->psMesh, nullptr, 0);
+    r->ctx->VSSetConstantBuffers(0, 1, &r->meshCB);
+    r->ctx->PSSetConstantBuffers(0, 1, &r->meshCB);
+    r->ctx->RSSetState(r->rsCull);
+    r->ctx->OMSetBlendState(r->bsOpaque, nullptr, 0xFFFFFFFFu);
+    r->ctx->OMSetDepthStencilState(r->dsWrite, 0);
+    r->flagInst.clear();
+}
+
+static int cb_flag_quad_draw(void *vr, float x, float y, float z,
+                             float sx, float sy, float sz, float yaw, int noc) {
+    PgWinRenderer *r = (PgWinRenderer *)vr;
+    if (!r || !ensure_flag_atlas(r)) return 0;
+    enqueue_flag_quad(r, x, y, z, sx, sy, sz, yaw, noc);
+    return r->flagReady == 1;
 }
 
 static void cb_sphere_trs(void *vr, float x, float y, float z,
@@ -1587,6 +1778,45 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
     blob->Release(); blob = nullptr;
     if (FAILED(hr)) { pg_win_renderer_destroy(r); return nullptr; }
 
+    if (!compile_shader(kFlagHlsl, "flag_vs", "vs_4_0", &blob)) { pg_win_renderer_destroy(r); return nullptr; }
+    hr = r->dev->CreateVertexShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &r->vsFlag);
+    if (SUCCEEDED(hr)) {
+        D3D11_INPUT_ELEMENT_DESC il[7] = {};
+        il[0].SemanticName = "POSITION"; il[0].Format = DXGI_FORMAT_R32G32B32_FLOAT; il[0].InputSlotClass = D3D11_INPUT_PER_VERTEX_DATA;
+        il[1].SemanticName = "TEXCOORD"; il[1].Format = DXGI_FORMAT_R32G32_FLOAT; il[1].AlignedByteOffset = 12; il[1].InputSlotClass = D3D11_INPUT_PER_VERTEX_DATA;
+        il[2].SemanticName = "TEXCOORD"; il[2].SemanticIndex = 1; il[2].Format = DXGI_FORMAT_R32G32B32A32_FLOAT; il[2].InputSlot = 1; il[2].AlignedByteOffset = 0; il[2].InputSlotClass = D3D11_INPUT_PER_INSTANCE_DATA; il[2].InstanceDataStepRate = 1;
+        il[3].SemanticName = "TEXCOORD"; il[3].SemanticIndex = 2; il[3].Format = DXGI_FORMAT_R32G32B32A32_FLOAT; il[3].InputSlot = 1; il[3].AlignedByteOffset = 16; il[3].InputSlotClass = D3D11_INPUT_PER_INSTANCE_DATA; il[3].InstanceDataStepRate = 1;
+        il[4].SemanticName = "TEXCOORD"; il[4].SemanticIndex = 3; il[4].Format = DXGI_FORMAT_R32G32B32A32_FLOAT; il[4].InputSlot = 1; il[4].AlignedByteOffset = 32; il[4].InputSlotClass = D3D11_INPUT_PER_INSTANCE_DATA; il[4].InstanceDataStepRate = 1;
+        il[5].SemanticName = "TEXCOORD"; il[5].SemanticIndex = 4; il[5].Format = DXGI_FORMAT_R32G32B32A32_FLOAT; il[5].InputSlot = 1; il[5].AlignedByteOffset = 48; il[5].InputSlotClass = D3D11_INPUT_PER_INSTANCE_DATA; il[5].InstanceDataStepRate = 1;
+        il[6].SemanticName = "TEXCOORD"; il[6].SemanticIndex = 5; il[6].Format = DXGI_FORMAT_R32G32B32A32_FLOAT; il[6].InputSlot = 1; il[6].AlignedByteOffset = 64; il[6].InputSlotClass = D3D11_INPUT_PER_INSTANCE_DATA; il[6].InstanceDataStepRate = 1;
+        hr = r->dev->CreateInputLayout(il, 7, blob->GetBufferPointer(), blob->GetBufferSize(), &r->ilFlag);
+    }
+    blob->Release(); blob = nullptr;
+    if (FAILED(hr) || !r->vsFlag || !r->ilFlag) { pg_win_renderer_destroy(r); return nullptr; }
+    if (!compile_shader(kFlagHlsl, "flag_ps", "ps_4_0", &blob)) { pg_win_renderer_destroy(r); return nullptr; }
+    hr = r->dev->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &r->psFlag);
+    blob->Release(); blob = nullptr;
+    if (FAILED(hr) || !r->psFlag) { pg_win_renderer_destroy(r); return nullptr; }
+    {
+        FlagVert quad[6] = {
+            {-0.5f, -0.5f, 0.f, 1.f, 0.f}, {0.5f, -0.5f, 0.f, 0.f, 0.f}, {0.5f, 0.5f, 0.f, 0.f, 1.f},
+            {-0.5f, -0.5f, 0.f, 1.f, 0.f}, {0.5f, 0.5f, 0.f, 0.f, 1.f}, {-0.5f, 0.5f, 0.f, 1.f, 1.f},
+        };
+        D3D11_BUFFER_DESC bd = {};
+        D3D11_SUBRESOURCE_DATA init = {};
+        bd.ByteWidth = sizeof(quad);
+        bd.Usage = D3D11_USAGE_IMMUTABLE;
+        bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        init.pSysMem = quad;
+        hr = r->dev->CreateBuffer(&bd, &init, &r->flagVB);
+        bd.ByteWidth = sizeof(FlagCB);
+        bd.Usage = D3D11_USAGE_DEFAULT;
+        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        bd.CPUAccessFlags = 0;
+        if (SUCCEEDED(hr)) hr = r->dev->CreateBuffer(&bd, nullptr, &r->flagCB);
+        if (FAILED(hr) || !r->flagVB || !r->flagCB) { pg_win_renderer_destroy(r); return nullptr; }
+    }
+
     r->cubeN = pg_mesh_cube(nullptr, 0);
     cube = new PgVert[(size_t)r->cubeN];
     pg_mesh_cube(cube, r->cubeN);
@@ -1748,30 +1978,6 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
     if (FAILED(hr) || !r->samp || !r->bsOpaque || !r->bsAlpha || !r->dsWrite || !r->rsCull || !r->rsNone) {
         pg_win_renderer_destroy(r);
         return nullptr;
-    }
-    {
-        int fw = 0, fh = 0;
-        const unsigned char *rgba = nullptr;
-        if (pg_flag_atlas(&fw, &fh, &rgba) && rgba && fw > 0 && fh > 0) {
-            D3D11_TEXTURE2D_DESC td = {};
-            td.Width = (UINT)fw;
-            td.Height = (UINT)fh;
-            td.MipLevels = 1;
-            td.ArraySize = 1;
-            td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-            td.SampleDesc.Count = 1;
-            td.Usage = D3D11_USAGE_IMMUTABLE;
-            td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            D3D11_SUBRESOURCE_DATA init = {};
-            init.pSysMem = rgba;
-            init.SysMemPitch = (UINT)(fw * 4);
-            ID3D11Texture2D *ftex = nullptr;
-            if (SUCCEEDED(r->dev->CreateTexture2D(&td, &init, &ftex)) && ftex) {
-                (void)r->dev->CreateShaderResourceView(ftex, nullptr, &r->flagSRV);
-                ftex->Release();
-            }
-            pg_flag_copy_free(rgba);
-        }
     }
     {
         char narrow[256];
@@ -1958,14 +2164,14 @@ extern "C" void pg_win_renderer_destroy(PgWinRenderer *r) {
     rel(r->metalMet); rel(r->metalRgh); rel(r->metalNrm); rel(r->metalSRV);
     rel(r->courtAo);  rel(r->courtRgh); rel(r->courtNrm); rel(r->courtSRV);
     rel(r->planetNight); rel(r->planetSRV);
-    rel(r->flagSRV);
     rel(r->wrapSamp);
     rel(r->samp); rel(r->fontSRV); rel(r->font);
     rel(r->uiVB); rel(r->uiCB); rel(r->meshCB);
     rel(r->disc); rel(r->cone); rel(r->cyl);
     rel(r->sphere); rel(r->cube);
-    rel(r->ilUi); rel(r->ilMesh);
-    rel(r->psUi); rel(r->vsUi); rel(r->psMesh); rel(r->vsMesh);
+    rel(r->flagSRV); rel(r->flagTex); rel(r->flagCB); rel(r->flagIB); rel(r->flagVB);
+    rel(r->ilFlag); rel(r->ilUi); rel(r->ilMesh);
+    rel(r->psFlag); rel(r->vsFlag); rel(r->psUi); rel(r->vsUi); rel(r->psMesh); rel(r->vsMesh);
     rel(r->staging); rel(r->dsv); rel(r->depth); rel(r->rtv);
     rel(r->swap); rel(r->ctx); rel(r->dev);
     delete r;
@@ -2170,6 +2376,19 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     L.lightColor[0] = lcol[0]; L.lightColor[1] = lcol[1]; L.lightColor[2] = lcol[2]; L.lightColor[3] = 0;
     L.fog[0] = pal.fog[0]; L.fog[1] = pal.fog[1]; L.fog[2] = pal.fog[2];
     L.fog[3] = (r->gfxLevel >= PG_GFX_HARD) ? 0.042f : ((r->gfxLevel <= PG_GFX_LIGHT) ? 0.018f : 0.028f);
+    /* Drapeaux : densité Mac 0,031, ou gFogD pendant l'intro. Le décor garde L.fog. */
+    r->flagFog[0] = pal.fog[0];
+    r->flagFog[1] = pal.fog[1];
+    r->flagFog[2] = pal.fog[2];
+    r->flagFog[3] = 0.031f;
+    if (view.phase == PG_PHASE_INTRO && pg_intro_grade_on(view.intro_line)) {
+        float top[3], bot[3], acc[3], acc2[3], fogc[3], lit[3], dens = 0.031f, ambG = 0.f;
+        pg_intro_grade_colors(view.intro_line, top, bot, acc, acc2, fogc, lit, &dens, &ambG);
+        r->flagFog[0] = fogc[0];
+        r->flagFog[1] = fogc[1];
+        r->flagFog[2] = fogc[2];
+        r->flagFog[3] = dens;
+    }
     L.camera[0] = eye[0]; L.camera[1] = eye[1]; L.camera[2] = eye[2];
 
     if (view.phase == PG_PHASE_PLAY && pg_opt_get(game, PG_OPT_TRAIL)) {
@@ -2221,6 +2440,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
 
     bind_mesh(r);
     r->curLights = &L;
+    r->flagInst.clear();
     {
         int kit = pg_arena_current(game);
         if (kit != r->courtKitLoaded || view.world != r->glassWorldLoaded) {
@@ -2301,9 +2521,10 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         }
     }
     {
-        WinSceneApi sapi = {r, cb_box_trs, cb_sphere_trs, cb_cyl_trs, cb_cone_trs, cb_disc_trs};
+        WinSceneApi sapi = {r, cb_box_trs, cb_sphere_trs, cb_cyl_trs, cb_cone_trs, cb_disc_trs, cb_flag_quad_draw};
         win_draw_arenas(&sapi, game, &view, &pal);
         win_draw_chars_and_crowd(&sapi, game, &view, &pal);
+        flush_flags(r);
         win_draw_fx_and_cinema(&sapi, game, &view, &pal);
         win_draw_plexiglas(&sapi, game, &view, win_nibbles_active());
         win_draw_nibbles(&sapi, &view);
@@ -2406,7 +2627,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         }
         /* Raquettes redessinées après le fil de fer pour rester lisibles à 100 %. */
         {
-            WinSceneApi sapi = {r, cb_box_trs, cb_sphere_trs, cb_cyl_trs, cb_cone_trs, cb_disc_trs};
+            WinSceneApi sapi = {r, cb_box_trs, cb_sphere_trs, cb_cyl_trs, cb_cone_trs, cb_disc_trs, cb_flag_quad_draw};
             win_draw_rackets(&sapi, game, &view, &pal);
         }
         if ((view.phase == PG_PHASE_PLAY || view.phase == PG_PHASE_PAUSE) && !pg_replay_active(game)) {

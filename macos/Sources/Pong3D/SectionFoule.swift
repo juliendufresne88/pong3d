@@ -36,6 +36,10 @@ final class SectionFoule: PongSection {
     private var agSide: [Float] = [1, 1]
     private var drinkLabels: [GPUInstance] = []
     private let drinkGPU = FouleDrinkLabels()
+    private var flagQuads: [GPUInstance] = []
+    private var flagSerial = 0
+    private var cube: MTLBuffer?
+    private var cubeCount = 0
     /// Indices stables, remplis au rebuild. La boucle d'image ne réalloue pas.
     private var passIds = [Int](repeating: -1, count: 6)
     private var passN = 0
@@ -44,14 +48,22 @@ final class SectionFoule: PongSection {
     func setup(_ k: SectionKit) -> Bool {
         drinkGPU.setup(k)
         FouleFaceBank.prepare(k.device)
+        cube = k.cube
+        cubeCount = k.cubeCount
+        _ = NationFlags.prepare(k)
         return true
     }
 
     func drawOpaque(_ enc: MTLRenderCommandEncoder, _ c: SectionContext) {
+        if let cube {
+            NationFlags.draw(enc, flagQuads, cube, cubeCount, c.uniforms)
+        }
         drinkGPU.draw(enc, c, drinkLabels)
     }
 
     func append(_ b: inout SectionBatches, _ c: SectionContext) {
+        flagQuads.removeAll(keepingCapacity: true)
+        flagSerial = 0
         fouleUpdateCheer(c)
         if c.arena < 0 { return }
         fouleRebuildIfNeeded(c)
@@ -87,6 +99,12 @@ final class SectionFoule: PongSection {
         c.place(&b.litSpheres, from: iS)
         c.place(&b.glow, from: iG)
         c.place(&b.transCubes, from: iT)
+        if c.arenaOffsetX != 0 || c.arenaAlpha < 1 {
+            for i in flagQuads.indices {
+                flagQuads[i].model.columns.3.x += c.arenaOffsetX
+                flagQuads[i].color.w *= c.arenaAlpha
+            }
+        }
     }
 }
 
@@ -117,6 +135,7 @@ private struct FoulePerson {
     var faceIndex: Int = 0
     var nod: UInt8 = 0
     var flagId: UInt8 = 0
+    var seatIndex: Int = 0
 }
 
 private enum FouleKind {
@@ -291,7 +310,7 @@ extension SectionFoule {
                 hat: wearHat ? look.hat : 0,
                 phase: fouleU(h0 &+ 99) * 6.28318,
                 hasOuter: fouleU(h2 &+ 8) < look.outerChance && kind != FouleKind.sleeper,
-                hasFlag: u2 > 0.78 && seat.lod <= 2 && kind != FouleKind.sleeper && kind != FouleKind.child,
+                hasFlag: pg_crowd_seat_flag(c.seed, seat.index, nil) != 0,
                 hasSign: u2 > 0.94 && seat.lod == 0,
                 hasScarf: fouleU(h0 &+ 4) < look.scarfChance && kind != FouleKind.sleeper && kind != FouleKind.child,
                 lod: Int(seat.lod),
@@ -323,6 +342,7 @@ extension SectionFoule {
                     person.hasSign = false
                 }
             }
+            person.seatIndex = Int(seat.index)
             let idx = people.count
             people.append(person)
             if person.nod == FouleNod.Nod.pass.rawValue, passN < passIds.count {
@@ -525,8 +545,15 @@ extension SectionFoule {
             let waveF = sin(t * (6 + 8 * cheer) + p.z + ph)
             addPlain(&b, c, fx, headY + 0.05, p.z + 0.10 * s, 0.02, poleH, 0.02, SIMD3(0.25, 0.2, 0.12))
             let fy = headY + 0.05 + poleH * 0.35
-            let fc = campColor[p.fan == 0 ? 0 : 1]
-            addGlow(&b, c, fx + 0.08 + waveF * 0.03, fy, p.z + 0.10 * s, 0.18 * s, 0.14 * s, 0.03, fc, 0.35 + 0.4 * (p.fan == cheerSide ? cheer : 0))
+            if NationFlags.isReady {
+                var noc: Int32 = -1
+                if pg_crowd_seat_flag(c.seed, Int32(p.seatIndex), &noc) != 0 {
+                    emitAtlasFlag(Int(noc), fx: fx, fy: fy, fz: p.z + 0.10 * s, wave: waveF, s: s, big: false, eye: c.eye)
+                }
+            } else {
+                let fc = campColor[p.fan == 0 ? 0 : 1]
+                addGlow(&b, c, fx + 0.08 + waveF * 0.03, fy, p.z + 0.10 * s, 0.18 * s, 0.14 * s, 0.03, fc, 0.35 + 0.4 * (p.fan == cheerSide ? cheer : 0))
+            }
         }
         if p.hasSign && p.lod == 0 {
             let sx = p.x + 0.20 * s
@@ -900,6 +927,37 @@ extension SectionFoule {
         }
     }
 
+    /// Codes CNO présents dans l'atlas. Uruguay, Géorgie et Malte n'y figurent pas :
+    /// ces trois drapeaux de FouleNod restent les bandes simplifiées déjà dessinées.
+    private func nocIndex(forFouleFlag id: UInt8) -> Int? {
+        let code: String
+        switch id {
+        case FouleNod.Flag.southAfrica.rawValue: code = "RSA"
+        case FouleNod.Flag.canada.rawValue: code = "CAN"
+        case FouleNod.Flag.luxembourg.rawValue: code = "LUX"
+        case FouleNod.Flag.germany.rawValue: code = "GER"
+        case FouleNod.Flag.czechia.rawValue: code = "CZE"
+        default: return nil
+        }
+        let n = Int(pg_noc_count())
+        for i in 0..<n {
+            if let p = pg_noc_code(Int32(i)), String(cString: p) == code { return i }
+        }
+        return nil
+    }
+
+    private func emitAtlasFlag(_ noc: Int, fx: Float, fy: Float, fz: Float, wave: Float, s: Float, big: Bool, eye: SIMD3<Float>) {
+        let aspect = max(pg_flag_aspect(Int32(noc)), Float(0.05))
+        let fh: Float = (big ? 0.26 : 0.18) * max(s, 0.7)
+        let fw = fh * aspect
+        let x = fx + fw * 0.5 + wave * 0.02
+        let yaw = atan2(eye.x - x, eye.z - fz)
+        let model = trsMatrix(x, fy, fz, 0, yaw, 0, fw, fh, 0.01)
+        if let q = NationFlags.quad(noc: noc, model: model, alpha: 1) {
+            flagQuads.append(q)
+        }
+    }
+
     fileprivate func emitNationFlag(_ id: UInt8, _ p: FoulePerson, _ b: inout SectionBatches, _ c: SectionContext,
                                     headY: Float, s: Float, big: Bool) {
         let wave = sin(c.time * (6 + 8 * cheer) + p.z + p.phase) * 0.035
@@ -909,6 +967,10 @@ extension SectionFoule {
         let fy = headY + 0.04
         let fz = p.z + 0.08 * s
         addPlain(&b, c, fx, fy - h * 0.15, fz - w * 0.55, 0.018, h + 0.22, 0.018, SIMD3(0.28, 0.20, 0.12))
+        if NationFlags.isReady, let noc = nocIndex(forFouleFlag: id) {
+            emitAtlasFlag(noc, fx: fx, fy: fy, fz: fz, wave: wave, s: s, big: big, eye: c.eye)
+            return
+        }
         let white = SIMD3<Float>(0.95, 0.95, 0.93)
         let red = SIMD3<Float>(0.80, 0.10, 0.14)
         let blue = SIMD3<Float>(0.10, 0.28, 0.70)
