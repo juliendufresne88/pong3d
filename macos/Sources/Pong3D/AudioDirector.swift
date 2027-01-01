@@ -68,9 +68,16 @@ final class AudioDirector: @unchecked Sendable {
         pg_audio_nibbles(game, kind)
     }
 
+    func bindGame(_ game: UnsafeMutablePointer<PgGame>) {
+        AudioDirector.hooked = self
+        AudioDirector.hookGame = game
+    }
+
     /// Complète l'anneau Swift jusqu'à `frames` images (appelé sur le fil principal).
     func render(game: UnsafeMutablePointer<PgGame>, rate: Int, frames: Int) {
         if frames <= 0 || rate < 8000 { return }
+        /* Avant tout tick : un GAMEOVER ne doit pas voir hookGame encore vide. */
+        bindGame(game)
         loadClipsIfNeeded()
         loadSfxIfNeeded()
         tickSfx(game: game)
@@ -300,13 +307,15 @@ final class AudioDirector: @unchecked Sendable {
             return
         }
         if type == Int(PG_EVT_GAMEOVER) {
-            var human = true
-            if let game {
+            let resolved = game ?? AudioDirector.hookGame
+            var human = false
+            if let resolved {
                 var view = PgView()
-                pg_view(game, &view)
-                human = Int(view.winner) == Int(pg_human_side(game))
+                pg_view(resolved, &view)
+                human = Int(view.winner) == Int(pg_human_side(resolved))
             }
-            /* Un seul son de résultat : victoire_match ou game_over. */
+            /* Un seul son de résultat : victoire_match ou game_over.
+             * Sans partie, on ne suppose pas une victoire humaine. */
             if human {
                 playSfx("pong3d/victoire_match", gain: 0.90)
             } else {
@@ -319,6 +328,11 @@ final class AudioDirector: @unchecked Sendable {
         if kind == Int(PG_AUD_MENU_OK) { playSfx("commun/menu_selection", gain: 0.70) }
         else if kind == Int(PG_AUD_MENU_BACK) { playSfx("commun/menu_clic", gain: 0.65) }
         else if kind == Int(PG_AUD_SERVE_GO) { playSfx("pong3d/service", gain: 0.80) }
+        else if kind == Int(PG_AUD_OZZY_WHISTLE) {
+            /* Le cœur synthétise déjà le sifflet dans l'anneau. Un fichier
+             * optionnel s'ajoute s'il est présent, sans second master. */
+            playSfx("pong3d/sifflet_ozzy", gain: 0.55)
+        }
     }
 
     func handleSfxNibbles(_ kind: Int) {
@@ -339,12 +353,27 @@ final class AudioDirector: @unchecked Sendable {
         playSfx("commun/game_over", gain: 0.85)
     }
 
+    private func rewindIntroSfx() {
+        sfxLock.lock()
+        for i in 0..<sfxVoices.count {
+            if sfxVoices[i].on, let clip = sfxVoices[i].clip, clip.id == "pong3d/intro_pong" {
+                sfxVoices[i].pos = 0
+                sfxVoices[i].on = false
+            }
+        }
+        sfxLock.unlock()
+    }
+
     private func tickSfx(game: UnsafeMutablePointer<PgGame>) {
         var view = PgView()
         pg_view(game, &view)
         let phase = Int(view.phase)
+        bindGame(game)
         if lastPhase != Int(PG_PHASE_PAUSE) && phase == Int(PG_PHASE_PAUSE) {
             playSfx("commun/pause", gain: 0.75)
+        }
+        if phase == Int(PG_PHASE_INTRO) && lastPhase != Int(PG_PHASE_INTRO) {
+            rewindIntroSfx()
         }
         if phase == Int(PG_PHASE_INTRO) && !introSfxPlayed {
             /* Mac : pas de nappe intro-bed, et introOn reste coupé (#70). */
@@ -359,8 +388,7 @@ final class AudioDirector: @unchecked Sendable {
         }
         lastBest = Int(view.best)
         lastPhase = phase
-        AudioDirector.hooked = self
-        AudioDirector.hookGame = game
+        bindGame(game)
     }
 
     /// cos/sin sur un quart de tour : a² + b² = 1.

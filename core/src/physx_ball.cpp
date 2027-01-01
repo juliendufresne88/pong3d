@@ -1,7 +1,10 @@
 /* NVIDIA PhysX 5, mode processeur : intégration de la balle.
  * Compilé seulement si PG_HAS_PHYSX. Le cœur reste la référence Mac
  * (PhysX 5 officiel ne cible pas macOS) et le repli si PhysX est absent.
- * Gravité 7,2 et restitution 0,94 : mêmes constantes que physics.c. */
+ * PhysX sert seulement au mode ping-pong. Pong classique utilise le cœur C sur toutes les plateformes.
+ * Gravité 4,5 (PG_BALL_GRAVITY) et restitution 0,94 : mêmes constantes que physics.c.
+ * Le client Mac exclut ce fichier : hors PG_HAS_PHYSX il redéfinit les bouchons
+ * déjà fournis par physics.c, et PhysX 5 officiel ne cible pas macOS. */
 #include <math.h>
 
 struct PgGame;

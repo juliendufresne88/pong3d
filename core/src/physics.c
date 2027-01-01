@@ -24,6 +24,7 @@
  *
  *   But : centre de la balle au-delà de z = ±len/2. Le camp opposé marque.
  *   La balle est remise au centre, immobile, pendant PG_SERVE_HOLD_MS.
+ *   pg_match_start arme aussi le premier service de la manche.
  *   Au bout du délai elle est servie vers le joueur qui a encaissé,
  *   avec une légère dérive latérale tirée de pg_rng (déterministe par graine).
  *   La pause gèle ce délai, parce que pg_game_tick n'appelle pas la physique.
@@ -48,6 +49,10 @@
  *   - anti-traversée : le sous-pas est réduit pour que la balle n'avance jamais de
  *     plus de 0,08 u par sous-pas, quelle que soit sa vitesse ;
  *   - victoire : pg_rules_is_win (points 5/7/11/21, écart de 2 en option).
+ * Mode par défaut (PG_OPT_BALL_PHYSICS = 0) : Pong classique, trajectoire droite
+ * à vitesse constante et rebonds parfaitement élastiques, identiques sur les 3 OS.
+ * PG_OPT_BALL_PHYSICS = 1 : ping-pong, gravité 4,5, restitution 0,94 et Magnus
+ * (PhysX sous Linux, cœur C sur Mac et Windows).
  * Garde-fous : dt_ms <= 0 : no-op ; dt_ms plafonné à 5000 ; état non fini
  * (NaN/inf) ou balle quasi immobile en z : remise en service.
  */
@@ -55,6 +60,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
 
 enum {
     PG_PHYS_DT_CAP_MS = 5000,
@@ -94,7 +100,8 @@ static float pg_phys_rand_pm1(PgGame *g) {
 }
 
 /* Pose la balle au centre, vitesse nulle, et arme le compte à rebours. */
-static void pg_phys_arm_serve(PgGame *g, int toward_side) {
+void pg_phys_arm_serve(PgGame *g, int toward_side) {
+    if (!g) return;
     pg_ball_reset(g, toward_side);
     g->ball_vel[0] = g->ball_vel[1] = g->ball_vel[2] = 0.0f;
     g->ball_spin[0] = g->ball_spin[1] = 0.0f;
@@ -110,13 +117,70 @@ void pg_debug_arm_serve(PgGame *g, int toward) {
     pg_phys_arm_serve(g, toward);
 }
 
+/* Lancer d'Ozzy, en fraction du délai de service : bras levé à 38 %, balle en vol de 20 % à 92 %,
+ * puis posée sur la balle de service jusqu'au GO. */
+#define PG_OZZY_RAISE_END 0.38f
+#define PG_OZZY_FLIGHT_A  0.20f
+#define PG_OZZY_FLIGHT_B  0.92f
+
+int pg_ozzy_state(const PgGame *g, PgOzzy *out) {
+    float hand[3], dst[3], u, f, len, apex;
+    if (!out) return 0;
+    memset(out, 0, sizeof(*out));
+    if (!g || !pg_opt_get(g, PG_OPT_CAMEO_OZZY)) return 0;
+    out->pos[0] = g->court_wid * 0.5f + 2.0f;
+    out->pos[1] = 1.2f;
+    /* Caméra de côté (œil sur l'axe x, z = 0) : Ozzy recule vers le fond pour ne pas masquer le filet. */
+    out->pos[2] = pg_opt_get(g, PG_OPT_CAMERA) == PG_CAM_COTE ? -g->court_len * 0.25f : 0.0f;
+    out->face[0] = -out->pos[0];
+    out->face[1] = -out->pos[2];
+    len = sqrtf(out->face[0] * out->face[0] + out->face[1] * out->face[1]);
+    if (len > 1e-4f) { out->face[0] /= len; out->face[1] /= len; } else { out->face[0] = -1.0f; out->face[1] = 0.0f; }
+    if (g->phase != PG_PHASE_PLAY || g->serve_ms <= 0) return 1;
+    u = 1.0f - (float)g->serve_ms / (float)PG_SERVE_HOLD_MS;
+    out->raise = pg_ozzy_raise_at(u);
+    /* Main du bras lanceur (côté droit d'Ozzy), devant l'épaule, qui monte avec le bras. */
+    hand[0] = out->pos[0] + out->face[0] * 0.45f + out->face[1] * 0.30f;
+    hand[1] = out->pos[1] + 1.05f + 0.62f * out->raise;
+    hand[2] = out->pos[2] + out->face[1] * 0.45f - out->face[0] * 0.30f;
+    dst[0] = g->ball[0];
+    dst[1] = g->ball[1];
+    dst[2] = g->ball[2];
+    f = (u - PG_OZZY_FLIGHT_A) / (PG_OZZY_FLIGHT_B - PG_OZZY_FLIGHT_A);
+    if (f < 0.0f) f = 0.0f;
+    if (f > 1.0f) f = 1.0f;
+    apex = 1.6f;
+    if (hand[1] + apex > g->court_ht - g->ball_radius) apex = g->court_ht - g->ball_radius - hand[1];
+    if (apex < 0.0f) apex = 0.0f;
+    out->toss[0] = hand[0] + (dst[0] - hand[0]) * f;
+    out->toss[1] = hand[1] + (dst[1] - hand[1]) * f + sinf(f * 3.14159265f) * apex;
+    out->toss[2] = hand[2] + (dst[2] - hand[2]) * f;
+    out->tossing = 1;
+    return 1;
+}
+
+float pg_ozzy_raise_at(float u) {
+    float r;
+    if (u < 0.0f) u = 0.0f;
+    if (u > 1.0f) u = 1.0f;
+    r = u / PG_OZZY_RAISE_END;
+    if (r > 1.0f) r = 1.0f;
+    return r;
+}
+
+int pg_ozzy_whistle_on(const PgOzzy *oz, int phase) {
+    if (!oz) return 0;
+    return (oz->tossing || phase == PG_PHASE_OVER) ? 1 : 0;
+}
+
 /* Remise en service vers toward_side, avec une petite dérive. */
 static void pg_phys_serve(PgGame *g, int toward_side) {
     float pos[3], vel[3], rad;
     pg_ball_reset(g, toward_side);
     pg_ball_get(g, pos, vel, &rad);
     vel[0] = pg_phys_rand_pm1(g) * PG_PHYS_SERVE_DRIFT_X;
-    vel[1] = pg_phys_rand_pm1(g) * PG_PHYS_SERVE_DRIFT_Y + 1.8f;
+    vel[1] = pg_phys_rand_pm1(g) * PG_PHYS_SERVE_DRIFT_Y;
+    if (pg_ball_pingpong(g)) vel[1] += 1.8f;
     vel[2] = (toward_side == PG_SIDE_LEFT) ? -pg_rules_serve_speed(g) : pg_rules_serve_speed(g);
     pg_ball_set(g, pos, vel);
     g->ball_spin[0] = g->ball_spin[1] = 0.0f;
@@ -220,15 +284,16 @@ static void pg_phys_limit_vel(const PgGame *g, float vel[3]) {
 static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad, int record) {
     float hw = g->court_wid * 0.5f, ht = g->court_ht;
     float vy = vel[1], vz = vel[2];
-    int band = 0, table = 0, side = 0;
+    int band = 0, table = 0, side = 0, bounce_side = 0, bounce_floor = 0, bounce_ceil = 0;
+    float restitution = pg_ball_pingpong(g) ? PG_PHYS_RESTITUTION : 1.0f;
     if (pos[0] < -hw + rad) {
         pos[0] = -hw + rad;
-        if (vel[0] < 0.0f) vel[0] = -vel[0] * PG_PHYS_RESTITUTION;
+        if (vel[0] < 0.0f) { vel[0] = -vel[0] * restitution; bounce_side = 1; }
         side = -1;
         band = 1;
     } else if (pos[0] > hw - rad) {
         pos[0] = hw - rad;
-        if (vel[0] > 0.0f) vel[0] = -vel[0] * PG_PHYS_RESTITUTION;
+        if (vel[0] > 0.0f) { vel[0] = -vel[0] * restitution; bounce_side = 1; }
         side = 1;
         band = 1;
     }
@@ -236,14 +301,17 @@ static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad,
      * x est ramené au plan de la bande. g n'est écrit que si record != 0,
      * et seul pg_physics_tick le demande. */
     if (side && record) pg_glass_note((PgGame *)g, side, pos[1], pos[2], vy, vz);
+    if (bounce_side && record) pg_wall_note((PgGame *)g, side < 0 ? PG_WALL_SIDE_L : PG_WALL_SIDE_R);
     if (pos[1] < rad) {
         pos[1] = rad;
-        if (vel[1] < 0.0f) vel[1] = -vel[1] * PG_PHYS_RESTITUTION;
+        if (vel[1] < 0.0f) { vel[1] = -vel[1] * restitution; bounce_floor = 1; }
         table = 1;
+        if (bounce_floor && record) pg_wall_note((PgGame *)g, PG_WALL_FLOOR);
     } else if (pos[1] > ht - rad) {
         pos[1] = ht - rad;
-        if (vel[1] > 0.0f) vel[1] = -vel[1] * PG_PHYS_RESTITUTION;
+        if (vel[1] > 0.0f) { vel[1] = -vel[1] * restitution; bounce_ceil = 1; }
         band = 1;
+        if (bounce_ceil && record) pg_wall_note((PgGame *)g, PG_WALL_CEIL);
     }
     if (band) return 1;
     if (table) return 2;
@@ -252,7 +320,7 @@ static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad,
 
 static void pg_phys_spin_from_paddle(const PgGame *g, int hit, float spin[2]) {
     const float *pv = hit == PG_SIDE_LEFT ? g->paddle_vel_l : g->paddle_vel_r;
-    if (pg_opt_get(g, PG_OPT_SPIN)) {
+    if (pg_ball_pingpong(g) && pg_opt_get(g, PG_OPT_SPIN)) {
         spin[0] = pg_phys_clampf(pv[0] * PG_PHYS_SPIN_K, -PG_PHYS_SPIN_MAX, PG_PHYS_SPIN_MAX);
         spin[1] = pg_phys_clampf(pv[1] * PG_PHYS_SPIN_K, -PG_PHYS_SPIN_MAX, PG_PHYS_SPIN_MAX);
     } else {
@@ -265,8 +333,12 @@ static int pg_phys_substep(const PgGame *g, float pos[3], float vel[3], float sp
                           float rad, float dt, int *paddle, int *scorer, int record) {
     int wall, hit = -1;
     float hl = g->court_len * 0.5f;
-    vel[1] -= PG_PHYS_GRAVITY * dt;
-    pg_phys_spin_step(vel, spin, dt);
+    if (pg_ball_pingpong(g)) {
+        vel[1] -= PG_PHYS_GRAVITY * dt;
+        pg_phys_spin_step(vel, spin, dt);
+    } else {
+        spin[0] = spin[1] = 0.0f;
+    }
     pg_phys_limit_vel(g, vel);
     pos[0] += vel[0] * dt;
     pos[1] += vel[1] * dt;
@@ -347,18 +419,34 @@ void pg_physics_tick(PgGame *g, int dt_ms) {
         remain_s -= dt;
         {
         float prev_vx = vel[0], prev_vy = vel[1];
-        if (pg_physx_step_ball(g, pos, vel, g->ball_spin, rad, dt)) {
+        float prev_x = pos[0], prev_y = pos[1];
+        if (pg_ball_pingpong(g) && pg_physx_step_ball(g, pos, vel, g->ball_spin, rad, dt)) {
             int hit = -1;
             float hw = g->court_wid * 0.5f;
+            /* Marge : après le pas PhysX la balle a déjà quitté le plan. */
+            float near = 0.03f + (fabsf(prev_vx) + fabsf(prev_vy) + 8.0f) * dt;
             wall = 0;
             /* PhysX ne passe pas par pg_phys_walls : on reclasse le contact
              * pour garder a = 2 (LAN) et b = 1 seulement sur la table.
              * Le front de vitesse évite de rejouer le son tant que la balle reste au contact. */
-            if (pos[1] <= rad + 0.03f && prev_vy < 0.0f && vel[1] > 0.0f) wall = 2;
-            else if ((pos[0] <= -hw + rad + 0.03f && prev_vx < 0.0f && vel[0] > 0.0f) ||
-                     (pos[0] >= hw - rad - 0.03f && prev_vx > 0.0f && vel[0] < 0.0f) ||
-                     (pos[1] >= g->court_ht - rad - 0.03f && prev_vy > 0.0f && vel[1] < 0.0f))
+            /* Un coin touche deux parois : compter chacune, comme pg_phys_walls.
+             * Le code d'évènement LAN reste 1 bande/plafond ou 2 table. */
+            if ((prev_y <= rad + near || pos[1] <= rad + 0.03f) && prev_vy < 0.0f && vel[1] > 0.0f) {
+                wall = 2;
+                pg_wall_note(g, PG_WALL_FLOOR);
+            }
+            if ((prev_x <= -hw + rad + near || pos[0] <= -hw + rad + 0.03f) && prev_vx < 0.0f && vel[0] > 0.0f) {
+                if (wall != 2) wall = 1;
+                pg_wall_note(g, PG_WALL_SIDE_L);
+            }
+            if ((prev_x >= hw - rad - near || pos[0] >= hw - rad - 0.03f) && prev_vx > 0.0f && vel[0] < 0.0f) {
+                if (wall != 2) wall = 1;
+                pg_wall_note(g, PG_WALL_SIDE_R);
+            }
+            if ((prev_y >= g->court_ht - rad - near || pos[1] >= g->court_ht - rad - 0.03f) && prev_vy > 0.0f && vel[1] < 0.0f) {
                 wall = 1;
+                pg_wall_note(g, PG_WALL_CEIL);
+            }
             if (pg_phys_paddle_hit(g, PG_SIDE_LEFT, pos, vel, rad)) hit = PG_SIDE_LEFT;
             else if (pg_phys_paddle_hit(g, PG_SIDE_RIGHT, pos, vel, rad)) hit = PG_SIDE_RIGHT;
             if (hit >= 0) pg_phys_spin_from_paddle(g, hit, g->ball_spin);

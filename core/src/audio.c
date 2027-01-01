@@ -185,6 +185,16 @@ static void pg_voice_start(PgGame *g, int wave, float f0, float f1, float dur, f
     pg_voice_set(pg_pick(g->voice, PG_VOICES), wave, PG_ENV_PERC, f0, f1, dur, gain, pan, 0.002f);
 }
 
+/* Sifflet d'arbitre (Ozzy) : deux sinus proches qui battent, côté filet à droite.
+ * Gains modestes (0,10 / 0,08) pour rester sous le genou du limiteur (#80)
+ * et sous le masterLimit d'AudioDirector.swift. */
+static void pg_ozzy_whistle(PgGame *g, float dur) {
+    if (!g || !pg_opt_get(g, PG_OPT_CAMEO_OZZY)) return;
+    pg_voice_set(pg_pick(g->voice, PG_VOICES), PG_WAVE_SINE, PG_ENV_PAD, 2950.0f, 2900.0f, dur, 0.10f, 0.35f, 0.004f);
+    pg_voice_set(pg_pick(g->voice, PG_VOICES), PG_WAVE_SINE, PG_ENV_PAD, 3010.0f, 2965.0f, dur, 0.08f, 0.35f, 0.004f);
+    g->ozzy_whistle_n++;
+}
+
 static void pg_mus_bank(PgVoice *bank, int wave, int env, float f0, float f1, float dur, float gain, float pan, float attack) {
     pg_voice_set(pg_pick(bank, PG_DECK_N), wave, env, f0, f1, dur, gain, pan, attack);
 }
@@ -337,6 +347,8 @@ void pg_audio_trigger(PgGame *g, int type, int a, int b) {
         g->crowd_cheer = 1.0f;
         pg_ozzy(g, 0.12f);
         pg_crowd_react(g, a);
+        /* Fin de match : un sifflet, via le même crochet UI que les clients. */
+        pg_audio_ui(g, PG_AUD_OZZY_WHISTLE);
         break;
     default:
         break;
@@ -416,6 +428,9 @@ void pg_audio_ui(PgGame *g, int kind) {
     case PG_AUD_BRIEF:
         pg_voice_start(g, PG_WAVE_TRI, 700.0f, 700.0f, 0.060f, 0.10f, 0.0f);
         break;
+    case PG_AUD_OZZY_WHISTLE:
+        pg_ozzy_whistle(g, 0.85f);
+        break;
     default:
         break;
     }
@@ -428,6 +443,11 @@ void pg_audio_serve_tick(PgGame *g, int prev_ms, int new_ms) {
     if (!g || prev_ms <= new_ms) return;
     if (new_ms <= 0) {
         pg_audio_ui(g, PG_AUD_SERVE_GO);
+        /* Coup d'envoi du match seulement : un sifflet, pas à chaque service suivant. */
+        if (g->ozzy_kick_pending) {
+            g->ozzy_kick_pending = 0;
+            pg_audio_ui(g, PG_AUD_OZZY_WHISTLE);
+        }
         return;
     }
     if (prev_ms > 1000 && new_ms <= 1000)
@@ -1273,6 +1293,25 @@ float pg_audio_beat(PgGame *g) {
     ph = fmod(played, spb) / spb;
     ph = 1.0 - ph;
     return (float)(ph * ph * ph);
+}
+
+/* KrackheadDustHiss : hors de l'anneau du cœur, pour garder le silence exact
+ * des tests (foule coupée, voix éteintes). Les clients l'ajoutent après la lecture. */
+void pg_dust_hiss_mix(PgGame *g, float *stereo, int frames, int rate) {
+    int i;
+    float hiss;
+    (void)rate;
+    if (!g || !stereo || frames <= 0) return;
+    hiss = pg_dust_hiss_gain(g);
+    if (hiss <= 0.0f) return;
+    for (i = 0; i < frames; i++) {
+        float n = pg_white(&g->dust_ns, 0xD057A11u);
+        float air;
+        g->dust_hp = g->dust_hp * 0.86f + n * 0.14f;
+        air = (n - g->dust_hp) * hiss;
+        stereo[i * 2] += air;
+        stereo[i * 2 + 1] += air * 0.92f;
+    }
 }
 
 int pg_audio_read(PgGame *g, float *interleaved_stereo, int frames) {

@@ -269,7 +269,7 @@ extension MetalRenderer {
             }
             Nibbles3D.shared.registerOzzy(worldPos: at, closeUp: dramatic || showcase)
             if !dramatic {
-                var parts = CharacterDetail.ozzy(time: t, tossing: true, tossU: 0.55 + 0.45 * sin(t * 3.1))
+                var parts = CharacterDetail.ozzy(time: t, tossing: true, raise: pg_ozzy_raise_at(0.55 + 0.45 * sin(t * 3.1)))
                 if scale != 1 {
                     parts = parts.map { p in
                         var q = p

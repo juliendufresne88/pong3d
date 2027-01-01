@@ -296,55 +296,71 @@ extension MetalRenderer {
             glow.append(inst(trs(x, y + 1.5 + bob, z, 0.4, 0.08, 0.4), SIMD3<Float>(0.85, 0.1, 0.1), 0.5, glow: 0.9)) /* bandana */
         }
         let servingNow = bv.phase == PG_PHASE_PLAY && bv.serve_ms > 0
-        if forceOzzy || servingNow || pg_opt_get(game, Int32(PG_OPT_CAMEO_OZZY)) != 0 {
-            let x: Float = bv.court_wid * 0.5 + 2.0
-            Nibbles3D.shared.registerOzzy(worldPos: SIMD3<Float>(x, y, z))
-            let tossing = tossU != nil || servingNow
+        var oz = PgOzzy()
+        let haveOz = pg_ozzy_state(game, &oz) != 0
+        if forceOzzy || servingNow || haveOz {
+            let x: Float = haveOz ? oz.pos.0 : bv.court_wid * 0.5 + 2.0
+            let yOz: Float = haveOz ? oz.pos.1 : y
+            let zOz: Float = haveOz ? oz.pos.2 : z
+            let yaw: Float = haveOz ? atan2(oz.face.0, oz.face.1) : -.pi / 2
+            Nibbles3D.shared.registerOzzy(worldPos: SIMD3<Float>(x, yOz, zOz))
+            let tossing = tossU != nil || (haveOz && oz.tossing != 0) || servingNow
+            /* u = progression du service (0..1), pour le ventilateur. Le bras suit pg_ozzy_raise_at. */
             let u = tossU ?? (tossing ? 1 - Float(bv.serve_ms) / Float(max(Int(PG_SERVE_HOLD_MS), 1)) : 0)
+            let raise: Float = haveOz && tossU == nil ? oz.raise : (tossing ? pg_ozzy_raise_at(u) : 0)
             if detailed {
-                /* Veste cuir PBR + cheveux 3D + pipe sur le bloc. Nez local +Z vers la table (−X). */
-                let body = CharacterDetail.place(CharacterDetail.ozzy(time: t, tossing: tossing, tossU: u),
-                                                 at: SIMD3<Float>(x, y, z), yaw: -.pi / 2)
+                let body = CharacterDetail.place(CharacterDetail.ozzy(time: t, tossing: tossing, raise: raise),
+                                                 at: SIMD3<Float>(x, yOz, zOz), yaw: yaw)
                 emitCast(body, into: &cast)
             } else {
-                cubes.append(inst(trs(x, y + 0.7, z, 0.6, 0.85, 0.3), SIMD3<Float>(0.08, 0.08, 0.1), 1))
-                cubes.append(inst(trs(x, y + 1.4, z, 0.32, 0.35, 0.32), SIMD3<Float>(0.25, 0.2, 0.18), 1))
-                /* Pipe simple en mode non détaillé (vers -X). */
-                cubes.append(inst(trs(x - 0.25, y + 1.31, z - 0.05, 0.18, 0.03, 0.03), SIMD3<Float>(0.10, 0.07, 0.05), 1))
-                cubes.append(inst(trs(x - 0.35, y + 1.34, z - 0.05, 0.07, 0.09, 0.07), SIMD3<Float>(0.28, 0.13, 0.06), 1))
-                glow.append(inst(trs(x - 0.35, y + 1.39, z - 0.05, 0.045, 0.02, 0.045), SIMD3<Float>(0.95, 0.35, 0.05), 0.9, glow: 0.9))
-                let raise = tossing ? min(1, u / 0.38) : 0
-                let shoulder = SIMD3<Float>(x - 0.32, y + 1.05, z)
-                let dir = simd_normalize(SIMD3<Float>(-0.2 - 0.45 * raise, -0.62 + 1.45 * raise, 0.06))
+                cubes.append(inst(trs(x, yOz + 0.7, zOz, 0.6, 0.85, 0.3, ry: yaw), SIMD3<Float>(0.08, 0.08, 0.1), 1))
+                cubes.append(inst(trs(x, yOz + 1.4, zOz, 0.32, 0.35, 0.32, ry: yaw), SIMD3<Float>(0.25, 0.2, 0.18), 1))
+                let face = SIMD3<Float>(haveOz ? oz.face.0 : -1, 0, haveOz ? oz.face.1 : 0)
+                let pipe = SIMD3<Float>(x, yOz + 1.31, zOz) + face * 0.25
+                cubes.append(inst(trs(pipe.x, pipe.y, pipe.z, 0.18, 0.03, 0.03, ry: yaw), SIMD3<Float>(0.10, 0.07, 0.05), 1))
+                let bowl = SIMD3<Float>(x, yOz + 1.34, zOz) + face * 0.35
+                cubes.append(inst(trs(bowl.x, bowl.y, bowl.z, 0.07, 0.09, 0.07, ry: yaw), SIMD3<Float>(0.28, 0.13, 0.06), 1))
+                glow.append(inst(trs(bowl.x, yOz + 1.39, bowl.z, 0.045, 0.02, 0.045, ry: yaw), SIMD3<Float>(0.95, 0.35, 0.05), 0.9, glow: 0.9))
+                let shoulder = SIMD3<Float>(x, yOz + 1.05, zOz) + face * 0.32
+                let dir = simd_normalize(face * (0.2 + 0.45 * raise) + SIMD3<Float>(0, -0.62 + 1.45 * raise, 0))
                 for s in 0..<4 {
                     let p = shoulder + dir * (0.1 + Float(s) * 0.15)
-                    cubes.append(inst(trs(p.x, p.y, p.z, 0.08, 0.15, 0.08), SIMD3<Float>(0.22, 0.17, 0.15), 1))
+                    cubes.append(inst(trs(p.x, p.y, p.z, 0.08, 0.15, 0.08, ry: yaw), SIMD3<Float>(0.22, 0.17, 0.15), 1))
                 }
             }
-            glow.append(inst(trs(x - 0.18, y + 1.44, z, 0.06, 0.06, 0.24), SIMD3<Float>(0.3, 0.15, 0.05), 0.6, glow: 0.4)) /* lunettes */
-            glow.append(inst(trs(x - 0.18, y + 0.95, z, 0.04, 0.28, 0.08), SIMD3<Float>(0.8, 0.8, 0.85), 0.9, glow: 0.6))
-            /* Boucane qui sort du fourneau de la pipe (-X). */
+            let faceG = SIMD3<Float>(haveOz ? oz.face.0 : -1, 0, haveOz ? oz.face.1 : 0)
+            let glass = SIMD3<Float>(x, yOz + 1.44, zOz) + faceG * 0.18
+            glow.append(inst(trs(glass.x, glass.y, glass.z, 0.06, 0.06, 0.24, ry: yaw), SIMD3<Float>(0.3, 0.15, 0.05), 0.6, glow: 0.4)) /* lunettes */
+            glow.append(inst(trs(glass.x, yOz + 0.95, glass.z, 0.04, 0.28, 0.08, ry: yaw), SIMD3<Float>(0.8, 0.8, 0.85), 0.9, glow: 0.6))
+            /* Sifflet : tossing ou fin de manche, comme Linux. */
+            if haveOz && pg_ozzy_whistle_on(&oz, bv.phase) != 0 {
+                let wh = SIMD3<Float>(x, yOz + 1.28, zOz) + faceG * 0.42
+                glow.append(inst(trs(wh.x, wh.y, wh.z, 0.10, 0.04, 0.04, ry: yaw), SIMD3<Float>(0.85, 0.85, 0.90), 0.95, glow: 0.7))
+            }
+            /* Boucane qui sort du fourneau de la pipe. */
             if tossing || pg_opt_get(game, Int32(PG_OPT_OZZY_SMOKE)) != 0 {
                 for k in 0..<6 {
                     let phase = (t * 0.85 + Float(k) * 0.167).truncatingRemainder(dividingBy: 1)
-                    let sx = x - 0.35 - phase * 0.22 + sin(t * 2.1 + Float(k)) * 0.06
-                    let sy = y + 1.42 + phase * 0.85
-                    let sz = z - 0.05 + cos(t * 1.7 + Float(k)) * 0.06
+                    let sx = x + faceG.x * (0.35 + phase * 0.22) + sin(t * 2.1 + Float(k)) * 0.06
+                    let sy = yOz + 1.42 + phase * 0.85
+                    let sz = zOz + faceG.z * (0.35 + phase * 0.22) + cos(t * 1.7 + Float(k)) * 0.06
                     let r = 0.07 + phase * 0.15
                     sph.append(inst(trs(sx, sy, sz, r, r, r), SIMD3<Float>(0.78, 0.80, 0.84), (1 - phase) * 0.38, glow: 0.15))
                 }
             }
             if tossing {
-                /* Phase 1 (u: 0.10 -> 0.52) : Ozzy lance la balle de sa main jusqu'au centre du terrain. */
-                let raise = min(1, u / 0.28)
-                let shoulder = SIMD3<Float>(x - 0.32, y + 1.05, z)
-                let dir = simd_normalize(SIMD3<Float>(-0.2 - 0.45 * raise, -0.62 + 1.45 * raise, 0.06))
-                let flight = min(1, max(0, (u - 0.12) / 0.40))
-                let hand = shoulder + dir * 0.72
-                let target = SIMD3<Float>(0, bv.ball.1, 0)
-                if flight < 1 {
-                    let bp = hand + (target - hand) * flight + SIMD3<Float>(0, sin(flight * .pi) * 1.35, 0)
-                    sph.append(inst(trs(bp.x, bp.y, bp.z, 0.16, 0.16, 0.16), SIMD3<Float>(0.85, 0.75, 0.58), 1, glow: 0.0))
+                /* La balle visible suit pg_ozzy_state : le renderer la pose sur oz.toss. */
+                if !(haveOz && oz.tossing != 0) {
+                    let raise = min(1, u / 0.28)
+                    let shoulder = SIMD3<Float>(x - 0.32, yOz + 1.05, zOz)
+                    let dir = simd_normalize(SIMD3<Float>(-0.2 - 0.45 * raise, -0.62 + 1.45 * raise, 0.06))
+                    let flight = min(1, max(0, (u - 0.12) / 0.40))
+                    let hand = shoulder + dir * 0.72
+                    let target = SIMD3<Float>(0, bv.ball.1, 0)
+                    if flight < 1 {
+                        let bp = hand + (target - hand) * flight + SIMD3<Float>(0, sin(flight * .pi) * 1.35, 0)
+                        sph.append(inst(trs(bp.x, bp.y, bp.z, 0.16, 0.16, 0.16), SIMD3<Float>(0.85, 0.75, 0.58), 1, glow: 0.0))
+                    }
                 }
                 /* Phase 2 (u: 0.40 -> 1.0) : un ventilateur 3D descend du haut de l'arène et souffle la balle vers le receveur. */
                 if u >= 0.40 {

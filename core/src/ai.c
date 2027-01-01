@@ -108,16 +108,20 @@ uint32_t pg_ai_keys(PgGame *g, int dt_ms) {
                     float py = g->ball[1], vy = g->ball_vel[1], left = t;
                     while (left > 0.0f) {
                         float step = left < 0.016f ? left : 0.016f;
-                        vy -= PG_BALL_GRAVITY * step;
-                        vy += -PG_BALL_MAGNUS * g->ball_spin[1] * g->ball_vel[2] * step;
+                        int pingpong = pg_ball_pingpong(g);
+                        float restitution = pingpong ? PG_BALL_RESTITUTION : 1.0f;
+                        if (pingpong) {
+                            vy -= PG_BALL_GRAVITY * step;
+                            vy += -PG_BALL_MAGNUS * g->ball_spin[1] * g->ball_vel[2] * step;
+                        }
                         py += vy * step;
-                        if (py < r) { py = r; if (vy < 0.0f) vy = -vy * PG_BALL_RESTITUTION; }
-                        else if (py > g->court_ht - r) { py = g->court_ht - r; if (vy > 0.0f) vy = -vy * PG_BALL_RESTITUTION; }
+                        if (py < r) { py = r; if (vy < 0.0f) vy = -vy * restitution; }
+                        else if (py > g->court_ht - r) { py = g->court_ht - r; if (vy > 0.0f) vy = -vy * restitution; }
                         left -= step;
                     }
                     ty = py;
                 }
-                if (lv->predict >= 2) {
+                if (lv->predict >= 2 && pg_ball_pingpong(g)) {
                     tx += 0.5f * g->ball_spin[0] * t * t;
                     ty += 0.5f * g->ball_spin[1] * t * t;
                 }
