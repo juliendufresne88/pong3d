@@ -49,6 +49,10 @@
  *   - anti-traversée : le sous-pas est réduit pour que la balle n'avance jamais de
  *     plus de 0,08 u par sous-pas, quelle que soit sa vitesse ;
  *   - victoire : pg_rules_is_win (points 5/7/11/21, écart de 2 en option).
+ * Mode par défaut (PG_OPT_BALL_PHYSICS = 0) : Pong classique, trajectoire droite
+ * à vitesse constante et rebonds parfaitement élastiques, identiques sur les 3 OS.
+ * PG_OPT_BALL_PHYSICS = 1 : ping-pong, gravité 4,5, restitution 0,94 et Magnus
+ * (PhysX sous Linux, cœur C sur Mac et Windows).
  * Garde-fous : dt_ms <= 0 : no-op ; dt_ms plafonné à 5000 ; état non fini
  * (NaN/inf) ou balle quasi immobile en z : remise en service.
  */
@@ -175,7 +179,8 @@ static void pg_phys_serve(PgGame *g, int toward_side) {
     pg_ball_reset(g, toward_side);
     pg_ball_get(g, pos, vel, &rad);
     vel[0] = pg_phys_rand_pm1(g) * PG_PHYS_SERVE_DRIFT_X;
-    vel[1] = pg_phys_rand_pm1(g) * PG_PHYS_SERVE_DRIFT_Y + 1.8f;
+    vel[1] = pg_phys_rand_pm1(g) * PG_PHYS_SERVE_DRIFT_Y;
+    if (pg_ball_pingpong(g)) vel[1] += 1.8f;
     vel[2] = (toward_side == PG_SIDE_LEFT) ? -pg_rules_serve_speed(g) : pg_rules_serve_speed(g);
     pg_ball_set(g, pos, vel);
     g->ball_spin[0] = g->ball_spin[1] = 0.0f;
@@ -280,14 +285,15 @@ static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad,
     float hw = g->court_wid * 0.5f, ht = g->court_ht;
     float vy = vel[1], vz = vel[2];
     int band = 0, table = 0, side = 0, bounce_side = 0, bounce_floor = 0, bounce_ceil = 0;
+    float restitution = pg_ball_pingpong(g) ? PG_PHYS_RESTITUTION : 1.0f;
     if (pos[0] < -hw + rad) {
         pos[0] = -hw + rad;
-        if (vel[0] < 0.0f) { vel[0] = -vel[0] * PG_PHYS_RESTITUTION; bounce_side = 1; }
+        if (vel[0] < 0.0f) { vel[0] = -vel[0] * restitution; bounce_side = 1; }
         side = -1;
         band = 1;
     } else if (pos[0] > hw - rad) {
         pos[0] = hw - rad;
-        if (vel[0] > 0.0f) { vel[0] = -vel[0] * PG_PHYS_RESTITUTION; bounce_side = 1; }
+        if (vel[0] > 0.0f) { vel[0] = -vel[0] * restitution; bounce_side = 1; }
         side = 1;
         band = 1;
     }
@@ -298,12 +304,12 @@ static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad,
     if (bounce_side && record) pg_wall_note((PgGame *)g, side < 0 ? PG_WALL_SIDE_L : PG_WALL_SIDE_R);
     if (pos[1] < rad) {
         pos[1] = rad;
-        if (vel[1] < 0.0f) { vel[1] = -vel[1] * PG_PHYS_RESTITUTION; bounce_floor = 1; }
+        if (vel[1] < 0.0f) { vel[1] = -vel[1] * restitution; bounce_floor = 1; }
         table = 1;
         if (bounce_floor && record) pg_wall_note((PgGame *)g, PG_WALL_FLOOR);
     } else if (pos[1] > ht - rad) {
         pos[1] = ht - rad;
-        if (vel[1] > 0.0f) { vel[1] = -vel[1] * PG_PHYS_RESTITUTION; bounce_ceil = 1; }
+        if (vel[1] > 0.0f) { vel[1] = -vel[1] * restitution; bounce_ceil = 1; }
         band = 1;
         if (bounce_ceil && record) pg_wall_note((PgGame *)g, PG_WALL_CEIL);
     }
@@ -314,7 +320,7 @@ static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad,
 
 static void pg_phys_spin_from_paddle(const PgGame *g, int hit, float spin[2]) {
     const float *pv = hit == PG_SIDE_LEFT ? g->paddle_vel_l : g->paddle_vel_r;
-    if (pg_opt_get(g, PG_OPT_SPIN)) {
+    if (pg_ball_pingpong(g) && pg_opt_get(g, PG_OPT_SPIN)) {
         spin[0] = pg_phys_clampf(pv[0] * PG_PHYS_SPIN_K, -PG_PHYS_SPIN_MAX, PG_PHYS_SPIN_MAX);
         spin[1] = pg_phys_clampf(pv[1] * PG_PHYS_SPIN_K, -PG_PHYS_SPIN_MAX, PG_PHYS_SPIN_MAX);
     } else {
@@ -327,8 +333,12 @@ static int pg_phys_substep(const PgGame *g, float pos[3], float vel[3], float sp
                           float rad, float dt, int *paddle, int *scorer, int record) {
     int wall, hit = -1;
     float hl = g->court_len * 0.5f;
-    vel[1] -= PG_PHYS_GRAVITY * dt;
-    pg_phys_spin_step(vel, spin, dt);
+    if (pg_ball_pingpong(g)) {
+        vel[1] -= PG_PHYS_GRAVITY * dt;
+        pg_phys_spin_step(vel, spin, dt);
+    } else {
+        spin[0] = spin[1] = 0.0f;
+    }
     pg_phys_limit_vel(g, vel);
     pos[0] += vel[0] * dt;
     pos[1] += vel[1] * dt;
@@ -410,7 +420,7 @@ void pg_physics_tick(PgGame *g, int dt_ms) {
         {
         float prev_vx = vel[0], prev_vy = vel[1];
         float prev_x = pos[0], prev_y = pos[1];
-        if (pg_physx_step_ball(g, pos, vel, g->ball_spin, rad, dt)) {
+        if (pg_ball_pingpong(g) && pg_physx_step_ball(g, pos, vel, g->ball_spin, rad, dt)) {
             int hit = -1;
             float hw = g->court_wid * 0.5f;
             /* Marge : après le pas PhysX la balle a déjà quitté le plan. */

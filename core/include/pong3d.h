@@ -424,6 +424,7 @@ enum {
     PG_OPT_CAMEO_LUCHADOR,
     PG_OPT_OZZY_SMOKE,  /* 0 / 1 : fumée cartoonesque de l'arbitre */
     PG_OPT_GFX,         /* PG_GFX_* : Léger / Moyen / Hard as Fuck (local, jamais imposé par l'hôte Netplay) */
+    PG_OPT_BALL_PHYSICS,/* 0 : Pong classique (défaut), 1 : ping-pong avec gravité */
     PG_OPT_COUNT
 };
 enum { PG_GFX_LIGHT = 0, PG_GFX_MEDIUM = 1, PG_GFX_HARD = 2 };
@@ -759,7 +760,7 @@ const char *pg_paddle_model_stats(int model); /* tampon court, stats affichées 
 
 /* Réseau (protocole hôte-autorité, pas de serveur public) */
 enum { PG_NET_OFF = 0, PG_NET_HOST = 1, PG_NET_CLIENT = 2, PG_NET_VERSION = 1, PG_NET_PORT_DEFAULT = 47474 };
-enum { PG_NET_FEAT_V1 = 1, PG_NET_FEAT_ARENA = 2 }; /* bit HELLO : salle et usure de l'hôte */
+enum { PG_NET_FEAT_V1 = 1, PG_NET_FEAT_ARENA = 2, PG_NET_FEAT_BALLPHYS = 4 }; /* HELLO : salle/usure et choix de physique */
 enum {
     PG_NET_P1_MOVE = 0x0Fu, PG_NET_P2_MOVE = 0xF0u,
     PG_NET_REMOTE_KEYS = 0xF0u
@@ -777,6 +778,8 @@ typedef struct PgNetSnap {
     int16_t score_l, score_r, games_l, games_r, phase, rally;
     uint8_t char_l, char_r, paddle_model, events, series_done;
     uint8_t serve_units; /* serve_ms / 4, octet déjà réservé dans le paquet */
+    uint8_t ball_physics; /* si négocié : 0 Pong classique, 1 ping-pong */
+    uint8_t ball_features; /* octet réservé : bits de physique de l'hôte */
     int ext;             /* 1 : extension capacité ARENA présente */
     int arena;           /* salle de l'hôte, 0..26 */
     int wall_wear[4];    /* usure PG_WALL_* de l'hôte */

@@ -131,6 +131,7 @@ void pg_match_start(PgGame *g, int new_series) {
     g->paddle_size[2] = PG_PADDLE_T;
     pg_paddles_reset(g);
     g->phase = PG_PHASE_PLAY;
+    pg_net_ball_notice(g);
     /* Premier service armé comme les suivants : 3-2-1, Ozzy lance, GO.
      * serve_ms voyage déjà dans le snapshot PG3T v1 (serve_units) : pas de
      * changement de format. L'hôte pilote ; le client affiche le délai. */
