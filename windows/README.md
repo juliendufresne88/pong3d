@@ -43,14 +43,14 @@ La DLL est un livrable SDK séparé. Tant que `Pong3D.exe` reste lié en statiqu
 à la DLL se fera plus tard, dans une autre PR. `dll_smoke` charge la DLL avec
 `LoadLibrary` pour vérifier l'API publique.
 
-Paquet zip (exe, DLL d'execution MinGW, `VERSION.txt`, installeur) :
+Paquet zip (exe, DLL d'execution MinGW, `VERSION.txt`) :
 
 ```bash
 bash windows/package.sh
 ```
 
 Archive : `windows/dist/Pong3D-1.0.0-windows-<sha>.zip`.
-Dans le zip, `installer.bat` copie le jeu dans `%LOCALAPPDATA%\Pong3D` et pose un raccourci sur le bureau.
+Ni le zip CI (`windows/package.sh`) ni le pack portable (`windows/pack-windows.sh`) n’embarquent `installer.bat`. Extraire le zip et lancer `Pong3D.exe`, ou utiliser l’installeur Inno Setup.
 
 ## Compiler avec MSVC
 

@@ -84,6 +84,7 @@ find_library(PG_LIBM m)
 if(PG_LIBM)
     target_link_libraries(pong3d_core PUBLIC ${PG_LIBM})
 endif()
+target_link_libraries(pong3d_core PUBLIC z)
 
 # dll_smoke charge la bibliothèque à l'exécution, sans lien d'import.
 add_executable(pong3d_dll_smoke tests/dll_smoke.c)

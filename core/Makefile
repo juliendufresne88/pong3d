@@ -13,19 +13,19 @@ EXPORT_PY := tools/list_public_symbols.py
 ifeq ($(UNAME_S),Darwin)
 SHARED_LIB := build/libpong3d_core.dylib
 SHARED_EXPORT := build/pong3d_core.exp
-SHARED_LDFLAGS := -dynamiclib -install_name @rpath/libpong3d_core.dylib -lm -Wl,-exported_symbols_list,$(SHARED_EXPORT)
+SHARED_LDFLAGS := -dynamiclib -install_name @rpath/libpong3d_core.dylib -lm -lz -Wl,-exported_symbols_list,$(SHARED_EXPORT)
 SMOKE_LIBS :=
 SMOKE_RPATH := -Wl,-rpath,@loader_path -Wl,-rpath,@executable_path
 else ifeq ($(OS),Windows_NT)
 SHARED_LIB := build/pong3d_core.dll
 SHARED_EXPORT := build/pong3d_core.def
-SHARED_LDFLAGS := -shared -static-libgcc -lm -Wl,$(SHARED_EXPORT)
+SHARED_LDFLAGS := -shared -static-libgcc -lm -lz -Wl,$(SHARED_EXPORT)
 SMOKE_LIBS := -static-libgcc
 SMOKE_RPATH :=
 else
 SHARED_LIB := build/libpong3d_core.so
 SHARED_EXPORT := build/pong3d_core.map
-SHARED_LDFLAGS := -shared -lm -Wl,-soname,libpong3d_core.so.1 -Wl,--version-script=$(SHARED_EXPORT)
+SHARED_LDFLAGS := -shared -lm -lz -Wl,-soname,libpong3d_core.so.1 -Wl,--version-script=$(SHARED_EXPORT)
 SMOKE_LIBS := -ldl
 SMOKE_RPATH := -Wl,-rpath,'$$ORIGIN'
 endif
@@ -42,11 +42,24 @@ build/crowd_harness: tools/crowd_harness.c tools/crowd_analyze.py $(SRCS) includ
 	mkdir -p build
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Iinclude -Isrc -o $@ tools/crowd_harness.c $(SRCS) -lm -pthread
 
+PHYSX_ROOT := ../linux/third_party/physx
+PHYSX_LIB := $(PHYSX_ROOT)/lib
+PHYSX_LIBS := $(PHYSX_LIB)/libPhysX_static_64.a $(PHYSX_LIB)/libPhysXExtensions_static_64.a \
+	$(PHYSX_LIB)/libPhysXCommon_static_64.a $(PHYSX_LIB)/libPhysXFoundation_static_64.a \
+	$(PHYSX_LIB)/libPhysXPvdSDK_static_64.a
+PHYSX_SRCS := $(filter-out src/physics.c,$(SRCS))
+
 test: build/test_core build/test_nibbles build/test_creatif dll_smoke
 	./build/test_core
 	./build/test_nibbles
 	./build/test_creatif
 	./build/dll_smoke $(SHARED_LIB)
+ifeq ($(shell uname -s),Linux)
+ifneq ($(wildcard $(PHYSX_LIB)/libPhysX_static_64.a),)
+	$(MAKE) build/test_corner_physx
+	./build/test_corner_physx
+endif
+endif
 
 shared: $(SHARED_LIB)
 
@@ -81,14 +94,21 @@ build/dll_smoke: tests/dll_smoke.c $(PUBLIC_HEADERS)
 	mkdir -p build
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Iinclude -o $@ tests/dll_smoke.c $(SMOKE_LIBS) $(SMOKE_RPATH)
 
-build/test_core: tests/test_core.c $(SRCS) include/pong3d.h include/pg_nibbles_guides.h include/pg_player_rig.h
+build/test_core: tests/test_core.c $(SRCS) include/pong3d.h include/pg_nibbles_guides.h include/pg_player_rig.h include/pg_succes.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tests/test_core.c $(SRCS) $(LDFLAGS)
+
+# Parité coin C / PhysX : binaire séparé pour ne pas changer le chemin C de test_core.
+build/test_corner_physx: tests/test_corner_physx.c $(SRCS) include/pong3d.h
+	mkdir -p build
+	$(CC) $(CFLAGS) -DPG_HAS_PHYSX -c src/physics.c -o build/physics_physx.o
+	g++ -std=c++17 -O1 -g -DPG_HAS_PHYSX -Iinclude -Isrc -I$(PHYSX_ROOT)/include -c src/physx_ball.cpp -o build/physx_ball.o
+	$(CC) $(CFLAGS) -DPG_HAS_PHYSX -o $@ tests/test_corner_physx.c $(PHYSX_SRCS) build/physics_physx.o build/physx_ball.o $(PHYSX_LIBS) $(LDFLAGS) -ldl -lstdc++
 
 test-nibbles: build/test_nibbles
 	./build/test_nibbles
 
-build/test_nibbles: tests/test_nibbles.c $(SRCS) include/pg_nibbles.h include/pg_nibbles_guides.h
+build/test_nibbles: tests/test_nibbles.c $(SRCS) include/pg_nibbles.h include/pg_nibbles_guides.h include/pong3d.h include/pg_joual.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tests/test_nibbles.c $(SRCS) $(LDFLAGS)
 

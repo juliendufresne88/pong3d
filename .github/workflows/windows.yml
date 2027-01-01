@@ -5,6 +5,7 @@ on:
     paths:
       - "windows/**"
       - "core/**"
+      - "assets/audio/**"
       - ".github/workflows/windows.yml"
   pull_request:
 
@@ -14,11 +15,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Outils
-        run: sudo apt-get update && sudo apt-get install -y gcc g++-mingw-w64-x86-64 cmake zip wine xvfb x11-utils python3 mesa-utils libgl1-mesa-dri
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y gcc g++-mingw-w64-x86-64 libz-mingw-w64-dev cmake zip wine wine32 wine64 xvfb x11-utils python3 mesa-utils libgl1-mesa-dri curl
       - name: dll_smoke Linux
         run: make -C core test-dll
       - name: Paquet
-        run: bash windows/package.sh
+        run: |
+          set -euo pipefail
+          bash windows/package.sh
+          shopt -s nullglob
+          zips=(windows/dist/Pong3D-1.0.0-windows+*.zip)
+          if [ "${#zips[@]}" -ne 1 ]; then
+            echo "zip CI introuvable ou ambigu" >&2
+            exit 1
+          fi
+          if unzip -l "${zips[0]}" | grep -F 'installer.bat'; then
+            echo "le zip CI ne doit pas contenir installer.bat" >&2
+            exit 1
+          fi
+          if unzip -l "${zips[0]}" | grep -F 'pong3d_core.dll'; then
+            echo "le zip CI ne doit pas contenir pong3d_core.dll" >&2
+            exit 1
+          fi
       - name: dll_smoke Wine
         run: |
           export WINEPREFIX="${WINEPREFIX:-$HOME/.wine-pong3d-dll}"
@@ -28,9 +48,62 @@ jobs:
           wine windows/build/bin/pong3d_dll_smoke.exe "$(pwd)/windows/build/bin/pong3d_core.dll"
       - name: Wine
         run: bash windows/smoke.sh
+      - name: Inno Setup
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/innosetup-6.7.4.exe \
+            https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+          echo "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c  /tmp/innosetup-6.7.4.exe" | sha256sum -c
+          wine --version
+          export WINEDEBUG=-all
+          # Le runner n'a pas de DISPLAY. Un wineboot sans ecran initialise le
+          # prefixe avec le pilote nul : l'installeur Inno, meme lance ensuite
+          # sous xvfb-run, quitte alors avec 1 (Invalid window handle) et
+          # ISCC.exe n'est pas installe. wineboot et l'installeur doivent
+          # tous les deux voir un DISPLAY.
+          xvfb-run -a wineboot -u
+          set +e
+          xvfb-run -a wine /tmp/innosetup-6.7.4.exe /VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP- /LOG=C:\\innosetup-install.log
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ] || [ ! -f "$HOME/.wine/drive_c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
+            echo "Installation Inno Setup echouee (exit $status)" >&2
+            if [ -f "$HOME/.wine/drive_c/innosetup-install.log" ]; then
+              cat "$HOME/.wine/drive_c/innosetup-install.log" >&2
+            fi
+            exit 1
+          fi
+      - name: Pack portable et installeur
+        run: |
+          set -euo pipefail
+          PG_SKIP_BUILD=1 PG_REQUIRE_INNO=1 bash windows/pack-windows.sh
+          (cd windows/dist && sha256sum -c Pong3D-Nibbles3D-portable-*.zip.sha256)
+          test -f windows/dist/Pong3D-Nibbles3D-Setup-1.0.0.exe
+          shopt -s nullglob
+          packs=(windows/dist/Pong3D-Nibbles3D-portable-*.zip)
+          if [ "${#packs[@]}" -ne 1 ]; then
+            echo "pack portable introuvable ou ambigu" >&2
+            exit 1
+          fi
+          if unzip -l "${packs[0]}" | grep -F 'installer.bat'; then
+            echo "le pack portable ne doit pas contenir installer.bat" >&2
+            exit 1
+          fi
+          if unzip -l "${packs[0]}" | grep -F 'pong3d_core.dll'; then
+            echo "le pack portable ne doit pas contenir pong3d_core.dll" >&2
+            exit 1
+          fi
+          curl -fsSL -o /tmp/innoextract-linux-amd64 \
+            https://github.com/crazy-max/innoextract/releases/download/v1.13.0/innoextract-linux-amd64
+          echo "c898db2ecc282ff8d943e9868d03dd6f1fc6069ddd40430341b211f93826b360  /tmp/innoextract-linux-amd64" | sha256sum -c
+          chmod +x /tmp/innoextract-linux-amd64
+          INNOEXTRACT=/tmp/innoextract-linux-amd64 bash windows/verify-setup.sh
       - uses: actions/upload-artifact@v4
         with:
           name: pong3d-windows
           path: |
             windows/dist/*.zip
+            windows/dist/*.sha256
+            windows/dist/Pong3D-Nibbles3D-Setup-1.0.0.exe
             windows/dist/smoke/*
+          if-no-files-found: error

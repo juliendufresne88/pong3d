@@ -34,11 +34,13 @@ constexpr int kAtlasW = 1024;
 constexpr int kAtlasH = 512;
 constexpr int kAtlasCols = 16;
 constexpr int kAtlasCell = 64;
-/* ASCII 32..126 puis les 24 accents français (minuscules puis capitales). */
+/* ASCII 32..126 puis les accents français (minuscules puis capitales, ü/Ü inclus)
+ * et les ligatures œ/Œ. */
 constexpr uint32_t kFrAtlas[] = {
     0x00E9, 0x00E8, 0x00EA, 0x00E0, 0x00E2, 0x00E7, 0x00F4, 0x00FB,
-    0x00EE, 0x00EF, 0x00EB, 0x00F9, 0x00C9, 0x00C8, 0x00CA, 0x00C0,
-    0x00C2, 0x00C7, 0x00D4, 0x00DB, 0x00CE, 0x00CF, 0x00CB, 0x00D9,
+    0x00EE, 0x00EF, 0x00EB, 0x00F9, 0x00FC, 0x00C9, 0x00C8, 0x00CA,
+    0x00C0, 0x00C2, 0x00C7, 0x00D4, 0x00DB, 0x00CE, 0x00CF, 0x00CB,
+    0x00D9, 0x00DC, 0x0153, 0x0152,
 };
 constexpr int kFrAtlasN = (int)(sizeof(kFrAtlas) / sizeof(kFrAtlas[0]));
 
@@ -508,12 +510,17 @@ void text_at(PgWinRenderer *r, float x, float y, float size, const char *s, Rgba
         if (cp == '\n') { y += size * 1.15f; x = x0; continue; }
         uint32_t draw = cp;
         /* ASCII, y compris a..z, et accents français : cellule d'atlas dédiée.
-         * Pas de repli de casse : DrawTextW a déjà rasterisé les minuscules. */
+         * Pas de repli de casse : DrawTextW a déjà rasterisé les minuscules.
+         * pg_glyph_fold conserve les accents dessinés ; le dernier recours
+         * est la lettre de base, jamais un octet UTF-8 ni une case vide. */
         int idx = atlas_index(cp);
         if (idx < 0) {
             draw = pg_glyph_fold(cp);
-            if (draw < 32 || draw > 126) draw = '?';
-            idx = (int)draw - 32;
+            idx = atlas_index(draw);
+            if (idx < 0) {
+                draw = '?';
+                idx = (int)draw - 32;
+            }
         }
         if (draw != ' ') {
             int col = idx % kAtlasCols;
@@ -1254,6 +1261,17 @@ void draw_hud(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, fl
         std::snprintf(buf, sizeof(buf), "%s %d", pg_ui(PG_UI_RALLY), v->rally);
         text_at(r, 18.f * u, H - 36.f * u, 16.f * u, buf, dim);
     }
+    if (v->phase == PG_PHASE_PLAY) {
+        const char *tension = pg_tension_text(pg_tension_flags(g));
+        const char *culture = pg_culture_name(pg_arena_culture(pg_arena_current(g)));
+        /* Pas de bandeau replay en bas sous Windows : le HUD reste en haut à gauche, hors du centre. */
+        float ty = pg_replay_active(g) ? 100.f * u : H - 56.f * u;
+        float cy = pg_replay_active(g) ? 118.f * u : H - 74.f * u;
+        if (tension && tension[0])
+            text_at(r, 18.f * u, ty, 16.f * u, tension, Rgba{1.f, 0.82f, 0.35f, 1});
+        if (culture && culture[0])
+            text_at(r, 18.f * u, cy, 14.f * u, culture, dim);
+    }
     text_r(r, W - 18.f * u, H - 36.f * u, 15.f * u, pg_ui(PG_UI_PLAY_HINT), dim);
     if (v->serve_ms > 0) {
         int n = (v->serve_ms + 666) / 667;
@@ -1265,7 +1283,6 @@ void draw_hud(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, fl
     }
     if (r->version[0])
         text_at(r, 12.f * u, H - 22.f * u, 12.f * u, r->version, Rgba{0.55f, 0.58f, 0.66f, 1});
-    (void)g;
 }
 
 void draw_quit(PgWinRenderer *r, float W, float H, float u, const PgPalette *pal) {
@@ -2083,18 +2100,32 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             r->ballRotX += (view.ball_spin[1] * 2.8f + view.ball_vel[2] * invR * 0.55f) * dt_sec;
             r->ballRotY += (view.ball_spin[0] * 3.0f + view.ball_vel[0] * invR * 0.45f) * dt_sec;
             r->ballRotZ += (-view.ball_vel[0] * invR * 0.45f + view.ball_spin[0] * 1.1f) * dt_sec;
-            Rgba ball = Rgba{0.96f, 0.96f, 0.96f, 1.f};
-            Rgba stripe = kBallStripeColors[r->ballStripeIndex % 7];
+            float tint[3], fx[3];
+            int arena = pg_arena_current(game);
+            pg_ball_country_tint(arena, tint);
+            pg_ball_fx_tint(arena, fx);
+            Rgba ball = Rgba{0.96f * 0.42f + tint[0] * 0.58f, 0.96f * 0.42f + tint[1] * 0.58f,
+                             0.96f * 0.42f + tint[2] * 0.58f, 1.f};
+            Rgba stripe0 = kBallStripeColors[r->ballStripeIndex % 7];
+            Rgba stripe = Rgba{stripe0.r * 0.22f + tint[0] * 0.78f, stripe0.g * 0.22f + tint[1] * 0.78f,
+                               stripe0.b * 0.22f + tint[2] * 0.78f, 1.f};
             /* Balle blanche non lumineuse (glow = 0) avec rotation 3D réelle, bandes et 6 repères colorés (touche B). */
             float mBall[16];
-            pg_mat4_trs(mBall, view.ball[0], view.ball[1], view.ball[2],
+            float bx = view.ball[0], by = view.ball[1], bz = view.ball[2];
+            {
+                PgOzzy ozst;
+                if (pg_ozzy_state(game, &ozst) && ozst.tossing) {
+                    bx = ozst.toss[0]; by = ozst.toss[1]; bz = ozst.toss[2];
+                }
+            }
+            pg_mat4_trs(mBall, bx, by, bz,
                         r->ballRotX, r->ballRotY, r->ballRotZ, rad * 2.f, rad * 2.f, rad * 2.f);
             draw_lit(r, &L, r->sphere, r->sphereN, mBall, ball, 0.f, 0);
             float mBand1[16], mBand2[16];
-            pg_mat4_trs(mBand1, view.ball[0], view.ball[1], view.ball[2],
+            pg_mat4_trs(mBand1, bx, by, bz,
                         r->ballRotX, r->ballRotY, r->ballRotZ, rad * 0.22f, rad * 2.10f, rad * 2.10f);
             draw_lit(r, &L, r->sphere, r->sphereN, mBand1, stripe, 0.f, 0);
-            pg_mat4_trs(mBand2, view.ball[0], view.ball[1], view.ball[2],
+            pg_mat4_trs(mBand2, bx, by, bz,
                         r->ballRotX, r->ballRotY, r->ballRotZ, rad * 2.10f, rad * 0.18f, rad * 2.10f);
             draw_lit(r, &L, r->sphere, r->sphereN, mBand2, stripe, 0.f, 0);
             static const float kAxes[6][3] = {
@@ -2109,9 +2140,9 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                 float y2 = y1 * cx - z1 * sx, z2 = y1 * sx + z1 * cx, x2 = x1;
                 float x3 = x2 * cy + z2 * sy, z3 = -x2 * sy + z2 * cy, y3 = y2;
                 float ms = rad * ((k % 2 == 0) ? 0.36f : 0.28f);
-                sphere_at(r, &L, view.ball[0] + x3 * rad * 0.94f,
-                          view.ball[1] + y3 * rad * 0.94f,
-                          view.ball[2] + z3 * rad * 0.94f, ms * 0.5f, stripe, 0.f, 0);
+                sphere_at(r, &L, bx + x3 * rad * 0.94f,
+                          by + y3 * rad * 0.94f,
+                          bz + z3 * rad * 0.94f, ms * 0.5f, stripe, 0.f, 0);
             }
             /* Traînée lumineuse de la grandeur de celle sur Mac derrière la balle. */
             float spd = sqrtf(view.ball_vel[0]*view.ball_vel[0] + view.ball_vel[1]*view.ball_vel[1] + view.ball_vel[2]*view.ball_vel[2]);
@@ -2126,7 +2157,8 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                     float ts = rad * ((1.45f - f * 0.12f > 0.28f) ? (1.45f - f * 0.12f) : 0.28f);
                     float ta = (0.36f - f * 0.028f) * (0.5f + 0.5f * speedK);
                     sphere_at(r, &L, view.ball[0] - dx * dist, view.ball[1] - dy * dist, view.ball[2] - dz * dist,
-                              ts * 0.5f, Rgba{stripe.r, stripe.g, stripe.b, (ta > 0.04f ? ta : 0.04f)}, glowT, 1);
+                              ts * 0.5f, Rgba{fx[0] * 0.25f + tint[0] * 0.75f, fx[1] * 0.25f + tint[1] * 0.75f,
+                                              fx[2] * 0.25f + tint[2] * 0.75f, (ta > 0.04f ? ta : 0.04f)}, glowT, 1);
                 }
             }
             float spinMag = sqrtf(view.ball_spin[0] * view.ball_spin[0] + view.ball_spin[1] * view.ball_spin[1]);
@@ -2142,7 +2174,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                               rad * (0.14f + 0.08f * spinK), swirl, 0.6f, 1);
                 }
             }
-            sphere_at(r, &L, view.ball[0], 0.05f, view.ball[2], rad * 1.15f,
+            sphere_at(r, &L, bx, 0.05f, bz, rad * 1.15f,
                       Rgba{0, 0, 0, 0.35f}, 0, 1);
         }
         /* Raquettes redessinées après le fil de fer pour rester lisibles à 100 %. */

@@ -416,6 +416,7 @@ static void pg_menu_to_title(PgGame *g) {
     g->series_done = 0;
     pg_menu_to_main(g);
     pg_glass_wear_reset(g);
+    pg_wall_wear_reset(g);
 }
 
 #define PG_EDGE_UP (PG_KEY_P1_UP | PG_KEY_P2_UP)

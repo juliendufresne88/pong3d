@@ -26,7 +26,7 @@ extern "C" {
 #define PG_PADDLE_H   1.4f
 #define PG_PADDLE_T   0.28f
 #define PG_BALL_RADIUS 0.28f
-/* Après un point (pas au premier service, pas en fin de manche) : la balle
+/* Après pg_match_start et après un point (pas en fin de manche) : la balle
  * reste au centre, immobile, pendant ce délai. Trois temps égaux : 3, 2, 1. */
 #define PG_SERVE_HOLD_MS 2000
 
@@ -373,15 +373,21 @@ PG_API int pg_menu_handle(PgGame *g, uint32_t edges);
 
 /* Glyphes 5x7 dans 8 rangées (bit 0 = gauche, rangée 0 = haut).
  * Minuscules et capitales ASCII ont des dessins distincts (hauteur d'x,
- * hampes, jambages). Accents français (é è ê ë à â ç ô û ù î ï et
- * capitales) : glyphe dédié, casse conservée. Les autres diacritiques
- * restent repliés vers leur lettre de base. */
+ * hampes, jambages). Accents français (é è ê ë à â ç ô û ù ü î ï et
+ * capitales) : glyphe dédié (lettre de base + signe), casse conservée.
+ * Ligatures œ / Œ : glyphe dédié, jamais replié vers o / O.
+ * Les autres diacritiques restent repliés vers leur lettre de base. */
 PG_API uint32_t pg_utf8_next(const char **ps);
 PG_API int pg_glyph_rows(uint32_t cp, uint8_t rows[8]);
-/* Replie un point de code vers un caractère ASCII affichable (32..126) :
- * ASCII inchangé ; lettres latines accentuées vers leur lettre de base (casse
- * conservée : é->e, É->E, ç->c, ô->o, ù->u...) ; guillemets / tirets typographiques
- * vers leur équivalent ASCII ; tout le reste donne '?'. */
+/* Point de code à dessiner après décodage UTF-8 (pg_utf8_next).
+ * ASCII imprimable inchangé. Lettres françaises accentuées : le même
+ * point de code, pour le glyphe accentué (jamais la lettre nue).
+ * Ligatures œ / Œ : le même point de code (jamais o / O).
+ * Autres diacritiques : lettre de base, casse conservée.
+ * Guillemets / tirets typographiques : équivalent ASCII. Le tiret
+ * cadratin U+2014 reste replié vers '-'. Le signe × (U+00D7) se replie vers 'x'.
+ * Tout le reste, y compris un octet UTF-8 isolé hors Latin-1 utile : '?'.
+ * Ne renvoie jamais 0 pour un point de code non nul. */
 PG_API uint32_t pg_glyph_fold(uint32_t cp);
 
 /* ====================== v2 : options, règles, mondes, touches ====================== */
@@ -442,6 +448,24 @@ PG_API float pg_paddle_coast_tau(void);
 PG_API int pg_series_needed(const PgGame *g);
 PG_API int pg_series_over(const PgGame *g);
 PG_API void pg_match_start(PgGame *g, int new_series); /* lance une manche (nouvelle série si new_series) */
+
+/* Ozzy, l'arbitre (option PG_OPT_CAMEO_OZZY) : il met chaque balle en jeu, premier service compris.
+ * Pendant le délai de service, la balle visible est celle qu'il lance : elle part de sa main
+ * et se pose exactement sur la balle de service avant le GO (la vraie balle reste immobile).
+ * Distinct de l'easter egg texte OZZY de joual.c (#75) : ici c'est l'état de l'arbitre en jeu. */
+typedef struct PgOzzy {
+    float pos[3];   /* pieds, au bord du filet ; décalé hors de l'axe en caméra de côté */
+    float face[2];  /* direction (x, z) normalisée vers le centre de la table */
+    float raise;    /* 0 bras baissé … 1 bras levé */
+    float toss[3];  /* position de la balle lancée (valide si tossing) */
+    int tossing;    /* 1 : dessiner la balle en toss[] à la place de la vraie */
+} PgOzzy;
+/* 0 si Ozzy est désactivé (out mis à zéro). */
+PG_API int pg_ozzy_state(const PgGame *g, PgOzzy *out);
+/* Bras : 0 au départ, 1 dès 38 % du délai. u est la progression du service (0..1). */
+PG_API float pg_ozzy_raise_at(float u);
+/* Sifflet visible : pendant le lancer, et en fin de manche. oz vient d'un pg_ozzy_state réussi. */
+PG_API int pg_ozzy_whistle_on(const PgOzzy *oz, int phase);
 
 /* Mondes (couleurs, décor, musique) */
 typedef struct PgPalette {
@@ -650,7 +674,8 @@ enum {
     PG_AUD_SERVE_2   = 4,
     PG_AUD_SERVE_1   = 5,
     PG_AUD_SERVE_GO  = 6,
-    PG_AUD_BRIEF     = 7  /* page de briefing, feuilletage d'arène */
+    PG_AUD_BRIEF     = 7, /* page de briefing, feuilletage d'arène */
+    PG_AUD_OZZY_WHISTLE = 8 /* sifflet d'arbitre : départ et fin de match */
 };
 PG_API void pg_audio_ui(PgGame *g, int kind);
 
@@ -735,6 +760,7 @@ PG_API const char *pg_paddle_model_stats(int model); /* tampon court, stats affi
 
 /* Réseau (protocole hôte-autorité, pas de serveur public) */
 enum { PG_NET_OFF = 0, PG_NET_HOST = 1, PG_NET_CLIENT = 2, PG_NET_VERSION = 1, PG_NET_PORT_DEFAULT = 47474 };
+enum { PG_NET_FEAT_V1 = 1, PG_NET_FEAT_ARENA = 2 }; /* bit HELLO : salle et usure de l'hôte */
 enum {
     PG_NET_P1_MOVE = 0x0Fu, PG_NET_P2_MOVE = 0xF0u,
     PG_NET_REMOTE_KEYS = 0xF0u
@@ -752,12 +778,19 @@ typedef struct PgNetSnap {
     int16_t score_l, score_r, games_l, games_r, phase, rally;
     uint8_t char_l, char_r, paddle_model, events, series_done;
     uint8_t serve_units; /* serve_ms / 4, octet déjà réservé dans le paquet */
+    int ext;             /* 1 : extension capacité ARENA présente */
+    int arena;           /* salle de l'hôte, 0..26 */
+    int wall_wear[4];    /* usure PG_WALL_* de l'hôte */
 } PgNetSnap;
 typedef struct PgNetWelcome {
     uint32_t seed;
     int side, char_id, paddle_model, ok;
     int opt[32];
+    int arena;           /* -1 : absent (vieux paquet) ; sinon salle de l'hôte */
 } PgNetWelcome;
+PG_API uint32_t pg_net_feat_local(void);
+PG_API void pg_net_set_peer_feat(PgGame *g, uint32_t feat);
+PG_API uint32_t pg_net_peer_feat(const PgGame *g);
 PG_API int pg_net_pack_hello(uint8_t *out, int cap, uint32_t feat);
 PG_API int pg_net_unpack_hello(const uint8_t *p, int n, uint32_t *feat);
 PG_API int pg_net_pack_welcome(uint8_t *out, int cap, const PgNetWelcome *w);
@@ -952,6 +985,42 @@ PG_API void pg_crowd_local_mix(int host, int arena_l, int arena_r, float share_l
 /* Le client (tournoi compris) dit quel camp est à la maison pour le lit audio. */
 PG_API void pg_audio_set_crowd_sides(PgGame *g, int host, int arena_l, int arena_r);
 PG_API int pg_arena_geo(int i, float *lat, float *lon); /* latitude / longitude réelles (degrés) */
+
+/* Profils d'arène (port de la PR #9, adaptés aux 27 salles actuelles). */
+enum { PG_MOOD_CALM = 0, PG_MOOD_WARM = 1, PG_MOOD_LOUD = 2, PG_MOOD_FRENZIED = 3, PG_MOOD_COUNT = 4 };
+enum {
+    PG_CULTURE_HOCKEY = 0, PG_CULTURE_BASEBALL, PG_CULTURE_FOOTBALL, PG_CULTURE_BASKET,
+    PG_CULTURE_SOCCER, PG_CULTURE_BOXING, PG_CULTURE_TENNIS, PG_CULTURE_SKI,
+    PG_CULTURE_RODEO, PG_CULTURE_COUNT
+};
+enum {
+    PG_BALLFX_NEON = 0, PG_BALLFX_DUST, PG_BALLFX_ICE, PG_BALLFX_FIRE,
+    PG_BALLFX_OCEAN, PG_BALLFX_GOLD, PG_BALLFX_SNOW, PG_BALLFX_PALM, PG_BALLFX_COUNT
+};
+enum { PG_WALL_SIDE_L = 0, PG_WALL_SIDE_R = 1, PG_WALL_FLOOR = 2, PG_WALL_CEIL = 3, PG_WALL_COUNT = 4 };
+/* Tension d'échange. Bits, hors de la file pg_poll_event. */
+enum {
+    PG_TENSION_NONE = 0,
+    PG_TENSION_LONG_RALLY = 1,
+    PG_TENSION_TIED = 2,
+    PG_TENSION_MATCH_BALL = 4
+};
+PG_API int pg_arena_mood(int arena);                 /* PG_MOOD_* */
+PG_API int pg_arena_culture(int arena);              /* PG_CULTURE_* */
+PG_API int pg_arena_ball_fx(int arena);              /* PG_BALLFX_* */
+PG_API const char *pg_mood_name(int id);
+PG_API const char *pg_culture_name(int id);
+PG_API const char *pg_ball_fx_name(int id);
+PG_API void pg_ball_country_tint(int arena, float rgb[3]); /* teinte de balle selon le pays de la salle */
+PG_API void pg_ball_fx_tint(int arena, float rgb[3]);      /* teinte de traînée selon l'effet de salle */
+PG_API int pg_wall_wear(const PgGame *g, int wall);  /* impacts cumulés, 0 si inconnu */
+PG_API void pg_wall_wear_reset(PgGame *g);
+PG_API float pg_wall_wear_level(const PgGame *g, int wall); /* 0..1, même courbe sur Mac, Windows et Linux */
+PG_API int pg_tension_flags(const PgGame *g);        /* bits PG_TENSION_* en cours */
+PG_API int pg_tension_take(PgGame *g);               /* fronts montés depuis le dernier take, puis 0 */
+PG_API const char *pg_tension_text(int flags);       /* libellé HUD, "" si aucun */
+PG_API float pg_dust_hiss_gain(const PgGame *g);     /* 0 hors jeu / sourdine ; plus fort en salle poussière */
+PG_API void pg_dust_hiss_mix(PgGame *g, float *stereo, int frames, int rate);
 
 /* ---------- Gradins ----------
  * Même grille pour Léger, Moyen et Hard as Fuck.

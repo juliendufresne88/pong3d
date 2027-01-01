@@ -197,24 +197,46 @@ void win_draw_fx_and_cinema(const WinSceneApi *api, PgGame *game, const PgView *
     /* 3. Mise au jeu avec Ozzy (pipe + boucane) + ventilateur 3D qui descend et souffle la balle */
     if (view->phase == PG_PHASE_PLAY && view->serve_ms > 0) {
         float uServe = 1.f - (float)view->serve_ms / (float)(PG_SERVE_HOLD_MS > 0 ? PG_SERVE_HOLD_MS : 1);
+        PgOzzy ozst;
         float ox = view->court_wid * 0.5f + 2.0f, oy = 1.2f, oz = 0.f;
+        float fx = -1.f, fz = 0.f;
+        int haveOz = pg_ozzy_state(game, &ozst);
+        float raise = 0.f;
+        if (haveOz) {
+            ox = ozst.pos[0]; oy = ozst.pos[1]; oz = ozst.pos[2];
+            fx = ozst.face[0]; fz = ozst.face[1];
+            raise = ozst.raise;
+        }
         w_box(api, ox, oy + 0.72f, oz, 0.64f, 0.92f, 0.36f, 0.08f, 0.08f, 0.10f);
         w_sphere(api, ox, oy + 1.42f, oz, 0.20f, 0.82f, 0.66f, 0.54f);
-        w_box(api, ox - 0.25f, oy + 1.31f, oz - 0.05f, 0.18f, 0.03f, 0.03f, 0.10f, 0.07f, 0.05f);
-        w_box(api, ox - 0.35f, oy + 1.34f, oz - 0.05f, 0.07f, 0.09f, 0.07f, 0.28f, 0.13f, 0.06f);
-        w_box(api, ox - 0.35f, oy + 1.39f, oz - 0.05f, 0.045f, 0.02f, 0.045f, 0.95f, 0.35f, 0.05f, 1.f, 0.8f);
+        /* Bras : même hauteur que Linux, oz.raise déjà normalisé par le cœur. */
+        {
+            float hx = ox + fx * 0.45f + fz * 0.30f;
+            float hy = oy + 1.05f + 0.62f * raise;
+            float hz = oz + fz * 0.45f - fx * 0.30f;
+            w_sphere(api, hx, hy, hz, 0.07f, 0.22f, 0.17f, 0.15f);
+        }
+        w_box(api, ox + fx * 0.25f, oy + 1.31f, oz + fz * 0.25f, 0.18f, 0.03f, 0.03f, 0.10f, 0.07f, 0.05f);
+        w_box(api, ox + fx * 0.35f, oy + 1.34f, oz + fz * 0.35f, 0.07f, 0.09f, 0.07f, 0.28f, 0.13f, 0.06f);
+        w_box(api, ox + fx * 0.35f, oy + 1.39f, oz + fz * 0.35f, 0.045f, 0.02f, 0.045f, 0.95f, 0.35f, 0.05f, 1.f, 0.8f);
+        /* Sifflet : tossing ou fin de manche, même seuil que Linux. */
+        if (haveOz && pg_ozzy_whistle_on(&ozst, view->phase))
+            w_box(api, ox + fx * 0.42f, oy + 1.28f, oz + fz * 0.42f, 0.10f, 0.04f, 0.04f, 0.85f, 0.85f, 0.90f, 1.f, 0.55f);
         for (int k = 0; k < 6; k++) {
             float ph = fmodf(tNow * 0.85f + (float)k * 0.167f, 1.f);
-            w_sphere(api, ox - 0.35f - ph * 0.22f, oy + 1.42f + ph * 0.85f, oz - 0.05f,
+            w_sphere(api, ox + fx * (0.35f + ph * 0.22f), oy + 1.42f + ph * 0.85f, oz + fz * (0.35f + ph * 0.22f),
                      0.07f + ph * 0.15f, 0.78f, 0.80f, 0.84f, (1.f - ph) * 0.38f, 0.1f, 1);
         }
-        float flight = w_clamp((uServe - 0.12f) / 0.40f, 0.f, 1.f);
-        if (flight < 1.f) {
-            float hx = ox - 0.45f, hy = oy + 1.35f, hz = oz;
-            float bx = hx + (0.f - hx) * flight;
-            float by = hy + (view->ball[1] - hy) * flight + sinf(flight * 3.14159f) * 1.35f;
-            float bz = hz + (0.f - hz) * flight;
-            w_sphere(api, bx, by, bz, 0.16f, 0.85f, 0.75f, 0.58f);
+        /* La balle visible est posée par le renderer sur oz.toss. */
+        if (!(haveOz && ozst.tossing)) {
+            float flight = w_clamp((uServe - 0.12f) / 0.40f, 0.f, 1.f);
+            if (flight < 1.f) {
+                float hx = ox + fx * 0.45f, hy = oy + 1.35f, hz = oz + fz * 0.45f;
+                float bx = hx + (0.f - hx) * flight;
+                float by = hy + (view->ball[1] - hy) * flight + sinf(flight * 3.14159f) * 1.35f;
+                float bz = hz + (0.f - hz) * flight;
+                w_sphere(api, bx, by, bz, 0.16f, 0.85f, 0.75f, 0.58f);
+            }
         }
         if (uServe >= 0.40f) {
             float dropU = w_clamp((uServe - 0.40f) / 0.28f, 0.f, 1.f);

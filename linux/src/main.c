@@ -5,6 +5,7 @@
 #include "renderer.h"
 #include "pg_clip.h"
 #include "pg_sfx.h"
+#include "pg_limiter.h"
 
 #include <SDL2/SDL.h>
 #include <errno.h>
@@ -121,6 +122,8 @@ static void audio_cb(void *userdata, Uint8 *stream, int len) {
         memset(stream, 0, (size_t)len);
     pg_clip_mix((float *)stream, frames, 48000, g);
     pg_sfx_mix((float *)stream, frames, 48000, g);
+    pg_dust_hiss_mix(g, (float *)stream, frames, 48000);
+    pg_limiter_mix((float *)stream, frames);
 }
 
 static int audio_start(PgGame *g) {

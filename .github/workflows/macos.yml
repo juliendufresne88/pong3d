@@ -46,4 +46,8 @@ jobs:
           codesign --verify --deep --strict "macos/Pong 3D.app"
           /usr/libexec/PlistBuddy -c 'Print :PongLeaderboardURL' "macos/Pong 3D.app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleName' "macos/Pong 3D.app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "macos/Pong 3D.app/Contents/Info.plist")" = "ca.krackhead.pong3d"
+
+      - name: Tests Swift (entrées et migration d'identifiant)
+        run: swift test
 

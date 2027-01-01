@@ -12,6 +12,9 @@ extern "C" {
 #define PG_NIBBLES_H 24
 #define PG_NIBBLES_MAX_LEN 512
 #define PG_NIBBLES_BATS_PER_LEVEL 9
+#define PG_NIB_STEP_L1  0.270f /* secondes par case au niveau 1 */
+#define PG_NIB_STEP_DEC 0.024f /* accélération par niveau */
+#define PG_NIB_STEP_MIN 0.130f /* plancher de rythme */
 
 typedef enum {
     PG_NIB_OFF = 0,
@@ -32,7 +35,7 @@ typedef enum {
 typedef enum {
     PG_NIB_DIE_NONE = 0,
     PG_NIB_DIE_MUR = 1,       /* bordure du plexiglas */
-    PG_NIB_DIE_QUEUE = 2,     /* le serpent se mord */
+    PG_NIB_DIE_QUEUE = 2,     /* conservé pour compatibilité : plus de mort par la queue */
     PG_NIB_DIE_OBSTACLE = 3   /* mur intérieur du niveau */
 } PgNibblesDeath;
 
