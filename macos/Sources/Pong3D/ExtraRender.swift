@@ -830,7 +830,7 @@ extension MetalRenderer {
         while titleSize > 16 * u && measure(title, titleSize, .title) > titleMax { titleSize *= 0.9 }
         glowTitle(&ui, tx + tw * 0.5, my + 16 * u, titleSize, title, accent, accent2, beat)
         let body: String = {
-            if page < 4 { return String(cString: pg_briefing_page(Int32(page))) }
+            if page < 4 { return String(cString: pg_briefing_page(game, Int32(page))) }
             return String(cString: pg_briefing_match_text(game))
         }()
         /* Corps en Exo 2, découpé à la largeur réelle du panneau. */

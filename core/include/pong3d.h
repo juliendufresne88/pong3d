@@ -891,7 +891,7 @@ PG_API void pg_briefing_tick(PgGame *g, int dt_ms);
 PG_API int pg_briefing_pages(void);
 PG_API int pg_briefing_page_index(const PgGame *g);
 PG_API const char *pg_briefing_title(int page);
-PG_API const char *pg_briefing_page(int page);
+PG_API const char *pg_briefing_page(const PgGame *g, int page);
 PG_API const char *pg_briefing_match_text(PgGame *g);
 PG_API int pg_transit_ms(const PgGame *g);
 enum { PG_TRANSIT_DURATION_MS = 3500 };

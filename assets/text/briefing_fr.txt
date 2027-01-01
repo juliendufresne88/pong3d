@@ -44,8 +44,8 @@ Règlements officiels
 
 Le match se joue selon des règles claires, affichées ici pour qu'on n'ait pas à les chercher au moment du service.
 
-• On joue au premier qui atteint 11 points.
-• Il faut gagner par 2 points. À 10-10, on continue jusqu'à un écart de deux.
+• On joue au premier qui atteint le nombre de points choisi (5, 7, 11 ou 21 ; 7 par défaut).
+• Si « Écart de 2 points » est à Oui, il faut gagner par 2 points. À égalité à un point du but, on continue jusqu'à un écart de deux.
 • Le service change de côté, et c'est l'arbitre Ozzy qui met la balle en jeu, à sa manière, au bord du filet.
 • Une série peut se jouer en une, trois ou cinq manches, selon le réglage choisi avant le match.
 • L'effet est permis : le frotté, le coupé, le lift. La raquette transmet le spin. Un coup brossé n'est pas le même qu'un coup plat.

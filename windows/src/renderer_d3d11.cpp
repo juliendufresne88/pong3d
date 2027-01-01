@@ -1377,7 +1377,7 @@ void draw_brief(PgWinRenderer *r, PgGame *g, float W, float H, float u, const Pg
     Rgba panel = {0.04f, 0.03f, 0.08f, 0.9f};
     int page = pg_briefing_page_index(g);
     int pages = pg_briefing_pages();
-    const char *body = (page >= 4) ? pg_briefing_match_text(g) : pg_briefing_page(page);
+    const char *body = (page >= 4) ? pg_briefing_match_text(g) : pg_briefing_page(g, page);
     char foot[64];
     float pw = 960.f * u, ph = H - 80.f * u;
     float px = (W - pw) * 0.5f, py = 28.f * u;

@@ -52,6 +52,8 @@ struct PgLinuxRenderer {
     char note[192];
     char err[256];
     int menu_x, menu_y, menu_w, menu_h, menu_row_h, menu_count, menu_first, menu_rows_y;
+    int back_on, back_x, back_y, back_w, back_h;
+    int mouse_x, mouse_y;
     float ball_rx, ball_ry, ball_rz;
 };
 
@@ -636,6 +638,90 @@ static void spectacular_title(PgLinuxRenderer *r, float cx, float y, float size,
 static void menu_body(PgLinuxRenderer *r, float x, float y, float size, const char *s, float cr, float cg,
                       float cb, float ca) {
     ttf_text(r, x, y, size, s, PG_FONT_BODY, cr, cg, cb, ca);
+}
+
+/* Bouton « ‹ Retour » des sous-menus : même place, texte et survol que sur Mac. */
+static void draw_menu_back(PgLinuxRenderer *r, float u, float accent_r, float accent_g, float accent_b,
+                           float accent2_r, float accent2_g, float accent2_b) {
+    float bw = 150.0f * u, bh = 38.0f * u;
+    float bx = (float)r->menu_x + (float)r->menu_w - bw - 22.0f * u;
+    float by = (float)r->menu_y + 18.0f * u;
+    int hot;
+    float tw, tx, ty;
+    const char *lab = "‹ Retour";
+    r->back_w = (int)bw;
+    r->back_h = (int)bh;
+    r->back_x = (int)bx;
+    r->back_y = (int)by;
+    r->back_on = 1;
+    hot = (r->mouse_x >= r->back_x && r->mouse_x <= r->back_x + r->back_w &&
+           r->mouse_y >= r->back_y && r->mouse_y <= r->back_y + r->back_h);
+    hud_rect(r, bx, by, bw, bh, hot ? accent_r : 0.04f, hot ? accent_g : 0.05f, hot ? accent_b : 0.10f,
+             hot ? 0.35f : 0.82f);
+    hud_flush(r, 0);
+    /* Cadre : 1,5 u, accent2 au survol, accent sinon. */
+    hud_rect(r, bx, by, bw, 1.5f * u, hot ? accent2_r : accent_r, hot ? accent2_g : accent_g,
+             hot ? accent2_b : accent_b, hot ? 1.0f : 0.7f);
+    hud_rect(r, bx, by + bh - 1.5f * u, bw, 1.5f * u, hot ? accent2_r : accent_r, hot ? accent2_g : accent_g,
+             hot ? accent2_b : accent_b, hot ? 1.0f : 0.7f);
+    hud_rect(r, bx, by, 1.5f * u, bh, hot ? accent2_r : accent_r, hot ? accent2_g : accent_g,
+             hot ? accent2_b : accent_b, hot ? 1.0f : 0.7f);
+    hud_rect(r, bx + bw - 1.5f * u, by, 1.5f * u, bh, hot ? accent2_r : accent_r, hot ? accent2_g : accent_g,
+             hot ? accent2_b : accent_b, hot ? 1.0f : 0.7f);
+    hud_flush(r, 0);
+    tw = ttf_width(PG_FONT_BODY, 19.0f * u, lab);
+    tx = bx + (bw - tw) * 0.5f;
+    ty = by + 8.0f * u;
+    if (hot) menu_body(r, tx, ty, 19.0f * u, lab, 1, 1, 1, 1);
+    else menu_body(r, tx, ty, 19.0f * u, lab, 0.88f, 0.90f, 0.96f, 1);
+}
+
+/* Corps du briefing : retours à la ligne et découpe à la largeur du panneau. */
+static void brief_body(PgLinuxRenderer *r, float x, float y, float max_w, float max_y, float size,
+                       const char *s, float cr, float cg, float cb) {
+    const char *p = s ? s : "";
+    float ly = y;
+    float lh = size * 1.28f;
+    while (*p && ly + size <= max_y) {
+        char line[256];
+        int n = 0;
+        const char *word;
+        line[0] = 0;
+        if (*p == '\n') {
+            p++;
+            ly += lh;
+            continue;
+        }
+        while (*p && *p != '\n') {
+            char trial[256];
+            int wn = 0;
+            while (*p == ' ') p++;
+            if (!*p || *p == '\n') break;
+            word = p;
+            while (*p && *p != ' ' && *p != '\n') p++;
+            wn = (int)(p - word);
+            if (wn > 240) wn = 240;
+            if (n == 0) {
+                memcpy(trial, word, (size_t)wn);
+                trial[wn] = 0;
+            } else {
+                memcpy(trial, line, (size_t)n);
+                trial[n] = ' ';
+                memcpy(trial + n + 1, word, (size_t)wn);
+                trial[n + 1 + wn] = 0;
+            }
+            if (n > 0 && ttf_width(PG_FONT_BODY, size, trial) > max_w) {
+                p = word;
+                break;
+            }
+            memcpy(line, trial, strlen(trial) + 1);
+            n = (int)strlen(line);
+            if (ttf_width(PG_FONT_BODY, size, line) > max_w && n > 0) break;
+        }
+        if (n > 0) menu_body(r, x, ly, size, line, cr, cg, cb, 1);
+        ly += lh;
+        if (*p == '\n') p++;
+    }
 }
 
 static void menu_fit(char *dst, int cap, const char *src, float size, float max_w) {
@@ -1385,6 +1471,7 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
     char line[192];
     int i, n, page;
     float px = fmaxf(2.0f, r->h / 240.0f);
+    r->back_on = 0;
     pg_view(g, &v);
 
     if (v.phase == PG_PHASE_INTRO) {
@@ -1492,6 +1579,9 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
             ttf_text(r, r->menu_x + 30.0f * u, r->menu_y + 18.0f * u, 34.0f * u,
                      page == PG_PAGE_MAIN ? "Menu" : pg_menu_page_title(page), PG_FONT_TITLE,
                      pal.accent[0], pal.accent[1], pal.accent[2], 1);
+            if (page != PG_PAGE_MAIN)
+                draw_menu_back(r, u, pal.accent[0], pal.accent[1], pal.accent[2],
+                               pal.accent2[0], pal.accent2[1], pal.accent2[2]);
             if (page == PG_PAGE_ARENA) {
                 int ac = pg_arena_cursor(g);
                 const char *name = (ac <= 0) ? "Automatique (adversaire)" : pg_arena_name(ac - 1);
@@ -1585,15 +1675,25 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
             r->menu_count = 0;
         } else if (v.phase == PG_PHASE_BRIEFING) {
             int pg = pg_briefing_page_index(g);
-            menu_layout(r, 4, 0);
+            float u = (float)r->h / 900.0f;
+            const char *body;
+            if (u < 0.55f) u = 0.55f;
+            /* Panneau haut pour que le texte des règlements tienne dans le cadre. */
+            r->menu_w = (int)(920.0f * u);
+            if (r->menu_w > r->w - 40) r->menu_w = r->w - 40;
+            r->menu_x = (r->w - r->menu_w) / 2;
+            r->menu_y = (int)(36.0f * u);
+            r->menu_h = r->h - r->menu_y - (int)(48.0f * u);
+            r->menu_rows_y = r->menu_y + (int)(52.0f * u);
+            r->menu_count = 0;
             hud_rect(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, (float)r->menu_h, 0.03f, 0.04f,
                      0.10f, 0.82f);
             hud_flush(r, 0);
-            hud_text(r, r->menu_x + 24, r->menu_y + 10, px * 1.3f, pg_briefing_title(pg), 1, 0.86f, 0.35f, 1);
-            hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 8, px, pg_briefing_page(pg), 0.9f, 0.92f, 1, 1);
-            hud_text(r, r->menu_x + 28, (float)r->menu_rows_y + 8 + px * 16, px, pg_briefing_match_text(g), 0.8f,
-                     0.9f, 0.8f, 1);
-            r->menu_count = 0;
+            ttf_text(r, r->menu_x + 24, r->menu_y + 10, 28.0f * u, pg_briefing_title(pg), PG_FONT_TITLE, 1, 0.86f,
+                     0.35f, 1);
+            body = (pg >= 4) ? pg_briefing_match_text(g) : pg_briefing_page(g, pg);
+            brief_body(r, r->menu_x + 28, (float)r->menu_rows_y + 8, (float)r->menu_w - 56.0f,
+                       (float)(r->menu_y + r->menu_h - 12), 16.0f * u, body, 0.9f, 0.92f, 1);
         } else if (v.phase == PG_PHASE_OVER) {
             menu_layout(r, 3, 0);
             hud_rect(r, (float)r->menu_x, (float)r->menu_y, (float)r->menu_w, (float)r->menu_h, 0.03f, 0.04f,
@@ -1884,9 +1984,22 @@ int pg_linux_renderer_frame(PgLinuxRenderer *r, PgGame *game, float dt_sec, cons
     return 1;
 }
 
+void pg_linux_renderer_set_mouse(PgLinuxRenderer *r, int x, int y) {
+    if (!r) return;
+    r->mouse_x = x;
+    r->mouse_y = y;
+}
+
 int pg_linux_renderer_hit(const PgLinuxRenderer *r, int x, int y, int *kind, int *id) {
     int row, idx;
-    if (!r || r->menu_count <= 0 || r->menu_row_h <= 0) return 0;
+    if (!r) return 0;
+    if (r->back_on && x >= r->back_x && x <= r->back_x + r->back_w && y >= r->back_y &&
+        y <= r->back_y + r->back_h) {
+        if (kind) *kind = 4;
+        if (id) *id = 1003;
+        return 1;
+    }
+    if (r->menu_count <= 0 || r->menu_row_h <= 0) return 0;
     if (x < r->menu_x || x > r->menu_x + r->menu_w) return 0;
     row = (y - r->menu_rows_y) / r->menu_row_h;
     idx = r->menu_first + row;

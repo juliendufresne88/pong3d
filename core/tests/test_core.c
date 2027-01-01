@@ -4576,12 +4576,103 @@ static void test_arena_pages(void) {
     pg_game_destroy(g);
 }
 
+/* Découpe comme le cadre Windows du briefing (draw_block : cols octets, maxLines).
+ * Retourne le nombre de lignes ; *reste = octets non affichés si le cadre déborde. */
+static int brief_wrap_lines(const char *s, int cols, int max_lines, int *reste) {
+    char line[192];
+    int n = 0, lines = 0;
+    const char *p = s ? s : "";
+    if (cols > 180) cols = 180;
+    if (cols < 8) cols = 8;
+    while (*p && lines < max_lines) {
+        unsigned char ch = (unsigned char)*p;
+        int brk = (ch == '\n') || (n >= cols);
+        int cut, sp;
+        if (!brk) {
+            line[n++] = (char)ch;
+            p++;
+            continue;
+        }
+        cut = n;
+        if (ch != '\n') {
+            sp = n;
+            while (sp > 8 && line[sp - 1] != ' ') sp--;
+            if (sp > 8 && line[sp - 1] == ' ') {
+                cut = sp - 1;
+                p -= (n - sp);
+            } else {
+                while (cut > 0 && ((unsigned char)line[cut - 1] & 0xC0) == 0x80) cut--;
+                if (cut < n) p -= (n - cut);
+            }
+        }
+        (void)cut;
+        lines++;
+        n = 0;
+        if (ch == '\n') p++;
+    }
+    if (n && lines < max_lines) lines++;
+    if (reste) *reste = (*p && lines >= max_lines) ? (int)strlen(p) : 0;
+    return lines;
+}
+
+static void test_briefing_reglages(void) {
+    static const int kPts[4] = {5, 7, 11, 21};
+    PgGame *g = new_game(93);
+    int i, w;
+    const char *defaut;
+    char attendu[48], deuce[24];
+
+    /* Défaut : 7 points, écart de 2 à Non. */
+    defaut = pg_briefing_page(g, 3);
+    CHECK(strstr(defaut, "7 points") != NULL);
+    CHECK(strstr(defaut, "11 points") == NULL);
+    CHECK(strstr(defaut, "gagner par 2") == NULL);
+    CHECK(strstr(defaut, "écart de deux") == NULL);
+    CHECK(pg_opt_get(g, PG_OPT_POINTS) == 7);
+    CHECK(pg_opt_get(g, PG_OPT_WINBY2) == 0);
+
+    for (i = 0; i < 4; i++) {
+        for (w = 0; w < 2; w++) {
+            const char *txt;
+            int reste = 0, lignes;
+            CHECK(pg_opt_set(g, PG_OPT_POINTS, kPts[i]) == 1);
+            CHECK(pg_opt_set(g, PG_OPT_WINBY2, w) == 1);
+            txt = pg_briefing_page(g, 3);
+            snprintf(attendu, sizeof(attendu), "premier qui atteint %d points", kPts[i]);
+            CHECK(strstr(txt, attendu) != NULL);
+            if (kPts[i] != 11) CHECK(strstr(txt, "11 points") == NULL);
+            if (kPts[i] != 7) CHECK(strstr(txt, "7 points") == NULL);
+            snprintf(deuce, sizeof(deuce), "À %d-%d", kPts[i] - 1, kPts[i] - 1);
+            if (w) {
+                CHECK(strstr(txt, "gagner par 2 points") != NULL);
+                CHECK(strstr(txt, deuce) != NULL);
+                CHECK(strstr(txt, "écart de deux") != NULL);
+            } else {
+                CHECK(strstr(txt, "gagner par 2") == NULL);
+                CHECK(strstr(txt, "écart de deux") == NULL);
+                CHECK(strstr(txt, deuce) == NULL);
+            }
+            CHECK(strstr(txt, "Ozzy") != NULL);
+            /* Cadre Mac du briefing (1280x800) : ~86 colonnes, 22 lignes visibles. */
+            lignes = brief_wrap_lines(txt, 86, 24, &reste);
+            CHECK(reste == 0);
+            CHECK(lignes > 0 && lignes <= 22);
+            /* Cadre 960x640 : panneau plus étroit, ~70 colonnes, 22 lignes. */
+            reste = 0;
+            lignes = brief_wrap_lines(txt, 70, 24, &reste);
+            CHECK(reste == 0);
+            CHECK(lignes > 0 && lignes <= 22);
+        }
+    }
+    pg_game_destroy(g);
+}
+
 static void test_briefing(void) {
     PgGame *g = new_game(92);
     int i;
     CHECK(pg_briefing_pages() == 5);
-    CHECK(pg_briefing_title(0)[0] && pg_briefing_page(0)[0]);
-    CHECK(strstr(pg_briefing_page(0), "2682") && strstr(pg_briefing_page(3), "Ozzy"));
+    CHECK(pg_briefing_title(0)[0] && pg_briefing_page(g, 0)[0]);
+    CHECK(strstr(pg_briefing_page(g, 0), "2682") && strstr(pg_briefing_page(g, 3), "Ozzy"));
     to_title(g);
     press(g, PG_KEY_OK);
     press(g, PG_KEY_OK);
@@ -7374,6 +7465,7 @@ int main(void) {
     test_arenas();
     test_arena_pages();
     test_briefing();
+    test_briefing_reglages();
     test_v2_aim();
     test_ai_tracks_and_returns();
     test_ai_is_beatable();

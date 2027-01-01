@@ -392,13 +392,19 @@ int main(int argc, char **argv) {
         }
 
         SDL_GetMouseState(&mx, &my);
+        pg_linux_renderer_set_mouse(rend, mx, my);
         pg_view(g_game, &view);
         if (view.phase == PG_PHASE_TITLE || view.phase == PG_PHASE_PAUSE) {
             int kind = 0, id = 0;
             if (pg_linux_renderer_hit(rend, mx, my, &kind, &id)) {
-                if (view.phase == PG_PHASE_TITLE) pg_menu_set_cursor(g_game, id);
-                else pg_pause_set_cursor(g_game, id);
-                if (click) keys |= PG_KEY_OK | PG_KEY_ANY;
+                if (kind == 4) {
+                    /* Bouton ‹ Retour : même effet qu'Échap, retour au menu parent. */
+                    if (click) keys |= PG_KEY_BACK | PG_KEY_ANY;
+                } else {
+                    if (view.phase == PG_PHASE_TITLE) pg_menu_set_cursor(g_game, id);
+                    else pg_pause_set_cursor(g_game, id);
+                    if (click) keys |= PG_KEY_OK | PG_KEY_ANY;
+                }
             }
         } else if (view.phase == PG_PHASE_PLAY && mouse_down) {
             float px, py;
