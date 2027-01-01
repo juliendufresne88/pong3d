@@ -868,11 +868,6 @@ static void flush_flags(PgLinuxRenderer *r) {
     r->flag_n = 0;
 }
 
-/* Même centre qu'une pièce Mac : face côté jeu sur `plane`, poussée de `proud`. */
-static float rink_along(float sign, float plane, float thick, float proud) {
-    float face = sign * plane - sign * proud;
-    return face + sign * thick * 0.5f;
-}
 
 static void enqueue_board_flag(PgLinuxRenderer *r, unsigned seed, int *panel,
                                float x, float y, float z, int wide_on_x, float max_w, float max_h) {
@@ -901,7 +896,6 @@ static void enqueue_board_flag(PgLinuxRenderer *r, unsigned seed, int *panel,
 static void enqueue_board_flags(PgLinuxRenderer *r, const PgGame *g, float cw, float cl) {
     unsigned seed = (unsigned)pg_arena_seed(pg_arena_current(g));
     float half_l = cl * 0.5f, half_w = cw * 0.5f;
-    float kick_h = PG_RINK_KICK_H, board_h = PG_RINK_BOARD_H;
     float post_w = PG_RINK_POST_W, gap = PG_RINK_POST_GAP;
     int panel = 0, sign;
     if (!ensure_flag_atlas(r)) return;
@@ -914,17 +908,12 @@ static void enqueue_board_flags(PgLinuxRenderer *r, const PgGame *g, float cw, f
             if (face_z1 - face_z0 > 0.12f) {
                 float zc = (face_z0 + face_z1) * 0.5f;
                 float zs = face_z1 - face_z0;
-                float face_y0 = kick_h + 0.045f;
-                float face_y1 = board_h - 0.035f;
-                float yc = (face_y0 + face_y1) * 0.5f;
-                /* Bandes Linux centrées à ±half_w. Face intérieure vers le jeu,
-                 * comme le Mac et Windows : le drapeau est posé dessus, côté terrain,
-                 * sans entrer dans l'aire de jeu. */
-                {
-                    float inner = half_w - PG_RINK_BOARD_T * 0.5f;
-                    enqueue_board_flag(r, seed, &panel, (float)sign * (inner - 0.006f), yc, zc, 0,
-                                       zs * 0.90f, (face_y1 - face_y0) * 0.90f);
-                }
+                float yc, max_h;
+                pg_rink_flag_panel_y(NULL, NULL, &yc, &max_h);
+                /* Face intérieure sur le plan de rebond, comme le Mac.
+                 * Le drapeau est la dalle RinkBoards : épaisseur 1,2 cm, saillie 1,6 cm. */
+                enqueue_board_flag(r, seed, &panel, pg_rink_side_flag_x((float)sign, half_w),
+                                   yc, zc, 0, zs * 0.90f, max_h);
             }
             z0 = z1;
         }
@@ -939,11 +928,10 @@ static void enqueue_board_flags(PgLinuxRenderer *r, const PgGame *g, float cw, f
             if (d - a > 0.12f) {
                 float xc = (a + d) * 0.5f;
                 float xs = d - a;
-                float y0 = kick_h + 0.045f;
-                float y1 = board_h - 0.035f;
-                float yc = (y0 + y1) * 0.5f;
-                enqueue_board_flag(r, seed, &panel, xc, yc, rink_along((float)sign, plane, 0.012f, 0.016f),
-                                   1, xs * 0.90f, (y1 - y0) * 0.90f);
+                float yc, max_h;
+                pg_rink_flag_panel_y(NULL, NULL, &yc, &max_h);
+                enqueue_board_flag(r, seed, &panel, xc, yc, pg_rink_along((float)sign, plane, PG_RINK_FLAG_T, PG_RINK_FLAG_PROUD),
+                                   1, xs * 0.90f, max_h);
             }
             x0 = x1;
         }
@@ -1166,7 +1154,12 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
     }
 
     for (i = 0; i < nbox; i++) {
-        draw_box(r, boxes[i].pos[0], boxes[i].pos[1], boxes[i].pos[2], boxes[i].size[0], boxes[i].size[1],
+        float px = boxes[i].pos[0];
+        /* Mac RinkScene.hidesBox : les bandes LNH remplacent les murs 2-3.
+         * Les rails 6-9 suivent la face intérieure, désormais sur le plan de rebond. */
+        if (i == 2 || i == 3) continue;
+        if (i >= 6 && i <= 9) px += (px < 0.f ? -1.f : 1.f) * PG_RINK_BOARD_T * 0.5f;
+        draw_box(r, px, boxes[i].pos[1], boxes[i].pos[2], boxes[i].size[0], boxes[i].size[1],
                  boxes[i].size[2], boxes[i].rgba, boxes[i].glow);
     }
     {
@@ -1183,8 +1176,11 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
     glass[1] = pal.wall[1];
     glass[2] = pal.wall[2];
     glass[3] = 0.28f;
-    draw_box(r, -cw * 0.5f, PG_RINK_BOARD_H * 0.5f, 0, PG_RINK_BOARD_T, PG_RINK_BOARD_H, cl, pal.wall, 0.05f);
-    draw_box(r, cw * 0.5f, PG_RINK_BOARD_H * 0.5f, 0, PG_RINK_BOARD_T, PG_RINK_BOARD_H, cl, pal.wall, 0.05f);
+    /* Face intérieure sur ±half_w, comme le Mac : la balle au contact ne rentre plus de 6 cm. */
+    draw_box(r, pg_rink_side_board_x(-1.f, cw * 0.5f), PG_RINK_BOARD_H * 0.5f, 0,
+             PG_RINK_BOARD_T, PG_RINK_BOARD_H, cl, pal.wall, 0.05f);
+    draw_box(r, pg_rink_side_board_x(1.f, cw * 0.5f), PG_RINK_BOARD_H * 0.5f, 0,
+             PG_RINK_BOARD_T, PG_RINK_BOARD_H, cl, pal.wall, 0.05f);
     /* Fonds : face intérieure sur le plan des drapeaux de bout, comme le Mac (halfL + 0,34). */
     {
         float end_plane = cl * 0.5f + 0.34f;
@@ -1210,9 +1206,11 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
                 float z = ((float)((m * 37 + wall * 11) % 100) / 100.0f - 0.5f) * cl * 0.86f;
                 float y = 0.18f + (float)((m * 13 + wall) % 5) * 0.16f;
                 if (wall == PG_WALL_SIDE_L)
-                    draw_box(r, -cw * 0.5f + 0.03f, y, z, 0.04f, 0.10f + lv * 0.18f, 0.22f + lv * 0.3f, stain, 0);
+                    draw_box(r, pg_rink_side_board_x(-1.f, cw * 0.5f) + 0.03f, y, z, 0.04f,
+                             0.10f + lv * 0.18f, 0.22f + lv * 0.3f, stain, 0);
                 else if (wall == PG_WALL_SIDE_R)
-                    draw_box(r, cw * 0.5f - 0.03f, y, z, 0.04f, 0.10f + lv * 0.18f, 0.22f + lv * 0.3f, stain, 0);
+                    draw_box(r, pg_rink_side_board_x(1.f, cw * 0.5f) - 0.03f, y, z, 0.04f,
+                             0.10f + lv * 0.18f, 0.22f + lv * 0.3f, stain, 0);
                 else if (wall == PG_WALL_FLOOR)
                     draw_box(r, ((float)((m * 29) % 100) / 100.0f - 0.5f) * cw * 0.7f, 0.04f, z,
                              0.28f + lv * 0.4f, 0.02f, 0.08f, stain, 0);
@@ -1222,10 +1220,10 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
             }
         }
     }
-    draw_box(r, -cw * 0.5f, (PG_RINK_CAP_H + ch) * 0.5f, 0, PG_RINK_GLASS_T, ch - PG_RINK_CAP_H, cl, glass,
-             0.2f);
-    draw_box(r, cw * 0.5f, (PG_RINK_CAP_H + ch) * 0.5f, 0, PG_RINK_GLASS_T, ch - PG_RINK_CAP_H, cl, glass,
-             0.2f);
+    draw_box(r, pg_rink_along(-1.f, cw * 0.5f, PG_RINK_GLASS_T, 0.f), (PG_RINK_CAP_H + ch) * 0.5f, 0,
+             PG_RINK_GLASS_T, ch - PG_RINK_CAP_H, cl, glass, 0.2f);
+    draw_box(r, pg_rink_along(1.f, cw * 0.5f, PG_RINK_GLASS_T, 0.f), (PG_RINK_CAP_H + ch) * 0.5f, 0,
+             PG_RINK_GLASS_T, ch - PG_RINK_CAP_H, cl, glass, 0.2f);
     roof[0] = 0.72f;
     roof[1] = 0.88f;
     roof[2] = 1.00f;
