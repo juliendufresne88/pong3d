@@ -6,12 +6,12 @@ import simd
 /// Drapeaux des 109 nations : atlas RGBA du cœur (`pg_flag_*`), posé sur les bandes
 /// et sur les drapeaux de la foule. Le reste du rendu n'est pas modifié.
 enum NationFlags {
-    private static var pipeline: MTLRenderPipelineState?
-    private static var texture: MTLTexture?
-    private static var sampler: MTLSamplerState?
-    private static var instances: MTLBuffer?
-    private static var instanceCap = 0
-    static private(set) var isReady = false
+    nonisolated(unsafe) private static var pipeline: MTLRenderPipelineState?
+    nonisolated(unsafe) private static var texture: MTLTexture?
+    nonisolated(unsafe) private static var sampler: MTLSamplerState?
+    nonisolated(unsafe) private static var instances: MTLBuffer?
+    nonisolated(unsafe) private static var instanceCap = 0
+    nonisolated(unsafe) static private(set) var isReady = false
 
     private static let shader = """
     #include <metal_stdlib>
