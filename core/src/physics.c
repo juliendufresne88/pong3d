@@ -279,15 +279,15 @@ static void pg_phys_limit_vel(const PgGame *g, float vel[3]) {
 static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad, int record) {
     float hw = g->court_wid * 0.5f, ht = g->court_ht;
     float vy = vel[1], vz = vel[2];
-    int band = 0, table = 0, side = 0;
+    int band = 0, table = 0, side = 0, bounce_side = 0, bounce_floor = 0, bounce_ceil = 0;
     if (pos[0] < -hw + rad) {
         pos[0] = -hw + rad;
-        if (vel[0] < 0.0f) vel[0] = -vel[0] * PG_PHYS_RESTITUTION;
+        if (vel[0] < 0.0f) { vel[0] = -vel[0] * PG_PHYS_RESTITUTION; bounce_side = 1; }
         side = -1;
         band = 1;
     } else if (pos[0] > hw - rad) {
         pos[0] = hw - rad;
-        if (vel[0] > 0.0f) vel[0] = -vel[0] * PG_PHYS_RESTITUTION;
+        if (vel[0] > 0.0f) { vel[0] = -vel[0] * PG_PHYS_RESTITUTION; bounce_side = 1; }
         side = 1;
         band = 1;
     }
@@ -295,14 +295,17 @@ static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad,
      * x est ramené au plan de la bande. g n'est écrit que si record != 0,
      * et seul pg_physics_tick le demande. */
     if (side && record) pg_glass_note((PgGame *)g, side, pos[1], pos[2], vy, vz);
+    if (bounce_side && record) pg_wall_note((PgGame *)g, side < 0 ? PG_WALL_SIDE_L : PG_WALL_SIDE_R);
     if (pos[1] < rad) {
         pos[1] = rad;
-        if (vel[1] < 0.0f) vel[1] = -vel[1] * PG_PHYS_RESTITUTION;
+        if (vel[1] < 0.0f) { vel[1] = -vel[1] * PG_PHYS_RESTITUTION; bounce_floor = 1; }
         table = 1;
+        if (bounce_floor && record) pg_wall_note((PgGame *)g, PG_WALL_FLOOR);
     } else if (pos[1] > ht - rad) {
         pos[1] = ht - rad;
-        if (vel[1] > 0.0f) vel[1] = -vel[1] * PG_PHYS_RESTITUTION;
+        if (vel[1] > 0.0f) { vel[1] = -vel[1] * PG_PHYS_RESTITUTION; bounce_ceil = 1; }
         band = 1;
+        if (bounce_ceil && record) pg_wall_note((PgGame *)g, PG_WALL_CEIL);
     }
     if (band) return 1;
     if (table) return 2;
@@ -406,18 +409,34 @@ void pg_physics_tick(PgGame *g, int dt_ms) {
         remain_s -= dt;
         {
         float prev_vx = vel[0], prev_vy = vel[1];
+        float prev_x = pos[0], prev_y = pos[1];
         if (pg_physx_step_ball(g, pos, vel, g->ball_spin, rad, dt)) {
             int hit = -1;
             float hw = g->court_wid * 0.5f;
+            /* Marge : après le pas PhysX la balle a déjà quitté le plan. */
+            float near = 0.03f + (fabsf(prev_vx) + fabsf(prev_vy) + 8.0f) * dt;
             wall = 0;
             /* PhysX ne passe pas par pg_phys_walls : on reclasse le contact
              * pour garder a = 2 (LAN) et b = 1 seulement sur la table.
              * Le front de vitesse évite de rejouer le son tant que la balle reste au contact. */
-            if (pos[1] <= rad + 0.03f && prev_vy < 0.0f && vel[1] > 0.0f) wall = 2;
-            else if ((pos[0] <= -hw + rad + 0.03f && prev_vx < 0.0f && vel[0] > 0.0f) ||
-                     (pos[0] >= hw - rad - 0.03f && prev_vx > 0.0f && vel[0] < 0.0f) ||
-                     (pos[1] >= g->court_ht - rad - 0.03f && prev_vy > 0.0f && vel[1] < 0.0f))
+            /* Un coin touche deux parois : compter chacune, comme pg_phys_walls.
+             * Le code d'évènement LAN reste 1 bande/plafond ou 2 table. */
+            if ((prev_y <= rad + near || pos[1] <= rad + 0.03f) && prev_vy < 0.0f && vel[1] > 0.0f) {
+                wall = 2;
+                pg_wall_note(g, PG_WALL_FLOOR);
+            }
+            if ((prev_x <= -hw + rad + near || pos[0] <= -hw + rad + 0.03f) && prev_vx < 0.0f && vel[0] > 0.0f) {
+                if (wall != 2) wall = 1;
+                pg_wall_note(g, PG_WALL_SIDE_L);
+            }
+            if ((prev_x >= hw - rad - near || pos[0] >= hw - rad - 0.03f) && prev_vx > 0.0f && vel[0] < 0.0f) {
+                if (wall != 2) wall = 1;
+                pg_wall_note(g, PG_WALL_SIDE_R);
+            }
+            if ((prev_y >= g->court_ht - rad - near || pos[1] >= g->court_ht - rad - 0.03f) && prev_vy > 0.0f && vel[1] < 0.0f) {
                 wall = 1;
+                pg_wall_note(g, PG_WALL_CEIL);
+            }
             if (pg_phys_paddle_hit(g, PG_SIDE_LEFT, pos, vel, rad)) hit = PG_SIDE_LEFT;
             else if (pg_phys_paddle_hit(g, PG_SIDE_RIGHT, pos, vel, rad)) hit = PG_SIDE_RIGHT;
             if (hit >= 0) pg_phys_spin_from_paddle(g, hit, g->ball_spin);

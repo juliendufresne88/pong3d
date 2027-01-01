@@ -1295,6 +1295,25 @@ float pg_audio_beat(PgGame *g) {
     return (float)(ph * ph * ph);
 }
 
+/* KrackheadDustHiss : hors de l'anneau du cœur, pour garder le silence exact
+ * des tests (foule coupée, voix éteintes). Les clients l'ajoutent après la lecture. */
+void pg_dust_hiss_mix(PgGame *g, float *stereo, int frames, int rate) {
+    int i;
+    float hiss;
+    (void)rate;
+    if (!g || !stereo || frames <= 0) return;
+    hiss = pg_dust_hiss_gain(g);
+    if (hiss <= 0.0f) return;
+    for (i = 0; i < frames; i++) {
+        float n = pg_white(&g->dust_ns, 0xD057A11u);
+        float air;
+        g->dust_hp = g->dust_hp * 0.86f + n * 0.14f;
+        air = (n - g->dust_hp) * hiss;
+        stereo[i * 2] += air;
+        stereo[i * 2 + 1] += air * 0.92f;
+    }
+}
+
 int pg_audio_read(PgGame *g, float *interleaved_stereo, int frames) {
     unsigned wr, rd, have, i, idx, got;
     if (!interleaved_stereo || frames <= 0) return 0;

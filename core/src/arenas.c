@@ -237,6 +237,91 @@ void pg_arena_set_choice(PgGame *g, int sel) {
     g->prefs_dirty = 1;
 }
 
+/* Agitation, sport national, effet de balle. Même ordre que kArenas (27 salles). */
+static const int kMood[PG_ARENA_COUNT] = {
+    PG_MOOD_LOUD, PG_MOOD_WARM, PG_MOOD_LOUD, PG_MOOD_FRENZIED, PG_MOOD_LOUD, PG_MOOD_LOUD, PG_MOOD_WARM, PG_MOOD_WARM,
+    PG_MOOD_LOUD, PG_MOOD_FRENZIED, PG_MOOD_FRENZIED, PG_MOOD_LOUD, PG_MOOD_WARM,
+    PG_MOOD_CALM, PG_MOOD_LOUD, PG_MOOD_WARM, PG_MOOD_WARM, PG_MOOD_LOUD,
+    PG_MOOD_FRENZIED, PG_MOOD_WARM, PG_MOOD_LOUD, PG_MOOD_LOUD, PG_MOOD_WARM, PG_MOOD_WARM, PG_MOOD_WARM, PG_MOOD_CALM, PG_MOOD_LOUD
+};
+static const int kCulture[PG_ARENA_COUNT] = {
+    PG_CULTURE_BASKET, PG_CULTURE_RODEO, PG_CULTURE_BASKET, PG_CULTURE_FOOTBALL, PG_CULTURE_FOOTBALL, PG_CULTURE_BASEBALL, PG_CULTURE_HOCKEY, PG_CULTURE_SKI,
+    PG_CULTURE_SOCCER, PG_CULTURE_BOXING, PG_CULTURE_SOCCER, PG_CULTURE_SOCCER, PG_CULTURE_SOCCER,
+    PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_SOCCER, PG_CULTURE_HOCKEY,
+    PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_RODEO, PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY, PG_CULTURE_HOCKEY
+};
+static const int kBallFx[PG_ARENA_COUNT] = {
+    PG_BALLFX_NEON, PG_BALLFX_DUST, PG_BALLFX_OCEAN, PG_BALLFX_FIRE, PG_BALLFX_PALM, PG_BALLFX_NEON, PG_BALLFX_ICE, PG_BALLFX_SNOW,
+    PG_BALLFX_PALM, PG_BALLFX_FIRE, PG_BALLFX_GOLD, PG_BALLFX_FIRE, PG_BALLFX_GOLD,
+    PG_BALLFX_ICE, PG_BALLFX_SNOW, PG_BALLFX_ICE, PG_BALLFX_GOLD, PG_BALLFX_FIRE,
+    PG_BALLFX_FIRE, PG_BALLFX_OCEAN, PG_BALLFX_ICE, PG_BALLFX_GOLD, PG_BALLFX_SNOW, PG_BALLFX_OCEAN, PG_BALLFX_OCEAN, PG_BALLFX_GOLD, PG_BALLFX_OCEAN
+};
+
+static int pg_prof_at(const int *t, int arena, int fallback) {
+    if (!t || arena < 0 || arena >= PG_ARENA_COUNT) return fallback;
+    return t[arena];
+}
+
+int pg_arena_mood(int arena) { return pg_prof_at(kMood, arena, PG_MOOD_WARM); }
+int pg_arena_culture(int arena) { return pg_prof_at(kCulture, arena, PG_CULTURE_HOCKEY); }
+int pg_arena_ball_fx(int arena) { return pg_prof_at(kBallFx, arena, PG_BALLFX_NEON); }
+
+const char *pg_mood_name(int id) {
+    static const char *n[PG_MOOD_COUNT] = { "Calme", "Chaleureux", "Fort", "Survolté" };
+    if (id < 0 || id >= PG_MOOD_COUNT) return "";
+    return n[id];
+}
+
+const char *pg_culture_name(int id) {
+    static const char *n[PG_CULTURE_COUNT] = {
+        "Hockey", "Baseball", "Football", "Basket", "Soccer", "Boxe", "Tennis", "Ski", "Rodéo"
+    };
+    if (id < 0 || id >= PG_CULTURE_COUNT) return "";
+    return n[id];
+}
+
+const char *pg_ball_fx_name(int id) {
+    static const char *n[PG_BALLFX_COUNT] = {
+        "Néon", "Poussière", "Glace", "Feu", "Océan", "Or", "Neige", "Palmier"
+    };
+    if (id < 0 || id >= PG_BALLFX_COUNT) return "";
+    return n[id];
+}
+
+void pg_ball_country_tint(int arena, float rgb[3]) {
+    const char *cc;
+    if (!rgb) return;
+    rgb[0] = 0.86f; rgb[1] = 0.10f; rgb[2] = 0.13f;
+    cc = pg_arena_country_code(arena);
+    if (!cc || !cc[0]) return;
+    /* Codes ISO2 des 27 salles, plus les alias ISO3 de la PR #9. */
+    if ((cc[0] == 'U' && cc[1] == 'S') || (cc[0] == 'U' && cc[1] == 'S' && cc[2] == 'A')) {
+        rgb[0] = 0.05f; rgb[1] = 0.22f; rgb[2] = 0.88f; /* bleu nuit */
+    } else if ((cc[0] == 'M' && cc[1] == 'X') || (cc[0] == 'M' && cc[1] == 'E' && cc[2] == 'X')) {
+        rgb[0] = 0.02f; rgb[1] = 0.68f; rgb[2] = 0.16f; /* vert */
+    } else if ((cc[0] == 'R' && cc[1] == 'U') || (cc[0] == 'R' && cc[1] == 'U' && cc[2] == 'S')) {
+        rgb[0] = 0.62f; rgb[1] = 0.78f; rgb[2] = 0.98f; /* bleu glacier, distinct du Canada */
+    } else if ((cc[0] == 'C' && cc[1] == 'A') || (cc[0] == 'C' && cc[1] == 'A' && cc[2] == 'N')) {
+        rgb[0] = 0.94f; rgb[1] = 0.06f; rgb[2] = 0.10f; /* rouge érable */
+    }
+}
+
+void pg_ball_fx_tint(int arena, float rgb[3]) {
+    int fx;
+    if (!rgb) return;
+    fx = pg_arena_ball_fx(arena);
+    switch (fx) {
+    case PG_BALLFX_DUST:  rgb[0] = 0.86f; rgb[1] = 0.62f; rgb[2] = 0.32f; break;
+    case PG_BALLFX_ICE:   rgb[0] = 0.62f; rgb[1] = 0.88f; rgb[2] = 1.00f; break;
+    case PG_BALLFX_FIRE:  rgb[0] = 1.00f; rgb[1] = 0.38f; rgb[2] = 0.12f; break;
+    case PG_BALLFX_OCEAN: rgb[0] = 0.15f; rgb[1] = 0.55f; rgb[2] = 0.95f; break;
+    case PG_BALLFX_GOLD:  rgb[0] = 1.00f; rgb[1] = 0.82f; rgb[2] = 0.28f; break;
+    case PG_BALLFX_SNOW:  rgb[0] = 0.92f; rgb[1] = 0.95f; rgb[2] = 1.00f; break;
+    case PG_BALLFX_PALM:  rgb[0] = 0.25f; rgb[1] = 0.85f; rgb[2] = 0.42f; break;
+    default:              rgb[0] = 0.65f; rgb[1] = 0.35f; rgb[2] = 1.00f; break;
+    }
+}
+
 int pg_arena_current(const PgGame *g) {
     int opp, side;
     if (!g) return 0;

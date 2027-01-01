@@ -439,7 +439,7 @@ void pump_browse(PgGame *g, uint64_t now) {
 void send_hello(void) {
     if (g_net.sock == INVALID_SOCKET || !g_net.hasPeer) return;
     uint8_t buf[32];
-    int n = pg_net_pack_hello(buf, (int)sizeof(buf), 1);
+    int n = pg_net_pack_hello(buf, (int)sizeof(buf), pg_net_feat_local());
     if (n > 0) send_to_peer(g_net.sock, g_net.peer, buf, n);
 }
 
@@ -768,9 +768,14 @@ void handle_packet(PgGame *g, const uint8_t *p, int n, const sockaddr_in &from, 
             g_net.lastRxMs = now;
         }
     } else if (typ == 1 && g_net.isHost) {
+        uint32_t feat = 0;
         PgNetWelcome w = {};
+        pg_net_unpack_hello(p, n, &feat);
+        pg_net_set_peer_feat(g, feat);
         w.ok = 1;
         w.side = PG_SIDE_RIGHT;
+        w.arena = -1;
+        if (feat & PG_NET_FEAT_ARENA) w.arena = pg_arena_current(g);
         uint8_t buf[256];
         int k = pg_net_pack_welcome(buf, (int)sizeof(buf), &w);
         if (k > 0) send_to_peer(g_net.sock, g_net.peer, buf, k);
@@ -837,7 +842,7 @@ int wait_readable(SOCKET s, int timeout_ms) {
     return select(0, &fds, nullptr, nullptr, &tv) > 0;
 }
 
-int loopback_match_test(char *err, int err_cap) {
+int loopback_match_test(char *err, int err_cap, uint32_t hello_feat) {
     SOCKET sh = INVALID_SOCKET, sc = INVALID_SOCKET;
     sockaddr_in ha = {}, ca = {};
     PgGame *host = nullptr, *cli = nullptr;
@@ -877,8 +882,10 @@ int loopback_match_test(char *err, int err_cap) {
     }
     pg_net_set_role(host, PG_NET_HOST);
     pg_net_set_role(cli, PG_NET_CLIENT);
+    pg_arena_set_choice(host, 18);
+    pg_arena_set_choice(cli, 0);
     {
-        int n = pg_net_pack_hello(tx, (int)sizeof(tx), 1);
+        int n = pg_net_pack_hello(tx, (int)sizeof(tx), hello_feat);
         send_to_peer(sc, ha, tx, n);
         if (!wait_readable(sh, 500)) {
             if (err) std::snprintf(err, (size_t)err_cap, "hello timeout");
@@ -888,13 +895,18 @@ int loopback_match_test(char *err, int err_cap) {
         int fl = (int)sizeof(from);
         n = recvfrom(sh, (char *)rx, (int)sizeof(rx), 0, (sockaddr *)&from, &fl);
         uint32_t feat = 0;
-        if (n <= 0 || !pg_net_unpack_hello(rx, n, &feat) || feat != 1) {
+        if (n <= 0 || !pg_net_unpack_hello(rx, n, &feat) || (feat & 1u) == 0) {
             if (err) std::snprintf(err, (size_t)err_cap, "hello");
             goto done;
         }
+        pg_net_set_peer_feat(host, feat);
         PgNetWelcome w = {};
         w.ok = 1;
         w.side = PG_SIDE_RIGHT;
+        /* Cas v1 : arena reste -1, le paquet WELCOME garde la taille d'origine. */
+        w.arena = -1;
+        if ((hello_feat & PG_NET_FEAT_ARENA) && (feat & PG_NET_FEAT_ARENA))
+            w.arena = pg_arena_current(host);
         n = pg_net_pack_welcome(tx, (int)sizeof(tx), &w);
         send_to_peer(sh, from, tx, n);
         if (!wait_readable(sc, 500)) {
@@ -909,6 +921,16 @@ int loopback_match_test(char *err, int err_cap) {
             goto done;
         }
         pg_net_apply_welcome(cli, &gw);
+        if (hello_feat & PG_NET_FEAT_ARENA) {
+            if (gw.arena != 18 || pg_arena_current(cli) != 18) {
+                if (err) std::snprintf(err, (size_t)err_cap, "salle welcome h=18 c=%d pkt=%d",
+                                       pg_arena_current(cli), gw.arena);
+                goto done;
+            }
+        } else if (gw.arena != -1 || pg_arena_choice(cli) == 18) {
+            if (err) std::snprintf(err, (size_t)err_cap, "salle v1 alteree");
+            goto done;
+        }
         pg_net_set_peer(host, 1);
         pg_net_set_peer(cli, 1);
         pg_match_start(host, 1);
@@ -952,6 +974,46 @@ int loopback_match_test(char *err, int err_cap) {
         if (hv.phase != cv.phase) {
             if (err) std::snprintf(err, (size_t)err_cap, "phase h=%d c=%d", hv.phase, cv.phase);
             goto done;
+        }
+        {
+            float pos[3] = {PG_COURT_WID * 0.5f - PG_BALL_RADIUS - 0.10f, 1.2f, 0.0f};
+            float vel[3] = {22.0f, 0.0f, 0.0f};
+            PgNetSnap snap = {};
+            PgNetSnap got = {};
+            int wear_h, wear_c0 = pg_wall_wear(cli, PG_WALL_SIDE_R);
+            pg_debug_begin_play(host);
+            pg_ball_set(host, pos, vel);
+            for (int k = 0; k < 12; k++) pg_physics_tick(host, 8);
+            wear_h = pg_wall_wear(host, PG_WALL_SIDE_R);
+            if (wear_h <= 0) {
+                if (err) std::snprintf(err, (size_t)err_cap, "usure hote absente");
+                goto done;
+            }
+            pg_net_capture_snap(host, &snap);
+            n = pg_net_pack_snap(tx, (int)sizeof(tx), &snap);
+            send_to_peer(sh, ca, tx, n);
+            if (!wait_readable(sc, 500)) {
+                if (err) std::snprintf(err, (size_t)err_cap, "snap usure timeout");
+                goto done;
+            }
+            fl = (int)sizeof(from);
+            n = recvfrom(sc, (char *)rx, (int)sizeof(rx), 0, (sockaddr *)&from, &fl);
+            if (n <= 0 || !pg_net_unpack_snap(rx, n, &got)) {
+                if (err) std::snprintf(err, (size_t)err_cap, "snap usure");
+                goto done;
+            }
+            pg_net_apply_snap(cli, &got);
+            if (hello_feat & PG_NET_FEAT_ARENA) {
+                if (!got.ext || pg_arena_current(cli) != 18 ||
+                    pg_wall_wear(cli, PG_WALL_SIDE_R) != wear_h) {
+                    if (err) std::snprintf(err, (size_t)err_cap, "usure ARENA h=%d c=%d salle=%d",
+                                           wear_h, pg_wall_wear(cli, PG_WALL_SIDE_R), pg_arena_current(cli));
+                    goto done;
+                }
+            } else if (got.ext || pg_wall_wear(cli, PG_WALL_SIDE_R) != wear_c0) {
+                if (err) std::snprintf(err, (size_t)err_cap, "snap v1 a change l'usure");
+                goto done;
+            }
         }
         {
             float dx = hv.ball[0] - cv.ball[0];
@@ -1132,8 +1194,13 @@ extern "C" int pg_win_net_selftest(void) {
         std::fprintf(stderr, "net_win selftest: IP:port ECHEC\n");
         return 0;
     }
-    if (!loopback_match_test(err, (int)sizeof(err))) {
-        std::fprintf(stderr, "net_win selftest: boucle locale ECHEC (%s)\n", err);
+    if (!loopback_match_test(err, (int)sizeof(err), pg_net_feat_local())) {
+        std::fprintf(stderr, "net_win selftest: boucle ARENA ECHEC (%s)\n", err);
+        return 0;
+    }
+    std::fprintf(stderr, "net_win selftest: arena ok\n");
+    if (!loopback_match_test(err, (int)sizeof(err), PG_NET_FEAT_V1)) {
+        std::fprintf(stderr, "net_win selftest: boucle v1 ECHEC (%s)\n", err);
         return 0;
     }
     {

@@ -4234,7 +4234,7 @@ static void test_net_protocol(void) {
     CHECK(fabsf(r.ball[2] + 3.0f) < 1e-5f && r.paddle_model == 4 && r.events == 5);
     CHECK(pg_net_pack_hello(buf, 512, 0xABC) > 0 && pg_net_unpack_hello(buf, 512, &feat) && feat == 0xABC);
     memset(&w, 0, sizeof(w));
-    w.seed = 12345; w.side = 1; w.char_id = 4; w.ok = 1;
+    w.seed = 12345; w.side = 1; w.char_id = 4; w.ok = 1; w.arena = -1;
     n = pg_net_pack_welcome(buf, 512, &w);
     CHECK(n > 0 && pg_net_unpack_welcome(buf, n, &w2) && w2.seed == 12345 && w2.ok == 1);
     n = pg_net_pack_ping(buf, 512, 777, 0);
@@ -4383,8 +4383,11 @@ static void test_net_join_and_udp(void) {
     CHECK(n > 8 && pg_net_header_problem(pkt, n) == 0);
     pkt[4] = 99;
     CHECK(pg_net_header_problem(pkt, n) == 3 && pg_net_pkt_type(pkt, n) == 0);
+    pg_net_set_peer_feat(g, pg_net_feat_local());
+    CHECK(pg_net_peer_feat(g) == pg_net_feat_local());
     pg_net_set_role(g, PG_NET_OFF);
     CHECK(pg_opt_get(g, PG_OPT_PLAYERS) == 1);
+    CHECK(pg_net_peer_feat(g) == 0);
     pg_game_destroy(g);
 
     /* L'écoute de test est sur INADDR_ANY (0.0.0.0), pas seulement 127.0.0.1. */
@@ -5155,6 +5158,230 @@ static void test_menus_nav_20261130(void) {
     CHECK(pg_glyph_fold(0x2190) == '<' && pg_glyph_fold(0x2192) == '>');
     CHECK(pg_glyph_fold(0x2191) == '^' && pg_glyph_fold(0x2193) == 'v' && pg_glyph_fold(0x00B7) == '.');
     pg_game_destroy(g);
+}
+
+/* Port de la PR #9 : profils d'arène, tension, usure des parois, teinte, souffle. */
+static void test_pr9_port(void) {
+    PgGame *g = new_game(7);
+    float pos[3], vel[3], tint_us[3], tint_mx[3], tint_ru[3], tint_ca[3], fx[3];
+    float peak_l, peak_r;
+    int i, wear, rose;
+    for (i = 0; i < PG_ARENA_COUNT; i++) {
+        int mood = pg_arena_mood(i), cult = pg_arena_culture(i), bfx = pg_arena_ball_fx(i);
+        CHECK(mood >= 0 && mood < PG_MOOD_COUNT && pg_mood_name(mood)[0] != 0);
+        CHECK(cult >= 0 && cult < PG_CULTURE_COUNT && pg_culture_name(cult)[0] != 0);
+        CHECK(bfx >= 0 && bfx < PG_BALLFX_COUNT && pg_ball_fx_name(bfx)[0] != 0);
+    }
+    CHECK(pg_arena_mood(-1) == PG_MOOD_WARM);
+    CHECK(pg_arena_culture(3) == PG_CULTURE_FOOTBALL); /* Texas */
+    CHECK(pg_arena_ball_fx(1) == PG_BALLFX_DUST);      /* Arizona */
+    CHECK(pg_arena_mood(9) == PG_MOOD_FRENZIED);       /* Jalisco */
+    CHECK(pg_culture_name(-1)[0] == 0 && pg_ball_fx_name(99)[0] == 0);
+    pg_ball_country_tint(0, tint_us);
+    pg_ball_country_tint(8, tint_mx);
+    pg_ball_country_tint(13, tint_ru);
+    pg_ball_country_tint(18, tint_ca);
+    CHECK(tint_us[2] > tint_us[0] && tint_us[2] > 0.5f);
+    CHECK(tint_mx[1] > tint_mx[0] && tint_mx[1] > 0.4f);
+    CHECK(tint_ru[2] > tint_ru[0] && tint_ru[2] > 0.8f); /* bleu glacier */
+    CHECK(tint_ca[0] > tint_ca[1] && tint_ca[0] > 0.6f);
+    CHECK(tint_ru[2] - tint_ca[2] > 0.5f && tint_ca[0] - tint_ru[0] > 0.2f);
+    CHECK(tint_us[0] != tint_ca[0] || tint_us[2] != tint_ca[2]);
+    pg_ball_fx_tint(1, fx);
+    CHECK(fx[0] > 0.7f && fx[1] > 0.5f);
+    pg_ball_country_tint(-1, tint_us);
+    CHECK(tint_us[0] > 0.8f);
+
+    pg_debug_begin_play(g);
+    CHECK(pg_dust_hiss_gain(g) > 0.0f);
+    pg_opt_set(g, PG_OPT_MUTE, 1);
+    CHECK(pg_dust_hiss_gain(g) == 0.0f);
+    pg_opt_set(g, PG_OPT_MUTE, 0);
+
+    pos[0] = PG_COURT_WID * 0.5f - 0.20f; pos[1] = 1.2f; pos[2] = 0.0f;
+    vel[0] = 40.0f; vel[1] = 0.0f; vel[2] = 3.0f;
+    pg_ball_set(g, pos, vel);
+    pg_game_tick(g, 0, 40);
+    wear = pg_wall_wear(g, PG_WALL_SIDE_R);
+    CHECK(wear > 0);
+    CHECK(pg_wall_wear(g, PG_WALL_SIDE_L) == 0);
+    pg_wall_wear_reset(g);
+    CHECK(pg_wall_wear(g, PG_WALL_SIDE_R) == 0);
+    CHECK(pg_wall_wear(NULL, 0) == 0 && pg_tension_flags(NULL) == 0 && pg_tension_take(NULL) == 0);
+    CHECK(pg_tension_text(0)[0] == 0);
+    CHECK(strcmp(pg_tension_text(PG_TENSION_MATCH_BALL), "Balle de match") == 0);
+
+    g->score_l = 6;
+    g->score_r = 6;
+    g->rally = 8;
+    pg_game_tick(g, 0, 1);
+    rose = pg_tension_take(g);
+    CHECK((pg_tension_flags(g) & PG_TENSION_TIED) != 0);
+    CHECK((pg_tension_flags(g) & PG_TENSION_LONG_RALLY) != 0);
+    CHECK((pg_tension_flags(g) & PG_TENSION_MATCH_BALL) != 0);
+    CHECK((rose & PG_TENSION_TIED) != 0);
+    CHECK(pg_tension_take(g) == 0);
+    CHECK(strcmp(pg_tension_text(pg_tension_flags(g)), "Balle de match") == 0);
+
+    pg_opt_set(g, PG_OPT_MUSIC_VOL, 0);
+    {
+        float hiss[64];
+        int k;
+        memset(hiss, 0, sizeof(hiss));
+        pg_dust_hiss_mix(g, hiss, 32, 48000);
+        peak_l = peak_r = 0.0f;
+        for (k = 0; k < 32; k++) {
+            if (fabsf(hiss[k * 2]) > peak_l) peak_l = fabsf(hiss[k * 2]);
+            if (fabsf(hiss[k * 2 + 1]) > peak_r) peak_r = fabsf(hiss[k * 2 + 1]);
+        }
+        CHECK(peak_l > 0.0f || peak_r > 0.0f);
+        CHECK(peak_l < 0.08f && peak_r < 0.08f);
+    }
+    pg_game_destroy(g);
+
+    g = new_game(8);
+    CHECK(pg_dust_hiss_gain(g) == 0.0f); /* menu : silence du souffle */
+    pg_game_destroy(g);
+
+    /* Règles réelles : PG_OPT_POINTS vaut 5, 7, 11 ou 21 ; PG_OPT_WINBY2 exige deux points d'écart. */
+    g = new_game(11);
+    pg_debug_begin_play(g);
+    CHECK(pg_opt_get(g, PG_OPT_POINTS) == 7 && pg_opt_get(g, PG_OPT_WINBY2) == 0);
+    g->score_l = 6; g->score_r = 4;
+    pg_game_tick(g, 0, 1);
+    CHECK((pg_tension_flags(g) & PG_TENSION_MATCH_BALL) != 0);
+    g->score_l = 4; g->score_r = 6;
+    pg_game_tick(g, 0, 1);
+    CHECK((pg_tension_flags(g) & PG_TENSION_MATCH_BALL) != 0);
+    g->score_l = 5; g->score_r = 4;
+    pg_game_tick(g, 0, 1);
+    CHECK((pg_tension_flags(g) & PG_TENSION_MATCH_BALL) == 0);
+    CHECK(pg_opt_set(g, PG_OPT_POINTS, 11) && pg_opt_set(g, PG_OPT_WINBY2, 1));
+    g->score_l = 10; g->score_r = 10;
+    pg_game_tick(g, 0, 1);
+    CHECK(!pg_rules_is_win(g, 11, 10));
+    CHECK((pg_tension_flags(g) & PG_TENSION_MATCH_BALL) == 0);
+    g->score_l = 11; g->score_r = 10;
+    pg_game_tick(g, 0, 1);
+    CHECK(pg_rules_is_win(g, 12, 10));
+    CHECK((pg_tension_flags(g) & PG_TENSION_MATCH_BALL) != 0);
+    g->score_l = 10; g->score_r = 11;
+    pg_game_tick(g, 0, 1);
+    CHECK((pg_tension_flags(g) & PG_TENSION_MATCH_BALL) != 0);
+    pg_game_destroy(g);
+
+    g = game_in_play(12);
+    g->wall_wear[PG_WALL_SIDE_R] = 5;
+    g->wall_wear[PG_WALL_FLOOR] = 3;
+    press(g, PG_KEY_PAUSE);
+    press(g, PG_KEY_QUITMENU);
+    CHECK(phase_of(g) == PG_PHASE_TITLE);
+    CHECK(pg_wall_wear(g, PG_WALL_SIDE_R) == 0 && pg_wall_wear(g, PG_WALL_FLOOR) == 0);
+    pg_game_destroy(g);
+
+    g = new_game(13);
+    pg_debug_begin_play(g);
+    g->wall_wear[PG_WALL_CEIL] = 9;
+    pg_debug_begin_play(g);
+    CHECK(pg_wall_wear(g, PG_WALL_CEIL) == 0);
+    g->wall_wear[PG_WALL_SIDE_L] = 4;
+    pg_match_start(g, 0);
+    CHECK(pg_wall_wear(g, PG_WALL_SIDE_L) == 0);
+    pg_game_destroy(g);
+}
+
+static void corner_once(PgGame *g, int wear[4], int *events) {
+    int i, ev = 0;
+    pg_wall_wear_reset(g);
+    drain_events(g);
+    /* Coin droit / sol : la balle arrive en diagonale vers la bande et la table. */
+    put_ball(g, PG_COURT_WID * 0.5f - PG_BALL_RADIUS - 0.10f, PG_BALL_RADIUS + 0.08f, 0.0f, 22.0f, -16.0f, 0.0f);
+    for (i = 0; i < 12; i++) pg_physics_tick(g, 8);
+    while (pg_poll_event(g)) ev++;
+    for (i = 0; i < 4; i++) wear[i] = pg_wall_wear(g, i);
+    if (events) *events = ev;
+}
+
+static void test_corner_parity(void) {
+    PgGame *g = new_game(14);
+    int wear_c[4], wear_x[4], ev_c = 0, ev_x = 0, i;
+    pg_debug_begin_play(g);
+    g->serve_ms = 0;
+    corner_once(g, wear_c, &ev_c);
+    printf("c coin usure L=%d R=%d sol=%d plafond=%d evenements=%d\n",
+           wear_c[0], wear_c[1], wear_c[2], wear_c[3], ev_c);
+    CHECK(wear_c[PG_WALL_SIDE_R] > 0 && wear_c[PG_WALL_FLOOR] > 0);
+    CHECK(ev_c > 0);
+    if (pg_physx_boot()) {
+        corner_once(g, wear_x, &ev_x);
+        CHECK(pg_physx_active());
+        for (i = 0; i < 4; i++) CHECK(wear_x[i] == wear_c[i] || (wear_x[i] > 0) == (wear_c[i] > 0));
+        CHECK((wear_x[PG_WALL_SIDE_R] > 0) && (wear_x[PG_WALL_FLOOR] > 0));
+        CHECK(ev_x > 0 && ev_c > 0);
+    }
+    pg_game_destroy(g);
+}
+
+static void test_lan_arena_wear(void) {
+    PgGame *host = new_game(15), *cli = new_game(16), *old = new_game(17);
+    uint8_t buf[512];
+    PgNetWelcome w, back;
+    PgNetSnap snap, got;
+    float tint_h[3], tint_c[3], tint_o[3];
+    int n, arena_before;
+    pg_arena_set_choice(host, 18);
+    pg_debug_begin_play(host);
+    host->wall_wear[PG_WALL_SIDE_L] = 7;
+    host->wall_wear[PG_WALL_CEIL] = 2;
+    CHECK(pg_arena_current(host) == 18);
+
+    /* Vieux client : HELLO sans le bit, WELCOME et SNAP restent au format v1. */
+    pg_net_set_role(host, PG_NET_HOST);
+    pg_net_set_peer_feat(host, PG_NET_FEAT_V1);
+    memset(&w, 0, sizeof(w));
+    w.ok = 1; w.side = 1; w.arena = -1;
+    n = pg_net_pack_welcome(buf, 512, &w);
+    CHECK(n == 8 + 12 + PG_OPT_COUNT * 2);
+    CHECK(pg_net_unpack_welcome(buf, n, &back) && back.arena == -1);
+    arena_before = old->arena_sel;
+    pg_net_set_role(old, PG_NET_CLIENT);
+    pg_net_apply_welcome(old, &back);
+    CHECK(old->arena_sel == arena_before);
+    pg_net_capture_snap(host, &snap);
+    CHECK(snap.ext == 0);
+    n = pg_net_pack_snap(buf, 512, &snap);
+    CHECK(n == 8 + 4 + 4 + 8 * 4 + 6 * 4 + 6 * 4 + 4 * 4 + 16);
+    CHECK(pg_net_unpack_snap(buf, n, &got) && got.ext == 0);
+
+    /* Les deux côtés annoncent la capacité : même salle, même teinte, même usure. */
+    CHECK((pg_net_feat_local() & PG_NET_FEAT_ARENA) != 0);
+    pg_net_set_peer_feat(host, pg_net_feat_local());
+    memset(&w, 0, sizeof(w));
+    w.ok = 1; w.side = 1; w.arena = pg_arena_current(host);
+    n = pg_net_pack_welcome(buf, 512, &w);
+    CHECK(n == 8 + 12 + PG_OPT_COUNT * 2 + 2);
+    CHECK(pg_net_unpack_welcome(buf, n, &back) && back.arena == 18);
+    pg_net_set_role(cli, PG_NET_CLIENT);
+    pg_arena_set_choice(cli, 0);
+    pg_net_apply_welcome(cli, &back);
+    CHECK(cli->arena_sel == 18 && pg_arena_current(cli) == pg_arena_current(host));
+    pg_ball_country_tint(pg_arena_current(host), tint_h);
+    pg_ball_country_tint(pg_arena_current(cli), tint_c);
+    CHECK(tint_h[0] == tint_c[0] && tint_h[1] == tint_c[1] && tint_h[2] == tint_c[2]);
+    pg_net_capture_snap(host, &snap);
+    CHECK(snap.ext == 1 && snap.arena == 18 && snap.wall_wear[PG_WALL_SIDE_L] == 7);
+    n = pg_net_pack_snap(buf, 512, &snap);
+    CHECK(n == 8 + 4 + 4 + 8 * 4 + 6 * 4 + 6 * 4 + 4 * 4 + 16 + 12);
+    CHECK(pg_net_unpack_snap(buf, n, &got) && got.ext == 1);
+    cli->wall_wear[PG_WALL_SIDE_L] = 0;
+    pg_net_apply_snap(cli, &got);
+    CHECK(pg_arena_current(cli) == 18);
+    CHECK(pg_wall_wear(cli, PG_WALL_SIDE_L) == 7 && pg_wall_wear(cli, PG_WALL_CEIL) == 2);
+    pg_ball_country_tint(pg_arena_current(old), tint_o);
+    (void)tint_o;
+    pg_game_destroy(host);
+    pg_game_destroy(cli);
+    pg_game_destroy(old);
 }
 
 /* Un son d'interface, puis extinction : silence exact (phase intro, pas de musique). */
@@ -6621,6 +6848,9 @@ int main(void) {
     test_crowd_drinks();
     test_unique_faces();
     test_leaderboard();
+    test_pr9_port();
+    test_corner_parity();
+    test_lan_arena_wear();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;

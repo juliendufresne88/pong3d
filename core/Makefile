@@ -16,14 +16,34 @@ build/crowd_harness: tools/crowd_harness.c tools/crowd_analyze.py $(SRCS) includ
 	mkdir -p build
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Iinclude -Isrc -o $@ tools/crowd_harness.c $(SRCS) -lm -pthread
 
+PHYSX_ROOT := ../linux/third_party/physx
+PHYSX_LIB := $(PHYSX_ROOT)/lib
+PHYSX_LIBS := $(PHYSX_LIB)/libPhysX_static_64.a $(PHYSX_LIB)/libPhysXExtensions_static_64.a \
+	$(PHYSX_LIB)/libPhysXCommon_static_64.a $(PHYSX_LIB)/libPhysXFoundation_static_64.a \
+	$(PHYSX_LIB)/libPhysXPvdSDK_static_64.a
+PHYSX_SRCS := $(filter-out src/physics.c,$(SRCS))
+
 test: build/test_core build/test_nibbles build/test_creatif
 	./build/test_core
 	./build/test_nibbles
 	./build/test_creatif
+ifeq ($(shell uname -s),Linux)
+ifneq ($(wildcard $(PHYSX_LIB)/libPhysX_static_64.a),)
+	$(MAKE) build/test_corner_physx
+	./build/test_corner_physx
+endif
+endif
 
 build/test_core: tests/test_core.c $(SRCS) include/pong3d.h include/pg_nibbles_guides.h include/pg_player_rig.h include/pg_succes.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tests/test_core.c $(SRCS) $(LDFLAGS)
+
+# Parité coin C / PhysX : binaire séparé pour ne pas changer le chemin C de test_core.
+build/test_corner_physx: tests/test_corner_physx.c $(SRCS) include/pong3d.h
+	mkdir -p build
+	$(CC) $(CFLAGS) -DPG_HAS_PHYSX -c src/physics.c -o build/physics_physx.o
+	g++ -std=c++17 -O1 -g -DPG_HAS_PHYSX -Iinclude -Isrc -I$(PHYSX_ROOT)/include -c src/physx_ball.cpp -o build/physx_ball.o
+	$(CC) $(CFLAGS) -DPG_HAS_PHYSX -o $@ tests/test_corner_physx.c $(PHYSX_SRCS) build/physics_physx.o build/physx_ball.o $(PHYSX_LIBS) $(LDFLAGS) -ldl -lstdc++
 
 test-nibbles: build/test_nibbles
 	./build/test_nibbles
