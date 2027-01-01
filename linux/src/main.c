@@ -292,6 +292,7 @@ int main(int argc, char **argv) {
         g_audio_ok = audio_start(g_game);
     }
 
+    pg_linux_pads_init();
     tprev = SDL_GetTicks();
     while (running) {
         SDL_Event e;
@@ -305,7 +306,9 @@ int main(int argc, char **argv) {
         tprev = now;
         nheld = 0;
         while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT) running = 0;
+            if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED)
+                pg_linux_pads_event(&e);
+            else if (e.type == SDL_QUIT) running = 0;
             else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
                 SDL_GL_GetDrawableSize(win, &w, &h);
                 pg_linux_renderer_resize(rend, w, h);
@@ -460,6 +463,7 @@ int main(int argc, char **argv) {
     pg_game_destroy(g_game);
     SDL_GL_DeleteContext(ctx);
     SDL_DestroyWindow(win);
+    pg_linux_pads_close();
     SDL_Quit();
     return 0;
 }

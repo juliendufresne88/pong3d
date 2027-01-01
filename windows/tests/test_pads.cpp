@@ -61,6 +61,27 @@ int main() {
     k = xinput_mask(g) & ~(uint32_t)PG_KEY_ANY;
     CHECK(k == (PG_KEY_P1_LEFT | PG_KEY_SMASH));
 
+    /* XInput : y positif vers le haut. */
+    CHECK(pg_opt_set(g, PG_OPT_PLAYERS, 2));
+    pg_net_set_role(g, PG_NET_OFF);
+    pg_debug_begin_play(g);
+    states[1].Gamepad = {};
+    states[3].Gamepad = {};
+    states[1].Gamepad.sThumbLY = 30000;
+    states[3].Gamepad.sThumbLY = -30000;
+    k = xinput_mask(g) & ~(uint32_t)PG_KEY_ANY;
+    CHECK(k == (PG_KEY_P1_UP | PG_KEY_P2_DOWN));
+    states[1].Gamepad.sThumbLY = -30000;
+    states[3].Gamepad.sThumbLY = 30000;
+    k = xinput_mask(g) & ~(uint32_t)PG_KEY_ANY;
+    CHECK(k == (PG_KEY_P1_DOWN | PG_KEY_P2_UP));
+    pg_net_set_role(g, PG_NET_HOST);
+    k = xinput_mask(g) & ~(uint32_t)PG_KEY_ANY;
+    CHECK(k == PG_KEY_P1_DOWN);
+    states[1].Gamepad.sThumbLY = 30000;
+    k = xinput_mask(g) & ~(uint32_t)PG_KEY_ANY;
+    CHECK(k == PG_KEY_P1_UP);
+
     pg_game_destroy(g);
     std::puts("Deux manettes Windows : OK");
     return 0;

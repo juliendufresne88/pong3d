@@ -129,6 +129,15 @@ public enum MacInputChecks {
             }
         }
 
+        do {
+            let up = dev("A", 0, 1, slot: 0)
+            let down = dev("B", 0, -1, slot: 1)
+            let local = MacPad.actions(devices: [up, down], twoPlayers: true, inPlay: true, shouldersTurnPages: false)
+            check(local.directions == GameKey.p1Up | GameKey.p2Down, "Mac : stick positif vers le haut, négatif vers le bas")
+            let solo = MacPad.actions(devices: [down], twoPlayers: false, inPlay: true, shouldersTurnPages: false)
+            check(solo.directions == GameKey.p1Down, "Mac solo : stick négatif vers le bas")
+        }
+
         let onlySecond = MacPad.actions(
             devices: [dev("DualSense Edge", -1, 0, index: 2, slot: 4)],
             twoPlayers: true, inPlay: true, shouldersTurnPages: false
