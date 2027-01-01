@@ -72,8 +72,13 @@ int pg_opt_get(const PgGame *g, int opt) {
     if (opt < 0 || opt >= PG_OPT_COUNT) return 0;
     if (!g) return kOpt[opt].def;
     if (opt == PG_OPT_PLAYERS) return g->players;
-    if (opt == PG_OPT_BALL_PHYSICS && g->net_role == PG_NET_CLIENT && g->net_ball_physics)
-        return g->net_ball_physics - 1;
+    if (opt == PG_OPT_BALL_PHYSICS &&
+        (g->net_role == PG_NET_HOST || g->net_role == PG_NET_CLIENT) &&
+        (g->net_ball_peer || g->net_peer_ok)) {
+        if (!(g->net_peer_feat & pg_net_feat_local() & PG_NET_FEAT_BALLPHYS))
+            return 1; /* adversaire en ancienne version : physique de cette version */
+        if (g->net_role == PG_NET_CLIENT) return g->net_ball_physics;
+    }
     return g->opt[opt];
 }
 
