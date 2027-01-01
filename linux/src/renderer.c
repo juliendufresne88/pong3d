@@ -851,37 +851,33 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
             draw_box(r, box.x, box.y, box.z, box.sx, box.sy, box.sz, wood, 0.0f);
     }
     nseat = pg_stand_seat_count();
-    for (i = 0; i < nseat; i++) {
-        float rgba[4];
-        float bob;
-        int skip = (gfx == PG_GFX_LIGHT) ? 3 : (gfx == PG_GFX_MEDIUM ? 2 : 1);
-        if ((i % skip) != 0) continue;
-        if (!pg_stand_seat(i, &seat)) continue;
-        bob = 0.04f * sinf(beat * 6.2831853f + (float)i * 0.37f);
-        rgba[0] = 0.25f + 0.55f * ((i * 37) % 100) / 100.0f;
-        rgba[1] = 0.20f + 0.50f * ((i * 53) % 100) / 100.0f;
-        rgba[2] = 0.28f + 0.50f * ((i * 19) % 100) / 100.0f;
-        rgba[3] = 1.0f;
-        draw_box(r, seat.foot_x, seat.foot_y + 0.55f + bob, seat.foot_z, 0.28f, 0.70f, 0.22f, rgba, 0.0f);
-        draw_sphere(r, seat.foot_x, seat.foot_y + 1.05f + bob, seat.foot_z, 0.13f, rgba, 0.0f);
-    }
-    /* Mêmes sièges porte-drapeaux que le Mac, y compris au palier Léger. */
     {
         unsigned seed = (unsigned)pg_arena_seed(pg_arena_current(g));
         for (i = 0; i < nseat; i++) {
+            float rgba[4];
+            float bob;
+            int skip = (gfx == PG_GFX_LIGHT) ? 3 : (gfx == PG_GFX_MEDIUM ? 2 : 1);
             int noc = -1;
-            float bob, aspect, fh, fw;
-            float pole[4] = {0.55f, 0.55f, 0.58f, 1.f};
+            if ((i % skip) != 0) continue;
             if (!pg_stand_seat(i, &seat)) continue;
-            if (!pg_crowd_seat_flag(seed, seat.index, &noc)) continue;
             bob = 0.04f * sinf(beat * 6.2831853f + (float)i * 0.37f);
-            aspect = pg_flag_aspect(noc);
-            fh = 0.18f;
-            if (aspect < 0.05f) aspect = 1.5f;
-            fw = fh * aspect;
-            draw_box(r, seat.foot_x + 0.20f, seat.foot_y + 0.78f + bob, seat.foot_z + 0.04f, 0.025f, 0.42f, 0.025f, pole, 0.f);
-            draw_flag_quad(r, seat.foot_x + 0.22f + fw * 0.5f, seat.foot_y + 0.94f + bob, seat.foot_z + 0.04f,
-                           fw, fh, 0.012f, noc);
+            rgba[0] = 0.25f + 0.55f * ((i * 37) % 100) / 100.0f;
+            rgba[1] = 0.20f + 0.50f * ((i * 53) % 100) / 100.0f;
+            rgba[2] = 0.28f + 0.50f * ((i * 19) % 100) / 100.0f;
+            rgba[3] = 1.0f;
+            draw_box(r, seat.foot_x, seat.foot_y + 0.55f + bob, seat.foot_z, 0.28f, 0.70f, 0.22f, rgba, 0.0f);
+            draw_sphere(r, seat.foot_x, seat.foot_y + 1.05f + bob, seat.foot_z, 0.13f, rgba, 0.0f);
+            /* Comme sur Mac : le drapeau n'existe que si le corps de ce siège est dessiné. */
+            if (pg_crowd_seat_flag(seed, seat.index, &noc)) {
+                float aspect = pg_flag_aspect(noc);
+                float fh = 0.18f, fw;
+                float pole[4] = {0.55f, 0.55f, 0.58f, 1.f};
+                if (aspect < 0.05f) aspect = 1.5f;
+                fw = fh * aspect;
+                draw_box(r, seat.foot_x + 0.20f, seat.foot_y + 0.78f + bob, seat.foot_z + 0.04f, 0.025f, 0.42f, 0.025f, pole, 0.f);
+                draw_flag_quad(r, seat.foot_x + 0.22f + fw * 0.5f, seat.foot_y + 0.94f + bob, seat.foot_z + 0.04f,
+                               fw, fh, 0.012f, noc);
+            }
         }
     }
 }

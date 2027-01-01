@@ -128,34 +128,28 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
                     w_box(api, dx, dy, dz, 0.06f, dh > 0.04f ? dh : 0.14f, 0.06f, drR, drG, drB, 1.f, 0.10f);
             }
         }
-        drawn++;
-    }
-
-    /* Mêmes sièges porte-drapeaux que le Mac, y compris au palier Léger. */
-    {
-        float eye[3], tgt[3], up[3], fov = 50.f;
-        pg_scene_camera(game, eye, tgt, up, &fov);
-        for (int si = 0; si < seatN; si++) {
-            PgStandSeat seat = {};
+        /* Comme sur Mac : le drapeau n'existe que si le corps de ce siège est dessiné. */
+        {
             int noc = -1;
-            float bob, aspect, fh, fw, fx, fy, fz, yaw;
-            if (!pg_stand_seat(si, &seat)) continue;
-            if (!pg_crowd_seat_flag(seed, seat.index, &noc)) continue;
-            bob = 0.04f * sinf(tNow * 6.2831853f + (float)si * 0.37f);
-            aspect = pg_flag_aspect(noc);
-            if (aspect < 0.05f) aspect = 1.5f;
-            fh = 0.18f;
-            fw = fh * aspect;
-            w_cyl(api, seat.foot_x + 0.20f, seat.foot_y + 0.78f + bob, seat.foot_z + 0.04f, 0.025f, 0.42f, 0.55f, 0.55f, 0.58f);
-            fx = seat.foot_x + 0.22f + fw * 0.5f;
-            fy = seat.foot_y + 0.94f + bob;
-            fz = seat.foot_z + 0.04f;
-            yaw = atan2f(eye[0] - fx, eye[2] - fz);
-            if (!w_flag(api, fx, fy, fz, fw, fh, 0.012f, yaw, noc)) {
-                w_box(api, seat.foot_x + 0.30f, seat.foot_y + 0.94f + bob, seat.foot_z + 0.04f, 0.18f, 0.11f, 0.02f,
-                      0.85f, 0.85f, 0.88f, 1.f, 0.12f);
+            if (pg_crowd_seat_flag(seed, seat.index, &noc)) {
+                float aspect = pg_flag_aspect(noc);
+                float eye[3], tgt[3], up[3], fov = 50.f;
+                float fx, fy, fz, yaw;
+                if (aspect < 0.05f) aspect = 1.5f;
+                float fh = 0.18f, fw = fh * aspect;
+                w_cyl(api, sx + 0.20f, sy + 0.78f + bob, sz + 0.04f, 0.025f, 0.42f, 0.55f, 0.55f, 0.58f);
+                fx = sx + 0.22f + fw * 0.5f;
+                fy = sy + 0.94f + bob;
+                fz = sz + 0.04f;
+                pg_scene_camera(game, eye, tgt, up, &fov);
+                yaw = atan2f(eye[0] - fx, eye[2] - fz);
+                if (!w_flag(api, fx, fy, fz, fw, fh, 0.012f, yaw, noc)) {
+                    w_box(api, sx + 0.30f, sy + 0.94f + bob, sz + 0.04f, 0.18f, 0.11f, 0.02f,
+                          shirt[0], shirt[1], shirt[2], 1.f, 0.12f);
+                }
             }
         }
+        drawn++;
     }
 
     /* 2. Joueurs articulés : couleurs / matières du personnage, fil de fer translucide. */
