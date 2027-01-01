@@ -149,8 +149,8 @@ final class GameView: MTKView {
     var mouseInside = false
     var pendingClick = false
     var smashPadPressed = false
-    var fpsFrames = 0
-    var fpsStamp = CACurrentMediaTime()
+    var hudFpsFrames = 0
+    var hudFpsStamp = CACurrentMediaTime()
     /* Captures / tests : actions injectées une par une (une image sur deux, pour de vrais fronts). */
     var debugQueue: [UInt32] = []
     var replaySparkSeen = 0
@@ -1072,12 +1072,12 @@ final class GameView: MTKView {
         syncGfx(now: now)
         board.service(game)
         renderer.lbStatus = board.status
-        fpsFrames += 1
+        hudFpsFrames += 1
         let fpsNow = CACurrentMediaTime()
-        if fpsNow - fpsStamp >= 0.5 {
-            renderer.liveFPS = Double(fpsFrames) / max(0.001, fpsNow - fpsStamp)
-            fpsFrames = 0
-            fpsStamp = fpsNow
+        if fpsNow - hudFpsStamp >= 0.5 {
+            renderer.liveFPS = Double(hudFpsFrames) / max(0.001, fpsNow - hudFpsStamp)
+            hudFpsFrames = 0
+            hudFpsStamp = fpsNow
         }
         renderer.ballColorOpt = Int(pg_opt_get(game, Int32(PG_OPT_BALL_COLOR)))
         var bRgb: [Float] = [1, 1, 1]

@@ -3475,7 +3475,7 @@ final class MetalRenderer {
             let pingMs = Int(pg_net_ping_ms(game))
             let txt = pingMs > 0 ? "\(fpsVal) FPS  ·  \(pingMs) ms" : "\(fpsVal) FPS"
             let sz: Float = 15 * u
-            let tw = measure(txt, sz, .ui)
+            let tw = measure(txt, sz, .body)
             let padX: Float = 10 * u
             let padY: Float = 5 * u
             let bw = tw + padX * 2
