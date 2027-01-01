@@ -275,6 +275,12 @@ if exist "%~dp0Nibbles3D.exe" (
 )
 EOF
 
+# Contrôle du dossier final, après toutes les copies du stage, puis du zip.
+if [ "${PG_TEST_PLANT_SDK_DLL:-0}" = "1" ]; then
+    printf 'fake sdk dll\n' > "$STAGE/pong3d_core.dll"
+fi
+bash windows/refuse-sdk-dll.sh "$STAGE" "pack-windows.sh"
+
 mkdir -p "$DIST"
 rm -f "$DIST/$ZIP_NAME" "$DIST/$ZIP_NAME.sha256"
 (
@@ -286,6 +292,7 @@ rm -f "$DIST/$ZIP_NAME" "$DIST/$ZIP_NAME.sha256"
         exit 1
     fi
 )
+bash windows/refuse-sdk-dll.sh "$DIST/$ZIP_NAME" "pack-windows.sh"
 
 echo "Archive : $ROOT/$DIST/$ZIP_NAME"
 echo "SHA256  : $ROOT/$DIST/$ZIP_NAME.sha256"

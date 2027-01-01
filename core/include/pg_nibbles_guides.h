@@ -2,6 +2,7 @@
  * flèche de direction, alignement vers la cible. Géométrie partagée Mac / Windows / Linux. */
 #ifndef PG_NIBBLES_GUIDES_H
 #define PG_NIBBLES_GUIDES_H
+#include "pg_api.h"
 
 #include "pg_nibbles.h"
 
@@ -33,11 +34,11 @@ typedef struct PgNibGuideBox {
 } PgNibGuideBox;
 
 /* Remplit `out` avec les dalles et guides du plateau. Retourne le nombre d'éléments. */
-int pg_nibbles_guides(const PgNibbles *n, float court_wid, float court_len, float court_ht,
+PG_API int pg_nibbles_guides(const PgNibbles *n, float court_wid, float court_len, float court_ht,
                       PgNibGuideBox *out, int cap);
 
 /* Position monde du centre d'une case (même convention que les clients). */
-void pg_nibbles_cell_world(int gx, int gy, float court_wid, float court_len, float court_ht,
+PG_API void pg_nibbles_cell_world(int gx, int gy, float court_wid, float court_len, float court_ht,
                            float y_off, float out[3]);
 
 #ifdef __cplusplus

@@ -2,6 +2,7 @@
  * texturées très transparentes et arêtes fil de fer. Géométrie partagée. */
 #ifndef PG_PLAYER_RIG_H
 #define PG_PLAYER_RIG_H
+#include "pg_api.h"
 
 #include "pong3d.h"
 
@@ -36,11 +37,11 @@ typedef struct PgRigPart {
 } PgRigPart;
 
 /* Construit le personnage `side` derrière sa raquette. `hit` = pg_char_hit. */
-int pg_player_rig(const PgGame *g, int side, float time_sec, float hit,
+PG_API int pg_player_rig(const PgGame *g, int side, float time_sec, float hit,
                   PgRigPart *out, int cap);
 
 /* Palette lisible du personnage (vêtements, peau, cheveux, accent). */
-void pg_player_rig_palette(int char_id, float cloth[3], float skin[3], float hair[3], float accent[3]);
+PG_API void pg_player_rig_palette(int char_id, float cloth[3], float skin[3], float hair[3], float accent[3]);
 
 #ifdef __cplusplus
 }
