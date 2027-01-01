@@ -1,9 +1,12 @@
 /* Tests du commentateur, des textes Nibbles, des succès et de l'easter egg. */
 #include "../src/internal.h"
 #include "pg_commentateur.h"
+#include "pg_hud_layout.h"
 #include "pg_joual.h"
 #include "pg_nibbles.h"
 #include "pg_succes.h"
+
+#include <math.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -607,6 +610,81 @@ static void test_nibbles_mort(void) {
     CHECK(n.sx[0] == 10 && n.sy[0] == 11);
 }
 
+static int proche(float a, float b) {
+    return fabsf(a - b) <= 0.05f;
+}
+
+static const char *trophee_le_plus_long(char *buf, int cap) {
+    int i, best = -1, bestn = -1;
+    buf[0] = 0;
+    for (i = 0; i < pg_succes_count(); i++) {
+        char t[160];
+        int n;
+        snprintf(t, sizeof t, "Trophée : %s", pg_succes_nom(i));
+        n = (int)strlen(t);
+        if (n > bestn) {
+            bestn = n;
+            best = i;
+            snprintf(buf, (size_t)cap, "%s", t);
+        }
+    }
+    (void)best;
+    return buf;
+}
+
+static void test_play_hud_un(float W, float H, int joual_on, const char *toast) {
+    PgPlayHudLayout lay;
+    float u;
+    pg_play_hud_layout(W, H, joual_on, toast, &lay);
+    u = H / 900.0f;
+    if (u < 0.35f) u = 0.35f;
+    CHECK(proche(lay.u, u));
+    CHECK(lay.score.w > 1.0f && lay.score.h > 1.0f);
+    CHECK(lay.joual_on == (joual_on ? 1 : 0));
+    CHECK(lay.toast_on == ((toast && toast[0]) ? 1 : 0));
+    if (!joual_on) {
+        CHECK(proche(lay.joual.w, 0.0f) && proche(lay.joual.h, 0.0f));
+    } else {
+        CHECK(lay.joual.w > 1.0f && lay.joual.h > 1.0f);
+        CHECK(!pg_hud_rect_overlap(&lay.score, &lay.joual, 0.05f));
+    }
+    if (!(toast && toast[0])) {
+        CHECK(proche(lay.toast.w, 0.0f) && proche(lay.toast.h, 0.0f));
+    } else {
+        CHECK(lay.toast.w > 1.0f && lay.toast.h > 1.0f);
+        CHECK(!pg_hud_rect_overlap(&lay.score, &lay.toast, 0.05f));
+        /* Le panneau Mac tient le trophée le plus long, éventuellement réduit. */
+        CHECK(lay.toast.w + 0.05f >= fminf(W - 40.0f * u, 640.0f * u) - 1.0f ||
+              lay.toast.w + 0.05f >= W - 16.0f);
+    }
+    if (joual_on && toast && toast[0])
+        CHECK(!pg_hud_rect_overlap(&lay.toast, &lay.joual, 0.05f));
+    if (!joual_on && !(toast && toast[0]))
+        CHECK(proche(lay.score.y, 18.0f * u));
+}
+
+static void test_play_hud_layout(void) {
+    static const float sizes[][2] = {
+        {960.0f, 640.0f},
+        {1280.0f, 800.0f},
+        {1440.0f, 900.0f},
+        {1920.0f, 1080.0f},
+        {2560.0f, 1440.0f},
+        {640.0f, 900.0f},
+    };
+    char toast[160];
+    int i, joual_on;
+    trophee_le_plus_long(toast, (int)sizeof toast);
+    CHECK(toast[0] != 0);
+    CHECK(strstr(toast, "Trophée :") == toast);
+    for (i = 0; i < 6; i++) {
+        for (joual_on = 0; joual_on <= 1; joual_on++) {
+            test_play_hud_un(sizes[i][0], sizes[i][1], joual_on, toast);
+            test_play_hud_un(sizes[i][0], sizes[i][1], joual_on, "");
+        }
+    }
+}
+
 int main(void) {
     test_joual();
     test_commentateur();
@@ -615,6 +693,7 @@ int main(void) {
     test_lot2_succes();
     test_remontee_ralenti();
     test_nibbles_mort();
+    test_play_hud_layout();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) creatives en echec\n", g_fail);
         return 1;

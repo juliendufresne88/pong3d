@@ -46,6 +46,7 @@ CORE_SRCS := \
 	$(ROOT)/core/src/commentateur.c \
 	$(ROOT)/core/src/succes.c \
 	$(ROOT)/core/src/joual.c \
+	$(ROOT)/core/src/hud_layout.c \
 	$(ROOT)/core/src/nibbles_guides.c \
 	$(ROOT)/core/src/player_rig.c \
 	$(ROOT)/core/src/flags.c \

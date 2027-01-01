@@ -4,6 +4,9 @@
 #include "font_atlas.h"
 #include "table_flags.h"
 #include "pg_player_rig.h"
+#include "pg_joual.h"
+#include "pg_succes.h"
+#include "pg_hud_layout.h"
 
 #include <SDL2/SDL.h>
 #include <math.h>
@@ -1435,18 +1438,99 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
 
     if (v.phase == PG_PHASE_PLAY || v.phase == PG_PHASE_PAUSE || v.phase == PG_PHASE_OVER ||
         pg_replay_active(g)) {
-        snprintf(line, sizeof(line), "%s  %d    %d  %s", v.name_l, v.score_l, v.score_r, v.name_r);
-        menu_body(r, (r->w - ttf_width(PG_FONT_BODY, 32.0f, line)) * 0.5f, 14, 32.0f, line, 1, 1, 1, 1);
-        snprintf(line, sizeof(line), "Manche %d-%d   Echange %d", v.games_l, v.games_r, v.rally);
-        menu_body(r, 20, 50, 20.0f, line, 0.75f, 0.85f, 1, 1);
+        PgPlayHudLayout hud;
+        PgPalette pal;
+        const char *joual = pg_joual_bandeau();
+        const char *toast = pg_succes_toast();
+        float W = (float)r->w, H = (float)r->h, u, bx, by, bw, bh, t;
+        char rank_l[64], rank_r[64], rule[96];
+        pg_world_palette(v.world, &pal);
+        pg_play_hud_layout(W, H, (joual && joual[0]) ? 1 : 0, toast, &hud);
+        u = hud.u;
+        bx = hud.score.x;
+        by = hud.score.y;
+        bw = hud.score.w;
+        bh = hud.score.h;
+        t = 3.0f * u;
+        hud_rect(r, bx, by, bw, bh, 0.04f, 0.05f, 0.10f, 0.78f);
+        hud_rect(r, bx, by, bw, t, pal.accent[0], pal.accent[1], pal.accent[2], 0.80f);
+        hud_rect(r, bx, by + bh - t, bw, t, pal.accent[0], pal.accent[1], pal.accent[2], 0.80f);
+        hud_rect(r, bx, by, t, bh, pal.accent[0], pal.accent[1], pal.accent[2], 0.48f);
+        hud_rect(r, bx + bw - t, by, t, bh, pal.accent[0], pal.accent[1], pal.accent[2], 0.48f);
+        hud_flush(r, 0);
+        menu_body(r, bx + 24.0f * u, by + 14.0f * u, 22.0f * u, v.name_l ? v.name_l : "",
+                  pal.paddle_l[0], pal.paddle_l[1], pal.paddle_l[2], 1);
+        {
+            const char *nr = v.name_r ? v.name_r : "";
+            menu_body(r, bx + bw - 24.0f * u - ttf_width(PG_FONT_BODY, 22.0f * u, nr), by + 14.0f * u,
+                      22.0f * u, nr, pal.paddle_r[0], pal.paddle_r[1], pal.paddle_r[2], 1);
+        }
+        if (v.players == 1 && v.human_side == PG_SIDE_LEFT)
+            snprintf(rank_l, sizeof rank_l, "Vous  ·  #%d  Elo %d", pg_rank_of_player(g), pg_rank_player_elo(g));
+        else
+            snprintf(rank_l, sizeof rank_l, "#%d  Elo %d", pg_rank_of_char(g, pg_char_id(g, PG_SIDE_LEFT)),
+                     pg_rank_char_elo(g, pg_char_id(g, PG_SIDE_LEFT)));
+        if (v.players == 1 && v.human_side == PG_SIDE_RIGHT)
+            snprintf(rank_r, sizeof rank_r, "Vous  ·  #%d  Elo %d", pg_rank_of_player(g), pg_rank_player_elo(g));
+        else
+            snprintf(rank_r, sizeof rank_r, "#%d  Elo %d", pg_rank_of_char(g, pg_char_id(g, PG_SIDE_RIGHT)),
+                     pg_rank_char_elo(g, pg_char_id(g, PG_SIDE_RIGHT)));
+        menu_body(r, bx + 24.0f * u, by + 38.0f * u, 14.0f * u, rank_l, 0.70f, 0.74f, 0.82f, 1);
+        menu_body(r, bx + bw - 24.0f * u - ttf_width(PG_FONT_BODY, 14.0f * u, rank_r), by + 38.0f * u,
+                  14.0f * u, rank_r, 0.70f, 0.74f, 0.82f, 1);
+        snprintf(line, sizeof(line), "%d", v.score_l);
+        ttf_text(r, W * 0.5f - 34.0f * u - ttf_width(PG_FONT_TITLE, 70.0f * u, line), by + 30.0f * u,
+                 70.0f * u, line, PG_FONT_TITLE, 1, 1, 1, 1);
+        ttf_text(r, (W - ttf_width(PG_FONT_TITLE, 70.0f * u, "-")) * 0.5f, by + 30.0f * u, 70.0f * u, "-",
+                 PG_FONT_TITLE, pal.accent2[0], pal.accent2[1], pal.accent2[2], 1);
+        snprintf(line, sizeof(line), "%d", v.score_r);
+        ttf_text(r, W * 0.5f + 34.0f * u, by + 30.0f * u, 70.0f * u, line, PG_FONT_TITLE, 1, 1, 1, 1);
+        snprintf(rule, sizeof rule, "%s %d", pg_ui(PG_UI_TARGET), v.target);
+        if (v.win_by_2) {
+            char tmp[96];
+            snprintf(tmp, sizeof tmp, "%s, %s", rule, pg_ui(PG_UI_WINBY2));
+            snprintf(rule, sizeof rule, "%s", tmp);
+        }
+        menu_body(r, bx + 24.0f * u, by + bh - 36.0f * u, 20.0f * u, rule, 0.70f, 0.74f, 0.82f, 1);
+        if (v.series > 1) {
+            snprintf(line, sizeof(line), "%s %d - %d  (sur %d)", pg_ui(PG_UI_SERIES), v.games_l, v.games_r,
+                     v.series);
+            menu_body(r, bx + bw - 24.0f * u - ttf_width(PG_FONT_BODY, 20.0f * u, line), by + bh - 36.0f * u,
+                      20.0f * u, line, 0.70f, 0.74f, 0.82f, 1);
+        }
+        if (v.rally >= 2) {
+            snprintf(line, sizeof(line), "%s %d", pg_ui(PG_UI_RALLY), v.rally);
+            menu_body(r, 30.0f * u, H - 90.0f * u, 34.0f * u, line, pal.accent2[0], pal.accent2[1],
+                      pal.accent2[2], 1);
+        }
         if (v.phase == PG_PHASE_PLAY) {
             const char *tension = pg_tension_text(pg_tension_flags(g));
             const char *culture = pg_culture_name(pg_arena_culture(pg_arena_current(g)));
-            /* HUD en haut à gauche. Linux n'affiche pas de bandeau replay en bas. */
-            if (tension && tension[0])
-                menu_body(r, 20, 74, 18.0f, tension, 1.0f, 0.82f, 0.35f, 1);
+            if (pg_replay_active(g) == 0 && tension && tension[0])
+                menu_body(r, 30.0f * u, H - 128.0f * u, 22.0f * u, tension, 1.0f, 0.82f, 0.35f, 1);
             if (culture && culture[0])
-                menu_body(r, 20, 96, 16.0f, culture, 0.75f, 0.80f, 0.90f, 1);
+                menu_body(r, 30.0f * u, H - 154.0f * u, 16.0f * u, culture, 0.70f, 0.74f, 0.82f, 1);
+        }
+    }
+
+    /* Trophée et joual : mêmes rectangles que le Mac, hors du tableau. */
+    {
+        PgPlayHudLayout hud;
+        const char *joual = pg_joual_bandeau();
+        const char *toast = pg_succes_toast();
+        float W = (float)r->w, H = (float)r->h;
+        pg_play_hud_layout(W, H, (joual && joual[0]) ? 1 : 0, toast, &hud);
+        if (joual && joual[0]) {
+            float jw = ttf_width(PG_FONT_BODY, hud.joual_text_size, joual);
+            menu_body(r, (W - jw) * 0.5f, hud.joual_text_y, hud.joual_text_size, joual, 1.0f, 0.72f, 0.28f, 1);
+        }
+        if (toast && toast[0]) {
+            char fit[160];
+            hud_rect(r, hud.toast.x, hud.toast.y, hud.toast.w, hud.toast.h, 0.10f, 0.08f, 0.02f, 0.86f);
+            hud_flush(r, 0);
+            menu_fit(fit, (int)sizeof fit, toast, hud.toast_text_size, hud.toast.w - 20.0f * hud.u);
+            menu_body(r, (W - ttf_width(PG_FONT_BODY, hud.toast_text_size, fit)) * 0.5f, hud.toast_text_y,
+                      hud.toast_text_size, fit, 1.0f, 0.90f, 0.45f, 1);
         }
     }
 

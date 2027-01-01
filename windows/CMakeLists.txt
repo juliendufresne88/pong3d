@@ -41,6 +41,7 @@ set(PG_CORE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/commentateur.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/succes.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/joual.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/hud_layout.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/nibbles_guides.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/player_rig.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/flags.c
