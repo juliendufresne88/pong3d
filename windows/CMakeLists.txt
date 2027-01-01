@@ -42,7 +42,9 @@ set(PG_CORE
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/succes.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/joual.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/nibbles_guides.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/player_rig.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/player_rig.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/flags.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../core/src/flags_atlas.c)
 
 # Bibliothèque partagée pong3d_core.dll, en plus du lien statique de Pong3D.exe.
 # Les clients actuels continuent de compiler les sources du cœur.
@@ -127,7 +129,27 @@ else()
         message(STATUS "Pong 3D : libxaudio2 introuvable, XAudio2Create via xaudio2_9.dll")
     endif()
 endif()
-target_link_libraries(Pong3D PRIVATE ${PG_WIN_LIBS})
+# flags.c décode le PNG de l'atlas via zlib (même bibliothèque que le cœur).
+# MinGW : préférer libz.a pour que l'exe n'exige pas zlib1.dll à côté.
+if (MINGW)
+    find_library(PG_ZLIB NAMES libz.a z zlib
+        PATHS /usr/x86_64-w64-mingw32/lib /usr/x86_64-w64-mingw32/lib64)
+    find_path(PG_ZLIB_INCLUDE zlib.h PATHS /usr/x86_64-w64-mingw32/include)
+    if (PG_ZLIB_INCLUDE)
+        target_include_directories(Pong3D PRIVATE ${PG_ZLIB_INCLUDE})
+    endif()
+else()
+    find_package(ZLIB)
+    if (ZLIB_FOUND)
+        set(PG_ZLIB ZLIB::ZLIB)
+    else()
+        find_library(PG_ZLIB NAMES z zlib)
+    endif()
+endif()
+if (NOT PG_ZLIB)
+    message(FATAL_ERROR "zlib introuvable : requis pour l'atlas des drapeaux")
+endif()
+target_link_libraries(Pong3D PRIVATE ${PG_WIN_LIBS} ${PG_ZLIB})
 
 set_target_properties(Pong3D PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"

@@ -4697,6 +4697,245 @@ static void test_tournament(void) {
     CHECK(pg_tour_record(&t, 0, 0, 0) == 1 && t.s[0][0].winner == 7);
 }
 
+/* ---------- atlas des 109 drapeaux ---------- */
+static int flag_code(const char *code) {
+    int i, n = pg_noc_count();
+    for (i = 0; i < n; i++) if (strcmp(pg_noc_code(i), code) == 0) return i;
+    return -1;
+}
+static int pix_red(const unsigned char *p) {
+    return p[3] > 200 && p[0] > 140 && p[1] < 90 && p[2] < 100 && p[0] > p[1] + 60;
+}
+static int pix_white(const unsigned char *p) {
+    return p[3] > 200 && p[0] > 225 && p[1] > 225 && p[2] > 225;
+}
+static int pix_green(const unsigned char *p) {
+    return p[3] > 200 && p[1] > 70 && p[1] > p[0] + 25 && p[1] > p[2];
+}
+static int pix_blue(const unsigned char *p) {
+    return p[3] > 200 && p[2] > 60 && p[2] > p[0] + 15 && p[2] + 10 > p[1];
+}
+static int pix_yellow(const unsigned char *p) {
+    return p[3] > 200 && p[0] > 180 && p[1] > 140 && p[2] < 90;
+}
+static void test_flags(void) {
+    int n = pg_flag_count(), i, w = 0, h = 0, aw = 0, ah = 0;
+    const unsigned char *rgba = NULL;
+    unsigned char p[4];
+    int seen[256];
+    CHECK(n == pg_noc_count());
+    CHECK(n == 109);
+    CHECK(flag_code("KEN") < 0);
+    CHECK(pg_flag_atlas(&aw, &ah, &rgba) == 1 && rgba && aw > 0 && ah > 0);
+    pg_flag_copy_free(rgba);
+    rgba = NULL;
+    {
+        extern const unsigned char pg_flag_png[];
+        extern const unsigned int pg_flag_png_len;
+        extern int pg_flag_png_accepts(const unsigned char *png, unsigned len);
+        unsigned char *bad;
+        CHECK(pg_flag_png_len > 33);
+        CHECK(pg_flag_png_accepts(pg_flag_png, pg_flag_png_len) == 1);
+        bad = (unsigned char *)malloc(pg_flag_png_len);
+        CHECK(bad != NULL);
+        if (bad) {
+            memcpy(bad, pg_flag_png, pg_flag_png_len);
+            bad[29] ^= 0xff; /* CRC du chunk IHDR */
+            CHECK(pg_flag_png_accepts(bad, pg_flag_png_len) == 0);
+            free(bad);
+        }
+    }
+    {
+        float bad[4];
+        CHECK(pg_flag_uv(-1, bad) == 0);
+    }
+    CHECK(pg_flag_pixel(-1, 0, 0, p) == 0);
+    CHECK(pg_flag_aspect(-1) == 0.f);
+    for (i = 0; i < n; i++) {
+        float uv[4];
+        int fw = 0, fh = 0, x, y, opaque = 0, kinds = 0;
+        int prev = -1;
+        CHECK(pg_flag_size(i, &fw, &fh) == 1);
+        CHECK(fw >= 32 && fh >= 32);
+        CHECK(pg_flag_aspect(i) > 0.45f && pg_flag_aspect(i) < 3.1f);
+        NEAR(pg_flag_aspect(i), (float)fw / (float)fh, 0.002f);
+        CHECK(pg_flag_uv(i, uv) == 1);
+        CHECK(uv[0] >= 0.f && uv[1] >= 0.f && uv[2] <= 1.f && uv[3] <= 1.f && uv[2] > uv[0] && uv[3] > uv[1]);
+        for (y = 0; y < fh; y += fh / 16 + 1) {
+            for (x = 0; x < fw; x += fw / 16 + 1) {
+                int key;
+                CHECK(pg_flag_pixel(i, x, y, p) == 1);
+                if (p[3] < 128) continue;
+                opaque++;
+                key = (p[0] / 24) * 256 + (p[1] / 24) * 16 + p[2] / 24;
+                if (key != prev) { kinds++; prev = key; }
+            }
+        }
+        CHECK(opaque >= 8);
+        CHECK(kinds >= 2); /* pas une plage vide ni un aplat unique */
+    }
+    CHECK(pg_flag_pixel(0, -1, 0, p) == 0);
+    CHECK(pg_flag_size(0, &w, &h) == 1);
+    CHECK(pg_flag_pixel(0, w, 0, p) == 0);
+    CHECK(pg_flag_pixel(0, 0, h, p) == 0);
+    CHECK(pg_flag_pixel(0, w + 8, h + 8, p) == 0);
+    CHECK(pg_flag_pixel(0, 100000, 100000, p) == 0);
+    memset(seen, 0, sizeof seen);
+    for (i = 0; i < n; i++) seen[pg_flag_index_for_slot(0, i)]++;
+    for (i = 0; i < n; i++) CHECK(seen[i] == 1);
+    memset(seen, 0, sizeof seen);
+    for (i = 0; i < n; i++) seen[pg_flag_index_for_slot(123456u, i)]++;
+    for (i = 0; i < n; i++) CHECK(seen[i] == 1);
+    CHECK(pg_flag_index_for_slot(7u, 0) == pg_flag_index_for_slot(7u, 0));
+    {
+        int seats = pg_stand_seat_count(), held = 0, i, noc = -1, noc2 = -1;
+        int seen_noc[128];
+        CHECK(seats > 100);
+        memset(seen_noc, 0, sizeof seen_noc);
+        for (i = 0; i < seats; i++) {
+            int a = pg_crowd_seat_flag(42u, i, &noc);
+            int b = pg_crowd_seat_flag(42u, i, &noc2);
+            CHECK(a == b && noc == noc2);
+            if (a) {
+                PgStandSeat seat;
+                CHECK(pg_stand_seat(i, &seat) == 1);
+                CHECK(seat.lod <= 2);
+                CHECK(noc >= 0 && noc < pg_flag_count());
+                CHECK(noc == pg_flag_index_for_slot(42u, seat.index));
+                seen_noc[noc] = 1;
+                held++;
+            } else {
+                CHECK(noc < 0);
+            }
+        }
+        CHECK(held > 20);
+        CHECK(pg_crowd_seat_flag(42u, -1, &noc) == 0);
+        CHECK(pg_crowd_seat_flag(42u, seats, &noc) == 0);
+        {
+            /* Hard, salle Canada : poche 44/46, vitrine 22/24, porte-drapeau en CAN. */
+            unsigned seed = pg_arena_seed(19);
+            int can = flag_code("CAN"), noc_h = -1, fid = 0, big = 0, one = 0;
+            int atlas = -1, ordinary = -1, i, held_hard = 0, held_med = 0;
+            CHECK(can >= 0);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, 22, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(noc_h == can && fid == 4 && big == 1);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, 24, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(noc_h == can && fid == 4 && big == 1);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, 44, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(fid == 2 && big == 1 && noc_h < 0); /* Géorgie, hors atlas */
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, 46, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(fid == 5 && big == 1 && noc_h < 0); /* Malte, hors atlas */
+            CHECK(pg_crowd_seat_drawn_flag(seed, 0, 44, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(fid == 2 && big == 1);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 0, 22, 1, &noc_h, &fid, &big, &one)
+                  == pg_crowd_seat_flag(seed, 22, &atlas));
+            for (i = 0; i < seats; i++) {
+                if (pg_crowd_seat_flag(seed, i, &atlas) && i != 22 && i != 24 && i != 44 && i != 46) {
+                    ordinary = i;
+                    break;
+                }
+            }
+            CHECK(ordinary >= 0);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, ordinary, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(noc_h == can && fid == 4 && big == 0);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, ordinary, 0, &noc_h, &fid, &big, &one) == 1);
+            CHECK(noc_h == atlas && fid == 0);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 0, ordinary, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(noc_h == atlas && fid == 0);
+            /* Passage Québec : pas de drapeau, même en Hard. */
+            CHECK(pg_crowd_seat_drawn_flag(pg_arena_seed(18), 18, 96, 1, &noc_h, &fid, &big, &one) == 0);
+            CHECK(one == 1);
+            for (i = 0; i < seats; i++) {
+                held_hard += pg_crowd_seat_drawn_flag(seed, 19, i, 1, NULL, NULL, NULL, NULL);
+                held_med += pg_crowd_seat_drawn_flag(seed, 19, i, 0, NULL, NULL, NULL, NULL);
+            }
+            CHECK(held_hard > held_med); /* poche et vitrine s'ajoutent en Hard */
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, -1, 1, &noc_h, &fid, &big, &one) == 0);
+        }
+        {
+            int distinct = 0;
+            for (i = 0; i < pg_flag_count(); i++) distinct += seen_noc[i];
+            CHECK(distinct >= 8); /* plusieurs des 109, pas un seul index */
+        }
+    }
+
+    /* Canada : bandes rouges, feuille rouge au centre, blanc autour. Ratio 2:1. */
+    i = flag_code("CAN");
+    CHECK(i >= 0);
+    pg_flag_size(i, &w, &h);
+    NEAR(pg_flag_aspect(i), 2.f, 0.02f);
+    CHECK(pg_flag_pixel(i, w / 20, h / 2, p) == 1 && pix_red(p));
+    CHECK(pg_flag_pixel(i, w - w / 20, h / 2, p) == 1 && pix_red(p));
+    CHECK(pg_flag_pixel(i, w / 2, h / 2, p) == 1 && pix_red(p));
+    CHECK(pg_flag_pixel(i, (int)(w * 0.30f), (int)(h * 0.08f), p) == 1 && pix_white(p));
+    {
+        int x, y, reds = 0, whites = 0;
+        for (y = h / 5; y < h - h / 5; y += 3) {
+            for (x = w / 4; x < w - w / 4; x += 3) {
+                pg_flag_pixel(i, x, y, p);
+                if (pix_red(p)) reds++;
+                if (pix_white(p)) whites++;
+            }
+        }
+        CHECK(reds > 20 && whites > 20); /* la feuille n'est pas une bande pleine */
+    }
+
+    /* Japon : disque solaire centré, fond blanc, ratio 3:2. */
+    i = flag_code("JPN");
+    CHECK(i >= 0);
+    pg_flag_size(i, &w, &h);
+    NEAR(pg_flag_aspect(i), 1.5f, 0.02f);
+    CHECK(pg_flag_pixel(i, 2, 2, p) == 1 && pix_white(p));
+    CHECK(pg_flag_pixel(i, w / 2, h / 2, p) == 1 && pix_red(p));
+    CHECK(pg_flag_pixel(i, w / 2, (int)(h * 0.12f), p) == 1 && pix_white(p));
+    {
+        int x, y, reds = 0, total = 0;
+        for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+            pg_flag_pixel(i, x, y, p);
+            total++;
+            if (pix_red(p)) reds++;
+        }
+        CHECK(total > 0 && reds * 100 / total > 14 && reds * 100 / total < 24);
+    }
+
+    /* Brésil : vert, losange jaune, disque bleu. Ratio 10:7. */
+    i = flag_code("BRA");
+    CHECK(i >= 0);
+    pg_flag_size(i, &w, &h);
+    NEAR(pg_flag_aspect(i), 10.f / 7.f, 0.03f);
+    CHECK(pg_flag_pixel(i, 3, 3, p) == 1 && pix_green(p));
+    {
+        int x, y, yellow = 0, blue = 0;
+        for (y = h / 3; y < h - h / 3; y += 2) {
+            for (x = w / 3; x < w - w / 3; x += 2) {
+                pg_flag_pixel(i, x, y, p);
+                if (pix_yellow(p)) yellow++;
+                if (pix_blue(p)) blue++;
+            }
+        }
+        CHECK(yellow > 10 && blue > 10);
+    }
+
+    /* Suisse : carré, croix blanche centrée, fond rouge. */
+    i = flag_code("SUI");
+    CHECK(i >= 0);
+    pg_flag_size(i, &w, &h);
+    NEAR(pg_flag_aspect(i), 1.f, 0.02f);
+    CHECK(w == h);
+    CHECK(pg_flag_pixel(i, 3, 3, p) == 1 && pix_red(p));
+    CHECK(pg_flag_pixel(i, w / 2, h / 2, p) == 1 && pix_white(p));
+    CHECK(pg_flag_pixel(i, (int)(w * 0.08f), h / 2, p) == 1 && pix_red(p));
+    {
+        int x, y, whites = 0, total = 0;
+        for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+            pg_flag_pixel(i, x, y, p);
+            total++;
+            if (pix_white(p)) whites++;
+        }
+        CHECK(total > 0 && whites * 100 / total > 15 && whites * 100 / total < 28);
+    }
+}
+
 /* ---------- pongiste du menu Échap : CNO olympiques ---------- */
 static void test_noc_pick(void) {
     int n = pg_noc_count(), i, prev = -1, seen_all = 1, differ = 0;
@@ -7085,6 +7324,7 @@ int main(void) {
     test_intro_skip();
     test_tournament();
     test_noc_pick();
+    test_flags();
     test_crowd_support();
     test_scene_boxes();
     test_audio_blips();
