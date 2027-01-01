@@ -34,13 +34,23 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
         w_box(api, bx, 1.48f, 0.f, 0.05f, 1.25f, view->court_len + 0.5f,
               0.72f, 0.86f, 0.98f, 0.22f, 0.05f, 1, WIN_MAT_GLASS);
     }
+    /* Bandes de bout : même gabarit que les côtés, face intérieure à hl+0,16. */
+    for (int s = -1; s <= 1; s += 2) {
+        float bz = s * (hl + 0.22f);
+        w_box(api, 0.f, 0.42f, bz, view->court_wid + 0.6f, 0.74f, 0.12f,
+              0.92f, 0.93f, 0.96f, 1.f, 0.04f, 0, WIN_MAT_FLAT);
+        w_box(api, 0.f, 0.80f, bz, view->court_wid + 0.6f, 0.08f, 0.16f,
+              pal->accent[0], pal->accent[1], pal->accent[2], 1.f, 0.35f, 0, WIN_MAT_FLAT);
+        w_box(api, 0.f, 1.48f, bz, view->court_wid + 0.5f, 1.25f, 0.05f,
+              0.72f, 0.86f, 0.98f, 0.22f, 0.05f, 1, WIN_MAT_GLASS);
+    }
     /* Placement et orientation Mac : baies de RinkBoards, un drapeau par panneau. */
     {
         unsigned seed = pg_arena_seed(pg_arena_current(game));
         int panel = 0;
         /* Bandes Windows : centre à ±(hw+0,22), épaisseur 0,12. Face intérieure vers le jeu. */
         const float sideFace = hw + 0.16f;
-        const float endFace = hl + 0.30f;
+        const float endFace = hl + 0.16f;
         auto mount = [&](float x, float y, float z, int wide_on_x, float max_w, float max_h) {
             int noc = pg_flag_index_for_slot(seed, panel++);
             float aspect = pg_flag_aspect(noc);

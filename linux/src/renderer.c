@@ -910,8 +910,14 @@ static void enqueue_board_flags(PgLinuxRenderer *r, const PgGame *g, float cw, f
                 float face_y0 = kick_h + 0.045f;
                 float face_y1 = board_h - 0.035f;
                 float yc = (face_y0 + face_y1) * 0.5f;
-                enqueue_board_flag(r, seed, &panel, rink_along((float)sign, half_w, 0.012f, 0.016f),
-                                   yc, zc, 0, zs * 0.90f, (face_y1 - face_y0) * 0.90f);
+                /* Bandes Linux : centre à ±half_w. La caméra voit la face extérieure ;
+                 * la face intérieure est cachée par la bande opaque. */
+                {
+                    float outer = half_w + PG_RINK_BOARD_T * 0.5f;
+                    float fx = (float)sign * (outer + 0.008f);
+                    enqueue_board_flag(r, seed, &panel, fx, yc, zc, 0,
+                                       zs * 0.90f, (face_y1 - face_y0) * 0.90f);
+                }
             }
             z0 = z1;
         }
@@ -985,6 +991,40 @@ static float crowd_mac_scale(unsigned seed, const PgStandSeat *seat) {
     return 1.f;
 }
 
+/* Pose Mac debout : headY = hanche + torse + rayon de tête. */
+static float crowd_mac_head_y(float foot_y, float s, float bob) {
+    float hip = foot_y + 0.32f * s + bob;
+    return hip + 0.36f * s + 0.11f * s * 0.95f;
+}
+
+static void draw_foule_plain(PgLinuxRenderer *r, float x, float y, float z, float sx, float sy, float sz,
+                             float cr, float cg, float cb) {
+    float rgba[4] = {cr, cg, cb, 1.f};
+    draw_box(r, x, y, z, sx, sy, sz, rgba, 0.f);
+}
+
+/* Uruguay, Géorgie, Malte : bandes Mac, absentes de l'atlas. */
+static void draw_foule_stylized(PgLinuxRenderer *r, int id, float fx, float fy, float fz, float w, float h) {
+    if (id == 1) { /* Uruguay */
+        int i;
+        for (i = 0; i < 5; i++) {
+            float bh = h / 5.f;
+            float yy = fy + h * 0.5f - bh * ((float)i + 0.5f);
+            if (i % 2 == 0) draw_foule_plain(r, fx, yy, fz, 0.016f, bh * 0.96f, w, 0.95f, 0.95f, 0.93f);
+            else draw_foule_plain(r, fx, yy, fz, 0.016f, bh * 0.96f, w, 0.15f, 0.42f, 0.78f);
+        }
+    } else if (id == 2) { /* Géorgie */
+        draw_foule_plain(r, fx, fy, fz, 0.016f, h, w, 0.95f, 0.95f, 0.93f);
+        draw_foule_plain(r, fx + 0.01f, fy, fz, 0.012f, h * 0.16f, w, 0.80f, 0.10f, 0.14f);
+        draw_foule_plain(r, fx + 0.01f, fy, fz, 0.012f, h, w * 0.14f, 0.80f, 0.10f, 0.14f);
+    } else if (id == 5) { /* Malte */
+        draw_foule_plain(r, fx, fy, fz + w * 0.25f, 0.016f, h, w * 0.5f, 0.95f, 0.95f, 0.93f);
+        draw_foule_plain(r, fx, fy, fz - w * 0.25f, 0.016f, h, w * 0.5f, 0.80f, 0.10f, 0.14f);
+    } else {
+        draw_foule_plain(r, fx, fy, fz, 0.016f, h, w, 0.95f, 0.95f, 0.93f);
+    }
+}
+
 static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
     int i, nbox, nseat, gfx;
     PgStandBox box;
@@ -1003,6 +1043,8 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
     nseat = pg_stand_seat_count();
     {
         unsigned seed = (unsigned)pg_arena_seed(pg_arena_current(g));
+        int arena = pg_arena_current(g);
+        int full = (gfx >= PG_GFX_HARD);
         int crowd_cap = (gfx <= PG_GFX_LIGHT) ? 700 : (gfx == PG_GFX_MEDIUM ? 1400 : 12000);
         int stride = nseat / (crowd_cap / 14);
         int drawn = 0;
@@ -1010,7 +1052,7 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
         for (i = 0; i < nseat && drawn < crowd_cap; i += stride) {
             float rgba[4];
             float bob;
-            int noc = -1;
+            int noc = -1, foule_id = 0, big = 0, scale_one = 0;
             if (!pg_stand_seat(i, &seat)) continue;
             drawn++;
             bob = 0.04f * sinf(beat * 6.2831853f + (float)i * 0.37f);
@@ -1021,17 +1063,33 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
             draw_box(r, seat.foot_x, seat.foot_y + 0.55f + bob, seat.foot_z, 0.28f, 0.70f, 0.22f, rgba, 0.0f);
             draw_sphere(r, seat.foot_x, seat.foot_y + 1.05f + bob, seat.foot_z, 0.13f, rgba, 0.0f);
             /* Comme sur Mac : le drapeau n'existe que si le corps de ce siège est dessiné. */
-            if (pg_crowd_seat_flag(seed, seat.index, &noc)) {
-                float aspect = pg_flag_aspect(noc);
-                float scale = crowd_mac_scale(seed, &seat);
-                float fh = 0.18f * scale, fw;
+            if (pg_crowd_seat_drawn_flag(seed, arena, seat.index, full, &noc, &foule_id, &big, &scale_one)) {
+                float scale = scale_one ? 1.f : crowd_mac_scale(seed, &seat);
+                float head = crowd_mac_head_y(seat.foot_y, scale, bob);
+                float fh = (big ? 0.26f : 0.18f) * fmaxf(scale, 0.7f), fw;
                 float anchor = 0.16f * scale;
                 float pole[4] = {0.55f, 0.55f, 0.58f, 1.f};
+                float aspect = (noc >= 0) ? pg_flag_aspect(noc) : 1.5f;
+                float fx, fy, fz;
                 if (aspect < 0.05f) aspect = 1.5f;
                 fw = fh * aspect;
-                draw_box(r, seat.foot_x + anchor, seat.foot_y + 0.78f + bob, seat.foot_z + 0.04f, 0.025f, 0.42f * scale, 0.025f, pole, 0.f);
-                draw_flag_quad(r, seat.foot_x + anchor + fw * 0.5f, seat.foot_y + 0.94f + bob, seat.foot_z + 0.04f,
-                               fw, fh, 0.012f, noc);
+                if (foule_id != 0) {
+                    fx = seat.foot_x + anchor;
+                    fy = head + 0.04f;
+                    fz = seat.foot_z + 0.08f * scale;
+                    draw_box(r, fx, fy - fh * 0.15f, fz - fw * 0.55f, 0.018f, fh + 0.22f, 0.018f, pole, 0.f);
+                    if (noc >= 0)
+                        draw_flag_quad(r, fx + fw * 0.5f, fy, fz, fw, fh, 0.012f, noc);
+                    else
+                        draw_foule_stylized(r, foule_id, fx, fy, fz, fw, fh);
+                } else {
+                    float pole_h = 0.42f * scale;
+                    fx = seat.foot_x + anchor;
+                    fy = head + 0.05f + pole_h * 0.35f;
+                    fz = seat.foot_z + 0.10f * scale;
+                    draw_box(r, fx, head + 0.05f, fz, 0.025f, pole_h, 0.025f, pole, 0.f);
+                    draw_flag_quad(r, fx + fw * 0.5f, fy, fz, fw, fh, 0.012f, noc);
+                }
             }
         }
     }
@@ -1055,6 +1113,15 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
     r->flag_fog[1] = pal.fog[1];
     r->flag_fog[2] = pal.fog[2];
     r->flag_fog[3] = 0.031f;
+    /* Pendant l'intro, le Mac passe gFog et gFogD aux drapeaux. */
+    if (v.phase == PG_PHASE_INTRO && pg_intro_grade_on(pg_intro_line(g))) {
+        float top[3], bot[3], acc[3], acc2[3], fogc[3], lit[3], dens = 0.031f, amb_g = 0.f;
+        pg_intro_grade_colors(pg_intro_line(g), top, bot, acc, acc2, fogc, lit, &dens, &amb_g);
+        r->flag_fog[0] = fogc[0];
+        r->flag_fog[1] = fogc[1];
+        r->flag_fog[2] = fogc[2];
+        r->flag_fog[3] = dens;
+    }
     pg_scene_court(g, &cl, &cw, &ch);
     pg_scene_light(g, light_dir, light_col, &ambient);
     nbox = pg_scene_boxes(g, boxes, 24);
@@ -1093,6 +1160,13 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
     glass[3] = 0.28f;
     draw_box(r, -cw * 0.5f, PG_RINK_BOARD_H * 0.5f, 0, PG_RINK_BOARD_T, PG_RINK_BOARD_H, cl, pal.wall, 0.05f);
     draw_box(r, cw * 0.5f, PG_RINK_BOARD_H * 0.5f, 0, PG_RINK_BOARD_T, PG_RINK_BOARD_H, cl, pal.wall, 0.05f);
+    /* Fonds : face intérieure sur le plan des drapeaux de bout, comme le Mac (halfL + 0,34). */
+    {
+        float end_plane = cl * 0.5f + 0.34f;
+        float end_z = end_plane + PG_RINK_BOARD_T * 0.5f;
+        draw_box(r, 0, PG_RINK_BOARD_H * 0.5f, -end_z, cw, PG_RINK_BOARD_H, PG_RINK_BOARD_T, pal.wall, 0.05f);
+        draw_box(r, 0, PG_RINK_BOARD_H * 0.5f, end_z, cw, PG_RINK_BOARD_H, PG_RINK_BOARD_T, pal.wall, 0.05f);
+    }
     enqueue_board_flags(r, g, cw, cl);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

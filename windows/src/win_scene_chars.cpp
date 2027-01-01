@@ -132,14 +132,14 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
         }
         /* Comme sur Mac : le drapeau n'existe que si le corps de ce siège est dessiné. */
         {
-            int noc = -1;
-            if (pg_crowd_seat_flag(seed, seat.index, &noc)) {
-                float aspect = pg_flag_aspect(noc);
+            int noc = -1, foule_id = 0, big = 0, scale_one = 0;
+            int full = (gfx >= PG_GFX_HARD);
+            if (pg_crowd_seat_drawn_flag(seed, arenaIdx, seat.index, full, &noc, &foule_id, &big, &scale_one)) {
                 float eye[3], tgt[3], up[3], fov = 50.f;
                 float fx, fy, fz, yaw;
-                if (aspect < 0.05f) aspect = 1.5f;
                 float scale = 1.f;
-                {
+                float aspect = (noc >= 0) ? pg_flag_aspect(noc) : 1.5f;
+                if (!scale_one) {
                     unsigned h0 = seed + (unsigned)(seat.global_row * 4096 + seat.slot * 17 + seat.section * 257) * 0x9E3779B9u;
                     unsigned x = h0;
                     float u0;
@@ -148,17 +148,47 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
                     if (u0 < 0.10f) scale = 0.62f;
                     else if (u0 < 0.32f) scale = 1.12f;
                 }
-                float fh = 0.18f * scale, fw = fh * aspect;
+                if (aspect < 0.05f) aspect = 1.5f;
+                float fh = (big ? 0.26f : 0.18f) * std::fmax(scale, 0.7f);
+                float fw = fh * aspect;
                 float anchor = 0.16f * scale;
-                w_cyl(api, sx + anchor, sy + 0.78f + bob, sz + 0.04f, 0.025f, 0.42f * scale, 0.55f, 0.55f, 0.58f);
-                fx = sx + anchor + fw * 0.5f;
-                fy = sy + 0.94f + bob;
-                fz = sz + 0.04f;
+                float head = sy + 0.32f * scale + bob + 0.36f * scale + 0.11f * scale * 0.95f;
+                if (foule_id != 0) {
+                    fx = sx + anchor;
+                    fy = head + 0.04f;
+                    fz = sz + 0.08f * scale;
+                    w_box(api, fx, fy - fh * 0.15f, fz - fw * 0.55f, 0.018f, fh + 0.22f, 0.018f,
+                          0.28f, 0.20f, 0.12f, 1.f, 0.f);
+                } else {
+                    float pole_h = 0.42f * scale;
+                    fx = sx + anchor;
+                    fy = head + 0.05f + pole_h * 0.35f;
+                    fz = sz + 0.10f * scale;
+                    w_cyl(api, fx, head + 0.05f, fz, 0.025f, pole_h, 0.55f, 0.55f, 0.58f);
+                }
                 pg_scene_camera(game, eye, tgt, up, &fov);
-                yaw = atan2f(eye[0] - fx, eye[2] - fz);
-                if (!w_flag(api, fx, fy, fz, fw, fh, 0.012f, yaw, noc)) {
-                    w_box(api, sx + 0.30f, sy + 0.94f + bob, sz + 0.04f, 0.18f, 0.11f, 0.02f,
-                          shirt[0], shirt[1], shirt[2], 1.f, 0.12f);
+                yaw = atan2f(eye[0] - (fx + fw * 0.5f), eye[2] - fz);
+                if (noc >= 0) {
+                    if (!w_flag(api, fx + fw * 0.5f, fy, fz, fw, fh, 0.012f, yaw, noc)) {
+                        w_box(api, fx + 0.14f, fy, fz, 0.18f, 0.11f, 0.02f,
+                              shirt[0], shirt[1], shirt[2], 1.f, 0.12f);
+                    }
+                } else if (foule_id == 1) {
+                    for (int k = 0; k < 5; k++) {
+                        float bh = fh / 5.f;
+                        float yy = fy + fh * 0.5f - bh * ((float)k + 0.5f);
+                        if (k % 2 == 0) w_box(api, fx, yy, fz, 0.016f, bh * 0.96f, fw, 0.95f, 0.95f, 0.93f);
+                        else w_box(api, fx, yy, fz, 0.016f, bh * 0.96f, fw, 0.15f, 0.42f, 0.78f);
+                    }
+                } else if (foule_id == 2) {
+                    w_box(api, fx, fy, fz, 0.016f, fh, fw, 0.95f, 0.95f, 0.93f);
+                    w_box(api, fx + 0.01f, fy, fz, 0.012f, fh * 0.16f, fw, 0.80f, 0.10f, 0.14f);
+                    w_box(api, fx + 0.01f, fy, fz, 0.012f, fh, fw * 0.14f, 0.80f, 0.10f, 0.14f);
+                } else if (foule_id == 5) {
+                    w_box(api, fx, fy, fz + fw * 0.25f, 0.016f, fh, fw * 0.5f, 0.95f, 0.95f, 0.93f);
+                    w_box(api, fx, fy, fz - fw * 0.25f, 0.016f, fh, fw * 0.5f, 0.80f, 0.10f, 0.14f);
+                } else {
+                    w_box(api, fx, fy, fz, 0.016f, fh, fw, 0.95f, 0.95f, 0.93f);
                 }
             }
         }

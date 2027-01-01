@@ -4556,6 +4556,47 @@ static void test_flags(void) {
         CHECK(pg_crowd_seat_flag(42u, -1, &noc) == 0);
         CHECK(pg_crowd_seat_flag(42u, seats, &noc) == 0);
         {
+            /* Hard, salle Canada : poche 44/46, vitrine 22/24, porte-drapeau en CAN. */
+            unsigned seed = pg_arena_seed(19);
+            int can = flag_code("CAN"), noc_h = -1, fid = 0, big = 0, one = 0;
+            int atlas = -1, ordinary = -1, i, held_hard = 0, held_med = 0;
+            CHECK(can >= 0);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, 22, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(noc_h == can && fid == 4 && big == 1);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, 24, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(noc_h == can && fid == 4 && big == 1);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, 44, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(fid == 2 && big == 1 && noc_h < 0); /* Géorgie, hors atlas */
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, 46, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(fid == 5 && big == 1 && noc_h < 0); /* Malte, hors atlas */
+            CHECK(pg_crowd_seat_drawn_flag(seed, 0, 44, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(fid == 2 && big == 1);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 0, 22, 1, &noc_h, &fid, &big, &one)
+                  == pg_crowd_seat_flag(seed, 22, &atlas));
+            for (i = 0; i < seats; i++) {
+                if (pg_crowd_seat_flag(seed, i, &atlas) && i != 22 && i != 24 && i != 44 && i != 46) {
+                    ordinary = i;
+                    break;
+                }
+            }
+            CHECK(ordinary >= 0);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, ordinary, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(noc_h == can && fid == 4 && big == 0);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, ordinary, 0, &noc_h, &fid, &big, &one) == 1);
+            CHECK(noc_h == atlas && fid == 0);
+            CHECK(pg_crowd_seat_drawn_flag(seed, 0, ordinary, 1, &noc_h, &fid, &big, &one) == 1);
+            CHECK(noc_h == atlas && fid == 0);
+            /* Passage Québec : pas de drapeau, même en Hard. */
+            CHECK(pg_crowd_seat_drawn_flag(pg_arena_seed(18), 18, 96, 1, &noc_h, &fid, &big, &one) == 0);
+            CHECK(one == 1);
+            for (i = 0; i < seats; i++) {
+                held_hard += pg_crowd_seat_drawn_flag(seed, 19, i, 1, NULL, NULL, NULL, NULL);
+                held_med += pg_crowd_seat_drawn_flag(seed, 19, i, 0, NULL, NULL, NULL, NULL);
+            }
+            CHECK(held_hard > held_med); /* poche et vitrine s'ajoutent en Hard */
+            CHECK(pg_crowd_seat_drawn_flag(seed, 19, -1, 1, &noc_h, &fid, &big, &one) == 0);
+        }
+        {
             int distinct = 0;
             for (i = 0; i < pg_flag_count(); i++) distinct += seen_noc[i];
             CHECK(distinct >= 8); /* plusieurs des 109, pas un seul index */

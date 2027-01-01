@@ -350,6 +350,7 @@ struct PgWinRenderer {
     int flagReady = 0;
     int flagCap = 0;
     std::vector<float> flagInst;
+    float flagFog[4] = {0.04f, 0.05f, 0.10f, 0.031f};
     ID3D11Buffer *cube = nullptr;
     ID3D11Buffer *sphere = nullptr;
     ID3D11Buffer *cyl = nullptr;
@@ -1058,8 +1059,7 @@ static void flush_flags(PgWinRenderer *r) {
     std::memcpy(cb.viewProj, r->viewProj, sizeof(cb.viewProj));
     if (L) {
         std::memcpy(cb.camera, L->camera, sizeof(cb.camera));
-        std::memcpy(cb.fog, L->fog, sizeof(cb.fog));
-        cb.fog[3] = 0.031f; /* densité Mac des drapeaux ; le décor garde L.fog */
+        std::memcpy(cb.fog, r->flagFog, sizeof(cb.fog));
     }
     r->ctx->UpdateSubresource(r->flagCB, 0, nullptr, &cb, 0, 0);
 
@@ -2180,6 +2180,19 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     L.lightColor[0] = lcol[0]; L.lightColor[1] = lcol[1]; L.lightColor[2] = lcol[2]; L.lightColor[3] = 0;
     L.fog[0] = pal.fog[0]; L.fog[1] = pal.fog[1]; L.fog[2] = pal.fog[2];
     L.fog[3] = (r->gfxLevel >= PG_GFX_HARD) ? 0.042f : ((r->gfxLevel <= PG_GFX_LIGHT) ? 0.018f : 0.028f);
+    /* Drapeaux : densité Mac 0,031, ou gFogD pendant l'intro. Le décor garde L.fog. */
+    r->flagFog[0] = pal.fog[0];
+    r->flagFog[1] = pal.fog[1];
+    r->flagFog[2] = pal.fog[2];
+    r->flagFog[3] = 0.031f;
+    if (view.phase == PG_PHASE_INTRO && pg_intro_grade_on(view.intro_line)) {
+        float top[3], bot[3], acc[3], acc2[3], fogc[3], lit[3], dens = 0.031f, ambG = 0.f;
+        pg_intro_grade_colors(view.intro_line, top, bot, acc, acc2, fogc, lit, &dens, &ambG);
+        r->flagFog[0] = fogc[0];
+        r->flagFog[1] = fogc[1];
+        r->flagFog[2] = fogc[2];
+        r->flagFog[3] = dens;
+    }
     L.camera[0] = eye[0]; L.camera[1] = eye[1]; L.camera[2] = eye[2];
 
     if (view.phase == PG_PHASE_PLAY && pg_opt_get(game, PG_OPT_TRAIL)) {
