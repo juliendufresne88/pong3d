@@ -5342,7 +5342,7 @@ static void test_lan_arena_wear(void) {
     memset(&w, 0, sizeof(w));
     w.ok = 1; w.side = 1; w.arena = -1;
     n = pg_net_pack_welcome(buf, 512, &w);
-    CHECK(n == 8 + 12 + PG_OPT_COUNT * 2);
+    CHECK(n == 8 + 12 + PG_OPT_BALL_PHYSICS * 2);
     CHECK(pg_net_unpack_welcome(buf, n, &back) && back.arena == -1);
     arena_before = old->arena_sel;
     pg_net_set_role(old, PG_NET_CLIENT);
@@ -5360,7 +5360,7 @@ static void test_lan_arena_wear(void) {
     memset(&w, 0, sizeof(w));
     w.ok = 1; w.side = 1; w.arena = pg_arena_current(host);
     n = pg_net_pack_welcome(buf, 512, &w);
-    CHECK(n == 8 + 12 + PG_OPT_COUNT * 2 + 2);
+    CHECK(n == 8 + 12 + PG_OPT_BALL_PHYSICS * 2 + 2);
     CHECK(pg_net_unpack_welcome(buf, n, &back) && back.arena == 18);
     pg_net_set_role(cli, PG_NET_CLIENT);
     pg_arena_set_choice(cli, 0);
@@ -6892,11 +6892,11 @@ static void test_classic_ball_physics(void) {
         /* Ancien hôte (octet réservé à zéro) ou valeur invalide : réglage local. */
         n = pg_net_pack_snap(pkt, (int)sizeof(pkt), &snap);
         CHECK(n > 0);
-        pkt[8 + 4 + 4 + 8 * 4 + 6 * 4 + 6 * 4 + 6 * 2 + 6] = 0;
+        pkt[8 + 4 + 4 + 8 * 4 + 6 * 4 + 4 * 4 + 6 * 2 + 6] = 0;
         CHECK(pg_net_unpack_snap(pkt, n, &back) && back.ball_physics == 0);
         pg_net_apply_snap(cli, &back);
         CHECK(!pg_ball_pingpong(cli));
-        pkt[8 + 4 + 4 + 8 * 4 + 6 * 4 + 6 * 4 + 6 * 2 + 6] = 99;
+        pkt[8 + 4 + 4 + 8 * 4 + 6 * 4 + 4 * 4 + 6 * 2 + 6] = 99;
         CHECK(pg_net_unpack_snap(pkt, n, &back) && back.ball_physics == 0);
 
         {
@@ -6907,7 +6907,7 @@ static void test_classic_ball_physics(void) {
                 w.arena = mode ? 5 : -1;
                 w.opt[PG_OPT_GFX] = PG_GFX_LIGHT + 1;
                 n = pg_net_pack_welcome(pkt, (int)sizeof(pkt), &w);
-                CHECK(n == 16 + 27 * 2 + (mode ? 2 : 0));
+                CHECK(n == 8 + 12 + 27 * 2 + (mode ? 2 : 0));
                 CHECK(pg_net_unpack_welcome(pkt, n, &wb));
                 CHECK(wb.arena == w.arena);
                 CHECK(wb.opt[PG_OPT_GFX] == w.opt[PG_OPT_GFX]);
