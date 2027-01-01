@@ -48,14 +48,16 @@ extension MetalRenderer {
             textCFit(&ui, W * 0.5, by + 12 * u, 20 * u, bandeau, accent2, maxWidth: bw - 24 * u)
         }
         let joual = cstr(pg_joual_bandeau())
-        if !joual.isEmpty {
-            textC(&ui, W * 0.5, 8 * u, 14 * u, joual, SIMD4<Float>(1.0, 0.72, 0.28, 1))
-        }
         let toast = cstr(pg_succes_toast())
+        var hud = PgPlayHudLayout()
+        toast.withCString { pg_play_hud_layout(W, H, joual.isEmpty ? 0 : 1, $0, &hud) }
+        if !joual.isEmpty {
+            textC(&ui, W * 0.5, hud.joual_text_y, hud.joual_text_size, joual, SIMD4<Float>(1.0, 0.72, 0.28, 1))
+        }
         if !toast.isEmpty {
-            let tw = min(W - 40 * u, 640 * u)
-            panel(&ui, (W - tw) * 0.5, 28 * u, tw, 40 * u, SIMD4<Float>(0.10, 0.08, 0.02, 0.86))
-            textCFit(&ui, W * 0.5, 38 * u, 18 * u, toast, SIMD4<Float>(1.0, 0.90, 0.45, 1), maxWidth: tw - 20 * u)
+            panel(&ui, hud.toast.x, hud.toast.y, hud.toast.w, hud.toast.h, SIMD4<Float>(0.10, 0.08, 0.02, 0.86))
+            textCFit(&ui, W * 0.5, hud.toast_text_y, hud.toast_text_size, toast, SIMD4<Float>(1.0, 0.90, 0.45, 1),
+                     maxWidth: hud.toast.w - 20 * u)
         }
         /* Le HUD Nibbles est dessiné une seule fois par appendNibblesHud. */
     }

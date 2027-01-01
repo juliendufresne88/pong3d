@@ -2,7 +2,7 @@ CC = gcc
 CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O1 -g -Iinclude -fno-omit-frame-pointer -fsanitize=address,undefined
 LDFLAGS ?= -fsanitize=address,undefined -lm -pthread -lz
 
-SRCS = src/game.c src/scene.c src/paddles.c src/ball.c src/intro.c src/physics.c src/ai.c src/menu.c src/font.c src/math3d.c src/mesh.c src/audio.c src/settings.c src/world.c src/pad.c src/characters.c src/net.c src/ranking.c src/arenas.c src/briefing.c src/tournament.c src/noc.c src/crowd.c src/glass.c src/replay.c src/stands.c src/drinks.c src/faces.c src/board.c src/nibbles.c src/nibbles_textes.c src/commentateur.c src/succes.c src/joual.c src/nibbles_guides.c src/player_rig.c src/flags.c src/flags_atlas.c
+SRCS = src/game.c src/scene.c src/paddles.c src/ball.c src/intro.c src/physics.c src/ai.c src/menu.c src/font.c src/math3d.c src/mesh.c src/audio.c src/settings.c src/world.c src/pad.c src/characters.c src/net.c src/ranking.c src/arenas.c src/briefing.c src/tournament.c src/noc.c src/crowd.c src/glass.c src/replay.c src/stands.c src/drinks.c src/faces.c src/board.c src/nibbles.c src/nibbles_textes.c src/commentateur.c src/succes.c src/joual.c src/hud_layout.c src/nibbles_guides.c src/player_rig.c src/flags.c src/flags_atlas.c
 
 UNAME_S := $(shell uname -s)
 SHARED_CFLAGS := -std=c11 -Wall -Wextra -Werror -O2 -fPIC -fvisibility=hidden -DPG_BUILD_DLL -Iinclude -Isrc
@@ -112,7 +112,7 @@ build/test_nibbles: tests/test_nibbles.c $(SRCS) include/pg_nibbles.h include/pg
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tests/test_nibbles.c $(SRCS) $(LDFLAGS)
 
-build/test_creatif: tests/test_creatif.c $(SRCS) include/pong3d.h include/pg_nibbles.h include/pg_commentateur.h include/pg_succes.h include/pg_joual.h
+build/test_creatif: tests/test_creatif.c $(SRCS) include/pong3d.h include/pg_nibbles.h include/pg_commentateur.h include/pg_succes.h include/pg_joual.h include/pg_hud_layout.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tests/test_creatif.c $(SRCS) $(LDFLAGS)
 

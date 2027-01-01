@@ -6,6 +6,8 @@
 #include "pg_clip.h"
 #include "pg_sfx.h"
 #include "pg_limiter.h"
+#include "pg_joual.h"
+#include "pg_succes.h"
 
 #include <SDL2/SDL.h>
 #include <errno.h>
@@ -25,6 +27,8 @@ typedef struct {
     int menu_page;
     int win_w, win_h;
     int arena;
+    int joual;
+    int trophee;
     const char *shot;
 } Cli;
 
@@ -148,6 +152,7 @@ static void parse_cli(int argc, char **argv, Cli *c) {
     memset(c, 0, sizeof(*c));
     c->menu_page = -1;
     c->arena = -1;
+    c->trophee = -1;
     c->win_w = 1280;
     c->win_h = 720;
     for (i = 1; i < argc; i++) {
@@ -167,6 +172,8 @@ static void parse_cli(int argc, char **argv, Cli *c) {
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) c->frames = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--screenshot") && i + 1 < argc) c->shot = argv[++i];
         else if (!strcmp(argv[i], "--arena") && i + 1 < argc) c->arena = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--joual")) c->joual = 1;
+        else if (!strcmp(argv[i], "--trophee") && i + 1 < argc) c->trophee = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--help")) {
             printf("Pong 3D Linux — Krackhead Productions\n"
                    "  --no-intro  --fullscreen  --noaudio  --demo\n"
@@ -246,6 +253,8 @@ int main(int argc, char **argv) {
     lb_load(g_game);
     if (cli.arena >= 0 && cli.arena < PG_ARENA_COUNT) pg_arena_set_choice(g_game, cli.arena);
     if (cli.play) pg_debug_begin_play(g_game);
+    if (cli.joual) pg_joual_set(1);
+    if (cli.trophee >= 0) (void)pg_succes_unlock(cli.trophee);
     else if (!cli.no_intro) pg_intro_start(g_game);
     if (cli.menu_page >= 0 && cli.menu_page < PG_PAGE_COUNT) {
         g_game->phase = PG_PHASE_TITLE;
@@ -324,6 +333,8 @@ int main(int argc, char **argv) {
                         quit_sel = 1;
                     }
                 }
+                if (e.key.keysym.sym >= 32 && e.key.keysym.sym < 127)
+                    (void)pg_joual_feed((int)e.key.keysym.sym);
                 if (pg_menu_page(g_game) == PG_PAGE_IDENTITY && mk >= 0) {
                     if (e.key.keysym.sym >= 32 && e.key.keysym.sym < 127)
                         pg_lb_name_edit(g_game, (int)e.key.keysym.sym);

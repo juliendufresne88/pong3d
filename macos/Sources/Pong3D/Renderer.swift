@@ -1990,7 +1990,9 @@ final class MetalRenderer {
         let label = cstr(pg_ui(Int32(PG_UI_TITLE))).uppercased()
         let sz: Float = 20 * u
         let tw = measure(label, sz, .title)
-        let boardLeft = (W - 720 * u) * 0.5
+        var hud = PgPlayHudLayout()
+        "".withCString { pg_play_hud_layout(W, H, 0, $0, &hud) }
+        let boardLeft = hud.score.x
         guard 28 * u + tw + 16 * u < boardLeft else { return }
         spectacularTitle(&ui, 28 * u + tw * 0.5, 14 * u, sz, label, accent, accent2, beat, gain: 2.2, reflect: false)
     }
@@ -3337,9 +3339,13 @@ final class MetalRenderer {
         } else if bv.phase == PG_PHASE_TRANSIT {
             drawTransit(&ui, game: game, W: W, H: H, u: u, accent: accent)
         } else {
-            /* Tableau des scores en haut au centre. */
-            let bw = 720 * u, bh = 128 * u
-            let bx = (W - bw) * 0.5, by = 18 * u
+            /* Tableau des scores en haut au centre. Géométrie : pg_play_hud_layout. */
+            var hud = PgPlayHudLayout()
+            let joualOn: Int32 = cstr(pg_joual_bandeau()).isEmpty ? 0 : 1
+            let toastHud = cstr(pg_succes_toast())
+            toastHud.withCString { pg_play_hud_layout(W, H, joualOn, $0, &hud) }
+            let bw = hud.score.w, bh = hud.score.h
+            let bx = hud.score.x, by = hud.score.y
             frame(&ui, bx, by, bw, bh, panelFill, SIMD4<Float>(accent, 0.8), 3 * u)
             let cl = SIMD4<Float>(v3(pal.paddle_l), 1), cr = SIMD4<Float>(v3(pal.paddle_r), 1)
             var nl = cstr(bv.name_l), nr = cstr(bv.name_r)

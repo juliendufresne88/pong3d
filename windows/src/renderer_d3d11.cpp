@@ -21,6 +21,7 @@
 #include "pg_joual.h"
 #include "pg_nibbles.h"
 #include "pg_succes.h"
+#include "pg_hud_layout.h"
 #include "version.gen.h"
 #include "win_render_internal.h"
 #include "win_parity.h"
@@ -1446,19 +1447,38 @@ void draw_over(PgWinRenderer *r, const PgView *v, float W, float H, float u, con
 }
 
 void draw_hud(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, float u, const PgPalette *pal) {
-    char buf[64];
+    char buf[96];
     Rgba soft = {0.95f, 0.96f, 0.98f, 1};
     Rgba dim = {0.75f, 0.78f, 0.86f, 1};
+    PgPlayHudLayout hud;
+    const char *toast = pg_succes_toast();
+    const char *joual = pg_joual_bandeau();
+    float hu, bx, by, bw, bh;
+    pg_play_hud_layout(W, H, (joual && joual[0]) ? 1 : 0, toast, &hud);
+    hu = hud.u;
+    bx = hud.score.x;
+    by = hud.score.y;
+    bw = hud.score.w;
+    bh = hud.score.h;
+    frame_box(r, bx, by, bw, bh, Rgba{0.04f, 0.05f, 0.10f, 0.78f}, rgb3(pal->accent, 0.8f), 3.f * hu);
+    text_at(r, bx + 24.f * hu, by + 14.f * hu, 22.f * hu, v->name_l ? v->name_l : "", rgb3(pal->paddle_l, 1));
+    text_r(r, bx + bw - 24.f * hu, by + 14.f * hu, 22.f * hu, v->name_r ? v->name_r : "", rgb3(pal->paddle_r, 1));
     std::snprintf(buf, sizeof(buf), "%d", v->score_l);
-    text_c(r, W * 0.28f, 18.f * u, 54.f * u, buf, rgb3(pal->paddle_l, 1));
+    text_r(r, W * 0.5f - 34.f * hu, by + 30.f * hu, 70.f * hu, buf, Rgba{1, 1, 1, 1});
+    text_c(r, W * 0.5f, by + 30.f * hu, 70.f * hu, "-", rgb3(pal->accent2, 1));
     std::snprintf(buf, sizeof(buf), "%d", v->score_r);
-    text_c(r, W * 0.72f, 18.f * u, 54.f * u, buf, rgb3(pal->paddle_r, 1));
-    text_c(r, W * 0.5f, 28.f * u, 22.f * u, pg_world_name(v->world), rgb3(pal->accent, 1));
-    text_c(r, W * 0.28f, 78.f * u, 16.f * u, v->name_l ? v->name_l : "", dim);
-    text_c(r, W * 0.72f, 78.f * u, 16.f * u, v->name_r ? v->name_r : "", dim);
+    text_at(r, W * 0.5f + 34.f * hu, by + 30.f * hu, 70.f * hu, buf, Rgba{1, 1, 1, 1});
+    std::snprintf(buf, sizeof(buf), "%s %d", pg_ui(PG_UI_TARGET), v->target);
+    if (v->win_by_2) {
+        char rule[96];
+        std::snprintf(rule, sizeof(rule), "%s, %s", buf, pg_ui(PG_UI_WINBY2));
+        text_at(r, bx + 24.f * hu, by + bh - 36.f * hu, 20.f * hu, rule, dim);
+    } else {
+        text_at(r, bx + 24.f * hu, by + bh - 36.f * hu, 20.f * hu, buf, dim);
+    }
     if (v->series > 1) {
-        std::snprintf(buf, sizeof(buf), "%s %d - %d", pg_ui(PG_UI_SERIES), v->games_l, v->games_r);
-        text_c(r, W * 0.5f, 78.f * u, 16.f * u, buf, soft);
+        std::snprintf(buf, sizeof(buf), "%s %d - %d  (sur %d)", pg_ui(PG_UI_SERIES), v->games_l, v->games_r, v->series);
+        text_r(r, bx + bw - 24.f * hu, by + bh - 36.f * hu, 20.f * hu, buf, dim);
     }
     if (v->rally > 1) {
         std::snprintf(buf, sizeof(buf), "%s %d", pg_ui(PG_UI_RALLY), v->rally);
@@ -2646,11 +2666,15 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             solid(r, W * 0.12f, H - 92.f * u, W * 0.76f, 36.f * u, Rgba{0.04f, 0.03f, 0.08f, 0.78f});
             text_c(r, W * 0.5f, H - 84.f * u, 16.f * u, bandeau, rgb3(pal.accent2, 1));
         }
-        if (joual && joual[0])
-            text_c(r, W * 0.5f, 6.f * u, 13.f * u, joual, Rgba{1.f, 0.72f, 0.28f, 1});
-        if (toast && toast[0]) {
-            solid(r, W * 0.22f, 26.f * u, W * 0.56f, 32.f * u, Rgba{0.10f, 0.08f, 0.02f, 0.86f});
-            text_c(r, W * 0.5f, 32.f * u, 16.f * u, toast, Rgba{1.f, 0.90f, 0.45f, 1});
+        {
+            PgPlayHudLayout hud;
+            pg_play_hud_layout(W, H, (joual && joual[0]) ? 1 : 0, toast, &hud);
+            if (joual && joual[0])
+                text_c(r, W * 0.5f, hud.joual_text_y, hud.joual_text_size, joual, Rgba{1.f, 0.72f, 0.28f, 1});
+            if (toast && toast[0]) {
+                solid(r, hud.toast.x, hud.toast.y, hud.toast.w, hud.toast.h, Rgba{0.10f, 0.08f, 0.02f, 0.86f});
+                text_c(r, W * 0.5f, hud.toast_text_y, hud.toast_text_size, toast, Rgba{1.f, 0.90f, 0.45f, 1});
+            }
         }
     }
     if (r->tourOpen) draw_tour(r, W, H, u, &pal);
