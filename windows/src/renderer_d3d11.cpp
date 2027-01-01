@@ -205,24 +205,37 @@ const char *kUiHlsl =
 const char *kFlagHlsl =
     "cbuffer C : register(b0) {\n"
     "  float4x4 viewProj;\n"
-    "  float4x4 world;\n"
-    "  float4 uvRect;\n"
+    "  float4 camera;\n"
+    "  float4 fog;\n"
     "};\n"
     "Texture2D atlas : register(t0);\n"
     "SamplerState smp : register(s0);\n"
-    "struct Vin { float3 pos : POSITION; float2 uv : TEXCOORD0; };\n"
-    "struct Vout { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n"
+    "struct Vin {\n"
+    "  float3 pos : POSITION;\n"
+    "  float2 uv : TEXCOORD0;\n"
+    "  float4 m0 : TEXCOORD1;\n"
+    "  float4 m1 : TEXCOORD2;\n"
+    "  float4 m2 : TEXCOORD3;\n"
+    "  float4 m3 : TEXCOORD4;\n"
+    "  float4 uvRect : TEXCOORD5;\n"
+    "};\n"
+    "struct Vout { float4 pos : SV_Position; float2 uv : TEXCOORD0; float3 wp : TEXCOORD1; };\n"
     "Vout flag_vs(Vin i) {\n"
     "  Vout o;\n"
+    "  float4x4 world = transpose(float4x4(i.m0, i.m1, i.m2, i.m3));\n"
     "  float4 wp = mul(world, float4(i.pos, 1));\n"
     "  o.pos = mul(viewProj, wp);\n"
-    "  o.uv = float2(lerp(uvRect.x, uvRect.z, i.uv.x), lerp(uvRect.w, uvRect.y, i.uv.y));\n"
+    "  o.wp = wp.xyz;\n"
+    "  o.uv = float2(lerp(i.uvRect.x, i.uvRect.z, i.uv.x), lerp(i.uvRect.w, i.uvRect.y, i.uv.y));\n"
     "  return o;\n"
     "}\n"
     "float4 flag_ps(Vout i) : SV_Target {\n"
     "  float4 t = atlas.Sample(smp, i.uv);\n"
     "  if (t.a < 0.02) discard;\n"
-    "  return t;\n"
+    "  float dist = length(i.wp - camera.xyz);\n"
+    "  float fk = saturate(1.0 - exp(-dist * fog.w));\n"
+    "  float3 col = lerp(t.rgb, fog.rgb, fk);\n"
+    "  return float4(col, t.a);\n"
     "}\n";
 
 const char *key_name(int code) {
@@ -330,10 +343,13 @@ struct PgWinRenderer {
     ID3D11InputLayout *ilUi = nullptr;
     ID3D11InputLayout *ilFlag = nullptr;
     ID3D11Buffer *flagVB = nullptr;
+    ID3D11Buffer *flagIB = nullptr;
     ID3D11Buffer *flagCB = nullptr;
     ID3D11Texture2D *flagTex = nullptr;
     ID3D11ShaderResourceView *flagSRV = nullptr;
     int flagReady = 0;
+    int flagCap = 0;
+    std::vector<float> flagInst;
     ID3D11Buffer *cube = nullptr;
     ID3D11Buffer *sphere = nullptr;
     ID3D11Buffer *cyl = nullptr;
@@ -928,12 +944,17 @@ static void cb_box_trs(void *vr, float x, float y, float z,
 
 struct FlagCB {
     float viewProj[16];
-    float world[16];
-    float uvRect[4];
+    float camera[4];
+    float fog[4];
 };
 
 struct FlagVert {
     float x, y, z, u, v;
+};
+
+struct FlagInst {
+    float world[16];
+    float uv[4];
 };
 
 static int ensure_flag_atlas(PgWinRenderer *r) {
@@ -983,23 +1004,69 @@ static int ensure_flag_atlas(PgWinRenderer *r) {
     return 1;
 }
 
-static void draw_flag_quad(PgWinRenderer *r, float x, float y, float z,
-                           float sx, float sy, float sz, float yaw, int noc) {
-    if (!r || !r->vsFlag || !r->psFlag || !r->ilFlag || !r->flagVB || !r->flagCB) return;
-    if (!ensure_flag_atlas(r)) return;
-    float uv[4];
-    if (!pg_flag_uv(noc, uv)) return;
-    float world[16];
-    pg_mat4_trs(world, x, y, z, 0.f, yaw, 0.f, sx, sy, sz);
+static void enqueue_flag_quad(PgWinRenderer *r, float x, float y, float z,
+                              float sx, float sy, float sz, float yaw, int noc) {
+    FlagInst inst;
+    if (!r || !ensure_flag_atlas(r)) return;
+    if (!pg_flag_uv(noc, inst.uv)) return;
+    pg_mat4_trs(inst.world, x, y, z, 0.f, yaw, 0.f, sx, sy, sz);
+    r->flagInst.insert(r->flagInst.end(), inst.world, inst.world + 16);
+    r->flagInst.insert(r->flagInst.end(), inst.uv, inst.uv + 4);
+}
+
+static int ensure_flag_instances(PgWinRenderer *r, int n) {
+    if (n <= r->flagCap && r->flagIB) return 1;
+    int cap = r->flagCap > 0 ? r->flagCap : 64;
+    while (cap < n) cap *= 2;
+    rel(r->flagIB);
+    D3D11_BUFFER_DESC bd = {};
+    bd.ByteWidth = (UINT)(sizeof(FlagInst) * (size_t)cap);
+    bd.Usage = D3D11_USAGE_DYNAMIC;
+    bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (FAILED(r->dev->CreateBuffer(&bd, nullptr, &r->flagIB)) || !r->flagIB) {
+        r->flagCap = 0;
+        return 0;
+    }
+    r->flagCap = cap;
+    return 1;
+}
+
+static void flush_flags(PgWinRenderer *r) {
+    int n;
+    if (!r) return;
+    n = (int)(r->flagInst.size() / 20u);
+    if (n <= 0 || !r->vsFlag || !r->psFlag || !r->ilFlag || !r->flagVB || !r->flagCB) {
+        r->flagInst.clear();
+        return;
+    }
+    if (!ensure_flag_atlas(r) || !ensure_flag_instances(r, n)) {
+        r->flagInst.clear();
+        return;
+    }
+    D3D11_MAPPED_SUBRESOURCE map = {};
+    if (FAILED(r->ctx->Map(r->flagIB, 0, D3D11_MAP_WRITE_DISCARD, 0, &map)) || !map.pData) {
+        r->flagInst.clear();
+        return;
+    }
+    std::memcpy(map.pData, r->flagInst.data(), sizeof(float) * (size_t)n * 20u);
+    r->ctx->Unmap(r->flagIB, 0);
+
     FlagCB cb;
+    const LightPack *L = (const LightPack *)r->curLights;
     std::memset(&cb, 0, sizeof(cb));
     std::memcpy(cb.viewProj, r->viewProj, sizeof(cb.viewProj));
-    std::memcpy(cb.world, world, sizeof(cb.world));
-    cb.uvRect[0] = uv[0]; cb.uvRect[1] = uv[1]; cb.uvRect[2] = uv[2]; cb.uvRect[3] = uv[3];
+    if (L) {
+        std::memcpy(cb.camera, L->camera, sizeof(cb.camera));
+        std::memcpy(cb.fog, L->fog, sizeof(cb.fog));
+    }
     r->ctx->UpdateSubresource(r->flagCB, 0, nullptr, &cb, 0, 0);
-    UINT stride = (UINT)sizeof(FlagVert), offset = 0;
+
+    UINT strides[2] = {(UINT)sizeof(FlagVert), (UINT)sizeof(FlagInst)};
+    UINT offsets[2] = {0, 0};
+    ID3D11Buffer *vbs[2] = {r->flagVB, r->flagIB};
     r->ctx->IASetInputLayout(r->ilFlag);
-    r->ctx->IASetVertexBuffers(0, 1, &r->flagVB, &stride, &offset);
+    r->ctx->IASetVertexBuffers(0, 2, vbs, strides, offsets);
     r->ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     r->ctx->VSSetShader(r->vsFlag, nullptr, 0);
     r->ctx->PSSetShader(r->psFlag, nullptr, 0);
@@ -1010,7 +1077,7 @@ static void draw_flag_quad(PgWinRenderer *r, float x, float y, float z,
     r->ctx->RSSetState(r->rsNone);
     r->ctx->OMSetBlendState(r->bsAlpha, nullptr, 0xFFFFFFFFu);
     r->ctx->OMSetDepthStencilState(r->dsWrite, 0);
-    r->ctx->Draw(6, 0);
+    r->ctx->DrawInstanced(6, (UINT)n, 0, 0);
     r->ctx->IASetInputLayout(r->ilMesh);
     r->ctx->VSSetShader(r->vsMesh, nullptr, 0);
     r->ctx->PSSetShader(r->psMesh, nullptr, 0);
@@ -1019,13 +1086,14 @@ static void draw_flag_quad(PgWinRenderer *r, float x, float y, float z,
     r->ctx->RSSetState(r->rsCull);
     r->ctx->OMSetBlendState(r->bsOpaque, nullptr, 0xFFFFFFFFu);
     r->ctx->OMSetDepthStencilState(r->dsWrite, 0);
+    r->flagInst.clear();
 }
 
 static int cb_flag_quad_draw(void *vr, float x, float y, float z,
                              float sx, float sy, float sz, float yaw, int noc) {
     PgWinRenderer *r = (PgWinRenderer *)vr;
     if (!r || !ensure_flag_atlas(r)) return 0;
-    draw_flag_quad(r, x, y, z, sx, sy, sz, yaw, noc);
+    enqueue_flag_quad(r, x, y, z, sx, sy, sz, yaw, noc);
     return r->flagReady == 1;
 }
 
@@ -1685,10 +1753,15 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
     if (!compile_shader(kFlagHlsl, "flag_vs", "vs_4_0", &blob)) { pg_win_renderer_destroy(r); return nullptr; }
     hr = r->dev->CreateVertexShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &r->vsFlag);
     if (SUCCEEDED(hr)) {
-        D3D11_INPUT_ELEMENT_DESC il[2] = {};
+        D3D11_INPUT_ELEMENT_DESC il[7] = {};
         il[0].SemanticName = "POSITION"; il[0].Format = DXGI_FORMAT_R32G32B32_FLOAT; il[0].InputSlotClass = D3D11_INPUT_PER_VERTEX_DATA;
         il[1].SemanticName = "TEXCOORD"; il[1].Format = DXGI_FORMAT_R32G32_FLOAT; il[1].AlignedByteOffset = 12; il[1].InputSlotClass = D3D11_INPUT_PER_VERTEX_DATA;
-        hr = r->dev->CreateInputLayout(il, 2, blob->GetBufferPointer(), blob->GetBufferSize(), &r->ilFlag);
+        il[2].SemanticName = "TEXCOORD"; il[2].SemanticIndex = 1; il[2].Format = DXGI_FORMAT_R32G32B32A32_FLOAT; il[2].InputSlot = 1; il[2].AlignedByteOffset = 0; il[2].InputSlotClass = D3D11_INPUT_PER_INSTANCE_DATA; il[2].InstanceDataStepRate = 1;
+        il[3].SemanticName = "TEXCOORD"; il[3].SemanticIndex = 2; il[3].Format = DXGI_FORMAT_R32G32B32A32_FLOAT; il[3].InputSlot = 1; il[3].AlignedByteOffset = 16; il[3].InputSlotClass = D3D11_INPUT_PER_INSTANCE_DATA; il[3].InstanceDataStepRate = 1;
+        il[4].SemanticName = "TEXCOORD"; il[4].SemanticIndex = 3; il[4].Format = DXGI_FORMAT_R32G32B32A32_FLOAT; il[4].InputSlot = 1; il[4].AlignedByteOffset = 32; il[4].InputSlotClass = D3D11_INPUT_PER_INSTANCE_DATA; il[4].InstanceDataStepRate = 1;
+        il[5].SemanticName = "TEXCOORD"; il[5].SemanticIndex = 4; il[5].Format = DXGI_FORMAT_R32G32B32A32_FLOAT; il[5].InputSlot = 1; il[5].AlignedByteOffset = 48; il[5].InputSlotClass = D3D11_INPUT_PER_INSTANCE_DATA; il[5].InstanceDataStepRate = 1;
+        il[6].SemanticName = "TEXCOORD"; il[6].SemanticIndex = 5; il[6].Format = DXGI_FORMAT_R32G32B32A32_FLOAT; il[6].InputSlot = 1; il[6].AlignedByteOffset = 64; il[6].InputSlotClass = D3D11_INPUT_PER_INSTANCE_DATA; il[6].InstanceDataStepRate = 1;
+        hr = r->dev->CreateInputLayout(il, 7, blob->GetBufferPointer(), blob->GetBufferSize(), &r->ilFlag);
     }
     blob->Release(); blob = nullptr;
     if (FAILED(hr) || !r->vsFlag || !r->ilFlag) { pg_win_renderer_destroy(r); return nullptr; }
@@ -1711,6 +1784,7 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
         bd.ByteWidth = sizeof(FlagCB);
         bd.Usage = D3D11_USAGE_DEFAULT;
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        bd.CPUAccessFlags = 0;
         if (SUCCEEDED(hr)) hr = r->dev->CreateBuffer(&bd, nullptr, &r->flagCB);
         if (FAILED(hr) || !r->flagVB || !r->flagCB) { pg_win_renderer_destroy(r); return nullptr; }
     }
@@ -1902,7 +1976,7 @@ extern "C" void pg_win_renderer_destroy(PgWinRenderer *r) {
     rel(r->uiVB); rel(r->uiCB); rel(r->meshCB);
     rel(r->disc); rel(r->cone); rel(r->cyl);
     rel(r->sphere); rel(r->cube);
-    rel(r->flagSRV); rel(r->flagTex); rel(r->flagCB); rel(r->flagVB);
+    rel(r->flagSRV); rel(r->flagTex); rel(r->flagCB); rel(r->flagIB); rel(r->flagVB);
     rel(r->ilFlag); rel(r->ilUi); rel(r->ilMesh);
     rel(r->psFlag); rel(r->vsFlag); rel(r->psUi); rel(r->vsUi); rel(r->psMesh); rel(r->vsMesh);
     rel(r->staging); rel(r->dsv); rel(r->depth); rel(r->rtv);
@@ -2155,6 +2229,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
 
     bind_mesh(r);
     r->curLights = &L;
+    r->flagInst.clear();
     {
         int kit = pg_arena_current(game);
         if (kit != r->courtKitLoaded || view.world != r->glassWorldLoaded) {
@@ -2238,6 +2313,7 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
         WinSceneApi sapi = {r, cb_box_trs, cb_sphere_trs, cb_cyl_trs, cb_cone_trs, cb_disc_trs, cb_flag_quad_draw};
         win_draw_arenas(&sapi, game, &view, &pal);
         win_draw_chars_and_crowd(&sapi, game, &view, &pal);
+        flush_flags(r);
         win_draw_fx_and_cinema(&sapi, game, &view, &pal);
         win_draw_plexiglas(&sapi, game, &view, win_nibbles_active());
         win_draw_nibbles(&sapi, &view);

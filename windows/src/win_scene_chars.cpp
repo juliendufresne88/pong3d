@@ -60,11 +60,9 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
     unsigned seed = pg_arena_seed(arenaIdx);
 
     int seatN = pg_stand_seat_count();
-    /* Budget puce intégrée : un pas régulier, moins de pièces au palier Léger. */
-    int stride = (gfx >= PG_GFX_HARD) ? 7 : ((gfx == PG_GFX_MEDIUM) ? 11 : 16);
-    int drawCap = (gfx >= PG_GFX_HARD) ? 280 : ((gfx == PG_GFX_MEDIUM) ? 180 : 120);
-    int drawn = 0;
-    for (int si = 0; si < seatN && drawn < drawCap; si += stride) {
+    /* Même pas que Linux : Hard garde tous les sièges, Léger un sur trois. */
+    int skip = (gfx == PG_GFX_LIGHT) ? 3 : ((gfx == PG_GFX_MEDIUM) ? 2 : 1);
+    for (int si = 0; si < seatN; si += skip) {
         PgStandSeat seat = {};
         if (!pg_stand_seat(si, &seat)) continue;
         const PgFaceGPU *face = (si < g_faceN) ? &g_faceCache[si] : nullptr;
@@ -108,7 +106,7 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
             }
         }
 
-        if (!farLod && seat.lod <= 1 && (si % (stride * 2) == 0)) {
+        if (!farLod && seat.lod <= 1 && (si % (skip * 2) == 0)) {
             PgCrowdDrink dr = {};
             pg_crowd_drink(seed, seat.global_row, 0, seat.slot, 0, &dr);
             if (dr.kind != PG_DRINK_NONE) {
@@ -149,7 +147,6 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
                 }
             }
         }
-        drawn++;
     }
 
     /* 2. Joueurs articulés : couleurs / matières du personnage, fil de fer translucide. */
