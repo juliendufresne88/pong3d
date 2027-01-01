@@ -1234,7 +1234,15 @@ void draw_menu(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, f
         }
         add_hit(r, 1, i, px + 12.f * u, y - 2.f * u, pw - 24.f * u, rowH - 6.f * u);
         label = pg_menu_label(g, i);
-        text_at(r, px + 28.f * u, y, fs, label ? label : "", lc);
+        float labelFs = fs;
+        if (kind == PG_ITEM_INFO && label) {
+            const char *infoValue = pg_menu_value(g, i);
+            float available = pw - 56.f * u;
+            float width = measure(label, fs);
+            if ((!infoValue || !infoValue[0]) && available > 0.f && width > available)
+                labelFs = fs * available / width;
+        }
+        text_at(r, px + 28.f * u, y + (fs - labelFs) * 0.5f, labelFs, label ? label : "", lc);
         if (kind == PG_ITEM_BIND) {
             int arg = pg_menu_arg(g, i);
             if (pg_bind_capturing(g) == arg) std::snprintf(value, sizeof(value), "...");
