@@ -82,15 +82,55 @@ int pg_net_unpack_hello(const uint8_t *p, int n, uint32_t *feat) {
     return 1;
 }
 
-uint32_t pg_net_feat_local(void) { return (uint32_t)(PG_NET_FEAT_V1 | PG_NET_FEAT_ARENA | PG_NET_FEAT_BALLPHYS); }
+uint32_t pg_net_feat_local(void) { return (uint32_t)(PG_NET_FEAT_V1 | PG_NET_FEAT_ARENA | PG_NET_FEAT_BALLPHYS | PG_NET_FEAT_SMASH); }
 
 static int pg_ball_negotiated(const PgGame *g) {
     return (g->net_peer_feat & pg_net_feat_local() & PG_NET_FEAT_BALLPHYS) != 0;
 }
 
+int pg_net_smash_negotiated(const PgGame *g) {
+    return g && (g->net_peer_feat & pg_net_feat_local() & PG_NET_FEAT_SMASH) != 0;
+}
+
+void pg_net_smash_notice(PgGame *g) {
+    int stage;
+    if (!g || (g->net_role != PG_NET_HOST && g->net_role != PG_NET_CLIENT)) return;
+    if (!g->net_ball_peer && !g->net_peer_ok) return;
+    if (pg_net_smash_negotiated(g)) {
+        if (g->net_smash_notice) pg_lan_smash_notice(0);
+        g->net_smash_notice = 0;
+        return;
+    }
+    g->smash_ms[0] = g->smash_ms[1] = 0;
+    g->net_smash_remote_pending = 0;
+    g->net_remote_keys &= ~(uint32_t)PG_KEY_SMASH;
+    if (!g->opt[PG_OPT_SMASH]) return;
+    stage = g->phase == PG_PHASE_PLAY ? 2 : 1;
+    if (stage > g->net_smash_notice) {
+        pg_lan_smash_notice(1);
+        g->net_smash_notice = stage;
+    }
+}
+
+static void pg_net_clear_smash(PgGame *g) {
+    if (g->net_smash_notice) pg_lan_smash_notice(0);
+    g->net_smash_notice = 0;
+    g->net_smash_enabled = 0;
+    g->net_replay_enabled = 1;
+    g->net_smash_remote_pending = 0;
+    g->net_smash_client_pending = 0;
+    g->net_smash_local_prev = 0;
+    g->net_smash_remote_prev = 0;
+    g->net_smash_seen = 0;
+    g->net_smash_flash[0] = g->net_smash_flash[1] = 0.0f;
+    g->smash_ms[0] = g->smash_ms[1] = 0;
+    g->smash_fx = 0.0f;
+}
+
 void pg_net_ball_notice(PgGame *g) {
     int stage;
     if (!g || (g->net_role != PG_NET_HOST && g->net_role != PG_NET_CLIENT)) return;
+    pg_net_smash_notice(g);
     if (!g->net_ball_peer) return;
     if (pg_ball_negotiated(g)) {
         if (g->net_ball_notice) pg_lan_physics_notice(0);
@@ -129,7 +169,7 @@ int pg_net_pack_welcome(uint8_t *out, int cap, const PgNetWelcome *w) {
     out[13] = (uint8_t)w->char_id;
     out[14] = (uint8_t)w->paddle_model;
     out[15] = (uint8_t)w->ok;
-    for (i = 0; i < PG_NET_WELCOME_OPTS && i < 32; i++)
+    for (i = 0; i < PG_NET_WELCOME_OPTS && i < 64; i++)
         pg_u16(out + 16 + i * 2, (uint16_t)w->opt[i]);
     if (extra) pg_u16(out + 16 + PG_NET_WELCOME_OPTS * 2, (uint16_t)w->arena);
     return n;
@@ -144,7 +184,7 @@ int pg_net_unpack_welcome(const uint8_t *p, int n, PgNetWelcome *w) {
     w->paddle_model = p[14];
     w->ok = p[15];
     w->arena = -1;
-    for (i = 0; i < PG_NET_WELCOME_OPTS && 16 + i * 2 + 2 <= n; i++)
+    for (i = 0; i < PG_NET_WELCOME_OPTS && i < 64 && 16 + i * 2 + 2 <= n; i++)
         w->opt[i] = (int)pg_ri16(p + 16 + i * 2);
     /* v1 : en-tête 8 + charge 12 + PG_NET_WELCOME_OPTS*2. La salle n'existe que si le paquet est plus long. */
     if ((int)pg_ru16(p + 6) >= 8 + 12 + PG_NET_WELCOME_OPTS * 2 + 2)
@@ -403,7 +443,18 @@ void pg_net_capture_snap(const PgGame *g, PgNetSnap *s) {
     }
     s->char_l = (uint8_t)g->char_id[0]; s->char_r = (uint8_t)g->char_id[1];
     s->paddle_model = (uint8_t)pg_opt_get(g, PG_OPT_PADDLE_MODEL);
-    s->events = (uint8_t)g->net_event_flags;
+    s->events = (uint8_t)(g->net_event_flags & PG_NET_EV_BASE);
+    if (g->net_role == PG_NET_HOST && pg_net_smash_negotiated(g)) {
+        s->ball_features |= (uint8_t)PG_NET_FEAT_SMASH;
+        if (g->opt[PG_OPT_SMASH]) {
+            s->ball_features |= PG_NET_OPT_SMASH_ON;
+            if (g->net_smash_flash[0] > 0.0f) s->events |= PG_NET_EV_SMASH_L;
+            if (g->net_smash_flash[1] > 0.0f) s->events |= PG_NET_EV_SMASH_R;
+            if (g->smash_ms[0] > 0) s->events |= PG_NET_EV_ARMED_L;
+            if (g->smash_ms[1] > 0) s->events |= PG_NET_EV_ARMED_R;
+        }
+        if (g->opt[PG_OPT_REPLAY]) s->ball_features |= PG_NET_OPT_REPLAY_ON;
+    }
     s->series_done = (uint8_t)g->series_done;
     {
         int u = (g->serve_ms + 7) / 8;
@@ -447,8 +498,43 @@ void pg_net_apply_snap(PgGame *g, const PgNetSnap *s) {
             g->net_ball_physics = 1;
         }
     }
+    if (g->net_role == PG_NET_CLIENT) {
+        if ((s->ball_features & pg_net_feat_local() & PG_NET_FEAT_SMASH) != 0) {
+            int flash = s->events & (PG_NET_EV_SMASH_L | PG_NET_EV_SMASH_R);
+            g->net_peer_feat |= (uint32_t)PG_NET_FEAT_SMASH;
+            g->net_smash_enabled = (s->ball_features & PG_NET_OPT_SMASH_ON) != 0;
+            g->net_replay_enabled = (s->ball_features & PG_NET_OPT_REPLAY_ON) != 0;
+            for (i = 0; i < 2; i++) {
+                int bit = i == 0 ? PG_NET_EV_SMASH_L : PG_NET_EV_SMASH_R;
+                int armed = i == 0 ? PG_NET_EV_ARMED_L : PG_NET_EV_ARMED_R;
+                g->smash_ms[i] = g->net_smash_enabled && (s->events & armed) ? 170 : 0;
+                if (g->net_smash_enabled && (flash & bit) && !(g->net_smash_seen & bit)) {
+                    g->smash_fx = 1.0f;
+                    g->char_hit[i] = 0.45f;
+                    pg_audio_capture(g, PG_EVT_HIT, i, 1);
+                    pg_audio_trigger(g, PG_EVT_HIT, i, 1);
+                    if (g->ev_n < PG_EV_CAP) {
+                        int k = (g->ev_h + g->ev_n) % PG_EV_CAP;
+                        g->ev[k].type = PG_EVT_HIT;
+                        g->ev[k].a = i;
+                        g->ev[k].b = 1;
+                        g->ev_n++;
+                    }
+                }
+            }
+            g->net_smash_seen = flash;
+            if (!g->net_smash_enabled) g->smash_fx = 0.0f;
+        } else {
+            g->net_peer_feat &= ~(uint32_t)PG_NET_FEAT_SMASH;
+            g->net_smash_enabled = 0;
+            g->net_smash_seen = 0;
+            g->smash_fx = 0.0f;
+        }
+        g->net_event_flags = s->events;
+    } else {
+        g->net_event_flags = s->events;
+    }
     if (g->net_role == PG_NET_CLIENT) pg_net_ball_notice(g);
-    g->net_event_flags = s->events;
     g->net_tick = s->tick;
     if (s->ext && g->net_role == PG_NET_CLIENT) {
         int w;
@@ -460,7 +546,16 @@ void pg_net_apply_snap(PgGame *g, const PgNetSnap *s) {
 void pg_net_set_remote_input(PgGame *g, const PgNetInput *in) {
     if (!g || !in) return;
     /* Le distant ne pilote que sa raquette : jamais pause, retour, valider ni touches du J1. */
-    g->net_remote_keys = in->keys & PG_NET_REMOTE_KEYS;
+    {
+        uint32_t mask = PG_NET_REMOTE_KEYS;
+        uint32_t incoming;
+        if (g->net_role == PG_NET_HOST && pg_net_smash_negotiated(g))
+            mask |= (uint32_t)PG_KEY_SMASH;
+        incoming = in->keys & mask;
+        if ((incoming & PG_KEY_SMASH) && !(g->net_remote_keys & PG_KEY_SMASH))
+            g->net_smash_remote_pending = 1;
+        g->net_remote_keys = incoming;
+    }
     g->net_remote_ptr = in->ptr_on != 0 && isfinite(in->paddle_x) && isfinite(in->paddle_y);
     g->net_remote_x = g->net_remote_ptr ? in->paddle_x : 0.0f;
     g->net_remote_y = g->net_remote_ptr ? in->paddle_y : 0.0f;
@@ -475,6 +570,12 @@ void pg_net_local_input(const PgGame *g, uint32_t keys, PgNetInput *in) {
     if (!g) return;
     /* Flèches / liaisons J1 ou J2 : tout part en bits J2 (le client est la raquette distante). */
     in->keys = (((keys & PG_NET_P1_MOVE) << 4) | (keys & PG_NET_P2_MOVE)) & PG_NET_REMOTE_KEYS;
+    if (g->net_role == PG_NET_CLIENT && pg_net_smash_negotiated(g) && pg_opt_get(g, PG_OPT_SMASH)) {
+        if ((keys & (PG_KEY_SMASH | PG_KEY_OK)) || g->net_smash_client_pending)
+            in->keys |= (uint32_t)PG_KEY_SMASH;
+        /* g est constant : le verrou du clic est consommé par cet envoi. */
+        ((PgGame *)g)->net_smash_client_pending = 0;
+    }
     in->ptr_on = g->ptr_on ? 1 : 0;
     in->paddle_x = g->ptr_on ? g->ptr_x : 0.0f;
     in->paddle_y = g->ptr_on ? g->ptr_y : 0.0f;
@@ -491,7 +592,8 @@ void pg_net_set_role(PgGame *g, int role) {
         g->net_ball_physics = 0;
         g->net_ball_peer = 0;
         g->net_ball_notice = 0;
-        g->net_peer_feat &= ~(uint32_t)PG_NET_FEAT_BALLPHYS;
+        g->net_peer_feat &= ~(uint32_t)(PG_NET_FEAT_BALLPHYS | PG_NET_FEAT_SMASH);
+        pg_net_clear_smash(g);
     }
     g->net_role = role;
     /* Deux raquettes humaines : l'ordinateur ne joue pas à la place du distant. */
@@ -524,6 +626,10 @@ void pg_net_set_peer(PgGame *g, int ok) {
         g->net_ball_peer = 0;
         g->net_ball_notice = 0;
         g->net_ball_physics = 0;
+        if (g->net_role == PG_NET_HOST || g->net_role == PG_NET_CLIENT) {
+            g->net_peer_feat &= ~(uint32_t)PG_NET_FEAT_SMASH;
+            pg_net_clear_smash(g);
+        }
     }
 }
 
@@ -711,8 +817,8 @@ int pg_net_loopback_test(int duration_ms, int latency_ms, int loss_pct, char *er
         while ((n = pg_q_pop_due(&to_h, t, buf, (int)sizeof(buf))) > 0) {
             PgNetInput rec;
             if (pg_net_unpack_input(buf, n, &rec)) {
-                /* Sur l'hôte, J2 est le distant : transposer en bits P2 déjà présents. */
-                host->net_remote_keys = rec.keys;
+                /* Sur l'hôte, J2 est le distant : même filtrage que les entrées réseau normales. */
+                pg_net_set_remote_input(host, &rec);
                 host->net_in_seq = rec.seq;
             }
         }

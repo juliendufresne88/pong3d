@@ -589,9 +589,9 @@ final class NetPlay {
                 if (feat & UInt32(PG_NET_FEAT_ARENA)) != 0 {
                     w.arena = Int32(pg_arena_current(game))
                 }
-                var buf = [UInt8](repeating: 0, count: 160)
+                var buf = [UInt8](repeating: 0, count: 256)
                 let k = withUnsafePointer(to: &w) { p in
-                    buf.withUnsafeMutableBytes { pg_net_pack_welcome($0.bindMemory(to: UInt8.self).baseAddress, 160, p) }
+                    buf.withUnsafeMutableBytes { pg_net_pack_welcome($0.bindMemory(to: UInt8.self).baseAddress, 256, p) }
                 }
                 if k > 0 { send(c, buf, Int(k)) }
                 markConnected(game, "Adversaire connecté. Retour, puis Jouer.")

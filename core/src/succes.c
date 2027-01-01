@@ -12,6 +12,7 @@ static int g_dirty;
 static char g_toast[160];
 static float g_toast_t;
 static float g_lan_toast_t;
+static float g_smash_toast_t;
 static int g_prev_phase;
 static int g_prev_score_l, g_prev_score_r;
 static int g_trail_h; /* retard max du joueur humain / gauche */
@@ -87,6 +88,7 @@ static const char *const kDesc[PG_SUC_COUNT] = {
 
 void pg_succes_reset(void) {
     g_lan_toast_t = 0;
+    g_smash_toast_t = 0;
     g_bits = 0;
     g_dirty = 0;
     g_toast[0] = 0;
@@ -137,9 +139,13 @@ void pg_succes_note_ozzy(void) { (void)pg_succes_unlock(PG_SUC_OZZY); }
 void pg_succes_note_joual(void) { (void)pg_succes_unlock(PG_SUC_JOUAL); }
 
 void pg_lan_physics_notice(int show) { g_lan_toast_t = show ? 4.0f : 0.0f; }
+void pg_lan_smash_notice(int show) { g_smash_toast_t = show ? 4.0f : 0.0f; }
 
 const char *pg_succes_toast(void) {
+    if (g_lan_toast_t > 0.0f && g_smash_toast_t > 0.0f)
+        return "Adversaire en ancienne version : physique ping-pong, Smash désactivé";
     if (g_lan_toast_t > 0.0f) return PG_LAN_LEGACY_MESSAGE;
+    if (g_smash_toast_t > 0.0f) return PG_LAN_SMASH_MESSAGE;
     return g_toast_t > 0.0f ? g_toast : "";
 }
 
@@ -149,6 +155,10 @@ void pg_succes_toast_tick(float dt) {
     if (g_lan_toast_t > 0.0f) {
         g_lan_toast_t -= dt;
         if (g_lan_toast_t <= 0.0f) g_lan_toast_t = 0.0f;
+    }
+    if (g_smash_toast_t > 0.0f) {
+        g_smash_toast_t -= dt;
+        if (g_smash_toast_t <= 0.0f) g_smash_toast_t = 0.0f;
     }
     if (g_toast_t > 0.0f) {
         g_toast_t -= dt;

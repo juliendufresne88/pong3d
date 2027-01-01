@@ -50,6 +50,18 @@ static const PgOptDef kOpt[PG_OPT_COUNT] = {
     /* GFX       */ {"Graphismes", 3, {PG_GFX_LIGHT, PG_GFX_MEDIUM, PG_GFX_HARD},
                      {"Léger", "Moyen", "Hard as Fuck"}, PG_GFX_HARD, 1},
     /* BALL PHYS */ {"Physique de la balle", 2, {0, 1}, {"Pong classique", "Ping-pong (gravité)"}, 0, 0},
+    /* BALL_COL  */ {"Couleur de la balle", 5,
+                     {PG_BALLCOL_AUTO, PG_BALLCOL_WHITE, PG_BALLCOL_YELLOW, PG_BALLCOL_ORANGE, PG_BALLCOL_CYAN},
+                     {"Auto", "Blanc", "Jaune fluo", "Orange vif", "Cyan"}, PG_BALLCOL_AUTO, 0},
+    /* REPLAY    */ {"Ralentis 3 s", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
+    /* BLOOM     */ {"Éclat HDR / Bloom", 4,
+                     {PG_BLOOM_OFF, PG_BLOOM_SOFT, PG_BLOOM_NORMAL, PG_BLOOM_SPECTACLE},
+                     {"Désactivé", "Doux", "Normal", "Spectacle"}, PG_BLOOM_SOFT, 1},
+    /* CROWD     */ {"Foule dans les gradins", 3,
+                     {PG_CROWD_FULL, PG_CROWD_REDUCED, PG_CROWD_OFF},
+                     {"Complète", "Réduite", "Désactivée"}, PG_CROWD_FULL, 0},
+    /* SHOW_FPS  */ {"Afficher FPS / Ping", 2, {0, 1}, {"Non", "Oui"}, 0, 0},
+    /* SMASH     */ {"Coup Smash", 2, {0, 1}, {"Non", "Oui"}, 0, 0},
 };
 
 static int pg_opt_index(int opt, int value) {
@@ -78,6 +90,14 @@ int pg_opt_get(const PgGame *g, int opt) {
         if (!(g->net_peer_feat & pg_net_feat_local() & PG_NET_FEAT_BALLPHYS))
             return 1; /* adversaire en ancienne version : physique de cette version */
         if (g->net_role == PG_NET_CLIENT) return g->net_ball_physics;
+    }
+    if ((opt == PG_OPT_SMASH || opt == PG_OPT_REPLAY) &&
+        (g->net_role == PG_NET_HOST || g->net_role == PG_NET_CLIENT) &&
+        (g->net_ball_peer || g->net_peer_ok)) {
+        if (!pg_net_smash_negotiated(g))
+            return opt == PG_OPT_SMASH ? 0 : 1; /* ancien pair : pas de Smash, ralentis d'origine */
+        if (g->net_role == PG_NET_CLIENT)
+            return opt == PG_OPT_SMASH ? g->net_smash_enabled : g->net_replay_enabled;
     }
     return g->opt[opt];
 }
@@ -178,6 +198,10 @@ float pg_paddle_coast_tau(void) { return kPaddleCoastTau; }
 
 void pg_rally_point(PgGame *g) {
     if (!g) return;
+    if (g->rally > 0) {
+        g->lb_rallies += g->rally;
+        if (g->rally > g->lb_best_rally) g->lb_best_rally = g->rally;
+    }
     if (g->rally > g->stats[PG_STAT_BEST_RALLY]) {
         g->stats[PG_STAT_BEST_RALLY] = g->rally;
         g->prefs_dirty = 1;
@@ -251,7 +275,14 @@ uint32_t pg_bind_mask(const PgGame *g, const uint16_t *held, int count) {
     for (k = 0; k < count; k++) {
         for (a = 0; a < PG_ACT_COUNT; a++)
             for (s = 0; s < PG_BIND_SLOTS; s++)
-                if (g->bind[a][s] != PG_KEYCODE_NONE && g->bind[a][s] == held[k]) m |= 1u << a;
+                if (g->bind[a][s] != PG_KEYCODE_NONE && g->bind[a][s] == held[k]) {
+                    if (a == 10 && (held[k] == 36 || held[k] == 76) &&
+                        g->players == 2 && g->net_role == PG_NET_OFF &&
+                        g->phase == PG_PHASE_PLAY && pg_opt_get(g, PG_OPT_SMASH))
+                        m |= (uint32_t)PG_KEY_P2_SMASH; /* Espace reste le Smash du joueur 1 */
+                    else
+                        m |= 1u << a;
+                }
     }
     return m | PG_KEY_ANY;
 }
@@ -313,7 +344,7 @@ int pg_prefs_save(const PgGame *g, char *buf, int cap) {
     if (!pg_put(buf, cap, &len, "v=%d;", 2, 0, 0, 0)) return -1;
     for (i = 0; i < PG_OPT_COUNT; i++)
         if (!pg_put(buf, cap, &len, "o%d=%d;", i,
-                    i == PG_OPT_BALL_PHYSICS ? g->opt[i] : pg_opt_get(g, i), 0, 0)) return -1;
+                    (i == PG_OPT_BALL_PHYSICS || i == PG_OPT_SMASH || i == PG_OPT_REPLAY) ? g->opt[i] : pg_opt_get(g, i), 0, 0)) return -1;
     for (i = 0; i < PG_ACT_COUNT; i++)
         if (!pg_put(buf, cap, &len, "b%d=%d,%d,%d;", i, g->bind[i][0], g->bind[i][1], g->bind[i][2])) return -1;
     for (i = 0; i < PG_STAT_COUNT; i++)
@@ -439,3 +470,37 @@ const char *pg_paddle_model_stats(int model) {
     return kPaddleStats[model];
 }
 
+
+void pg_ball_color_rgb(const PgGame *g, float out[3]) {
+    int col;
+    if (!out) return;
+    col = pg_opt_get(g, PG_OPT_BALL_COLOR);
+    switch (col) {
+    case PG_BALLCOL_WHITE:
+        out[0] = 1.00f; out[1] = 1.00f; out[2] = 1.00f;
+        return;
+    case PG_BALLCOL_YELLOW:
+        out[0] = 1.00f; out[1] = 0.96f; out[2] = 0.12f;
+        return;
+    case PG_BALLCOL_ORANGE:
+        out[0] = 1.00f; out[1] = 0.42f; out[2] = 0.06f;
+        return;
+    case PG_BALLCOL_CYAN:
+        out[0] = 0.10f; out[1] = 0.96f; out[2] = 1.00f;
+        return;
+    default: {
+        int arena = g ? pg_arena_current(g) : -1;
+        int world = pg_opt_get(g, PG_OPT_WORLD);
+        if (arena == 18 || arena == 8 || arena == 13 || arena == 14 || arena == 21 || world == PG_WORLD_PLAGE) {
+            out[0] = 1.00f; out[1] = 0.48f; out[2] = 0.08f;
+            return;
+        }
+        {
+            PgPalette pal;
+            pg_world_palette(world, &pal);
+            out[0] = pal.ball[0]; out[1] = pal.ball[1]; out[2] = pal.ball[2];
+        }
+        return;
+    }
+    }
+}

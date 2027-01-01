@@ -4,6 +4,8 @@
  * Les tests évitent de figer les valeurs de réglage des autres modules
  * (vitesses, effets) : ils vérifient des invariants et des contrats. */
 #include "../src/internal.h"
+#include "../src/pg_visual_parity.h"
+#include "../src/pg_pad_players.h"
 #include "pg_commentateur.h"
 #include "pg_joual.h"
 #include "pg_nibbles.h"
@@ -20,6 +22,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <time.h>
+#include <dirent.h>
+#include <sys/stat.h>
 
 static int g_fail = 0;
 static int g_checks = 0;
@@ -3727,7 +3731,7 @@ static void test_gfx_option(void) {
     PgGame *g = new_game(91), *h = new_game(92);
     char buf[8192];
     int i, row = -1;
-    CHECK(PG_OPT_COUNT <= 32);
+    CHECK(PG_OPT_COUNT <= 64);
     CHECK(pg_opt_default(PG_OPT_GFX) == PG_GFX_HARD && pg_opt_get(g, PG_OPT_GFX) == PG_GFX_HARD);
     CHECK(pg_opt_get(NULL, PG_OPT_GFX) == PG_GFX_HARD);
     CHECK(strcmp(pg_opt_name(PG_OPT_GFX), "Graphismes") == 0);
@@ -6332,7 +6336,7 @@ static void test_intro_replay(void) {
         if (pg_menu_kind(g, i) == PG_ITEM_REPLAY) found = i;
         if (pg_menu_kind(g, i) == PG_ITEM_PAGE && pg_menu_arg(g, i) == PG_PAGE_BOARD) board = i;
     }
-    CHECK(found < 0);
+    CHECK(found > 0);
     CHECK(board > 0);
     CHECK(strcmp(pg_menu_label(g, board), "Classement") == 0);
     CHECK(pg_menu_kind(g, pg_menu_count(g) - 1) == PG_ITEM_QUIT);
@@ -7069,7 +7073,7 @@ static void test_leaderboard(void) {
             if (pg_menu_kind(g, k) == PG_ITEM_REPLAY) replay = k;
             if (pg_menu_kind(g, k) == PG_ITEM_PAGE && pg_menu_arg(g, k) == PG_PAGE_BOARD) board = k;
         }
-        CHECK(replay < 0 && board > 0);
+        CHECK(replay > 0 && board > 0);
         nav_to(g, board);
         press(g, PG_KEY_OK);
         CHECK(pg_menu_page(g) == PG_PAGE_BOARD);
@@ -7101,6 +7105,250 @@ static void test_leaderboard(void) {
     (void)score;
     pg_game_destroy(g);
     pg_game_destroy(h);
+}
+
+
+/* Retour des fonctions du 5 décembre : options, migration, Smash, ralenti, intro, classement, drapeaux. */
+static void test_retour_5_decembre(void) {
+    /* 1) Valeurs par défaut et migration des anciennes préférences (v=2 sans o27..o32). */
+    {
+        PgGame *g = new_game(512), *h = new_game(513);
+        char buf[8192];
+        float rgb[3];
+        CHECK(PG_OPT_COUNT == 34);
+        CHECK(pg_opt_get(g, PG_OPT_BALL_COLOR) == 0);
+        CHECK(pg_opt_get(g, PG_OPT_REPLAY) == 1);
+        CHECK(pg_opt_get(g, PG_OPT_BLOOM) == 1);
+        CHECK(pg_opt_get(g, PG_OPT_CROWD) == PG_CROWD_FULL);
+        CHECK(pg_opt_get(g, PG_OPT_SHOW_FPS) == 0);
+        CHECK(pg_opt_get(g, PG_OPT_SMASH) == 0);
+
+        pg_opt_set(g, PG_OPT_BALL_COLOR, 1);
+        pg_ball_color_rgb(g, rgb);
+        CHECK(rgb[0] > 0.9f && rgb[1] > 0.9f && rgb[2] > 0.9f);
+        pg_opt_set(g, PG_OPT_BALL_COLOR, 2);
+        pg_ball_color_rgb(g, rgb);
+        CHECK(rgb[0] > 0.9f && rgb[1] > 0.9f && rgb[2] < 0.2f);
+        pg_opt_set(g, PG_OPT_BALL_COLOR, 3);
+        pg_ball_color_rgb(g, rgb);
+        CHECK(rgb[0] > 0.9f && rgb[1] < 0.6f && rgb[2] < 0.2f);
+        pg_opt_set(g, PG_OPT_BALL_COLOR, 4);
+        pg_ball_color_rgb(g, rgb);
+        CHECK(rgb[2] > 0.9f && rgb[0] < 0.4f);
+        pg_opt_set(g, PG_OPT_BALL_COLOR, 0);
+
+        /* Anciennes préférences (indices 0..26 seulement) : les 6 nouvelles gardent leurs défauts. */
+        CHECK(pg_prefs_load(g, "v=2;o0=1;o1=2;o26=1;") > 0);
+        CHECK(pg_opt_get(g, PG_OPT_BALL_COLOR) == 0);
+        CHECK(pg_opt_get(g, PG_OPT_REPLAY) == 1);
+        CHECK(pg_opt_get(g, PG_OPT_BLOOM) == 1);
+        CHECK(pg_opt_get(g, PG_OPT_CROWD) == PG_CROWD_FULL);
+        CHECK(pg_opt_get(g, PG_OPT_SHOW_FPS) == 0);
+        CHECK(pg_opt_get(g, PG_OPT_SMASH) == 0);
+
+        /* Sauvegarde / chargement des nouvelles options. */
+        CHECK(pg_opt_set(g, PG_OPT_BALL_COLOR, 3) == 1);
+        CHECK(pg_opt_set(g, PG_OPT_REPLAY, 0) == 1);
+        CHECK(pg_opt_set(g, PG_OPT_BLOOM, 0) == 1);
+        CHECK(pg_opt_set(g, PG_OPT_CROWD, PG_CROWD_OFF) == 1);
+        CHECK(pg_opt_set(g, PG_OPT_SHOW_FPS, 1) == 1);
+        CHECK(pg_opt_set(g, PG_OPT_SMASH, 1) == 1);
+        CHECK(pg_prefs_save(g, buf, (int)sizeof(buf)) > 0);
+        CHECK(pg_prefs_load(h, buf) > 0);
+        CHECK(pg_opt_get(h, PG_OPT_BALL_COLOR) == 3);
+        CHECK(pg_opt_get(h, PG_OPT_REPLAY) == 0);
+        CHECK(pg_opt_get(h, PG_OPT_BLOOM) == 0);
+        CHECK(pg_opt_get(h, PG_OPT_CROWD) == PG_CROWD_OFF);
+        CHECK(pg_opt_get(h, PG_OPT_SHOW_FPS) == 1);
+        CHECK(pg_opt_get(h, PG_OPT_SMASH) == 1);
+
+        /* Paquet réseau PgNetWelcome avec les 27 options + arena (#79). */
+        {
+            PgNetWelcome w, u;
+            uint8_t pkt[256];
+            int n, i;
+            memset(&w, 0, sizeof(w));
+            memset(&u, 0, sizeof(u));
+            w.seed = 0x12345678u;
+            w.side = 1;
+            w.char_id = 3;
+            w.paddle_model = 2;
+            w.ok = 1;
+            w.arena = 11;
+            for (i = 0; i < PG_OPT_COUNT; i++) w.opt[i] = pg_opt_get(g, i);
+            n = pg_net_pack_welcome(pkt, (int)sizeof(pkt), &w);
+            CHECK(n > 0 && n <= (int)sizeof(pkt));
+            CHECK(pg_net_unpack_welcome(pkt, n, &u) == 1);
+            CHECK(u.arena == 11);
+            CHECK(u.opt[PG_OPT_POINTS] == pg_opt_get(g, PG_OPT_POINTS));
+            CHECK(u.opt[PG_OPT_GFX] == pg_opt_get(g, PG_OPT_GFX));
+        }
+        pg_game_destroy(g);
+        pg_game_destroy(h);
+    }
+
+    /* 2) Revoir l'intro depuis le menu principal. */
+    {
+        PgGame *g = new_game(514);
+        int i, idx = -1;
+        for (i = 0; i < pg_menu_count(g); i++) {
+            if (pg_menu_kind(g, i) == PG_ITEM_REPLAY) { idx = i; break; }
+        }
+        CHECK(idx > 0);
+        CHECK(strcmp(pg_menu_label(g, idx), "Revoir l'intro") == 0);
+        nav_to(g, idx);
+        press(g, PG_KEY_OK);
+        CHECK(phase_of(g) == PG_PHASE_INTRO);
+        pg_game_destroy(g);
+    }
+
+    /* 3) Coup Smash : armement, boost x1.18, événement b>0, recharge, et inactif si option=0. */
+    {
+        PgGame *g = game_in_play(515);
+        float p0[3], v0[3], bp[3], v_norm[3], v_smash[3], pp[3], ps[3], rad, sp_norm, sp_smash;
+        int got_smash_evt = 0;
+
+        /* Option désactivée par défaut : PG_KEY_SMASH n'arme rien. */
+        step(g, PG_KEY_SMASH, 16);
+        step(g, 0, 16);
+        CHECK(pg_smash_armed(g, PG_SIDE_LEFT) == 0);
+
+        /* Activer Smash et comparer la vitesse de rebond avec et sans Smash. */
+        pg_opt_set(g, PG_OPT_SMASH, 1);
+        {
+            int k;
+            for (k = 0; k < 20 && g->serve_ms > 0; k++) step(g, 0, 100);
+        }
+        pg_paddle_get(g, PG_SIDE_LEFT, pp, ps);
+        p0[0] = pp[0]; p0[1] = pp[1]; p0[2] = pp[2] + 0.65f;
+        v0[0] = 0.0f;  v0[1] = 0.0f;  v0[2] = -14.0f;
+        pg_ball_set(g, p0, v0);
+        while (pg_poll_event(g)) {}
+        step(g, 0, 64);
+        pg_ball_get(g, bp, v_norm, &rad);
+        sp_norm = sqrtf(v_norm[0]*v_norm[0] + v_norm[1]*v_norm[1] + v_norm[2]*v_norm[2]);
+
+        /* Même rebond avec Smash armé */
+        pg_ball_set(g, p0, v0);
+        while (pg_poll_event(g)) {}
+        step(g, 0, 16);
+        pg_ball_set(g, p0, v0);
+        step(g, PG_KEY_SMASH, 16);
+        CHECK(pg_smash_armed(g, PG_SIDE_LEFT) == 1 || pg_smash_fx(g) > 0.0f);
+        step(g, 0, 64);
+        pg_ball_get(g, bp, v_smash, &rad);
+        sp_smash = sqrtf(v_smash[0]*v_smash[0] + v_smash[1]*v_smash[1] + v_smash[2]*v_smash[2]);
+        while (pg_poll_event(g)) {
+            if (pg_event_type(g) == PG_EVT_HIT && pg_event_a(g) == PG_SIDE_LEFT && pg_event_b(g) > 0)
+                got_smash_evt = 1;
+        }
+        CHECK(got_smash_evt == 1);
+        CHECK(sp_smash > sp_norm * 1.10f);
+        CHECK(pg_smash_fx(g) > 0.0f);
+        CHECK(pg_opt_get(g, PG_OPT_BALL_PHYSICS) == 0);
+        CHECK(g->ball_spin[0] == 0.0f && g->ball_spin[1] == 0.0f);
+        /* En recharge pendant 750 ms : ne peut pas réarmer tout de suite */
+        step(g, PG_KEY_SMASH, 16);
+        CHECK(pg_smash_armed(g, PG_SIDE_LEFT) == 0);
+        pg_game_destroy(g);
+    }
+
+    /* 4) Ralentis 3 s désactivables. */
+    {
+        PgGame *g = game_in_play(516);
+        float pos[3] = {0.0f, 1.0f, 20.0f}, vel[3] = {0.0f, 0.0f, 30.0f};
+        int i;
+        pg_opt_set(g, PG_OPT_REPLAY, 0);
+        for (i = 0; i < 60; i++) step(g, 0, 16);
+        /* Provoquer un but : aucun ralenti ne doit démarrer. */
+        pg_ball_set(g, pos, vel);
+        step(g, 0, 16);
+        CHECK(pg_replay_active(g) == 0);
+        pg_game_destroy(g);
+    }
+
+    /* 5) Chargeur de l'ancien classement (matches + best_rally) et fusion avec actuel. */
+    {
+        PgGame *g = new_game(517), *h = new_game(518);
+        char expbuf[16384];
+        const char *bak_json =
+            "{\"v\":1,\"name\":\"Julien Dufresne\",\"country\":\"CAN\","
+            "\"local\":["
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1450,\"wins\":9,\"losses\":3,\"played\":12,\"sets\":18,\"best_rally\":14},"
+            "{\"name\":\"JULIEN\",\"country\":\"ECU\",\"score\":900,\"wins\":2,\"losses\":1,\"played\":3,\"sets\":4,\"best_rally\":7},"
+            "{\"name\":\"Pascale\",\"country\":\"QUE\",\"score\":820,\"wins\":3,\"losses\":2,\"played\":5,\"sets\":6},"
+            "{\"name\":\"Bob\",\"country\":\"USA\",\"score\":610,\"wins\":1,\"losses\":2,\"played\":3,\"sets\":2},"
+            "{\"name\":\"Test\",\"country\":\"FRA\",\"score\":400,\"wins\":1,\"losses\":0,\"played\":1,\"sets\":2}"
+            "],\"remote\":[],"
+            "\"matches\":["
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1450,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":10,\"rallies\":34,\"best_rally\":14,\"ts\":1764960012000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1300,\"won\":1,\"sets_won\":2,\"sets_lost\":1,\"points_for\":30,\"points_against\":24,\"rallies\":40,\"best_rally\":11,\"ts\":1764960011000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1200,\"won\":0,\"sets_won\":1,\"sets_lost\":2,\"points_for\":20,\"points_against\":28,\"rallies\":25,\"best_rally\":9,\"ts\":1764960010000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1190,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":12,\"rallies\":20,\"best_rally\":8,\"ts\":1764960009000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1180,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":13,\"rallies\":20,\"best_rally\":8,\"ts\":1764960008000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1170,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":14,\"rallies\":20,\"best_rally\":8,\"ts\":1764960007000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1160,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":15,\"rallies\":20,\"best_rally\":8,\"ts\":1764960006000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1150,\"won\":0,\"sets_won\":0,\"sets_lost\":2,\"points_for\":10,\"points_against\":22,\"rallies\":20,\"best_rally\":8,\"ts\":1764960005000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1140,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":16,\"rallies\":20,\"best_rally\":8,\"ts\":1764960004000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1130,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":17,\"rallies\":20,\"best_rally\":8,\"ts\":1764960003000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1120,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":18,\"rallies\":20,\"best_rally\":8,\"ts\":1764960002000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1110,\"won\":0,\"sets_won\":1,\"sets_lost\":2,\"points_for\":19,\"points_against\":25,\"rallies\":20,\"best_rally\":8,\"ts\":1764960001000}"
+            "]}";
+        const char *cur_json =
+            "{\"v\":1,\"name\":\"Julien\",\"country\":\"QUE\","
+            "\"local\":["
+            "{\"name\":\"Julien\",\"country\":\"QUE\",\"score\":1050,\"wins\":2,\"losses\":0,\"played\":2,\"sets\":4},"
+            "{\"name\":\"CC\",\"country\":\"CAN\",\"score\":700,\"wins\":1,\"losses\":1,\"played\":2,\"sets\":2}"
+            "],\"remote\":[]}";
+        PgLbMatch m;
+        int i, has_recent = 0;
+
+        CHECK(pg_lb_import(g, bak_json) == 0);
+        CHECK(pg_lb_local_count(g) == 5);
+        CHECK(pg_lb_hist_count(g) == 12);
+        CHECK(pg_lb_hist_at(g, 0, &m) == 1 && m.score == 1450 && m.best_rally == 14);
+
+        /* Fusion avec les 2 entrées actuelles : 7 entrées (JULIEN ECU != Julien QUE) + 12 parties. */
+        CHECK(pg_lb_merge_import(g, cur_json) == 0);
+        CHECK(pg_lb_local_count(g) == 7);
+        CHECK(pg_lb_hist_count(g) == 12);
+
+        /* Export / ré-import sans perte. */
+        CHECK(pg_lb_export(g, expbuf, (int)sizeof(expbuf)) > 0);
+        CHECK(pg_lb_import(h, expbuf) == 0);
+        CHECK(pg_lb_local_count(h) == 7);
+        CHECK(pg_lb_hist_count(h) == 12);
+
+        /* Menu Classement affiche « Dernières parties » et les matchs. */
+        for (i = 0; i < pg_menu_count(h); i++) {
+            if (pg_menu_kind(h, i) == PG_ITEM_PAGE && pg_menu_arg(h, i) == PG_PAGE_BOARD) {
+                nav_to(h, i);
+                press(h, PG_KEY_OK);
+                break;
+            }
+        }
+        CHECK(pg_menu_page(h) == PG_PAGE_BOARD);
+        for (i = 0; i < pg_menu_count(h); i++) {
+            if (strstr(pg_menu_label(h, i), "Dernières parties") != NULL) has_recent = 1;
+        }
+        CHECK(has_recent == 1);
+        pg_game_destroy(g);
+        pg_game_destroy(h);
+    }
+
+    /* 6) Atlas des drapeaux officiels détaillés des bandes. */
+    {
+        int w = 0, h = 0, n = pg_flag_count(), fi;
+        const unsigned char *rgba = NULL;
+        CHECK(n > 0);
+        CHECK(pg_flag_atlas(&w, &h, &rgba) == 1 && rgba != NULL && w > 0 && h > 0);
+        for (fi = 0; fi < n; fi++) {
+            float uv[4] = {0, 0, 0, 0};
+            CHECK(pg_flag_uv(fi, uv) == 1);
+            CHECK(uv[2] > uv[0] && uv[3] > uv[1]);
+        }
+        pg_flag_copy_free(rgba);
+    }
 }
 
 static float classic_speed(const PgGame *g) {
@@ -7345,7 +7593,8 @@ static void test_lan_ball_physics_negotiation(void) {
                 CHECK(n > off + 7);
                 if (scenario == 2) {
                     CHECK(pkt[off + 6] == mode);
-                    CHECK(pkt[off + 7] == PG_NET_FEAT_BALLPHYS);
+                    CHECK((pkt[off + 7] & PG_NET_FEAT_BALLPHYS) != 0);
+                    CHECK(pkt[off + 7] == (PG_NET_FEAT_BALLPHYS | PG_NET_FEAT_SMASH | PG_NET_OPT_REPLAY_ON));
                 } else {
                     CHECK(pkt[off + 6] == 0);
                     CHECK(pkt[off + 7] == 0);
@@ -7399,7 +7648,590 @@ static void test_lan_ball_physics_negotiation(void) {
     pg_succes_reset();
 }
 
+static void smash_neutral(PgGame *g) {
+    g->serve_ms = 0;
+    put_ball(g, 0.0f, 3.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+static void smash_reset(PgGame *host, PgGame *cli);
+
+static void smash_sync(PgGame *host, PgGame *cli, int scenario, PgNetSnap *out) {
+    PgNetSnap s, back;
+    uint8_t pkt[512];
+    int n;
+    pg_net_capture_snap(host, &s);
+    if (scenario == 1) {
+        s.ball_features &= (uint8_t)~(PG_NET_FEAT_SMASH | PG_NET_OPT_SMASH_ON | PG_NET_OPT_REPLAY_ON);
+        s.events &= PG_NET_EV_BASE;
+    }
+    n = pg_net_pack_snap(pkt, (int)sizeof(pkt), &s);
+    CHECK(n > 0 && pg_net_unpack_snap(pkt, n, &back));
+    pg_net_apply_snap(cli, &back);
+    if (out) *out = back;
+}
+
+static uint32_t smash_send(PgGame *host, PgGame *cli, uint32_t keys, int forge) {
+    PgNetInput in, back;
+    uint8_t pkt[128];
+    int n;
+    pg_net_local_input(cli, keys, &in);
+    if (forge) in.keys |= (uint32_t)PG_KEY_SMASH;
+    n = pg_net_pack_input(pkt, (int)sizeof(pkt), &in);
+    CHECK(n > 0 && pg_net_unpack_input(pkt, n, &back));
+    pg_net_set_remote_input(host, &back);
+    return back.keys;
+}
+
+static void smash_reset(PgGame *host, PgGame *cli) {
+    pg_debug_begin_play(host);
+    pg_debug_begin_play(cli);
+    host->keys_prev = cli->keys_prev = 0;
+    host->net_smash_local_prev = host->net_smash_remote_prev = 0;
+    host->net_remote_keys = 0;
+    host->net_smash_remote_pending = cli->net_smash_client_pending = 0;
+    host->net_smash_flash[0] = host->net_smash_flash[1] = 0.0f;
+    cli->net_smash_seen = 0;
+    smash_neutral(host);
+}
+
+static int smash_count_events(PgGame *g, int side) {
+    int n = 0;
+    while (pg_poll_event(g))
+        if (pg_event_type(g) == PG_EVT_HIT && pg_event_a(g) == side && pg_event_b(g) == 1)
+            n++;
+    return n;
+}
+
+static void smash_hit(PgGame *g, int side) {
+    float pp[3], ps[3], z;
+    pg_paddle_get(g, side, pp, ps);
+    g->serve_ms = 0;
+    g->paddle_vel_l[0] = g->paddle_vel_l[1] = 0.0f;
+    g->paddle_vel_r[0] = g->paddle_vel_r[1] = 0.0f;
+    if (side == PG_SIDE_LEFT) {
+        z = pp[2] + ps[2] * 0.5f + g->ball_radius + 0.01f;
+        put_ball(g, pp[0], pp[1], z, 0, 0, -pg_rules_serve_speed(g));
+    } else {
+        z = pp[2] - ps[2] * 0.5f - g->ball_radius - 0.01f;
+        put_ball(g, pp[0], pp[1], z, 0, 0, pg_rules_serve_speed(g));
+    }
+    pg_physics_tick(g, 4);
+}
+
+/* 0 : nouvel hôte / ancien client ; 1 : ancien hôte / nouveau client ; 2 : deux nouveaux. */
+static void test_lan_smash_negotiation(void) {
+    int scenario;
+    CHECK(PG_NET_FEAT_SMASH == 8);
+    CHECK((PG_NET_FEAT_SMASH & (PG_NET_FEAT_V1 | PG_NET_FEAT_ARENA | PG_NET_FEAT_BALLPHYS)) == 0);
+    CHECK((pg_net_feat_local() & PG_NET_FEAT_SMASH) != 0);
+
+    for (scenario = 0; scenario < 3; scenario++) {
+        PgGame *host = new_game(290), *cli = new_game(291), *saved = new_game(292);
+        PgNetSnap s;
+        uint8_t pkt[512];
+        uint32_t feat = 0, sent;
+        int n;
+        char prefs[8192];
+        float normal;
+
+        pg_succes_reset();
+        CHECK(pg_opt_set(host, PG_OPT_SMASH, 1));
+        CHECK(pg_opt_set(cli, PG_OPT_SMASH, 1));
+        pg_opt_set(host, PG_OPT_BALL_PHYSICS, 0);
+        pg_opt_set(cli, PG_OPT_BALL_PHYSICS, 0);
+        pg_opt_set(host, PG_OPT_SHOW_FPS, 0);
+        pg_opt_set(cli, PG_OPT_SHOW_FPS, 1);
+        pg_opt_set(cli, PG_OPT_BLOOM, PG_BLOOM_SPECTACLE);
+        pg_opt_set(cli, PG_OPT_CROWD, PG_CROWD_REDUCED);
+        pg_opt_set(cli, PG_OPT_BALL_COLOR, PG_BALLCOL_CYAN);
+
+        pg_net_set_role(host, PG_NET_HOST);
+        pg_net_set_role(cli, PG_NET_CLIENT);
+        n = pg_net_pack_hello(pkt, (int)sizeof(pkt), scenario == 0
+            ? (pg_net_feat_local() & ~(uint32_t)PG_NET_FEAT_SMASH) : pg_net_feat_local());
+        CHECK(n > 0 && pg_net_unpack_hello(pkt, n, &feat));
+        pg_net_set_peer_feat(host, feat);
+        pg_net_set_peer(host, 1);
+        pg_net_set_peer(cli, 1);
+        smash_reset(host, cli);
+        smash_sync(host, cli, scenario, &s);
+
+        CHECK(pg_opt_get(cli, PG_OPT_SHOW_FPS) == 1);
+        CHECK(pg_opt_get(cli, PG_OPT_BLOOM) == PG_BLOOM_SPECTACLE);
+        CHECK(pg_opt_get(cli, PG_OPT_CROWD) == PG_CROWD_REDUCED);
+        CHECK(pg_opt_get(cli, PG_OPT_BALL_COLOR) == PG_BALLCOL_CYAN);
+
+        if (scenario != 2) {
+            PgGame *current = scenario == 0 ? host : cli;
+            CHECK(pg_opt_get(current, PG_OPT_SMASH) == 0);
+            CHECK(pg_opt_get(current, PG_OPT_REPLAY) == 1);
+            current->phase = PG_PHASE_PLAY;
+            pg_game_tick(current, 0, 1);
+            CHECK(strcmp(pg_succes_toast(), PG_LAN_SMASH_MESSAGE) == 0);
+            smash_reset(host, cli);
+
+            sent = smash_send(host, cli, PG_KEY_SMASH, 0);
+            CHECK((sent & PG_KEY_SMASH) == 0 || scenario == 1);
+            smash_send(host, cli, 0, scenario == 1); /* même un paquet forcé est filtré sans négociation */
+            pg_game_tick(host, PG_KEY_SMASH, 1);
+            pg_game_tick(cli, PG_KEY_SMASH, 1);
+            CHECK(!pg_smash_armed(cli, PG_SIDE_LEFT) && !pg_smash_armed(cli, PG_SIDE_RIGHT));
+            if (scenario == 0) {
+                CHECK(!pg_smash_armed(host, PG_SIDE_LEFT) && !pg_smash_armed(host, PG_SIDE_RIGHT));
+                CHECK((host->net_remote_keys & PG_KEY_SMASH) == 0);
+                smash_reset(host, cli);
+                smash_hit(host, PG_SIDE_RIGHT);
+                CHECK(pg_smash_fx(host) == 0.0f);
+                host->smash_ms[0] = 170;
+                host->net_smash_flash[0] = 1.0f;
+                pg_net_capture_snap(host, &s);
+                CHECK((s.events & ~PG_NET_EV_BASE) == 0);
+                CHECK((s.ball_features & (PG_NET_FEAT_SMASH | PG_NET_OPT_SMASH_ON)) == 0);
+            } else {
+                /* Un ancien hôte n'envoie jamais d'effet Smash interprété par le nouveau client. */
+                host->smash_fx = 1.0f;
+                host->smash_ms[0] = 170;
+                host->net_smash_flash[0] = 1.0f;
+                drain_events(cli);
+                smash_sync(host, cli, scenario, &s);
+                CHECK(pg_smash_fx(cli) == 0.0f);
+                CHECK(!pg_smash_armed(cli, PG_SIDE_LEFT));
+                CHECK(smash_count_events(cli, PG_SIDE_LEFT) == 0);
+            }
+            CHECK(pg_prefs_save(current, prefs, (int)sizeof(prefs)) > 0);
+            CHECK(pg_prefs_load(saved, prefs) > 0);
+            CHECK(saved->opt[PG_OPT_SMASH] == 1);
+            pg_net_set_role(current, PG_NET_OFF);
+            CHECK(pg_opt_get(current, PG_OPT_SMASH) == 1);
+        } else {
+            CHECK(pg_opt_get(host, PG_OPT_SMASH) == 1);
+            CHECK(pg_opt_get(cli, PG_OPT_SMASH) == 1);
+
+            /* L'hôte arme seulement sa raquette, même si la balle va vers le client. */
+            smash_reset(host, cli);
+            put_ball(host, 0, 3, 0, 0, 0, pg_rules_serve_speed(host));
+            pg_game_tick(host, PG_KEY_SMASH, 1);
+            CHECK(pg_smash_armed(host, PG_SIDE_LEFT));
+            CHECK(!pg_smash_armed(host, PG_SIDE_RIGHT));
+            smash_sync(host, cli, scenario, &s);
+            CHECK(pg_smash_armed(cli, PG_SIDE_LEFT));
+            CHECK(!pg_smash_armed(cli, PG_SIDE_RIGHT));
+
+            drain_events(cli);
+            smash_hit(host, PG_SIDE_RIGHT);
+            CHECK(pg_smash_fx(host) == 0.0f); /* le client n'a rien demandé */
+            smash_hit(host, PG_SIDE_LEFT);
+            CHECK(pg_smash_fx(host) > 0.99f);
+            smash_sync(host, cli, scenario, &s);
+            CHECK((s.events & PG_NET_EV_SMASH_L) != 0);
+            CHECK(pg_smash_fx(cli) > 0.99f);
+            CHECK(smash_count_events(cli, PG_SIDE_LEFT) == 1);
+            smash_sync(host, cli, scenario, &s);
+            CHECK(smash_count_events(cli, PG_SIDE_LEFT) == 0); /* pas de doublon */
+
+            /* Le client demande son Smash : seule sa raquette est armée. */
+            smash_reset(host, cli);
+            normal = 0;
+            smash_hit(host, PG_SIDE_RIGHT);
+            normal = classic_speed(host);
+            smash_reset(host, cli);
+            pg_game_tick(cli, PG_KEY_SMASH, 0);
+            CHECK(!pg_smash_armed(cli, PG_SIDE_RIGHT)); /* le client n'arme rien lui-même */
+            sent = smash_send(host, cli, PG_KEY_SMASH, 0);
+            CHECK((sent & PG_KEY_SMASH) != 0);
+            CHECK((host->net_remote_keys & PG_KEY_SMASH) != 0);
+            pg_game_tick(host, 0, 1);
+            CHECK(pg_smash_armed(host, PG_SIDE_RIGHT));
+            CHECK(!pg_smash_armed(host, PG_SIDE_LEFT));
+            drain_events(cli);
+            smash_hit(host, PG_SIDE_RIGHT);
+            CHECK(pg_smash_fx(host) > 0.99f);
+            CHECK(classic_speed(host) > normal * 1.10f);
+            smash_sync(host, cli, scenario, &s);
+            CHECK((s.events & PG_NET_EV_SMASH_R) != 0);
+            CHECK(pg_smash_fx(cli) > 0.99f);
+            CHECK(smash_count_events(cli, PG_SIDE_RIGHT) == 1);
+
+            /* Le front distant reste indépendant : l'hôte maintient déjà sa touche. */
+            smash_reset(host, cli);
+            pg_game_tick(host, PG_KEY_SMASH, 1);
+            host->smash_ms[0] = host->smash_ms[1] = 0;
+            host->smash_cd[0] = host->smash_cd[1] = 0;
+            smash_send(host, cli, PG_KEY_SMASH, 0);
+            pg_game_tick(host, PG_KEY_SMASH, 1);
+            CHECK(pg_smash_armed(host, PG_SIDE_RIGHT));
+            CHECK(!pg_smash_armed(host, PG_SIDE_LEFT));
+
+            /* Appui bref relâché avant le tick de l'hôte, et clic transmis sans touche clavier. */
+            smash_reset(host, cli);
+            pg_game_tick(cli, PG_KEY_SMASH, 0);
+            sent = smash_send(host, cli, 0, 0);
+            CHECK((sent & PG_KEY_SMASH) != 0);
+            smash_send(host, cli, 0, 0);
+            pg_game_tick(host, 0, 1);
+            CHECK(pg_smash_armed(host, PG_SIDE_RIGHT));
+            CHECK(!pg_smash_armed(host, PG_SIDE_LEFT));
+
+            /* Les choix du match suivent l'hôte, sans écraser les préférences du client. */
+            pg_opt_set(host, PG_OPT_SMASH, 0);
+            pg_opt_set(host, PG_OPT_REPLAY, 0);
+            smash_sync(host, cli, scenario, &s);
+            CHECK(pg_opt_get(cli, PG_OPT_SMASH) == 0);
+            CHECK(pg_opt_get(cli, PG_OPT_REPLAY) == 0);
+            CHECK(cli->opt[PG_OPT_SMASH] == 1);
+        }
+        pg_game_destroy(host);
+        pg_game_destroy(cli);
+        pg_game_destroy(saved);
+    }
+    pg_succes_reset();
+}
+
+static void test_local_two_player_smash(void) {
+    PgGame *g = new_game(301);
+    const uint16_t space = 49, enter = 36, keypad = 76;
+    int direction, player;
+    CHECK(pg_opt_set(g, PG_OPT_PLAYERS, 2));
+    g->players = 2;
+    CHECK(pg_opt_set(g, PG_OPT_SMASH, 1));
+    for (direction = -1; direction <= 1; direction += 2) {
+        for (player = 0; player < 3; player++) {
+            uint32_t keys;
+            pg_debug_begin_play(g);
+            g->players = 2;
+            g->phase = PG_PHASE_PLAY;
+            g->keys_prev = 0;
+            smash_neutral(g);
+            g->ball_vel[2] = (float)direction * 2.0f;
+            if (player == 0) keys = pg_bind_mask(g, &space, 1);
+            else if (player == 1) keys = pg_bind_mask(g, direction < 0 ? &enter : &keypad, 1);
+            else keys = PG_KEY_SMASH | PG_KEY_P2_SMASH;
+            if (player == 1) {
+                CHECK((keys & PG_KEY_P2_SMASH) != 0);
+                CHECK((keys & PG_KEY_OK) == 0);
+            }
+            pg_game_tick(g, keys, 1);
+            CHECK(pg_smash_armed(g, PG_SIDE_LEFT) == (player == 0 || player == 2));
+            CHECK(pg_smash_armed(g, PG_SIDE_RIGHT) == (player == 1 || player == 2));
+        }
+    }
+    /* Hors jeu, Entrée conserve son rôle de validation des menus. */
+    g->phase = PG_PHASE_TITLE;
+    CHECK((pg_bind_mask(g, &enter, 1) & PG_KEY_OK) != 0);
+    CHECK((pg_bind_mask(g, &enter, 1) & PG_KEY_P2_SMASH) == 0);
+    pg_game_destroy(g);
+}
+
+static void test_visual_parity(void) {
+    const float red[3] = {0.86f, 0.10f, 0.13f};
+    const float ny[3] = {1.0f, 0.55f, 0.15f};
+    float out[3], fx[3], country[3];
+    int a, c, gfx, intro, k;
+    for (a = 0; a < PG_ARENA_COUNT; a++) {
+        pg_ball_fx_tint(a, fx);
+        pg_ball_country_tint(a, country);
+        for (k = 0; k < 4; k++) {
+            pg_vis_trail_rgb(a, k, out);
+            for (c = 0; c < 3; c++) {
+                CHECK(out[c] >= 0.0f && out[c] <= 1.0f);
+                /* Retirer la part de teinte doit redonner une couleur de style valide. */
+                float tint = fx[c] * 0.25f + country[c] * 0.75f;
+                float style = (out[c] - tint * 0.60f) / 0.40f;
+                CHECK(style >= -0.0001f && style <= 1.0001f);
+            }
+        }
+    }
+    pg_ball_fx_tint(0, fx);
+    pg_vis_trail_rgb(0, 0, out);
+    {
+        const float us[3] = {0.05f, 0.22f, 0.88f};
+        for (c = 0; c < 3; c++)
+            NEAR(out[c], ny[c] * 0.40f + (fx[c] * 0.25f + us[c] * 0.75f) * 0.60f, 1e-5f);
+    }
+    /* Floride : confettis, la couleur de style change selon le segment. */
+    pg_ball_fx_tint(4, fx);
+    pg_ball_country_tint(4, country);
+    pg_vis_trail_rgb(4, 1, out);
+    NEAR(out[0], 0.40f * 0.40f + (fx[0] * 0.25f + country[0] * 0.75f) * 0.60f, 1e-5f);
+    NEAR(out[1], 0.90f * 0.40f + (fx[1] * 0.25f + country[1] * 0.75f) * 0.60f, 1e-5f);
+    NEAR(out[2], 0.85f * 0.40f + (fx[2] * 0.25f + country[2] * 0.75f) * 0.60f, 1e-5f);
+
+    CHECK(pg_arena_country_code(-1)[0] == 0);
+    pg_ball_country_tint(-1, country);
+    pg_ball_fx_tint(-1, fx);
+    pg_vis_trail_rgb(-1, 0, out);
+    for (c = 0; c < 3; c++) {
+        NEAR(country[c], red[c], 1e-6f);
+        NEAR(out[c], ny[c] * 0.40f + (fx[c] * 0.25f + red[c] * 0.75f) * 0.60f, 1e-5f);
+    }
+
+    for (gfx = PG_GFX_LIGHT; gfx <= PG_GFX_HARD; gfx++) {
+        for (intro = 0; intro <= 1; intro++) {
+            CHECK(pg_vis_crowd_cap(gfx, intro, PG_CROWD_OFF) == 0);
+        }
+    }
+    CHECK(pg_vis_crowd_cap(PG_GFX_LIGHT, 1, PG_CROWD_FULL) == 900);
+    CHECK(pg_vis_crowd_cap(PG_GFX_LIGHT, 1, PG_CROWD_REDUCED) == 450);
+    CHECK(pg_vis_crowd_cap(PG_GFX_MEDIUM, 1, PG_CROWD_FULL) == 2500);
+    CHECK(pg_vis_crowd_cap(PG_GFX_MEDIUM, 1, PG_CROWD_REDUCED) == 1250);
+    CHECK(pg_vis_crowd_cap(PG_GFX_HARD, 1, PG_CROWD_FULL) == 65280);
+    CHECK(pg_vis_crowd_cap(PG_GFX_HARD, 1, PG_CROWD_REDUCED) == 32640);
+    CHECK(pg_vis_crowd_cap(PG_GFX_LIGHT, 0, PG_CROWD_FULL) == 700);
+    CHECK(pg_vis_crowd_cap(PG_GFX_MEDIUM, 0, PG_CROWD_FULL) == 1400);
+    CHECK(pg_vis_crowd_cap(PG_GFX_HARD, 0, PG_CROWD_FULL) == 12000);
+}
+
+static void test_two_gamepads(void) {
+    PgGame *g = new_game(302);
+    int mode;
+    CHECK(pg_opt_set(g, PG_OPT_PLAYERS, 2));
+    g->players = 2;
+    CHECK(pg_opt_set(g, PG_OPT_SMASH, 1));
+    for (mode = 0; mode < 3; mode++) {
+        uint32_t k1, k2;
+        pg_debug_begin_play(g);
+        g->players = 2;
+        g->phase = PG_PHASE_PLAY;
+        g->net_role = mode == 0 ? PG_NET_OFF : (mode == 1 ? PG_NET_HOST : PG_NET_CLIENT);
+        smash_neutral(g);
+        k1 = pg_pad_slot_mask(g, 0, -1.0f, 0.0f, 0, mode == 1);
+        k2 = pg_pad_slot_mask(g, 1, 1.0f, 0.0f, 0, 1);
+        if (mode == 0) {
+            CHECK(k1 == (PG_KEY_P1_LEFT | PG_KEY_ANY));
+            CHECK(k2 == (PG_KEY_P2_RIGHT | PG_KEY_ANY | PG_KEY_P2_SMASH));
+            g->keys_prev = 0;
+            g->ball_vel[2] = 2.0f;
+            pg_game_tick(g, k1 | k2, 1);
+            CHECK(!pg_smash_armed(g, PG_SIDE_LEFT));
+            CHECK(pg_smash_armed(g, PG_SIDE_RIGHT));
+
+            k2 = pg_pad_slot_mask(g, 1, 0.0f, 0.0f, PG_PAD_A, 0);
+            CHECK((k2 & PG_KEY_P2_SMASH) != 0 && (k2 & PG_KEY_OK) == 0);
+        } else {
+            /* En LAN, la première manette reste celle du joueur local. */
+            CHECK(k1 == (pg_pad_mask(g, -1.0f, 0.0f, 0) | (mode == 1 ? PG_KEY_SMASH : 0)));
+            CHECK(!pg_pad_local_two(g));
+        }
+    }
+    g->net_role = PG_NET_OFF;
+    g->phase = PG_PHASE_TITLE;
+    CHECK(pg_pad_slot_mask(g, 1, 0.0f, 0.0f, PG_PAD_A | PG_PAD_DOWN, 0) ==
+          (PG_KEY_OK | PG_KEY_P1_DOWN | PG_KEY_ANY));
+
+    CHECK(pg_opt_set(g, PG_OPT_PLAYERS, 1));
+    g->players = 1;
+    pg_debug_begin_play(g);
+    CHECK(!pg_pad_local_two(g));
+    CHECK(pg_pad_slot_mask(g, 0, 1.0f, 0.0f, 0, 1) ==
+          (PG_KEY_P1_RIGHT | PG_KEY_ANY | PG_KEY_SMASH));
+
+    g->phase = PG_PHASE_TITLE;
+    g->menu_page = PG_PAGE_RULES;
+    {
+        int i, found = 0, page;
+        for (i = 0; i < pg_menu_count(g); i++)
+            if (strcmp(pg_menu_label(g, i), "Smash : J1 Espace, clic, X ou R2 ; J2 Entrée ou 2e manette") == 0) {
+                found++;
+                CHECK(pg_menu_kind(g, i) == PG_ITEM_INFO);
+                CHECK(pg_menu_value(g, i)[0] == '\0');
+            }
+        CHECK(found == 1);
+        /* Seule la page des arènes peut utiliser les identifiants de salle. */
+        for (page = 0; page < PG_PAGE_COUNT; page++) {
+            g->menu_page = page;
+            for (i = 0; i < pg_menu_count(g); i++) {
+                int arg = pg_menu_arg(g, i);
+                if (page != PG_PAGE_ARENA && pg_menu_kind(g, i) == PG_ITEM_INFO) {
+                    if (arg >= 201 && arg < 201 + PG_ARENA_COUNT)
+                        fprintf(stderr, "page %d, ligne %d : identifiant de salle %d\n", page, i, arg);
+                    CHECK(arg < 201 || arg >= 201 + PG_ARENA_COUNT);
+                }
+            }
+        }
+    }
+    /* B et Menu de la deuxième manette mettent en pause les deux joueurs.
+       Une nouvelle pression reprend la partie, sans jamais la quitter. */
+    for (mode = 0; mode < 2; mode++) {
+        uint32_t k;
+        CHECK(pg_opt_set(g, PG_OPT_PLAYERS, 2));
+        g->players = 2;
+        pg_debug_begin_play(g);
+        g->phase = PG_PHASE_PLAY;
+        g->keys_prev = 0;
+        g->quit_request = 0;
+        k = pg_pad_slot_mask(g, 1, 0.0f, 0.0f, mode == 0 ? PG_PAD_B : PG_PAD_MENU, 0);
+        CHECK((k & (PG_KEY_BACK | PG_KEY_PAUSE)) == (uint32_t)(mode == 0 ? PG_KEY_BACK : PG_KEY_PAUSE));
+        pg_game_tick(g, k, 16);
+        CHECK(g->phase == PG_PHASE_PAUSE);
+        CHECK(g->pause_cursor == PG_PAUSE_RESUME);
+        pg_game_tick(g, k, 16);
+        CHECK(g->phase == PG_PHASE_PAUSE);
+        CHECK(!g->quit_request);
+        pg_game_tick(g, 0, 16);
+        pg_game_tick(g, k, 16);
+        CHECK(g->phase == PG_PHASE_PLAY);
+        CHECK(!g->quit_request);
+    }
+
+    pg_game_destroy(g);
+}
+
+static void test_classic_smash_physics(void) {
+    PgGame *g = new_game(293);
+    float normal, vx, vy;
+    int enabled;
+    CHECK(pg_opt_default(PG_OPT_BALL_PHYSICS) == 0);
+    pg_opt_set(g, PG_OPT_BALL_PHYSICS, 0);
+    pg_opt_set(g, PG_OPT_SMASH, 1);
+    pg_debug_begin_play(g);
+    smash_hit(g, PG_SIDE_LEFT);
+    normal = classic_speed(g);
+    pg_debug_begin_play(g);
+    for (enabled = 0; enabled < 2; enabled++) {
+        pg_opt_set(g, PG_OPT_SMASH, enabled);
+        pg_debug_begin_play(g);
+        smash_neutral(g);
+        g->keys_prev = 0;
+        g->ball_vel[2] = -pg_rules_serve_speed(g);
+        pg_game_tick(g, PG_KEY_SMASH, 1);
+        CHECK(pg_smash_armed(g, PG_SIDE_LEFT) == enabled);
+        smash_hit(g, PG_SIDE_LEFT);
+        NEAR(classic_speed(g), normal * (enabled ? 1.18f : 1.0f), 0.01f);
+        CHECK((pg_smash_fx(g) > 0.0f) == enabled);
+        put_ball(g, 0, 3, 0, 0, 0, g->ball_vel[2]);
+        vx = g->ball_vel[0]; vy = g->ball_vel[1];
+        pg_physics_tick(g, 200);
+        NEAR(g->ball[1], 3.0f, 1e-5f);
+        NEAR(g->ball_vel[0], vx, 1e-5f);
+        NEAR(g->ball_vel[1], vy, 1e-5f);
+        NEAR(g->ball_spin[0], 0.0f, 1e-5f);
+        NEAR(g->ball_spin[1], 0.0f, 1e-5f);
+    }
+    pg_game_destroy(g);
+}
+
+static void lb_test_write(const char *path, const char *text) {
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (!f) return;
+    CHECK(fwrite(text, 1, strlen(text), f) == strlen(text));
+    fclose(f);
+}
+
+static int lb_test_equal(const char *path, const char *text) {
+    FILE *f = fopen(path, "rb");
+    char buf[16384];
+    size_t n;
+    if (!f) return 0;
+    n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    return strcmp(buf, text) == 0;
+}
+
+static void test_lb_merge_and_backups(void) {
+    char dir[128];
+    int dir_n;
+    char path[256], bak[280];
+    PgGame *a, *b, *g;
+    char *one, *two, *before, *after;
+    int i, pass;
+    DIR *d;
+    struct dirent *e;
+
+    for (dir_n = 0; dir_n < 1000; dir_n++) {
+        snprintf(dir, sizeof(dir), "/tmp/pong3d-lb-test-%ld-%d", (long)getpid(), dir_n);
+        if (mkdir(dir, 0700) == 0) break;
+    }
+    if (dir_n == 1000) { CHECK(0); return; }
+    snprintf(path, sizeof(path), "%s/classement.json", dir);
+    snprintf(bak, sizeof(bak), "%s.bak", path);
+    a = new_game(294); b = new_game(295); g = new_game(296);
+    CHECK(pg_lb_offer(a, "Bob", "CAN", 50, 1, 1, 0, 10, 5, 1000) == 1);
+    CHECK(pg_lb_offer(b, "Bob", "CAN", 70, 1, 1, 0, 10, 5, 1000) == 1);
+    CHECK(pg_lb_offer(b, "Ana", "FRA", 80, 1, 2, 0, 20, 8, 2000) == 1);
+    one = pg_lb_export_alloc(a, NULL);
+    two = pg_lb_export_alloc(b, NULL);
+    CHECK(one != NULL && two != NULL);
+    if (!one || !two) goto done;
+
+    lb_test_write(path, one);
+    lb_test_write(bak, two);
+    CHECK(pg_lb_load_file(g, path) == 0);
+    CHECK(pg_lb_local_count(g) == 2);
+    CHECK(pg_lb_hist_count(g) >= pg_lb_hist_count(b));
+    CHECK(lb_test_equal(bak, two));
+    before = pg_lb_export_alloc(g, NULL);
+    pg_lb_clear_dirty(g);
+    for (i = 0; i < 3; i++) CHECK(pg_lb_merge_import(g, two) == 0);
+    after = pg_lb_export_alloc(g, NULL);
+    CHECK(before && after && strcmp(before, after) == 0);
+    CHECK(!pg_lb_dirty(g));
+    pg_lb_export_free(before); pg_lb_export_free(after);
+    before = pg_lb_export_alloc(g, NULL);
+    CHECK(pg_lb_load_file(g, path) == 0);
+    after = pg_lb_export_alloc(g, NULL);
+    CHECK(before && after && strcmp(before, after) == 0);
+    pg_lb_export_free(before); pg_lb_export_free(after);
+    CHECK(pg_lb_merge_import(g, "invalide") != 0);
+
+    /* Trois corruptions successives : la sauvegarde et chaque ancienne copie restent intactes. */
+    for (pass = 0; pass < 4; pass++) {
+        char corrupt[64];
+        int files = 0;
+        PgGame *r = new_game(297 + (uint32_t)pass);
+        snprintf(corrupt, sizeof(corrupt), "corrompu-%d", pass);
+        if (pass < 3) lb_test_write(path, corrupt);
+        else {
+            /* Une sauvegarde elle-même corrompue n'est ni remplacée ni supprimée. */
+            lb_test_write(path, one);
+            lb_test_write(bak, "sauvegarde corrompue");
+        }
+        CHECK(pg_lb_load_file(r, path) == (pass < 3 ? 1 : 0));
+        CHECK(pg_lb_local_count(r) == (pass < 3 ? 2 : 1));
+        CHECK(lb_test_equal(bak, pass < 3 ? two : "sauvegarde corrompue"));
+        d = opendir(dir);
+        CHECK(d != NULL);
+        while (d && (e = readdir(d)) != NULL) {
+            if (strncmp(e->d_name, "classement.json.bad-", 20) == 0) {
+                char full[512], found[64];
+                int j, exists = 0;
+                snprintf(full, sizeof(full), "%s/%s", dir, e->d_name);
+                for (j = 0; j < 3; j++) {
+                    snprintf(found, sizeof(found), "corrompu-%d", j);
+                    if (lb_test_equal(full, found)) exists = 1;
+                }
+                CHECK(exists);
+                files++;
+            }
+        }
+        if (d) closedir(d);
+        CHECK(files == (pass < 3 ? pass + 1 : 3));
+        pg_game_destroy(r);
+    }
+
+done:
+    pg_lb_export_free(one); pg_lb_export_free(two);
+    d = opendir(dir);
+    while (d && (e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) {
+            char full[512];
+            snprintf(full, sizeof(full), "%s/%s", dir, e->d_name);
+            unlink(full);
+        }
+    }
+    if (d) closedir(d);
+    rmdir(dir);
+    pg_game_destroy(a); pg_game_destroy(b); pg_game_destroy(g);
+}
+
 int main(void) {
+    test_lan_smash_negotiation();
+    test_classic_smash_physics();
+    test_local_two_player_smash();
+    test_visual_parity();
+    test_two_gamepads();
+    test_lb_merge_and_backups();
     test_strings();
     test_utf8();
     test_font_contract();
@@ -7506,6 +8338,9 @@ int main(void) {
     test_pr9_port();
     test_corner_parity();
     test_lan_arena_wear();
+    test_classic_ball_physics();
+    test_lan_ball_physics_negotiation();
+    test_retour_5_decembre();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;

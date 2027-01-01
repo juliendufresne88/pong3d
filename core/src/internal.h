@@ -126,6 +126,9 @@ struct PgGame {
     int rally;
     float ball_spin[2];
     float ball_roll; /* coque : interpolé pendant le ralenti */
+    int smash_ms[2]; /* fenêtre Coup Smash armée (ms restants), par côté */
+    int smash_cd[2]; /* recharge Coup Smash (ms restants), par côté */
+    float smash_fx;  /* éclat visuel Coup Smash (0..1) */
     uint16_t bind[PG_ACT_COUNT][PG_BIND_SLOTS];
     int bind_capture;
     int ptr_on;          /* souris : cible active */
@@ -188,6 +191,13 @@ struct PgGame {
     int net_ball_physics; /* mode reçu de l'hôte, non sauvegardé */
     int net_ball_peer;    /* un adversaire LAN a été détecté */
     int net_ball_notice;  /* 0 : aucun message ; 1 : connexion ; 2 : en jeu */
+    int net_smash_notice;
+    int net_smash_enabled, net_replay_enabled; /* choix de l'hôte reçus par le client */
+    uint32_t net_smash_local_prev, net_smash_remote_prev;
+    int net_smash_remote_pending; /* appui distant reçu entre deux ticks de l'hôte */
+    int net_smash_client_pending; /* appui bref du client (clic, manette) à envoyer */
+    float net_smash_flash[2];     /* effet Smash par camp, pour les snapshots */
+    int net_smash_seen;           /* derniers événements Smash reçus */
     char net_ip[64], net_code[24], net_join[64], net_pub[48], net_status[128];
     char net_lan_name[8][48];
     char net_lan_addr[8][64];
@@ -277,6 +287,7 @@ struct PgGame {
     char lb_err[48];
     int lb_dirty;
     int lb_pf, lb_pa, lb_sw, lb_sl, lb_sent;
+    int lb_rallies, lb_best_rally;
     double lb_t0;
     int lb_pending;
     PgLbSubmit lb_pend;
@@ -284,6 +295,8 @@ struct PgGame {
     int lb_local_n;
     PgLbSlot lb_remote[PG_LB_CAP];
     int lb_remote_n;
+    PgLbMatch lb_hist[PG_LB_HIST_CAP];
+    int lb_hist_n;
 };
 
 static inline int pg_ball_pingpong(const PgGame *g) {
@@ -292,6 +305,20 @@ static inline int pg_ball_pingpong(const PgGame *g) {
 #define PG_LAN_LEGACY_MESSAGE "Adversaire en ancienne version : physique ping-pong"
 void pg_lan_physics_notice(int show);
 void pg_net_ball_notice(PgGame *g);
+#define PG_LAN_SMASH_MESSAGE "Adversaire en ancienne version : Smash désactivé"
+void pg_lan_smash_notice(int show);
+int pg_net_smash_negotiated(const PgGame *g);
+void pg_net_smash_notice(PgGame *g);
+
+/* Événements de snapshot réservés aux pairs ayant négocié PG_NET_FEAT_SMASH. */
+#define PG_NET_EV_BASE 0x07
+#define PG_NET_EV_SMASH_L 0x08
+#define PG_NET_EV_SMASH_R 0x10
+#define PG_NET_EV_ARMED_L 0x20
+#define PG_NET_EV_ARMED_R 0x40
+/* bit 0x80 de s->ball_features : option Smash de l'hôte ; 0x40 : ralentis activés. */
+#define PG_NET_OPT_SMASH_ON 0x80
+#define PG_NET_OPT_REPLAY_ON 0x40
 
 void pg_lb_init(PgGame *g);
 void pg_lb_note_game(PgGame *g, int winner);

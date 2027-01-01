@@ -1014,6 +1014,9 @@ final class MetalRenderer {
     var lastViewProj = matrix_identity_float4x4
     var padName = ""
     var hotRow = -1   /* ligne/bouton sous la souris (survol), posé par GameView */
+    var liveFPS: Double = 0
+    var ballColorOpt: Int = 0
+    var ballCustomRGB: SIMD3<Float> = SIMD3<Float>(1, 1, 1)
     /* Transition du feuilletage d'arènes (0...1 = terminé). */
     var arenaSlideFrom = 0
     var arenaSlideTo = 0
@@ -1642,8 +1645,9 @@ final class MetalRenderer {
         }
         let country = SIMD3<Float>(tintRGB[0], tintRGB[1], tintRGB[2])
         let stripeBase = Self.ballStripeColors[ballStripeIndex % Self.ballStripeColors.count]
-        let stripeCol = stripeBase * 0.22 + country * 0.78
-        let whiteBall = SIMD3<Float>(0.96, 0.96, 0.96) * 0.42 + country * 0.58
+        let useCustomBall = (ballColorOpt != Int(PG_BALLCOL_AUTO))
+        let stripeCol = useCustomBall ? (ballCustomRGB * 0.75 + SIMD3<Float>(0.25, 0.25, 0.25)) : (stripeBase * 0.22 + country * 0.78)
+        let whiteBall = useCustomBall ? ballCustomRGB : (SIMD3<Float>(0.96, 0.96, 0.96) * 0.42 + country * 0.58)
         if detailed {
             shell.append(castInst(trs3D(ball, SIMD3<Float>(repeating: rad * 2), R),
                                   whiteBall, 1, region: CharacterDetail.regBall,
@@ -2561,6 +2565,22 @@ final class MetalRenderer {
                                lockFace: replaying)
         }
         let haloK: Float = useRackets ? 0.30 : 1.0
+        if (bv.phase == PG_PHASE_PLAY || bv.phase == PG_PHASE_PAUSE) && !replaying {
+            if pg_smash_armed(game, Int32(PG_SIDE_LEFT)) != 0 {
+                priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.85, ps.y * 2.05, 1.35), SIMD3<Float>(1.0, 0.82, 0.18), 0.42, glow: 1.2))
+            }
+            if pg_smash_armed(game, Int32(PG_SIDE_RIGHT)) != 0 {
+                priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.85, ps.y * 2.05, 1.35), SIMD3<Float>(1.0, 0.82, 0.18), 0.42, glow: 1.2))
+            }
+            let smash = pg_smash_fx(game)
+            if smash > 0 {
+                let br = bv.ball_radius
+                let d1 = br * (2.6 + 2.4 * (1 - smash))
+                let d2 = br * (4.0 + 4.0 * (1 - smash))
+                priorityGlow.append(inst(trs(ball.x, ball.y, ball.z, d1, d1, d1), SIMD3<Float>(1.0, 0.90, 0.40), 0.65 * smash, glow: 1.5))
+                priorityGlow.append(inst(trs(ball.x, ball.y, ball.z, d2, d2, d2), SIMD3<Float>(1.0, 0.62, 0.12), 0.30 * smash, glow: 1.2))
+            }
+        }
         priorityGlow.append(inst(trs(padL.x, padL.y, padL.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_l), (0.35 + 0.6 * fx.padL) * haloK))
         priorityGlow.append(inst(trs(padR.x, padR.y, padR.z, ps.x * 1.5, ps.y * 1.9, 1.2), v3(pal.paddle_r), (0.35 + 0.6 * fx.padR) * haloK))
         if hardFrame && fx.padL > 0.04 {
@@ -3466,6 +3486,21 @@ final class MetalRenderer {
         }
         /* Un seul HUD Nibbles : appendNibblesHud. drawHudCreatif garde trophées et joual. */
         drawHudCreatif(&ui, W: W, H: H, u: u, accent: A4, accent2: B4)
+        if pg_opt_get(game, Int32(PG_OPT_SHOW_FPS)) != 0 {
+            let fpsVal = max(0, Int(liveFPS.rounded()))
+            let pingMs = Int(pg_net_ping_ms(game))
+            let txt = pingMs > 0 ? "\(fpsVal) FPS  ·  \(pingMs) ms" : "\(fpsVal) FPS"
+            let sz: Float = 15 * u
+            let tw = measure(txt, sz, .body)
+            let padX: Float = 10 * u
+            let padY: Float = 5 * u
+            let bw = tw + padX * 2
+            let bh = sz + padY * 2
+            let bx = W - 16 * u - bw
+            let by: Float = 14 * u
+            panel(&ui, bx, by, bw, bh, SIMD4<Float>(0.04, 0.06, 0.12, 0.72))
+            text(&ui, bx + padX, by + padY, sz, txt, SIMD4<Float>(0.78, 0.96, 1.0, 0.95))
+        }
         var uiTop: [UIVert] = []
         drawQuitConfirm(&ui, &uiTop, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
 
@@ -3486,7 +3521,8 @@ final class MetalRenderer {
             drawTitleHDR(enc, W: W, H: H)
             spec.encodeSparks(enc, uniforms: uniforms, depthRead: depthRead, screen: SIMD2<Float>(W, H))
             enc.endEncoding()
-            if let next = spec.beginPresent(cmd, target: drawable.texture) {
+            let bloomOpt = Int(pg_opt_get(game, Int32(PG_OPT_BLOOM)))
+            if let next = spec.beginPresent(cmd, target: drawable.texture, bloomOption: bloomOpt) {
                 enc = next
                 post = true
             } else {

@@ -148,6 +148,9 @@ final class GameView: MTKView {
     var mouseFresh = false
     var mouseInside = false
     var pendingClick = false
+    var smashPadBits: UInt32 = 0
+    var hudFpsFrames = 0
+    var hudFpsStamp = CACurrentMediaTime()
     /* Captures / tests : actions injectées une par une (une image sur deux, pour de vrais fronts). */
     var debugQueue: [UInt32] = []
     var replaySparkSeen = 0
@@ -261,7 +264,7 @@ final class GameView: MTKView {
                 right: RadialStick(x: gp.rightThumbstick.xAxis.value, y: gp.rightThumbstick.yAxis.value),
                 profile: profile
             )
-            return PadDeviceSample(
+            var sample = PadDeviceSample(
                 vendorName: vendor,
                 productCategory: c.productCategory,
                 stick: stick,
@@ -269,6 +272,8 @@ final class GameView: MTKView {
                 playerIndex: index,
                 slotHint: slot
             )
+            sample.smash = gp.rightTrigger.value > 0.35 || gp.buttonX.isPressed
+            return sample
         }
     }
 
@@ -278,18 +283,28 @@ final class GameView: MTKView {
         var bv = PgView()
         pg_view(game, &bv)
         let pages = bv.phase == PG_PHASE_ARENA || (bv.phase == PG_PHASE_TITLE && pg_menu_page(game) == Int32(PG_PAGE_ARENA))
+        let devices = readControllers()
+        smashPadBits = MacPad.smashBits(devices: devices)
+        let networked = pg_net_role(game) != Int32(PG_NET_OFF)
+        let localTwo = MacPad.separatesPlayers(players: Int(pg_players(game)), networked: networked)
         let action = MacPad.actions(
-            devices: readControllers(),
-            twoPlayers: pg_players(game) == 2,
+            devices: devices,
+            twoPlayers: localTwo,
             inPlay: bv.phase == PG_PHASE_PLAY,
-            shouldersTurnPages: pages
+            shouldersTurnPages: pages,
+            networked: networked
         )
         renderer.padName = action.label
         padNeutral = action.neutral
         if !inputFocused || pg_bind_capturing(game) >= 0 { return 0 }
         if resumeGuard.blocks(neutral: action.neutral) { return 0 }
-        let face = pg_pad_mask(game, 0, 0, action.face)
+        let faces = MacPad.separatedFaces(devices: devices, localTwo: localTwo, inPlay: bv.phase == PG_PHASE_PLAY)
+        let face = pg_pad_mask(game, 0, 0, faces.face)
         var m = action.directions | face
+        if faces.p2A {
+            m |= UInt32(PG_KEY_ANY)
+            if pg_opt_get(game, Int32(PG_OPT_SMASH)) != 0 { m |= UInt32(PG_KEY_P2_SMASH) }
+        }
         if action.directions != 0 { m |= UInt32(PG_KEY_ANY) }
         return m
     }
@@ -424,10 +439,19 @@ final class GameView: MTKView {
                     m |= UInt32(PG_KEY_OK) | UInt32(PG_KEY_ANY)
                 }
             }
+        } else if bv.phase == PG_PHASE_PLAY && pendingClick {
+            m |= UInt32(PG_KEY_SMASH)
         } else if bv.phase != PG_PHASE_PLAY && pendingClick {
             if menuRow(at: mousePix) == 1003 { m |= UInt32(PG_KEY_BACK) | UInt32(PG_KEY_ANY) }   /* briefing : ‹ Retour */
             else { m |= UInt32(PG_KEY_OK) | UInt32(PG_KEY_ANY) } /* intro, briefing, plongée, fin de manche */
         }
+        if bv.phase == PG_PHASE_PLAY {
+            let localTwo = pg_players(game) == 2 && pg_net_role(game) == Int32(PG_NET_OFF)
+            let players = MacPad.smashPlayers(bits: smashPadBits, localTwo: localTwo)
+            if players & 1 != 0 { m |= UInt32(PG_KEY_SMASH) }
+            if players & 2 != 0 { m |= UInt32(PG_KEY_P2_SMASH) }
+        }
+        smashPadBits = 0
         renderer.hotRow = (mouseInside && bv.phase != PG_PHASE_PLAY) ? (menuRow(at: mousePix) ?? -1) : -1
         let recent = CACurrentMediaTime() - mouseMovedAt < 3.0
         if bv.phase == PG_PHASE_PLAY && mouseInside && recent, let p = pointerTarget(bv) {
@@ -465,11 +489,7 @@ final class GameView: MTKView {
         /* Hors partie, navigation fixe et identique partout, quelles que soient les liaisons :
          * flèches = directions, Entrée = valider, Échap = retour. Ainsi une flèche assignée
          * à un contrôle (écran Contrôles) n'empêche jamais de naviguer dans les menus. */
-        let fixed: [UInt16: UInt32] = [
-            123: UInt32(PG_KEY_P1_LEFT), 124: UInt32(PG_KEY_P1_RIGHT),
-            125: UInt32(PG_KEY_P1_DOWN), 126: UInt32(PG_KEY_P1_UP),
-            36: UInt32(PG_KEY_OK), 76: UInt32(PG_KEY_OK), 53: UInt32(PG_KEY_BACK),
-        ]
+        let fixed: [UInt16: UInt32] = MacKeyboard.fixed
         let xSkip = skipsWithX()
         let other = keys.filter { fixed[$0] == nil && !(xSkip && $0 == 7) }
         var m = other.withUnsafeBufferPointer { pg_bind_mask(game, $0.baseAddress, Int32($0.count)) }
@@ -993,16 +1013,17 @@ final class GameView: MTKView {
             /* Le son est déclenché par le cœur (audio.c) ; ici, les effets visuels. */
             let type = Int(pg_event_type(game))
             let a = Int(pg_event_a(game))
+            let b = Int(pg_event_b(game))
             if type == PG_EVT_HIT {
                 if a == PG_SIDE_LEFT {
-                    fx.padL = 1; fx.ball = 1
-                    renderer.impact(at: ballPos, color: cL, power: 1.05, arena: arenaNow)
+                    fx.padL = b > 0 ? 1.5 : 1; fx.ball = b > 0 ? 1.6 : 1
+                    renderer.impact(at: ballPos, color: cL, power: b > 0 ? 1.85 : 1.05, arena: arenaNow)
                     renderer.noteStringHit(side: 0, ball: ballPos,
                                            paddle: SIMD3<Float>(bv.paddle_l.0, bv.paddle_l.1, bv.paddle_l.2),
                                            ownPositiveZ: false)
                 } else if a == PG_SIDE_RIGHT {
-                    fx.padR = 1; fx.ball = 1
-                    renderer.impact(at: ballPos, color: cR, power: 1.05, arena: arenaNow)
+                    fx.padR = b > 0 ? 1.5 : 1; fx.ball = b > 0 ? 1.6 : 1
+                    renderer.impact(at: ballPos, color: cR, power: b > 0 ? 1.85 : 1.05, arena: arenaNow)
                     renderer.noteStringHit(side: 1, ball: ballPos,
                                            paddle: SIMD3<Float>(bv.paddle_r.0, bv.paddle_r.1, bv.paddle_r.2),
                                            ownPositiveZ: true)
@@ -1061,6 +1082,17 @@ final class GameView: MTKView {
         syncGfx(now: now)
         board.service(game)
         renderer.lbStatus = board.status
+        hudFpsFrames += 1
+        let fpsNow = CACurrentMediaTime()
+        if fpsNow - hudFpsStamp >= 0.5 {
+            renderer.liveFPS = Double(hudFpsFrames) / max(0.001, fpsNow - hudFpsStamp)
+            hudFpsFrames = 0
+            hudFpsStamp = fpsNow
+        }
+        renderer.ballColorOpt = Int(pg_opt_get(game, Int32(PG_OPT_BALL_COLOR)))
+        var bRgb: [Float] = [1, 1, 1]
+        bRgb.withUnsafeMutableBufferPointer { pg_ball_color_rgb(game, $0.baseAddress) }
+        renderer.ballCustomRGB = SIMD3<Float>(bRgb[0], bRgb[1], bRgb[2])
         renderer.draw(view: self, game: game, fx: fx)
         if BenchTelemetry.enabled {
             var detail = 2

@@ -1,4 +1,5 @@
 import Foundation
+import CPong3D
 import Metal
 import simd
 
@@ -397,9 +398,11 @@ final class HardSpectacle {
 
     /// Bloom puis composite dans un encodeur dont la couleur est le drawable (échantillon 1).
     /// L'appelant dessine l'interface par-dessus, sans tone mapping.
-    func beginPresent(_ cmd: MTLCommandBuffer, target: MTLTexture) -> MTLRenderCommandEncoder? {
+    func beginPresent(_ cmd: MTLCommandBuffer, target: MTLTexture, bloomOption: Int = Int(PG_BLOOM_SOFT)) -> MTLRenderCommandEncoder? {
         guard ready, let hdr = hdrResolved, let depth = postDepth, down.count == Self.mips, up.count == Self.mips - 1 else { return nil }
-        encodeBloom(cmd, source: hdr)
+        if bloomOption != Int(PG_BLOOM_OFF) {
+            encodeBloom(cmd, source: hdr)
+        }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .dontCare
@@ -415,7 +418,12 @@ final class HardSpectacle {
         enc.setFragmentTexture(hdr, index: 0)
         enc.setFragmentTexture(up[0], index: 1)
         var p = push(texelX: 0, texelY: 0)
-        p.intensity = Self.bloomGain
+        switch bloomOption {
+        case Int(PG_BLOOM_OFF): p.intensity = 0.0
+        case Int(PG_BLOOM_SOFT): p.intensity = Self.bloomGain * 0.65
+        case Int(PG_BLOOM_SPECTACLE): p.intensity = Self.bloomGain * 1.55
+        default: p.intensity = Self.bloomGain
+        }
         p.contrast = Self.contrast
         p.vibrance = Self.vibrance
         enc.setFragmentBytes(&p, length: MemoryLayout<BloomPush>.stride, index: 0)

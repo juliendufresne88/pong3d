@@ -24,6 +24,7 @@
 #include "version.gen.h"
 #include "win_render_internal.h"
 #include "win_parity.h"
+#include "../../core/src/pg_visual_parity.h"
 #include "win_tour.h"
 
 namespace {
@@ -414,11 +415,23 @@ struct PgWinRenderer {
     ID3D11ShaderResourceView *skyCache[4] = {};
     ID3D11ShaderResourceView *planetSRV = nullptr;
     ID3D11ShaderResourceView *planetNight = nullptr;
+    float liveFps = 0.f;
     ID3D11SamplerState *wrapSamp = nullptr;
     int courtKitLoaded = -1;
     int glassWorldLoaded = -1;
     int planetTried = 0;
     const void *curLights = nullptr;
+    /* 0 : scène HDR, 1 à 5 : descente, 6 à 9 : remontée. */
+    int bloomTW[10] = {}, bloomTH[10] = {};
+    ID3D11Texture2D *bloomTex[10] = {};
+    ID3D11RenderTargetView *bloomRTV[10] = {};
+    ID3D11ShaderResourceView *bloomSRV[10] = {};
+    ID3D11VertexShader *bloomVS = nullptr;
+    ID3D11PixelShader *bloomPS = nullptr;
+    ID3D11Buffer *bloomCB = nullptr;
+    ID3D11SamplerState *bloomSamp = nullptr;
+    int bloomW = 0, bloomH = 0;
+    bool bloomFailed = false;
 };
 
 static const Rgba kBallStripeColors[7] = {
@@ -1221,7 +1234,15 @@ void draw_menu(PgWinRenderer *r, PgGame *g, const PgView *v, float W, float H, f
         }
         add_hit(r, 1, i, px + 12.f * u, y - 2.f * u, pw - 24.f * u, rowH - 6.f * u);
         label = pg_menu_label(g, i);
-        text_at(r, px + 28.f * u, y, fs, label ? label : "", lc);
+        float labelFs = fs;
+        if (kind == PG_ITEM_INFO && label) {
+            const char *infoValue = pg_menu_value(g, i);
+            float available = pw - 56.f * u;
+            float width = measure(label, fs);
+            if ((!infoValue || !infoValue[0]) && available > 0.f && width > available)
+                labelFs = fs * available / width;
+        }
+        text_at(r, px + 28.f * u, y + (fs - labelFs) * 0.5f, labelFs, label ? label : "", lc);
         if (kind == PG_ITEM_BIND) {
             int arg = pg_menu_arg(g, i);
             if (pg_bind_capturing(g) == arg) std::snprintf(value, sizeof(value), "...");
@@ -1978,9 +1999,218 @@ extern "C" PgWinRenderer *pg_win_renderer_create(void *hwnd, int vsync) {
     return r;
 }
 
+namespace {
+
+const char *kBloomHlsl = R"(
+cbuffer Bloom : register(b0) {
+    float4 params; /* x, y : pas ; z : mode ; w : intensité */
+};
+Texture2D sceneTex : register(t0);
+Texture2D glowTex : register(t1);
+SamplerState linearClamp : register(s0);
+struct BV {
+    float4 pos : SV_Position;
+    float2 uv : TEXCOORD0;
+};
+BV bloom_vs(uint id : SV_VertexID) {
+    BV o;
+    float2 p = float2(id == 1 ? 3.0 : -1.0, id == 2 ? 3.0 : -1.0);
+    o.pos = float4(p, 0.0, 1.0);
+    o.uv = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    return o;
+}
+float4 bloom_ps(BV i) : SV_Target {
+    float2 stepUV = params.xy;
+    if (params.z < 0.5) {
+        float3 c = sceneTex.Sample(linearClamp, i.uv + stepUV * float2(0, 0)).rgb * 0.125;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(1, 0)).rgb * 0.10;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(-1, 0)).rgb * 0.10;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(0, 1)).rgb * 0.10;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(0, -1)).rgb * 0.10;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(1, 1)).rgb * 0.07;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(-1, 1)).rgb * 0.07;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(1, -1)).rgb * 0.07;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(-1, -1)).rgb * 0.07;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(2, 0)).rgb * 0.04875;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(-2, 0)).rgb * 0.04875;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(0, 2)).rgb * 0.04875;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(0, -2)).rgb * 0.04875;
+        float br = max(c.r, max(c.g, c.b));
+        float th = 1.45;
+        float knee = 0.35;
+        float soft = clamp(br - th + knee, 0.0, 2.0 * knee);
+        soft = soft * soft / (4.0 * knee);
+        return float4(c * (max(br - th, soft) / max(br, 1e-4)), 1.0);
+    }
+    if (params.z < 1.5) {
+        float3 c = sceneTex.Sample(linearClamp, i.uv + stepUV * float2(0, 0)).rgb * 4.0;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(-1, -1)).rgb * 1.0;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(1, -1)).rgb * 1.0;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(-1, 1)).rgb * 1.0;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(1, 1)).rgb * 1.0;
+        c *= 0.125;
+        return float4(c, 1.0);
+    }
+    if (params.z > 2.5) {
+        float3 c = sceneTex.Sample(linearClamp, i.uv + stepUV * float2(-1, -1)).rgb * 1.0;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(1, -1)).rgb * 1.0;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(-1, 1)).rgb * 1.0;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(1, 1)).rgb * 1.0;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(-2, 0)).rgb * 2.0;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(2, 0)).rgb * 2.0;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(0, -2)).rgb * 2.0;
+        c += sceneTex.Sample(linearClamp, i.uv + stepUV * float2(0, 2)).rgb * 2.0;
+        c *= 1.0 / 12.0;
+        return float4(c * 0.5 + glowTex.Sample(linearClamp, i.uv).rgb, 1.0);
+    }
+    float3 x = sceneTex.Sample(linearClamp, i.uv).rgb * 0.72;
+    if (params.w > 0.0) x += glowTex.Sample(linearClamp, i.uv).rgb * params.w;
+    x = max((x - 0.18) * 1.02 + 0.18, 0.0);
+    float y = max(dot(x, float3(0.2126, 0.7152, 0.0722)), 1e-5);
+    float sat = length(x - y);
+    float vib = 1.0 + 0.28 * (1.0 - saturate(sat * 1.6));
+    x = y + (x - y) * vib;
+    y = max(dot(x, float3(0.2126, 0.7152, 0.0722)), 1e-5);
+    float m = (y * (2.80 * y + 0.15)) / (y * (0.875 * y + 1.825) + 0.25);
+    return float4(max((x / y) * m, 0.0), 1.0);
+}
+)";
+
+void bloom_free_targets(PgWinRenderer *r) {
+    for (int i = 0; i < 10; i++) {
+        rel(r->bloomSRV[i]);
+        rel(r->bloomRTV[i]);
+        rel(r->bloomTex[i]);
+    }
+    r->bloomW = r->bloomH = 0;
+}
+
+bool bloom_begin(PgWinRenderer *r, const PgGame *g) {
+    /* Comme sur Mac : bloom et ACES uniquement au palier Hard as Fuck. */
+    if (pg_opt_get(g, PG_OPT_GFX) != PG_GFX_HARD || r->bloomFailed || !r->rtv) return false;
+    if (!(r->bloomRTV[0] && r->bloomW == r->vw && r->bloomH == r->vh)) {
+        bool ok = true;
+        if (!r->bloomVS || !r->bloomPS) {
+            ID3DBlob *blob = nullptr;
+            if (!r->bloomVS) {
+                ok = compile_shader(kBloomHlsl, "bloom_vs", "vs_4_0", &blob) != 0;
+                if (ok) ok = SUCCEEDED(r->dev->CreateVertexShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &r->bloomVS));
+                rel(blob);
+            }
+            if (ok && !r->bloomPS) {
+                ok = compile_shader(kBloomHlsl, "bloom_ps", "ps_4_0", &blob) != 0;
+                if (ok) ok = SUCCEEDED(r->dev->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &r->bloomPS));
+                rel(blob);
+            }
+        }
+        if (ok && !r->bloomCB) {
+            D3D11_BUFFER_DESC bd = {};
+            bd.ByteWidth = 16;
+            bd.Usage = D3D11_USAGE_DEFAULT;
+            bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            ok = SUCCEEDED(r->dev->CreateBuffer(&bd, nullptr, &r->bloomCB));
+        }
+        if (ok && !r->bloomSamp) {
+            D3D11_SAMPLER_DESC sd = {};
+            sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+            sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+            sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
+            sd.MaxLOD = D3D11_FLOAT32_MAX;
+            ok = SUCCEEDED(r->dev->CreateSamplerState(&sd, &r->bloomSamp));
+        }
+        r->ctx->OMSetRenderTargets(1, &r->rtv, r->dsv);
+        bloom_free_targets(r);
+        for (int i = 0; ok && i < 10; i++) {
+            int w = r->vw, h = r->vh;
+            if (i >= 1 && i <= 5) {
+                int div = ((long long)r->vw * (long long)r->vh > 3456LL * 2234LL) ? 4 : 2;
+                if (i == 1) { w /= div; h /= div; }
+                else { w = r->bloomTW[i - 1] / 2; h = r->bloomTH[i - 1] / 2; }
+                if (w < 1) w = 1;
+                if (h < 1) h = 1;
+            } else if (i >= 6) {
+                w = r->bloomTW[i - 5];
+                h = r->bloomTH[i - 5];
+            }
+            r->bloomTW[i] = w;
+            r->bloomTH[i] = h;
+            D3D11_TEXTURE2D_DESC td = {};
+            td.Width = (UINT)w;
+            td.Height = (UINT)h;
+            td.MipLevels = 1;
+            td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_DEFAULT;
+            td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+            ok = SUCCEEDED(r->dev->CreateTexture2D(&td, nullptr, &r->bloomTex[i]))
+              && SUCCEEDED(r->dev->CreateRenderTargetView(r->bloomTex[i], nullptr, &r->bloomRTV[i]))
+              && SUCCEEDED(r->dev->CreateShaderResourceView(r->bloomTex[i], nullptr, &r->bloomSRV[i]));
+        }
+        if (!ok) {
+            bloom_free_targets(r);
+            r->bloomFailed = true;
+            std::fprintf(stderr, "Pong 3D : bloom HDR indisponible, rendu direct.\n");
+            return false;
+        }
+        r->bloomW = r->vw;
+        r->bloomH = r->vh;
+    }
+    r->ctx->OMSetRenderTargets(1, &r->bloomRTV[0], r->dsv);
+    return true;
+}
+
+void bloom_pass(PgWinRenderer *r, int target, int source, int detail, int mode, float intensity) {
+    ID3D11ShaderResourceView *none[2] = {nullptr, nullptr};
+    r->ctx->PSSetShaderResources(0, 2, none);
+    ID3D11RenderTargetView *rt = target < 0 ? r->rtv : r->bloomRTV[target];
+    r->ctx->OMSetRenderTargets(1, &rt, nullptr);
+    D3D11_VIEWPORT vp = {};
+    vp.Width = (float)(target < 0 ? r->vw : r->bloomTW[target]);
+    vp.Height = (float)(target < 0 ? r->vh : r->bloomTH[target]);
+    vp.MaxDepth = 1.f;
+    r->ctx->RSSetViewports(1, &vp);
+    float params[4] = {1.0f / (float)r->bloomTW[source], 1.0f / (float)r->bloomTH[source], (float)mode, intensity};
+    r->ctx->UpdateSubresource(r->bloomCB, 0, nullptr, params, 0, 0);
+    ID3D11ShaderResourceView *srv[2] = {r->bloomSRV[source], detail >= 0 ? r->bloomSRV[detail] : nullptr};
+    r->ctx->PSSetShaderResources(0, 2, srv);
+    r->ctx->Draw(3, 0);
+    r->ctx->PSSetShaderResources(0, 2, none);
+}
+
+void bloom_end(PgWinRenderer *r, const PgGame *g) {
+    int opt = pg_opt_get(g, PG_OPT_BLOOM);
+    float intensity = 0.28f;
+    if (opt == PG_BLOOM_OFF) intensity = 0.0f;
+    else if (opt == PG_BLOOM_SOFT) intensity *= 0.65f;
+    else if (opt == PG_BLOOM_SPECTACLE) intensity *= 1.55f;
+    r->ctx->IASetInputLayout(nullptr);
+    r->ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    r->ctx->VSSetShader(r->bloomVS, nullptr, 0);
+    r->ctx->PSSetShader(r->bloomPS, nullptr, 0);
+    r->ctx->PSSetConstantBuffers(0, 1, &r->bloomCB);
+    r->ctx->PSSetSamplers(0, 1, &r->bloomSamp);
+    r->ctx->RSSetState(r->rsNone);
+    r->ctx->OMSetBlendState(r->bsOpaque, nullptr, 0xFFFFFFFFu);
+    r->ctx->OMSetDepthStencilState(r->dsOff, 0);
+    if (opt != PG_BLOOM_OFF) {
+        bloom_pass(r, 1, 0, -1, 0, 0);
+        for (int i = 1; i < 5; i++)
+            bloom_pass(r, 1 + i, i, -1, 1, 0);
+        for (int i = 3; i >= 0; i--)
+            bloom_pass(r, 6 + i, i == 3 ? 5 : 7 + i, 1 + i, 3, 0);
+    }
+    bloom_pass(r, -1, 0, 6, 2, intensity);
+    r->ctx->OMSetRenderTargets(1, &r->rtv, r->dsv);
+}
+
+} /* namespace */
+
 extern "C" void pg_win_renderer_destroy(PgWinRenderer *r) {
     if (!r) return;
     if (r->ctx) r->ctx->ClearState();
+    bloom_free_targets(r);
+    rel(r->bloomVS); rel(r->bloomPS); rel(r->bloomCB); rel(r->bloomSamp);
     rel(r->rsNone); rel(r->rsCull);
     rel(r->dsOff); rel(r->dsRead); rel(r->dsWrite);
     rel(r->bsAlpha); rel(r->bsOpaque);
@@ -2018,6 +2248,10 @@ extern "C" void pg_win_renderer_resize(PgWinRenderer *r, int w, int h) {
 extern "C" void pg_win_renderer_set_vsync(PgWinRenderer *r, int vsync) {
     if (r) r->vsync = vsync ? 1 : 0;
 }
+extern "C" void pg_win_renderer_set_fps(PgWinRenderer *r, float fps) {
+    if (r) r->liveFps = fps;
+}
+
 extern "C" void pg_win_renderer_set_note(PgWinRenderer *r, const char *note) {
     if (!r) return;
     if (!note) r->note[0] = 0;
@@ -2240,8 +2474,9 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     solid(r, 0, H * 0.45f, W, H * 0.55f, Rgba{bgB[0], bgB[1], bgB[2], 1});
 
     float clearc[4] = {bgB[0], bgB[1], bgB[2], 1};
-    r->ctx->OMSetRenderTargets(1, &r->rtv, r->dsv);
-    r->ctx->ClearRenderTargetView(r->rtv, clearc);
+    bool bloomActive = bloom_begin(r, game);
+    if (!bloomActive) r->ctx->OMSetRenderTargets(1, &r->rtv, r->dsv);
+    r->ctx->ClearRenderTargetView(bloomActive ? r->bloomRTV[0] : r->rtv, clearc);
     r->ctx->ClearDepthStencilView(r->dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);
 
     bind_ui(r);
@@ -2358,15 +2593,22 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             r->ballRotX += (view.ball_spin[1] * 2.8f + view.ball_vel[2] * invR * 0.55f) * dt_sec;
             r->ballRotY += (view.ball_spin[0] * 3.0f + view.ball_vel[0] * invR * 0.45f) * dt_sec;
             r->ballRotZ += (-view.ball_vel[0] * invR * 0.45f + view.ball_spin[0] * 1.1f) * dt_sec;
-            float tint[3], fx[3];
+            float tint[3];
             int arena = pg_arena_current(game);
-            pg_ball_country_tint(arena, tint);
-            pg_ball_fx_tint(arena, fx);
-            Rgba ball = Rgba{0.96f * 0.42f + tint[0] * 0.58f, 0.96f * 0.42f + tint[1] * 0.58f,
-                             0.96f * 0.42f + tint[2] * 0.58f, 1.f};
-            Rgba stripe0 = kBallStripeColors[r->ballStripeIndex % 7];
-            Rgba stripe = Rgba{stripe0.r * 0.22f + tint[0] * 0.78f, stripe0.g * 0.22f + tint[1] * 0.78f,
-                               stripe0.b * 0.22f + tint[2] * 0.78f, 1.f};
+            int bcol = pg_opt_get(game, PG_OPT_BALL_COLOR);
+            Rgba ball, stripe;
+            if (bcol != PG_BALLCOL_AUTO) {
+                pg_ball_color_rgb(game, tint);
+                ball = Rgba{tint[0], tint[1], tint[2], 1.f};
+                stripe = Rgba{tint[0] * 0.75f + 0.25f, tint[1] * 0.75f + 0.25f, tint[2] * 0.75f + 0.25f, 1.f};
+            } else {
+                pg_ball_country_tint(arena, tint);
+                ball = Rgba{0.96f * 0.42f + tint[0] * 0.58f, 0.96f * 0.42f + tint[1] * 0.58f,
+                            0.96f * 0.42f + tint[2] * 0.58f, 1.f};
+                Rgba stripe0 = kBallStripeColors[r->ballStripeIndex % 7];
+                stripe = Rgba{stripe0.r * 0.22f + tint[0] * 0.78f, stripe0.g * 0.22f + tint[1] * 0.78f,
+                              stripe0.b * 0.22f + tint[2] * 0.78f, 1.f};
+            }
             /* Balle blanche non lumineuse (glow = 0) avec rotation 3D réelle, bandes et 6 repères colorés (touche B). */
             float mBall[16];
             float bx = view.ball[0], by = view.ball[1], bz = view.ball[2];
@@ -2414,9 +2656,10 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
                     float dist = rad * (1.4f + f * 1.35f * (0.6f + 0.8f * speedK));
                     float ts = rad * ((1.45f - f * 0.12f > 0.28f) ? (1.45f - f * 0.12f) : 0.28f);
                     float ta = (0.36f - f * 0.028f) * (0.5f + 0.5f * speedK);
+                    float tc[3];
+                    pg_vis_trail_rgb(arena, ti, tc);
                     sphere_at(r, &L, view.ball[0] - dx * dist, view.ball[1] - dy * dist, view.ball[2] - dz * dist,
-                              ts * 0.5f, Rgba{fx[0] * 0.25f + tint[0] * 0.75f, fx[1] * 0.25f + tint[1] * 0.75f,
-                                              fx[2] * 0.25f + tint[2] * 0.75f, (ta > 0.04f ? ta : 0.04f)}, glowT, 1);
+                              ts * 0.5f, Rgba{tc[0], tc[1], tc[2], (ta > 0.04f ? ta : 0.04f)}, glowT, 1);
                 }
             }
             float spinMag = sqrtf(view.ball_spin[0] * view.ball_spin[0] + view.ball_spin[1] * view.ball_spin[1]);
@@ -2440,6 +2683,26 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
             WinSceneApi sapi = {r, cb_box_trs, cb_sphere_trs, cb_cyl_trs, cb_cone_trs, cb_disc_trs, cb_flag_quad_draw};
             win_draw_rackets(&sapi, game, &view, &pal);
         }
+        if ((view.phase == PG_PHASE_PLAY || view.phase == PG_PHASE_PAUSE) && !pg_replay_active(game)) {
+            for (int side = 0; side < 2; side++) {
+                if (pg_smash_armed(game, side)) {
+                    float pp[3], ps[3], m[16];
+                    pg_paddle_get(game, side, pp, ps);
+                    pg_mat4_trs(m, pp[0], pp[1], pp[2], 0, 0, 0, ps[0] * 1.85f, ps[1] * 2.05f, 1.35f);
+                    draw_lit(r, &L, r->sphere, r->sphereN, m, Rgba{1.f, 0.82f, 0.18f, 0.42f}, 1.2f, 1);
+                }
+            }
+            float smash = pg_smash_fx(game);
+            if (smash > 0.f) {
+                float br = view.ball_radius;
+                float d1 = br * (2.6f + 2.4f * (1.f - smash));
+                float d2 = br * (4.0f + 4.0f * (1.f - smash));
+                sphere_at(r, &L, view.ball[0], view.ball[1], view.ball[2], d1 * 0.5f,
+                          Rgba{1.f, 0.90f, 0.40f, 0.65f * smash}, 1.5f, 1);
+                sphere_at(r, &L, view.ball[0], view.ball[1], view.ball[2], d2 * 0.5f,
+                          Rgba{1.f, 0.62f, 0.12f, 0.30f * smash}, 1.2f, 1);
+            }
+        }
     }
     if (view.phase == PG_PHASE_PLAY && !win_nibbles_active()) {
         float pts[PG_AIM_MAX][3];
@@ -2451,9 +2714,11 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     }
     for (i = 1; i < r->trailN; i++) {
         float f = 1.f - (float)i / (float)r->trailN;
+        float tc[3];
+        pg_vis_trail_rgb(pg_arena_current(game), i, tc);
         box_at(r, &L, r->trail[i][0], r->trail[i][1], r->trail[i][2],
                0.12f * f + 0.04f, 0.12f * f + 0.04f, 0.12f * f + 0.04f,
-               Rgba{pal.ball[0], pal.ball[1], pal.ball[2], 0.35f * f}, 0.4f, 1);
+               Rgba{tc[0], tc[1], tc[2], 0.35f * f}, 0.4f, 1);
     }
     if (pg_opt_get(game, PG_OPT_PARTICLES)) {
         for (i = 0; i < r->partN; i++) {
@@ -2707,6 +2972,20 @@ extern "C" int pg_win_renderer_frame(PgWinRenderer *r, PgGame *game, float dt_se
     else if (view.phase != PG_PHASE_PLAY && view.phase != PG_PHASE_PAUSE && view.phase != PG_PHASE_OVER)
         text_at(r, 12.f * u, H - 20.f * u, 12.f * u, r->version, Rgba{0.62f, 0.66f, 0.74f, 1});
 
+    if (pg_opt_get(game, PG_OPT_SHOW_FPS)) {
+        char fbuf[64];
+        int fpsI = r->liveFps > 0 ? (int)floorf(r->liveFps + 0.5f) : 0;
+        int ping = pg_net_ping_ms(game);
+        float fu = H / 900.f;
+        float sz = 15.f * fu, padX = 10.f * fu, padY = 5.f * fu;
+        if (ping > 0) std::snprintf(fbuf, sizeof(fbuf), "%d FPS  ·  %d ms", fpsI, ping);
+        else std::snprintf(fbuf, sizeof(fbuf), "%d FPS", fpsI);
+        float bw = measure(fbuf, sz) + padX * 2.f;
+        float bx = W - 16.f * fu - bw, by = 14.f * fu;
+        solid(r, bx, by, bw, sz + padY * 2.f, Rgba{0.04f, 0.06f, 0.12f, 0.72f});
+        text_at(r, bx + padX, by + padY, sz, fbuf, Rgba{0.78f, 0.96f, 1.f, 0.95f});
+    }
+    if (bloomActive) bloom_end(r, game);
     bind_ui(r);
     if (!r->ui.empty()) {
         D3D11_MAPPED_SUBRESOURCE map;

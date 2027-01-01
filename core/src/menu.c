@@ -86,6 +86,7 @@ static const PgItem kMain[] = {
     {PG_ITEM_PAGE, PG_PAGE_RANKING, "Classement mondial"},
     {PG_ITEM_PAGE, PG_PAGE_ARENA, "Choisir l'arène"},
     {PG_ITEM_PAGE, PG_PAGE_BOARD, "Classement"},
+    {PG_ITEM_REPLAY, 0, "Revoir l'intro"},
     {PG_ITEM_TOURNAMENT, 0, "Tournoi des nations"},
     {PG_ITEM_QUIT, 0, "Quitter"},
 };
@@ -95,7 +96,10 @@ static const PgItem kMode[] = {
 };
 static const PgItem kRules[] = {
     {PG_ITEM_OPTION, PG_OPT_POINTS, 0}, {PG_ITEM_OPTION, PG_OPT_WINBY2, 0}, {PG_ITEM_OPTION, PG_OPT_BALLSPEED, 0},
-    {PG_ITEM_OPTION, PG_OPT_PADDLE, 0}, {PG_ITEM_OPTION, PG_OPT_BALL_PHYSICS, 0}, {PG_ITEM_OPTION, PG_OPT_SPIN, 0}, {PG_ITEM_BACK, 0, "Retour"},
+    {PG_ITEM_OPTION, PG_OPT_PADDLE, 0}, {PG_ITEM_OPTION, PG_OPT_BALL_PHYSICS, 0}, {PG_ITEM_OPTION, PG_OPT_SPIN, 0},
+    {PG_ITEM_OPTION, PG_OPT_SMASH, 0},
+    {PG_ITEM_INFO, 0, "Smash : J1 Espace, clic, X ou R2 ; J2 Entrée ou 2e manette"},
+    {PG_ITEM_BACK, 0, "Retour"},
 };
 static const PgItem kWorlds[] = {
     {PG_ITEM_WORLD, 0, 0}, {PG_ITEM_WORLD, 1, 0}, {PG_ITEM_WORLD, 2, 0}, {PG_ITEM_WORLD, 3, 0}, {PG_ITEM_WORLD, 4, 0},
@@ -105,12 +109,17 @@ static const PgItem kControls[] = {
     {PG_ITEM_BIND, 0, 0}, {PG_ITEM_BIND, 1, 0}, {PG_ITEM_BIND, 2, 0}, {PG_ITEM_BIND, 3, 0},
     {PG_ITEM_BIND, 4, 0}, {PG_ITEM_BIND, 5, 0}, {PG_ITEM_BIND, 6, 0}, {PG_ITEM_BIND, 7, 0},
     {PG_ITEM_BIND, 8, 0}, {PG_ITEM_BIND, 9, 0}, {PG_ITEM_BIND, 10, 0}, {PG_ITEM_BIND, 11, 0},
-    {PG_ITEM_INFO, 210, "Manettes / Joysticks : fonctionnels"},
-    {PG_ITEM_INFO, 211, "Calibration joystick : zone morte 0.20 (OK)"},
+    {PG_ITEM_INFO, 0, "Manettes / Joysticks : fonctionnels"},
+    {PG_ITEM_INFO, 0, "Calibration joystick : zone morte 0.20 (OK)"},
     {PG_ITEM_RESET_BINDS, 0, "Touches par défaut"}, {PG_ITEM_BACK, 0, "Retour"},
 };
 static const PgItem kOptions[] = {
     {PG_ITEM_OPTION, PG_OPT_GFX, 0},
+    {PG_ITEM_OPTION, PG_OPT_BLOOM, 0},
+    {PG_ITEM_OPTION, PG_OPT_CROWD, 0},
+    {PG_ITEM_OPTION, PG_OPT_BALL_COLOR, 0},
+    {PG_ITEM_OPTION, PG_OPT_REPLAY, 0},
+    {PG_ITEM_OPTION, PG_OPT_SHOW_FPS, 0},
     {PG_ITEM_OPTION, PG_OPT_MUSIC_VOL, 0}, {PG_ITEM_OPTION, PG_OPT_SFX_VOL, 0}, {PG_ITEM_OPTION, PG_OPT_MUTE, 0},
     {PG_ITEM_OPTION, PG_OPT_PARTICLES, 0}, {PG_ITEM_OPTION, PG_OPT_TRAIL, 0},
     {PG_ITEM_OPTION, PG_OPT_FULLSCREEN, 0}, {PG_ITEM_OPTION, PG_OPT_AIM, 0},
@@ -227,8 +236,9 @@ static int kBoardDynN;
 static char kBoardLab[PG_MENU_MAX][64];
 
 static int pg_board_rebuild(const PgGame *g) {
-    int n = 0, i, c;
+    int n = 0, i, c, hc;
     PgLbSlot row;
+    PgLbMatch m;
     kBoardDynN = 0;
     if (!g) return 0;
     kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 420, "Score"};
@@ -238,10 +248,22 @@ static int pg_board_rebuild(const PgGame *g) {
         kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 421, "Aucun résultat pour l'instant."};
         n++;
     } else {
-        for (i = 0; i < c && n < PG_MENU_MAX - 1; i++) {
+        for (i = 0; i < c && n < PG_MENU_MAX - 8; i++) {
             if (!pg_lb_view_at(g, i, &row)) break;
             snprintf(kBoardLab[n], sizeof(kBoardLab[n]), "#%d  %s", i + 1, row.name);
             kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 430 + i, kBoardLab[n]};
+            n++;
+        }
+    }
+    hc = pg_lb_hist_count(g);
+    if (hc > 0 && n < PG_MENU_MAX - 2) {
+        kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 449, "Dernières parties"};
+        n++;
+        for (i = 0; i < hc && i < 5 && n < PG_MENU_MAX - 1; i++) {
+            if (!pg_lb_hist_at(g, i, &m)) break;
+            snprintf(kBoardLab[n], sizeof(kBoardLab[n]), "%s (%s)  %d-%d",
+                     m.name, m.won ? "V" : "D", m.points_for, m.points_against);
+            kBoardDyn[n] = (PgItem){PG_ITEM_INFO, 450 + i, kBoardLab[n]};
             n++;
         }
     }
@@ -370,6 +392,13 @@ const char *pg_menu_value(PgGame *g, int i) {
             if (!pg_lb_view_at(g, it->arg - 430, &row)) return "";
             ratio = row.played > 0 ? (row.wins * 100) / row.played : 0;
             snprintf(buf, 64, "%d  %s  %d-%d  %d%%", row.score, row.country, row.wins, row.losses, ratio);
+            return buf;
+        }
+        if (it->arg == 449) return "Score · Échanges";
+        if (it->arg >= 450 && it->arg < 450 + PG_LB_HIST_CAP) {
+            PgLbMatch m;
+            if (!pg_lb_hist_at(g, it->arg - 450, &m)) return "";
+            snprintf(buf, 64, "%d pts · %d éch. (max %d)", m.score, m.rallies, m.best_rally);
             return buf;
         }
         return "";

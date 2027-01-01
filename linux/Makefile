@@ -80,11 +80,11 @@ $(BUILD)/font_atlas.o: $(LINUX)/src/font_atlas.c $(LINUX)/src/font_atlas.h $(LIN
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/renderer.o: $(LINUX)/src/renderer.c $(LINUX)/src/renderer.h $(LINUX)/src/table_flags.h $(LINUX)/src/font_atlas.h
+$(BUILD)/renderer.o: $(LINUX)/src/renderer.c $(ROOT)/core/src/pg_visual_parity.h $(LINUX)/src/renderer.h $(LINUX)/src/table_flags.h $(LINUX)/src/font_atlas.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/main.o: $(LINUX)/src/main.c $(LINUX)/src/keys.h $(LINUX)/src/renderer.h
+$(BUILD)/main.o: $(LINUX)/src/main.c $(LINUX)/src/atomic_save.h $(LINUX)/src/pad_input.h $(ROOT)/core/src/pg_pad_players.h $(LINUX)/src/keys.h $(LINUX)/src/renderer.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 

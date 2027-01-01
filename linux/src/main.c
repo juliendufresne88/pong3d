@@ -60,55 +60,68 @@ static void data_dir(char *out, int cap) {
     mkdir_p(out);
 }
 
+static int g_lb_save_blocked = 0;
+
 static void prefs_load(PgGame *g) {
     FILE *f = fopen(g_prefs, "rb");
-    char buf[8192];
-    size_t n;
+    size_t cap = 8192, n = 0;
+    char *buf;
     if (!f) return;
-    n = fread(buf, 1, sizeof(buf) - 1, f);
+    buf = (char *)malloc(cap);
+    if (!buf) { fclose(f); return; }
+    for (;;) {
+        n += fread(buf + n, 1, cap - n - 1, f);
+        if (ferror(f)) { free(buf); fclose(f); return; }
+        if (feof(f)) break;
+        if (n + 1 >= cap) {
+            char *next;
+            if (cap >= 16u * 1024u * 1024u) { free(buf); fclose(f); return; }
+            cap *= 2;
+            next = (char *)realloc(buf, cap);
+            if (!next) { free(buf); fclose(f); return; }
+            buf = next;
+        }
+    }
     fclose(f);
     buf[n] = 0;
     pg_prefs_load(g, buf);
     pg_prefs_clear_dirty(g);
+    free(buf);
 }
 
+#include "atomic_save.h"
+#include "pad_input.h"
+
 static void prefs_save(PgGame *g) {
-    char buf[8192];
-    FILE *f;
-    int n;
     if (!pg_prefs_dirty(g) && !pg_lb_dirty(g)) return;
-    n = pg_prefs_save(g, buf, (int)sizeof(buf));
-    if (n > 0) {
-        f = fopen(g_prefs, "wb");
-        if (f) {
-            fwrite(buf, 1, (size_t)n, f);
-            fclose(f);
-        }
-        pg_prefs_clear_dirty(g);
-    }
-    if (pg_lb_dirty(g)) {
-        n = pg_lb_export(g, buf, (int)sizeof(buf));
-        if (n > 0) {
-            f = fopen(g_lb, "wb");
-            if (f) {
-                fwrite(buf, 1, (size_t)n, f);
-                fclose(f);
+    if (pg_prefs_dirty(g)) {
+        int cap;
+        for (cap = 8192; cap <= 16 * 1024 * 1024; cap *= 2) {
+            char *buf = (char *)malloc((size_t)cap);
+            int n;
+            if (!buf) break;
+            n = pg_prefs_save(g, buf, cap);
+            if (n > 0 && n < cap) {
+                if (write_local_file(g_prefs, buf, n)) pg_prefs_clear_dirty(g);
+                free(buf);
+                break;
             }
+            free(buf);
         }
-        pg_lb_clear_dirty(g);
+    }
+    if (!g_lb_save_blocked && pg_lb_dirty(g)) {
+        int n = 0;
+        char *buf = pg_lb_export_alloc(g, &n);
+        if (buf) {
+            if (write_local_file(g_lb, buf, n)) pg_lb_clear_dirty(g);
+            pg_lb_export_free(buf);
+        }
     }
 }
 
 static void lb_load(PgGame *g) {
-    FILE *f = fopen(g_lb, "rb");
-    char buf[16384];
-    size_t n;
-    if (!f) return;
-    n = fread(buf, 1, sizeof(buf) - 1, f);
-    fclose(f);
-    buf[n] = 0;
-    pg_lb_import(g, buf);
-    pg_lb_clear_dirty(g);
+    if (!g_lb[0]) return;
+    g_lb_save_blocked = pg_lb_load_file(g, g_lb) < 0;
 }
 
 static void audio_cb(void *userdata, Uint8 *stream, int len) {
@@ -188,6 +201,8 @@ int main(int argc, char **argv) {
     int nheld = 0;
     char dir[512];
     Uint8 mouse_down = 0;
+    int fps_frames = 0;
+    Uint32 fps_stamp = SDL_GetTicks();
 
     parse_cli(argc, argv, &cli);
     w = cli.win_w;
@@ -277,6 +292,7 @@ int main(int argc, char **argv) {
         g_audio_ok = audio_start(g_game);
     }
 
+    pg_linux_pads_init();
     tprev = SDL_GetTicks();
     while (running) {
         SDL_Event e;
@@ -290,7 +306,9 @@ int main(int argc, char **argv) {
         tprev = now;
         nheld = 0;
         while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT) running = 0;
+            if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED)
+                pg_linux_pads_event(&e);
+            else if (e.type == SDL_QUIT) running = 0;
             else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
                 SDL_GL_GetDrawableSize(win, &w, &h);
                 pg_linux_renderer_resize(rend, w, h);
@@ -362,34 +380,7 @@ int main(int argc, char **argv) {
             keys = pg_bind_mask(g_game, held, nheld);
         }
 
-        if (SDL_NumJoysticks() > 0) {
-            SDL_GameController *pad = NULL;
-            int ji;
-            for (ji = 0; ji < SDL_NumJoysticks(); ji++) {
-                if (SDL_IsGameController(ji)) {
-                    pad = SDL_GameControllerOpen(ji);
-                    break;
-                }
-            }
-            if (pad) {
-                float sx = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
-                float sy = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
-                unsigned btn = 0;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_UP) || sy < -PG_PAD_DEADZONE)
-                    btn |= PG_PAD_UP;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN) || sy > PG_PAD_DEADZONE)
-                    btn |= PG_PAD_DOWN;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT) || sx < -PG_PAD_DEADZONE)
-                    btn |= PG_PAD_LEFT;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || sx > PG_PAD_DEADZONE)
-                    btn |= PG_PAD_RIGHT;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A)) btn |= PG_PAD_A;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B)) btn |= PG_PAD_B;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START)) btn |= PG_PAD_MENU;
-                keys |= pg_pad_mask(g_game, sx, sy, btn);
-                SDL_GameControllerClose(pad);
-            }
-        }
+        keys |= pg_linux_pad_keys(g_game);
 
         SDL_GetMouseState(&mx, &my);
         pg_view(g_game, &view);
@@ -403,6 +394,11 @@ int main(int argc, char **argv) {
         } else if (view.phase == PG_PHASE_PLAY && mouse_down) {
             float px, py;
             if (pg_linux_renderer_pointer(rend, g_game, mx, my, &px, &py)) pg_pointer_set(g_game, 1, px, py);
+            if (click) keys |= PG_KEY_SMASH;
+        }
+        if (view.phase == PG_PHASE_PLAY) {
+            const Uint8 *ks = SDL_GetKeyboardState(NULL);
+            if (ks && ks[SDL_SCANCODE_SPACE]) keys |= PG_KEY_SMASH;
         }
 
         if (cli.demo) {
@@ -428,8 +424,19 @@ int main(int argc, char **argv) {
             int typ = pg_event_type(g_game);
             if (typ == PG_EVT_HIT || typ == PG_EVT_SCORE) {
                 float bp[3], bv[3], br;
+                int b = pg_event_b(g_game);
                 pg_ball_get(g_game, bp, bv, &br);
-                pg_linux_renderer_burst(rend, bp[0], bp[1], bp[2], 1.0f, 0.85f, 0.3f, 1.0f);
+                pg_linux_renderer_burst(rend, bp[0], bp[1], bp[2], 1.0f, 0.85f, 0.3f,
+                                        (typ == PG_EVT_HIT && b > 0) ? 1.85f : 1.0f);
+            }
+        }
+        fps_frames++;
+        {
+            Uint32 fps_now = SDL_GetTicks();
+            if (fps_now - fps_stamp >= 500) {
+                pg_linux_renderer_set_fps(rend, (float)fps_frames * 1000.0f / (float)(fps_now - fps_stamp));
+                fps_frames = 0;
+                fps_stamp = fps_now;
             }
         }
 
@@ -456,6 +463,7 @@ int main(int argc, char **argv) {
     pg_game_destroy(g_game);
     SDL_GL_DeleteContext(ctx);
     SDL_DestroyWindow(win);
+    pg_linux_pads_close();
     SDL_Quit();
     return 0;
 }

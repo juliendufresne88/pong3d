@@ -1,6 +1,7 @@
 /* Client Linux OpenGL 3.3 — arène, raquettes, balle, foule, menus, intro. */
 #define _POSIX_C_SOURCE 200809L
 #include "renderer.h"
+#include "../../core/src/pg_visual_parity.h"
 #include "font_atlas.h"
 #include "table_flags.h"
 #include "pg_player_rig.h"
@@ -37,6 +38,12 @@ struct PgLinuxRenderer {
     float *flag_inst;
     GLint u_mvp, u_model, u_color, u_light_dir, u_light_col, u_ambient, u_glow, u_eye;
     GLint h_tex, h_use_tex;
+    float live_fps;
+    GLuint bloom_prog, bloom_vao, bloom_depth;
+    GLuint bloom_fbo[10], bloom_tex[10]; /* 0 : scène HDR, 1 à 5 : descente, 6 à 9 : remontée */
+    int bloom_tw[10], bloom_th[10];
+    int bloom_w, bloom_h, bloom_failed;
+    GLint bloom_prev_fbo;
     Vtx verts[MAX_VERTS];
     int nverts;
     HudV hud[MAX_HUD];
@@ -103,6 +110,16 @@ static PFNGLUNIFORM2FPROC glUniform2f;
 static PFNGLGENERATEMIPMAPPROC glGenerateMipmap;
 static PFNGLDRAWARRAYSINSTANCEDPROC glDrawArraysInstanced;
 static PFNGLVERTEXATTRIBDIVISORPROC glVertexAttribDivisor;
+static PFNGLGENFRAMEBUFFERSPROC pbGenFramebuffers;
+static PFNGLBINDFRAMEBUFFERPROC pbBindFramebuffer;
+static PFNGLFRAMEBUFFERTEXTURE2DPROC pbFramebufferTexture2D;
+static PFNGLCHECKFRAMEBUFFERSTATUSPROC pbCheckFramebufferStatus;
+static PFNGLDELETEFRAMEBUFFERSPROC pbDeleteFramebuffers;
+static PFNGLGENRENDERBUFFERSPROC pbGenRenderbuffers;
+static PFNGLBINDRENDERBUFFERPROC pbBindRenderbuffer;
+static PFNGLRENDERBUFFERSTORAGEPROC pbRenderbufferStorage;
+static PFNGLFRAMEBUFFERRENDERBUFFERPROC pbFramebufferRenderbuffer;
+static PFNGLDELETERENDERBUFFERSPROC pbDeleteRenderbuffers;
 
 static int load_gl(void) {
     LOAD(glCreateShader, PFNGLCREATESHADERPROC);
@@ -391,17 +408,26 @@ static void draw_sphere_rot(PgLinuxRenderer *r, float x, float y, float z, float
     draw_mesh(r, g_sph, g_sph_n, m, rgba, glow);
 }
 
-static void draw_pingpong_ball(PgLinuxRenderer *r, float x, float y, float z, float rad, float dt,
+static void draw_pingpong_ball(PgLinuxRenderer *r, const PgGame *g, float x, float y, float z, float rad, float dt,
                                const float vel[3], const float spin[2], int arena) {
     float tint[3], white[4] = {0.96f, 0.96f, 0.94f, 1};
     float mark[4] = {0.86f, 0.18f, 0.16f, 1};
-    pg_ball_country_tint(arena, tint);
-    white[0] = white[0] * 0.42f + tint[0] * 0.58f;
-    white[1] = white[1] * 0.42f + tint[1] * 0.58f;
-    white[2] = white[2] * 0.42f + tint[2] * 0.58f;
-    mark[0] = mark[0] * 0.22f + tint[0] * 0.78f;
-    mark[1] = mark[1] * 0.22f + tint[1] * 0.78f;
-    mark[2] = mark[2] * 0.22f + tint[2] * 0.78f;
+    int bcol = pg_opt_get(g, PG_OPT_BALL_COLOR);
+    if (bcol != PG_BALLCOL_AUTO) {
+        pg_ball_color_rgb(g, tint);
+        white[0] = tint[0]; white[1] = tint[1]; white[2] = tint[2];
+        mark[0] = tint[0] * 0.75f + 0.25f;
+        mark[1] = tint[1] * 0.75f + 0.25f;
+        mark[2] = tint[2] * 0.75f + 0.25f;
+    } else {
+        pg_ball_country_tint(arena, tint);
+        white[0] = white[0] * 0.42f + tint[0] * 0.58f;
+        white[1] = white[1] * 0.42f + tint[1] * 0.58f;
+        white[2] = white[2] * 0.42f + tint[2] * 0.58f;
+        mark[0] = mark[0] * 0.22f + tint[0] * 0.78f;
+        mark[1] = mark[1] * 0.22f + tint[1] * 0.78f;
+        mark[2] = mark[2] * 0.22f + tint[2] * 0.78f;
+    }
     float inv = 1.0f / fmaxf(rad, 0.05f);
     int k;
     static const float axes[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
@@ -1056,9 +1082,17 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
     {
         unsigned seed = (unsigned)pg_arena_seed(pg_arena_current(g));
         int arena = pg_arena_current(g);
-        int full = (gfx >= PG_GFX_HARD);
-        int crowd_cap = (gfx <= PG_GFX_LIGHT) ? 700 : (gfx == PG_GFX_MEDIUM ? 1400 : 12000);
-        int stride = nseat / (crowd_cap / 14);
+        PgView crowd_view;
+        int intro;
+        pg_view(g, &crowd_view);
+        intro = crowd_view.phase == PG_PHASE_INTRO;
+        int level = gfx;
+        if (intro) gfx = PG_GFX_HARD; /* intro : détail Hard, budget du palier courant */
+        int crowdFullDetail = (level >= PG_GFX_HARD); /* drapeaux : palier courant, même pendant l'intro */
+        int stride;
+        int crowd_opt = pg_opt_get(g, PG_OPT_CROWD);
+        int crowd_cap = pg_vis_crowd_cap(level, intro, crowd_opt);
+        stride = crowd_cap > 0 ? nseat / (crowd_cap / 14) : 1;
         int drawn = 0;
         if (stride < 1) stride = 1;
         for (i = 0; i < nseat && drawn < crowd_cap; i += stride) {
@@ -1075,7 +1109,7 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
             draw_box(r, seat.foot_x, seat.foot_y + 0.55f + bob, seat.foot_z, 0.28f, 0.70f, 0.22f, rgba, 0.0f);
             draw_sphere(r, seat.foot_x, seat.foot_y + 1.05f + bob, seat.foot_z, 0.13f, rgba, 0.0f);
             /* Comme sur Mac : le drapeau n'existe que si le corps de ce siège est dessiné. */
-            if (pg_crowd_seat_drawn_flag(seed, arena, seat.index, full, &noc, &foule_id, &big, &scale_one)) {
+            if (pg_crowd_seat_drawn_flag(seed, arena, seat.index, crowdFullDetail, &noc, &foule_id, &big, &scale_one)) {
                 float scale = scale_one ? 1.f : crowd_mac_scale(seed, &seat);
                 float head = crowd_mac_head_y(seat.foot_y, scale, bob, crowd_mac_u0(seed, &seat));
                 float fh = (big ? 0.26f : 0.18f) * fmaxf(scale, 0.7f), fw;
@@ -1298,13 +1332,11 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
         pg_replay_active(g)) {
         {
             float spin[2] = {v.ball_spin[0], v.ball_spin[1]};
-            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin, pg_arena_current(g));
+            draw_pingpong_ball(r, g, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin, pg_arena_current(g));
         }
         (void)ballc;
         if (pg_opt_get(g, PG_OPT_TRAIL)) {
-            float fx[3], ct[3];
-            pg_ball_fx_tint(pg_arena_current(g), fx);
-            pg_ball_country_tint(pg_arena_current(g), ct);
+            int trail_arena = pg_arena_current(g);
             r->trail[r->trail_i][0] = bpos[0];
             r->trail[r->trail_i][1] = bpos[1];
             r->trail[r->trail_i][2] = bpos[2];
@@ -1314,8 +1346,9 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
             for (i = 0; i < r->trail_n; i++) {
                 int idx = (r->trail_i - 1 - i + TRAIL * 2) % TRAIL;
                 float a = 1.0f - (float)i / (float)TRAIL;
-                float tc[4] = {fx[0] * 0.25f + ct[0] * 0.75f, fx[1] * 0.25f + ct[1] * 0.75f,
-                               fx[2] * 0.25f + ct[2] * 0.75f, 0.15f + 0.45f * a};
+                float tc[4];
+                pg_vis_trail_rgb(trail_arena, i, tc);
+                tc[3] = 0.15f + 0.45f * a;
                 draw_sphere(r, r->trail[idx][0], r->trail[idx][1], r->trail[idx][2], brad * (0.35f + 0.5f * a),
                             tc, 0.4f);
             }
@@ -1335,8 +1368,35 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
         pg_ball_get(g, bpos, bvel, &brad);
         {
             float spin[2] = {v.ball_spin[0], v.ball_spin[1]};
-            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin, pg_arena_current(g));
+            draw_pingpong_ball(r, g, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin, pg_arena_current(g));
         }
+    }
+
+    if ((v.phase == PG_PHASE_PLAY || v.phase == PG_PHASE_PAUSE) && !pg_replay_active(g)) {
+        int side;
+        float smash = pg_smash_fx(g);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        for (side = 0; side < 2; side++) {
+            if (pg_smash_armed(g, side)) {
+                float pp[3], ps2[3], m[16];
+                float gold[4] = {1.0f, 0.82f, 0.18f, 0.42f};
+                pg_paddle_get(g, side, pp, ps2);
+                pg_mat4_trs(m, pp[0], pp[1], pp[2], 0, 0, 0, ps2[0] * 1.85f, ps2[1] * 2.05f, 1.35f);
+                draw_mesh(r, g_sph, g_sph_n, m, gold, 1.2f);
+            }
+        }
+        if (smash > 0.0f) {
+            float d1 = brad * (2.6f + 2.4f * (1.0f - smash));
+            float d2 = brad * (4.0f + 4.0f * (1.0f - smash));
+            float c1[4] = {1.0f, 0.90f, 0.40f, 0.65f * smash};
+            float c2[4] = {1.0f, 0.62f, 0.12f, 0.30f * smash};
+            draw_sphere(r, bpos[0], bpos[1], bpos[2], d1 * 0.5f, c1, 1.5f);
+            draw_sphere(r, bpos[0], bpos[1], bpos[2], d2 * 0.5f, c2, 1.2f);
+        }
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
     }
 
     if (pg_opt_get(g, PG_OPT_AIM) && v.phase == PG_PHASE_PLAY) {
@@ -1512,10 +1572,6 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
                     if (idx >= n) break;
                     lab = pg_menu_label(g, idx);
                     val = pg_menu_value(g, idx);
-                    if (pg_menu_kind(g, idx) == PG_ITEM_INFO) {
-                        int arg = pg_menu_arg(g, idx);
-                        if (arg == 210 || arg == 211) val = "";
-                    }
                     sel = (idx == pg_menu_cursor(g));
                     y = (float)(r->menu_rows_y + i * r->menu_row_h + (r->menu_row_h - (int)(px * 8)) / 2);
                     if (sel) {
@@ -1790,8 +1846,12 @@ PgLinuxRenderer *pg_linux_renderer_create(int w, int h) {
 
 const char *pg_linux_renderer_last_error(void) { return g_err[0] ? g_err : "erreur rendu Linux"; }
 
+static void bloom_free(PgLinuxRenderer *r);
 void pg_linux_renderer_destroy(PgLinuxRenderer *r) {
     if (!r) return;
+    bloom_free(r);
+    if (r->bloom_prog) glDeleteProgram(r->bloom_prog);
+    if (r->bloom_vao) glDeleteVertexArrays(1, &r->bloom_vao);
     if (r->vbo) glDeleteBuffers(1, &r->vbo);
     if (r->hud_vbo) glDeleteBuffers(1, &r->hud_vbo);
     if (r->flag_vbo) glDeleteBuffers(1, &r->flag_vbo);
@@ -1814,6 +1874,10 @@ void pg_linux_renderer_resize(PgLinuxRenderer *r, int w, int h) {
     r->w = w > 1 ? w : 1;
     r->h = h > 1 ? h : 1;
     glViewport(0, 0, r->w, r->h);
+}
+
+void pg_linux_renderer_set_fps(PgLinuxRenderer *r, float fps) {
+    if (r) r->live_fps = fps;
 }
 
 void pg_linux_renderer_set_note(PgLinuxRenderer *r, const char *note) {
@@ -1855,6 +1919,212 @@ void pg_linux_renderer_cycle_ball_stripe(PgLinuxRenderer *r) {
     if (r) r->stripe = (r->stripe + 1) % 8;
 }
 
+/* Bloom plein écran : scène HDR, 13 échantillons, 5 niveaux dual-Kawase, composition ACES. */
+static void bloom_free(PgLinuxRenderer *r) {
+    int i;
+    for (i = 0; i < 10; i++) {
+        if (r->bloom_fbo[i] && pbDeleteFramebuffers) pbDeleteFramebuffers(1, &r->bloom_fbo[i]);
+        if (r->bloom_tex[i]) glDeleteTextures(1, &r->bloom_tex[i]);
+        r->bloom_fbo[i] = r->bloom_tex[i] = 0;
+    }
+    if (r->bloom_depth && pbDeleteRenderbuffers) pbDeleteRenderbuffers(1, &r->bloom_depth);
+    r->bloom_depth = 0;
+    r->bloom_w = r->bloom_h = 0;
+}
+
+static int bloom_prepare(PgLinuxRenderer *r) {
+    static const char *bvs =
+        "#version 330 core\n"
+        "out vec2 vUV;\n"
+        "void main(){ vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);\n"
+        " vUV = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }\n";
+    static const char *bfs =
+        "#version 330 core\n"
+        "in vec2 vUV; out vec4 Frag;\n"
+        "uniform sampler2D uTex; uniform sampler2D uBloom;\n"
+        "uniform int uMode; uniform vec2 uStep; uniform float uIntensity;\n"
+        "void main(){\n"
+        " if(uMode==0){\n"
+        "   vec3 c=texture(uTex,vUV+uStep*vec2(0,0)).rgb*0.125;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,0)).rgb*0.10;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-1,0)).rgb*0.10;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(0,1)).rgb*0.10;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(0,-1)).rgb*0.10;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,1)).rgb*0.07;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-1,1)).rgb*0.07;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,-1)).rgb*0.07;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-1,-1)).rgb*0.07;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(2,0)).rgb*0.04875;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-2,0)).rgb*0.04875;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(0,2)).rgb*0.04875;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(0,-2)).rgb*0.04875;\n"
+        "   float br=max(c.r,max(c.g,c.b)); float th=1.45; float knee=0.35;\n"
+        "   float soft=clamp(br-th+knee,0.0,2.0*knee); soft=soft*soft/(4.0*knee);\n"
+        "   Frag=vec4(c*(max(br-th,soft)/max(br,1e-4)),1.0);\n"
+        "   } else if(uMode==1){\n"
+        "   vec3 c=texture(uTex,vUV+uStep*vec2(0,0)).rgb*4.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-1,-1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,-1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-1,1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,1)).rgb*1.0;\n"
+        "   c*=0.125;\n"
+        "   Frag=vec4(c,1.0);\n"
+        "   } else if(uMode==3){\n"
+        "   vec3 c=texture(uTex,vUV+uStep*vec2(-1,-1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,-1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-1,1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(1,1)).rgb*1.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(-2,0)).rgb*2.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(2,0)).rgb*2.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(0,-2)).rgb*2.0;\n"
+        "   c+=texture(uTex,vUV+uStep*vec2(0,2)).rgb*2.0;\n"
+        "   c*=1.0/12.0;\n"
+        "   Frag=vec4(c*0.5+texture(uBloom,vUV).rgb,1.0);\n"
+        "   } else {\n"
+        "   vec3 x=texture(uTex,vUV).rgb*0.72;\n"
+        "   if(uIntensity>0.0) x+=texture(uBloom,vUV).rgb*uIntensity;\n"
+        "   x=max((x-0.18)*1.02+0.18,vec3(0.0));\n"
+        "   float y=max(dot(x,vec3(0.2126,0.7152,0.0722)),1e-5);\n"
+        "   float sat=length(x-y);\n"
+        "   float vib=1.0+0.28*(1.0-clamp(sat*1.6,0.0,1.0));\n"
+        "   x=vec3(y)+(x-vec3(y))*vib;\n"
+        "   y=max(dot(x,vec3(0.2126,0.7152,0.0722)),1e-5);\n"
+        "   float m=(y*(2.80*y+0.15))/(y*(0.875*y+1.825)+0.25);\n"
+        "   Frag=vec4(max((x/y)*m,vec3(0.0)),1.0);\n"
+        " }\n"
+        "}\n";
+    int i, ok = 1;
+    if (r->bloom_failed || r->w < 1 || r->h < 1) return 0;
+    if (r->bloom_fbo[0] && r->bloom_w == r->w && r->bloom_h == r->h) return 1;
+    if (!r->bloom_prog) {
+        pbGenFramebuffers = (PFNGLGENFRAMEBUFFERSPROC)glp("glGenFramebuffers");
+        pbBindFramebuffer = (PFNGLBINDFRAMEBUFFERPROC)glp("glBindFramebuffer");
+        pbFramebufferTexture2D = (PFNGLFRAMEBUFFERTEXTURE2DPROC)glp("glFramebufferTexture2D");
+        pbCheckFramebufferStatus = (PFNGLCHECKFRAMEBUFFERSTATUSPROC)glp("glCheckFramebufferStatus");
+        pbDeleteFramebuffers = (PFNGLDELETEFRAMEBUFFERSPROC)glp("glDeleteFramebuffers");
+        pbGenRenderbuffers = (PFNGLGENRENDERBUFFERSPROC)glp("glGenRenderbuffers");
+        pbBindRenderbuffer = (PFNGLBINDRENDERBUFFERPROC)glp("glBindRenderbuffer");
+        pbRenderbufferStorage = (PFNGLRENDERBUFFERSTORAGEPROC)glp("glRenderbufferStorage");
+        pbFramebufferRenderbuffer = (PFNGLFRAMEBUFFERRENDERBUFFERPROC)glp("glFramebufferRenderbuffer");
+        pbDeleteRenderbuffers = (PFNGLDELETERENDERBUFFERSPROC)glp("glDeleteRenderbuffers");
+        if (!pbGenFramebuffers || !pbBindFramebuffer || !pbFramebufferTexture2D || !pbCheckFramebufferStatus ||
+            !pbDeleteFramebuffers || !pbGenRenderbuffers || !pbBindRenderbuffer || !pbRenderbufferStorage ||
+            !pbFramebufferRenderbuffer || !pbDeleteRenderbuffers) {
+            r->bloom_failed = 1;
+            return 0;
+        }
+        r->bloom_prog = link_prog(bvs, bfs);
+        if (!r->bloom_prog) { r->bloom_failed = 1; return 0; }
+        glGenVertexArrays(1, &r->bloom_vao);
+    }
+    bloom_free(r);
+    for (i = 0; i < 10; i++) {
+        int w = r->w, h = r->h;
+        if (i >= 1 && i <= 5) {
+            int level;
+            int div = ((long long)r->w * (long long)r->h > 3456LL * 2234LL) ? 4 : 2;
+            for (level = 0; level < i; level++) {
+                w = w / (level == 0 ? div : 2);
+                h = h / (level == 0 ? div : 2);
+                if (w < 1) w = 1;
+                if (h < 1) h = 1;
+            }
+        } else if (i >= 6) {
+            w = r->bloom_tw[i - 5];
+            h = r->bloom_th[i - 5];
+        }
+        r->bloom_tw[i] = w;
+        r->bloom_th[i] = h;
+        glGenTextures(1, &r->bloom_tex[i]);
+        glBindTexture(GL_TEXTURE_2D, r->bloom_tex[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_FLOAT, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        pbGenFramebuffers(1, &r->bloom_fbo[i]);
+        pbBindFramebuffer(GL_FRAMEBUFFER, r->bloom_fbo[i]);
+        pbFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r->bloom_tex[i], 0);
+        if (i == 0) {
+            pbGenRenderbuffers(1, &r->bloom_depth);
+            pbBindRenderbuffer(GL_RENDERBUFFER, r->bloom_depth);
+            pbRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
+            pbFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, r->bloom_depth);
+        }
+        if (pbCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) ok = 0;
+    }
+    if (!ok) {
+        bloom_free(r);
+        r->bloom_failed = 1;
+        fprintf(stderr, "Pong 3D : bloom HDR indisponible, rendu direct.\n");
+        return 0;
+    }
+    r->bloom_w = r->w;
+    r->bloom_h = r->h;
+    return 1;
+}
+
+static int bloom_begin(PgLinuxRenderer *r, const PgGame *g) {
+    /* Comme sur Mac : bloom et ACES uniquement au palier Hard as Fuck. */
+    if (pg_opt_get(g, PG_OPT_GFX) != PG_GFX_HARD) return 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &r->bloom_prev_fbo);
+    glActiveTexture(GL_TEXTURE0);
+    if (!bloom_prepare(r)) {
+        if (pbBindFramebuffer) pbBindFramebuffer(GL_FRAMEBUFFER, (GLuint)r->bloom_prev_fbo);
+        return 0;
+    }
+    pbBindFramebuffer(GL_FRAMEBUFFER, r->bloom_fbo[0]);
+    return 1;
+}
+
+static void bloom_pass(PgLinuxRenderer *r, int target, int source, int detail, int mode, float intensity) {
+    int w = target < 0 ? r->w : r->bloom_tw[target];
+    int h = target < 0 ? r->h : r->bloom_th[target];
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, detail >= 0 ? r->bloom_tex[detail] : 0);
+    pbBindFramebuffer(GL_FRAMEBUFFER, target < 0 ? (GLuint)r->bloom_prev_fbo : r->bloom_fbo[target]);
+    glViewport(0, 0, w, h);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, r->bloom_tex[source]);
+    glUniform1i(glGetUniformLocation(r->bloom_prog, "uMode"), mode);
+    glUniform2f(glGetUniformLocation(r->bloom_prog, "uStep"),
+                1.0f / (float)r->bloom_tw[source], 1.0f / (float)r->bloom_th[source]);
+    glUniform1f(glGetUniformLocation(r->bloom_prog, "uIntensity"), intensity);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+static void bloom_end(PgLinuxRenderer *r, const PgGame *g) {
+    int opt = pg_opt_get(g, PG_OPT_BLOOM);
+    int i;
+    float intensity = 0.28f; /* Normal ; mêmes rapports et gain que sur Mac */
+    if (opt == PG_BLOOM_OFF) intensity = 0.0f;
+    else if (opt == PG_BLOOM_SOFT) intensity *= 0.65f;
+    else if (opt == PG_BLOOM_SPECTACLE) intensity *= 1.55f;
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDepthMask(GL_FALSE);
+    glUseProgram(r->bloom_prog);
+    glBindVertexArray(r->bloom_vao);
+    glUniform1i(glGetUniformLocation(r->bloom_prog, "uTex"), 0);
+    glUniform1i(glGetUniformLocation(r->bloom_prog, "uBloom"), 1);
+    if (opt != PG_BLOOM_OFF) {
+        bloom_pass(r, 1, 0, -1, 0, 0);
+        for (i = 1; i < 5; i++)
+            bloom_pass(r, 1 + i, i, -1, 1, 0);
+        for (i = 3; i >= 0; i--)
+            bloom_pass(r, 6 + i, i == 3 ? 5 : 7 + i, 1 + i, 3, 0);
+    }
+    bloom_pass(r, -1, 0, 6, 2, intensity);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glViewport(0, 0, r->w, r->h);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+}
+
 int pg_linux_renderer_frame(PgLinuxRenderer *r, PgGame *game, float dt_sec, const char *shot, int *bright) {
     PgPalette pal;
     float eye[3], tgt[3], up[3], fov = 50.0f;
@@ -1868,16 +2138,34 @@ int pg_linux_renderer_frame(PgLinuxRenderer *r, PgGame *game, float dt_sec, cons
     mat4_perspective_gl(r->proj, fov, (float)r->w / (float)r->h, 0.12f, 180.0f);
     pg_mat4_mul(r->vp, r->proj, r->view);
 
+    int bloom = bloom_begin(r, game);
     glViewport(0, 0, r->w, r->h);
+    glDepthMask(GL_TRUE);
     glClearColor(pal.bg_top[0], pal.bg_top[1], pal.bg_top[2], 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glDisable(GL_CULL_FACE);
     r->flag_n = 0;
     draw_world(r, game, dt_sec);
+    if (bloom) bloom_end(r, game);
     glUseProgram(r->hud_prog);
     glUniform2f(glGetUniformLocation(r->hud_prog, "uView"), (float)r->w, (float)r->h);
     glUniform1i(r->h_tex, 0);
     draw_hud(r, game);
+    if (pg_opt_get(game, PG_OPT_SHOW_FPS)) {
+        char ftxt[64];
+        int fps_i = r->live_fps > 0 ? (int)floorf(r->live_fps + 0.5f) : 0;
+        int ping = pg_net_ping_ms(game);
+        float fu = (float)r->h / 900.0f;
+        float sz = 15.0f * fu, pad_x = 10.0f * fu, pad_y = 5.0f * fu;
+        if (ping > 0) snprintf(ftxt, sizeof(ftxt), "%d FPS  ·  %d ms", fps_i, ping);
+        else snprintf(ftxt, sizeof(ftxt), "%d FPS", fps_i);
+        float bw = ttf_width(PG_FONT_BODY, sz, ftxt) + pad_x * 2.0f;
+        float bx = (float)r->w - 16.0f * fu - bw, by = 14.0f * fu;
+        hud_flush(r, 0);
+        hud_rect(r, bx, by, bw, sz + pad_y * 2.0f, 0.04f, 0.06f, 0.12f, 0.72f);
+        hud_flush(r, 0);
+        menu_body(r, bx + pad_x, by + pad_y, sz, ftxt, 0.78f, 0.96f, 1.0f, 0.95f);
+    }
     if (shot && shot[0]) write_bmp(shot, r->w, r->h, bright);
     return 1;
 }
