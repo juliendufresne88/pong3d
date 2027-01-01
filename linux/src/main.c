@@ -188,6 +188,8 @@ int main(int argc, char **argv) {
     int nheld = 0;
     char dir[512];
     Uint8 mouse_down = 0;
+    int fps_frames = 0;
+    Uint32 fps_stamp = SDL_GetTicks();
 
     parse_cli(argc, argv, &cli);
     w = cli.win_w;
@@ -387,6 +389,9 @@ int main(int argc, char **argv) {
                 if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B)) btn |= PG_PAD_B;
                 if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START)) btn |= PG_PAD_MENU;
                 keys |= pg_pad_mask(g_game, sx, sy, btn);
+                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_X) ||
+                    SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 10000)
+                    keys |= PG_KEY_SMASH;
                 SDL_GameControllerClose(pad);
             }
         }
@@ -403,6 +408,11 @@ int main(int argc, char **argv) {
         } else if (view.phase == PG_PHASE_PLAY && mouse_down) {
             float px, py;
             if (pg_linux_renderer_pointer(rend, g_game, mx, my, &px, &py)) pg_pointer_set(g_game, 1, px, py);
+            if (click) keys |= PG_KEY_SMASH;
+        }
+        if (view.phase == PG_PHASE_PLAY) {
+            const Uint8 *ks = SDL_GetKeyboardState(NULL);
+            if (ks && ks[SDL_SCANCODE_SPACE]) keys |= PG_KEY_SMASH;
         }
 
         if (cli.demo) {
@@ -428,8 +438,19 @@ int main(int argc, char **argv) {
             int typ = pg_event_type(g_game);
             if (typ == PG_EVT_HIT || typ == PG_EVT_SCORE) {
                 float bp[3], bv[3], br;
+                int b = pg_event_b(g_game);
                 pg_ball_get(g_game, bp, bv, &br);
-                pg_linux_renderer_burst(rend, bp[0], bp[1], bp[2], 1.0f, 0.85f, 0.3f, 1.0f);
+                pg_linux_renderer_burst(rend, bp[0], bp[1], bp[2], 1.0f, 0.85f, 0.3f,
+                                        (typ == PG_EVT_HIT && b > 0) ? 1.85f : 1.0f);
+            }
+        }
+        fps_frames++;
+        {
+            Uint32 fps_now = SDL_GetTicks();
+            if (fps_now - fps_stamp >= 500) {
+                pg_linux_renderer_set_fps(rend, (float)fps_frames * 1000.0f / (float)(fps_now - fps_stamp));
+                fps_frames = 0;
+                fps_stamp = fps_now;
             }
         }
 

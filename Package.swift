@@ -20,6 +20,9 @@ let package = Package(
                 .headerSearchPath("include"),
                 /* Release Apple Silicon : cœur C en -O3, ciblé M4+ (M5 Max compatible). */
                 .unsafeFlags(["-O3", "-mcpu=apple-m4"], .when(configuration: .release))
+            ],
+            linkerSettings: [
+                .linkedLibrary("z")
             ]
         ),
         .target(

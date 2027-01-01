@@ -101,7 +101,7 @@ int pg_net_pack_welcome(uint8_t *out, int cap, const PgNetWelcome *w) {
     out[13] = (uint8_t)w->char_id;
     out[14] = (uint8_t)w->paddle_model;
     out[15] = (uint8_t)w->ok;
-    for (i = 0; i < PG_OPT_COUNT && i < 32; i++)
+    for (i = 0; i < PG_OPT_COUNT && i < 64; i++)
         pg_u16(out + 16 + i * 2, (uint16_t)w->opt[i]);
     if (extra) pg_u16(out + 16 + PG_OPT_COUNT * 2, (uint16_t)w->arena);
     return n;
@@ -116,7 +116,7 @@ int pg_net_unpack_welcome(const uint8_t *p, int n, PgNetWelcome *w) {
     w->paddle_model = p[14];
     w->ok = p[15];
     w->arena = -1;
-    for (i = 0; i < PG_OPT_COUNT && 16 + i * 2 + 2 <= n; i++)
+    for (i = 0; i < PG_OPT_COUNT && i < 64 && 16 + i * 2 + 2 <= n; i++)
         w->opt[i] = (int)pg_ri16(p + 16 + i * 2);
     /* v1 : en-tête 8 + charge 12 + PG_OPT_COUNT*2. La salle n'existe que si le paquet est plus long. */
     if ((int)pg_ru16(p + 6) >= 8 + 12 + PG_OPT_COUNT * 2 + 2)

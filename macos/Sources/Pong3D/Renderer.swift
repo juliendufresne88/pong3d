@@ -1014,6 +1014,9 @@ final class MetalRenderer {
     var lastViewProj = matrix_identity_float4x4
     var padName = ""
     var hotRow = -1   /* ligne/bouton sous la souris (survol), posé par GameView */
+    var liveFPS: Double = 0
+    var ballColorOpt: Int = 0
+    var ballCustomRGB: SIMD3<Float> = SIMD3<Float>(1, 1, 1)
     /* Transition du feuilletage d'arènes (0...1 = terminé). */
     var arenaSlideFrom = 0
     var arenaSlideTo = 0
@@ -1642,8 +1645,9 @@ final class MetalRenderer {
         }
         let country = SIMD3<Float>(tintRGB[0], tintRGB[1], tintRGB[2])
         let stripeBase = Self.ballStripeColors[ballStripeIndex % Self.ballStripeColors.count]
-        let stripeCol = stripeBase * 0.22 + country * 0.78
-        let whiteBall = SIMD3<Float>(0.96, 0.96, 0.96) * 0.42 + country * 0.58
+        let useCustomBall = (ballColorOpt != Int(PG_BALLCOL_AUTO))
+        let stripeCol = useCustomBall ? (ballCustomRGB * 0.75 + SIMD3<Float>(0.25, 0.25, 0.25)) : (stripeBase * 0.22 + country * 0.78)
+        let whiteBall = useCustomBall ? ballCustomRGB : (SIMD3<Float>(0.96, 0.96, 0.96) * 0.42 + country * 0.58)
         if detailed {
             shell.append(castInst(trs3D(ball, SIMD3<Float>(repeating: rad * 2), R),
                                   whiteBall, 1, region: CharacterDetail.regBall,
@@ -3466,6 +3470,21 @@ final class MetalRenderer {
         }
         /* Un seul HUD Nibbles : appendNibblesHud. drawHudCreatif garde trophées et joual. */
         drawHudCreatif(&ui, W: W, H: H, u: u, accent: A4, accent2: B4)
+        if pg_opt_get(game, Int32(PG_OPT_SHOW_FPS)) != 0 {
+            let fpsVal = max(0, Int(liveFPS.rounded()))
+            let pingMs = Int(pg_net_ping_ms(game))
+            let txt = pingMs > 0 ? "\(fpsVal) FPS  ·  \(pingMs) ms" : "\(fpsVal) FPS"
+            let sz: Float = 15 * u
+            let tw = measure(txt, sz, .ui)
+            let padX: Float = 10 * u
+            let padY: Float = 5 * u
+            let bw = tw + padX * 2
+            let bh = sz + padY * 2
+            let bx = W - 16 * u - bw
+            let by: Float = 14 * u
+            panel(&ui, bx, by, bw, bh, SIMD4<Float>(0.04, 0.06, 0.12, 0.72))
+            text(&ui, bx + padX, by + padY, sz, txt, SIMD4<Float>(0.78, 0.96, 1.0, 0.95))
+        }
         var uiTop: [UIVert] = []
         drawQuitConfirm(&ui, &uiTop, W: W, H: H, u: u, accent: accent, accent2: accent2, beat: beat)
 
@@ -3486,7 +3505,8 @@ final class MetalRenderer {
             drawTitleHDR(enc, W: W, H: H)
             spec.encodeSparks(enc, uniforms: uniforms, depthRead: depthRead, screen: SIMD2<Float>(W, H))
             enc.endEncoding()
-            if let next = spec.beginPresent(cmd, target: drawable.texture) {
+            let bloomOpt = Int(pg_opt_get(game, Int32(PG_OPT_BLOOM)))
+            if let next = spec.beginPresent(cmd, target: drawable.texture, bloomOption: bloomOpt) {
                 enc = next
                 post = true
             } else {

@@ -112,6 +112,7 @@ static int xinput_raw(float *sx, float *sy, unsigned *buttons, unsigned *extra) 
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) b |= PG_PAD_LEFT;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) b |= PG_PAD_RIGHT;
         if (st.Gamepad.wButtons & XINPUT_GAMEPAD_Y) x |= 1;
+        if ((st.Gamepad.wButtons & XINPUT_GAMEPAD_X) || st.Gamepad.bRightTrigger > 80) x |= 2;
         if (buttons) *buttons = b;
         if (extra) *extra = x;
         return 1;
@@ -121,10 +122,12 @@ static int xinput_raw(float *sx, float *sy, unsigned *buttons, unsigned *extra) 
 
 static uint32_t xinput_mask(PgGame *g) {
     float sx, sy;
-    unsigned b = 0;
+    unsigned b = 0, x = 0;
     if (!g) return 0;
-    if (!xinput_raw(&sx, &sy, &b, nullptr)) return 0;
-    return pg_pad_mask(g, sx, sy, b);
+    if (!xinput_raw(&sx, &sy, &b, &x)) return 0;
+    uint32_t m = pg_pad_mask(g, sx, sy, b);
+    if (x & 2) m |= PG_KEY_SMASH;
+    return m;
 }
 
 static void prefs_path(void) {
@@ -420,7 +423,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     LARGE_INTEGER freq, now, t0;
     uint32_t seed;
     int demo, fresh, novsync, noaudio, audio_ok = 0;
-    int frame = 0, playFrames = 0, bright = 0, menuSaved = 0;
+    int frame = 0, playFrames = 0, bright = 0, menuSaved = 0, fpsFrames = 0;
+    LARGE_INTEGER fpsStamp;
+    QueryPerformanceCounter(&fpsStamp);
     wchar_t shot[MAX_PATH];
     wchar_t menuShot[MAX_PATH];
     wchar_t title[160];
@@ -824,6 +829,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
                     }
                 }
             }
+            if (view.phase == PG_PHASE_PLAY) {
+                if (g_click || g_down[VK_SPACE]) keys |= PG_KEY_SMASH;
+            }
             if (view.phase == PG_PHASE_PLAY && g_mouse_moved) {
                 LARGE_INTEGER q;
                 double age;
@@ -870,14 +878,26 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         while (pg_poll_event(g_game)) {
             int type = pg_event_type(g_game);
             int a = pg_event_a(g_game);
+            int b = pg_event_b(g_game);
             float cr = 1, cg = 1, cb = 1, power = 0.6f;
             if (type == PG_EVT_HIT) {
-                if (a == PG_SIDE_LEFT) { cr = 0.2f; cg = 0.85f; cb = 1.f; power = 1.1f; }
-                else if (a == PG_SIDE_RIGHT) { cr = 1.f; cg = 0.25f; cb = 0.55f; power = 1.1f; }
+                if (a == PG_SIDE_LEFT) { cr = 0.2f; cg = 0.85f; cb = 1.f; power = b > 0 ? 1.85f : 1.1f; }
+                else if (a == PG_SIDE_RIGHT) { cr = 1.f; cg = 0.25f; cb = 0.55f; power = b > 0 ? 1.85f : 1.1f; }
                 else { cr = 0.9f; cg = 0.9f; cb = 0.95f; power = 0.45f; }
                 pg_win_renderer_burst(g_rend, view.ball[0], view.ball[1], view.ball[2], cr, cg, cb, power);
             } else if (type == PG_EVT_SCORE || type == PG_EVT_GAMEOVER) {
                 pg_win_renderer_burst(g_rend, view.ball[0], view.ball[1], view.ball[2], 1.f, 0.85f, 0.3f, 1.6f);
+            }
+        }
+        fpsFrames++;
+        {
+            LARGE_INTEGER fnow;
+            QueryPerformanceCounter(&fnow);
+            double fel = (double)(fnow.QuadPart - fpsStamp.QuadPart) / (double)freq.QuadPart;
+            if (fel >= 0.5) {
+                pg_win_renderer_set_fps(g_rend, (float)((double)fpsFrames / fel));
+                fpsFrames = 0;
+                fpsStamp = fnow;
             }
         }
         pg_win_audio_pump();

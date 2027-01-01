@@ -182,11 +182,12 @@ static void pg_phys_serve(PgGame *g, int toward_side) {
 }
 
 /* Rebond sur une raquette. Renvoie 1 s'il y a eu contact. */
-static int pg_phys_paddle_hit(const PgGame *g, int side, float pos[3], float vel[3], float rad) {
+static int pg_phys_paddle_hit(const PgGame *g, int side, float pos[3], float vel[3], float rad, int record, int *smashed) {
     float pp[3], ps[3];
     float hx, hy, hz, cx, cy, cz, dx, dy, dz;
     float speed, nx, ny, lx, ly, lat, lat_max, vz2, pvx, pvy;
     int toward_left = (side == PG_SIDE_LEFT);
+    if (smashed) *smashed = 0;
 
     if (toward_left ? !(vel[2] < 0.0f) : !(vel[2] > 0.0f)) return 0;
     pg_paddle_get(g, side, pp, ps);
@@ -209,6 +210,12 @@ static int pg_phys_paddle_hit(const PgGame *g, int side, float pos[3], float vel
     speed = sqrtf(vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]);
     if (speed < pg_rules_serve_speed(g)) speed = pg_rules_serve_speed(g);
     speed *= pg_rules_speedup(g);
+    if (record && pg_opt_get(g, PG_OPT_SMASH) && g->smash_ms[side] > 0) {
+        speed *= 1.18f;
+        ((PgGame *)g)->smash_ms[side] = 0;
+        ((PgGame *)g)->smash_fx = 1.0f;
+        if (smashed) *smashed = 1;
+    }
     if (speed > pg_rules_max_speed(g)) speed = pg_rules_max_speed(g);
 
     nx = (hx + rad > 0.0f) ? pg_phys_clampf((pos[0] - pp[0]) / (hx + rad), -1.0f, 1.0f) : 0.0f;
@@ -312,11 +319,12 @@ static int pg_phys_walls(const PgGame *g, float pos[3], float vel[3], float rad,
     return 0;
 }
 
-static void pg_phys_spin_from_paddle(const PgGame *g, int hit, float spin[2]) {
+static void pg_phys_spin_from_paddle(const PgGame *g, int hit, float spin[2], int smashed) {
     const float *pv = hit == PG_SIDE_LEFT ? g->paddle_vel_l : g->paddle_vel_r;
     if (pg_opt_get(g, PG_OPT_SPIN)) {
-        spin[0] = pg_phys_clampf(pv[0] * PG_PHYS_SPIN_K, -PG_PHYS_SPIN_MAX, PG_PHYS_SPIN_MAX);
-        spin[1] = pg_phys_clampf(pv[1] * PG_PHYS_SPIN_K, -PG_PHYS_SPIN_MAX, PG_PHYS_SPIN_MAX);
+        float k = PG_PHYS_SPIN_K * (smashed ? 1.35f : 1.0f);
+        spin[0] = pg_phys_clampf(pv[0] * k, -PG_PHYS_SPIN_MAX, PG_PHYS_SPIN_MAX);
+        spin[1] = pg_phys_clampf(pv[1] * k, -PG_PHYS_SPIN_MAX, PG_PHYS_SPIN_MAX);
     } else {
         spin[0] = spin[1] = 0.0f;
     }
@@ -324,8 +332,8 @@ static void pg_phys_spin_from_paddle(const PgGame *g, int hit, float spin[2]) {
 
 /* Un sous-pas sur des copies locales. *paddle = côté ou -1, *scorer = côté ou -1, renvoie 1 si mur. */
 static int pg_phys_substep(const PgGame *g, float pos[3], float vel[3], float spin[2],
-                          float rad, float dt, int *paddle, int *scorer, int record) {
-    int wall, hit = -1;
+                          float rad, float dt, int *paddle, int *scorer, int record, int *smashed) {
+    int wall, hit = -1, sm = 0;
     float hl = g->court_len * 0.5f;
     vel[1] -= PG_PHYS_GRAVITY * dt;
     pg_phys_spin_step(vel, spin, dt);
@@ -334,9 +342,10 @@ static int pg_phys_substep(const PgGame *g, float pos[3], float vel[3], float sp
     pos[1] += vel[1] * dt;
     pos[2] += vel[2] * dt;
     wall = pg_phys_walls(g, pos, vel, rad, record);
-    if (pg_phys_paddle_hit(g, PG_SIDE_LEFT, pos, vel, rad)) hit = PG_SIDE_LEFT;
-    else if (pg_phys_paddle_hit(g, PG_SIDE_RIGHT, pos, vel, rad)) hit = PG_SIDE_RIGHT;
-    if (hit >= 0) pg_phys_spin_from_paddle(g, hit, spin);
+    if (pg_phys_paddle_hit(g, PG_SIDE_LEFT, pos, vel, rad, record, &sm)) hit = PG_SIDE_LEFT;
+    else if (pg_phys_paddle_hit(g, PG_SIDE_RIGHT, pos, vel, rad, record, &sm)) hit = PG_SIDE_RIGHT;
+    if (hit >= 0) pg_phys_spin_from_paddle(g, hit, spin, sm);
+    if (smashed) *smashed = sm;
     if (paddle) *paddle = hit;
     if (scorer) {
         if (pos[2] < -hl) *scorer = PG_SIDE_RIGHT;
@@ -404,7 +413,7 @@ void pg_physics_tick(PgGame *g, int dt_ms) {
 
     remain_s = (float)dt_ms / 1000.0f;
     while (remain_s > 0.0f) {
-        int paddle = -1, scorer = -1, wall;
+        int paddle = -1, scorer = -1, wall, smashed = 0;
         float dt = remain_s < pg_phys_dt_for(vel) ? remain_s : pg_phys_dt_for(vel);
         remain_s -= dt;
         {
@@ -437,22 +446,22 @@ void pg_physics_tick(PgGame *g, int dt_ms) {
                 wall = 1;
                 pg_wall_note(g, PG_WALL_CEIL);
             }
-            if (pg_phys_paddle_hit(g, PG_SIDE_LEFT, pos, vel, rad)) hit = PG_SIDE_LEFT;
-            else if (pg_phys_paddle_hit(g, PG_SIDE_RIGHT, pos, vel, rad)) hit = PG_SIDE_RIGHT;
-            if (hit >= 0) pg_phys_spin_from_paddle(g, hit, g->ball_spin);
+            if (pg_phys_paddle_hit(g, PG_SIDE_LEFT, pos, vel, rad, 1, &smashed)) hit = PG_SIDE_LEFT;
+            else if (pg_phys_paddle_hit(g, PG_SIDE_RIGHT, pos, vel, rad, 1, &smashed)) hit = PG_SIDE_RIGHT;
+            if (hit >= 0) pg_phys_spin_from_paddle(g, hit, g->ball_spin, smashed);
             paddle = hit;
             if (pos[2] < -g->court_len * 0.5f) scorer = PG_SIDE_RIGHT;
             else if (pos[2] > g->court_len * 0.5f) scorer = PG_SIDE_LEFT;
             else scorer = -1;
         } else {
-            wall = pg_phys_substep(g, pos, vel, g->ball_spin, rad, dt, &paddle, &scorer, 1);
+            wall = pg_phys_substep(g, pos, vel, g->ball_spin, rad, dt, &paddle, &scorer, 1, &smashed);
         }
         }
         if (wall && !wall_event) {
             pg_emit_event(g, PG_EVT_HIT, PG_PHYS_WALL, wall == 2 ? PG_PHYS_SURF_TABLE : PG_PHYS_SURF_BAND);
             wall_event = 1;
         }
-        if (paddle >= 0) pg_emit_event(g, PG_EVT_HIT, paddle, 0);
+        if (paddle >= 0) pg_emit_event(g, PG_EVT_HIT, paddle, smashed);
         if (scorer >= 0) {
             int score;
             if (scorer == PG_SIDE_LEFT) score = ++g->score_l;
@@ -497,7 +506,7 @@ int pg_aim_path(const PgGame *g, float out[][3], int cap) {
         float dt = pg_phys_dt_for(vel);
         if (t + dt > 5.0f) dt = 5.0f - t;
         t += dt;
-        (void)pg_phys_substep(g, pos, vel, spin, rad, dt, &paddle, &scorer, 0);
+        (void)pg_phys_substep(g, pos, vel, spin, rad, dt, &paddle, &scorer, 0, NULL);
         if (paddle == human) { hit_ok = 1; break; }
         if (paddle == other || scorer >= 0) return 0;
     }
@@ -515,7 +524,7 @@ int pg_aim_path(const PgGame *g, float out[][3], int cap) {
             float dt = pg_phys_dt_for(vel), step;
             if (t + dt > 4.0f) dt = 4.0f - t;
             t += dt;
-            wall = pg_phys_substep(g, pos, vel, spin, rad, dt, &paddle, &scorer, 0);
+            wall = pg_phys_substep(g, pos, vel, spin, rad, dt, &paddle, &scorer, 0, NULL);
             step = sqrtf((pos[0] - last[0]) * (pos[0] - last[0]) + (pos[1] - last[1]) * (pos[1] - last[1]) + (pos[2] - last[2]) * (pos[2] - last[2]));
             dist += step;
             acc += step;

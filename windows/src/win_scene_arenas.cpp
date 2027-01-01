@@ -33,6 +33,24 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
               pal->accent[0], pal->accent[1], pal->accent[2], 1.f, 0.35f, 0, WIN_MAT_FLAT);
         w_box(api, bx, 1.48f, 0.f, 0.05f, 1.25f, view->court_len + 0.5f,
               0.72f, 0.86f, 0.98f, 0.22f, 0.05f, 1, WIN_MAT_GLASS);
+        if (pg_flag_count() > 0) {
+            int bays = 10;
+            float zSpan = view->court_len * 0.92f;
+            float bayLen = zSpan / (float)bays;
+            for (int bay = 0; bay < bays; bay++) {
+                int fi = pg_flag_index_for_slot((unsigned)(kit * 31 + (s < 0 ? 0 : 13) + 7), bay);
+                float uv[4] = {};
+                if (!pg_flag_uv(fi, uv)) continue;
+                float aspect = pg_flag_aspect(fi);
+                float fh = 0.56f;
+                float fw = fh * (aspect > 0.2f ? aspect : 1.5f);
+                float maxW = bayLen * 0.88f;
+                if (fw > maxW) { fw = maxW; fh = fw / (aspect > 0.2f ? aspect : 1.5f); }
+                float zc = -zSpan * 0.5f + ((float)bay + 0.5f) * bayLen;
+                w_box(api, bx - s * 0.068f, 0.42f, zc, 0.012f, fh, fw,
+                      uv[0], uv[1], uv[2], uv[3], 0.f, 0, WIN_MAT_FLAG);
+            }
+        }
         /* Usure de partie : mêmes taches que Mac et Linux, intensité pg_wall_wear_level. */
         {
             int wall = (s < 0) ? PG_WALL_SIDE_L : PG_WALL_SIDE_R;

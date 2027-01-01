@@ -245,6 +245,7 @@ int pg_lb_offer(PgGame *g, const char *name, const char *country,
     neu.losses = won ? 0 : 1;
     neu.played = 1;
     neu.sets = sets_won;
+    neu.best_rally = g->lb_best_rally;
     for (i = 0; i < g->lb_local_n; i++) {
         if (pg_lb_same(g->lb_local[i].name, name)) { found = i; break; }
     }
@@ -255,6 +256,7 @@ int pg_lb_offer(PgGame *g, const char *name, const char *country,
         s->played += 1;
         s->sets += sets_won;
         if (score > s->score) s->score = score;
+        if (g->lb_best_rally > s->best_rally) s->best_rally = g->lb_best_rally;
         snprintf(s->country, sizeof(s->country), "%s", country);
         snprintf(s->name, sizeof(s->name), "%s", name);
         pg_lb_sort(g->lb_local, g->lb_local_n);
@@ -277,6 +279,33 @@ int pg_lb_offer(PgGame *g, const char *name, const char *country,
     g->lb_pend.duration_ms = duration_ms < 0 ? 0 : duration_ms;
     g->lb_pend.ts = (long long)time(NULL) * 1000LL;
     g->lb_pending = 1;
+    {
+        PgLbMatch m;
+        memset(&m, 0, sizeof(m));
+        snprintf(m.name, sizeof(m.name), "%s", name);
+        snprintf(m.country, sizeof(m.country), "%s", country);
+        m.score = score;
+        m.won = won;
+        m.sets_won = sets_won;
+        m.sets_lost = sets_lost;
+        m.points_for = points_for < 0 ? 0 : points_for;
+        m.points_against = points_against < 0 ? 0 : points_against;
+        m.rallies = g->lb_rallies;
+        m.best_rally = g->lb_best_rally;
+        m.ts = g->lb_pend.ts;
+        if (g->lb_hist_n < PG_LB_HIST_CAP) g->lb_hist_n++;
+        for (i = g->lb_hist_n - 1; i > 0; i--) g->lb_hist[i] = g->lb_hist[i - 1];
+        g->lb_hist[0] = m;
+        g->lb_dirty = 1;
+    }
+    return 1;
+}
+
+int pg_lb_hist_count(const PgGame *g) { return g ? g->lb_hist_n : 0; }
+
+int pg_lb_hist_at(const PgGame *g, int i, PgLbMatch *out) {
+    if (!g || i < 0 || i >= g->lb_hist_n || !out) return 0;
+    *out = g->lb_hist[i];
     return 1;
 }
 
@@ -388,6 +417,7 @@ void pg_lb_close_series(PgGame *g) {
 void pg_lb_series_reset(PgGame *g) {
     if (!g) return;
     g->lb_pf = g->lb_pa = g->lb_sw = g->lb_sl = 0;
+    g->lb_rallies = g->lb_best_rally = 0;
     g->lb_sent = 0;
     g->lb_t0 = g->time_sec;
 }
@@ -636,11 +666,24 @@ static int pg_lb_app(char *buf, int cap, int *n, const char *s) {
 }
 
 static int pg_lb_write_slot(char *buf, int cap, int *n, const PgLbSlot *s) {
-    char name[96], line[256];
+    char name[96], line[288];
     if (pg_lb_json_str(name, (int)sizeof(name), s->name) < 0) return 0;
     snprintf(line, sizeof(line),
-             "{\"name\":%s,\"country\":\"%s\",\"score\":%d,\"wins\":%d,\"losses\":%d,\"played\":%d,\"sets\":%d}",
-             name, s->country, s->score, s->wins, s->losses, s->played, s->sets);
+             "{\"name\":%s,\"country\":\"%s\",\"score\":%d,\"wins\":%d,\"losses\":%d,\"played\":%d,\"sets\":%d,\"best_rally\":%d}",
+             name, s->country, s->score, s->wins, s->losses, s->played, s->sets, s->best_rally);
+    return pg_lb_app(buf, cap, n, line);
+}
+
+static int pg_lb_write_match(char *buf, int cap, int *n, const PgLbMatch *m) {
+    char name[96], line[384];
+    if (pg_lb_json_str(name, (int)sizeof(name), m->name) < 0) return 0;
+    snprintf(line, sizeof(line),
+             "{\"name\":%s,\"country\":\"%s\",\"score\":%d,\"won\":%d,"
+             "\"sets_won\":%d,\"sets_lost\":%d,\"points_for\":%d,\"points_against\":%d,"
+             "\"rallies\":%d,\"best_rally\":%d,\"ts\":%lld}",
+             name, m->country, m->score, m->won ? 1 : 0,
+             m->sets_won, m->sets_lost, m->points_for, m->points_against,
+             m->rallies, m->best_rally, m->ts);
     return pg_lb_app(buf, cap, n, line);
 }
 
@@ -663,6 +706,11 @@ int pg_lb_export(const PgGame *g, char *buf, int cap) {
     for (i = 0; i < g->lb_remote_n; i++) {
         if (i && !pg_lb_app(buf, cap, &n, ",")) return -1;
         if (!pg_lb_write_slot(buf, cap, &n, &g->lb_remote[i])) return -1;
+    }
+    if (!pg_lb_app(buf, cap, &n, "],\"matches\":[")) return -1;
+    for (i = 0; i < g->lb_hist_n; i++) {
+        if (i && !pg_lb_app(buf, cap, &n, ",")) return -1;
+        if (!pg_lb_write_match(buf, cap, &n, &g->lb_hist[i])) return -1;
     }
     if (!pg_lb_app(buf, cap, &n, "]}")) return -1;
     return n;
@@ -765,6 +813,7 @@ static int pg_jslot(PgJs *j, PgLbSlot *s) {
         else if (strcmp(key, "losses") == 0) { if (!pg_jint(j, &s->losses)) return 0; got |= 16; }
         else if (strcmp(key, "played") == 0) { if (!pg_jint(j, &s->played)) return 0; got |= 32; }
         else if (strcmp(key, "sets") == 0) { if (!pg_jint(j, &s->sets)) return 0; got |= 64; }
+        else if (strcmp(key, "best_rally") == 0) { if (!pg_jint(j, &s->best_rally)) return 0; }
         else { j->err = 1; return 0; }
         pg_jskip(j);
         if (j->p < j->end && *j->p == ',') { j->p++; continue; }
@@ -773,8 +822,71 @@ static int pg_jslot(PgJs *j, PgLbSlot *s) {
     if (!pg_jeat(j, '}')) return 0;
     if (got != 127) { j->err = 1; return 0; }
     if (!pg_lb_name_ok(s->name) || !pg_lb_country_ok(s->country)) { j->err = 1; return 0; }
-    if (s->score < 0 || s->wins < 0 || s->losses < 0 || s->played < 0 || s->sets < 0) { j->err = 1; return 0; }
+    if (s->score < 0 || s->wins < 0 || s->losses < 0 || s->played < 0 || s->sets < 0 || s->best_rally < 0) { j->err = 1; return 0; }
     return 1;
+}
+
+static int pg_jll(PgJs *j, long long *out) {
+    int neg = 0;
+    long long v = 0;
+    pg_jskip(j);
+    if (j->p < j->end && *j->p == '-') { neg = 1; j->p++; }
+    if (j->p >= j->end || *j->p < '0' || *j->p > '9') { j->err = 1; return 0; }
+    while (j->p < j->end && *j->p >= '0' && *j->p <= '9') {
+        int d = *j->p++ - '0';
+        if (v > (9223372036854775807LL - d) / 10) { j->err = 1; return 0; }
+        v = v * 10 + d;
+    }
+    *out = neg ? -v : v;
+    return 1;
+}
+
+static int pg_jmatch(PgJs *j, PgLbMatch *m) {
+    char key[32];
+    int got = 0;
+    memset(m, 0, sizeof(*m));
+    if (!pg_jeat(j, '{')) return 0;
+    pg_jskip(j);
+    if (j->p < j->end && *j->p == '}') { j->err = 1; return 0; }
+    while (!j->err) {
+        if (!pg_jkey(j, key, (int)sizeof(key))) return 0;
+        if (strcmp(key, "name") == 0) { if (!pg_jstr(j, m->name, (int)sizeof(m->name))) return 0; got |= 1; }
+        else if (strcmp(key, "country") == 0) { if (!pg_jstr(j, m->country, (int)sizeof(m->country))) return 0; got |= 2; }
+        else if (strcmp(key, "score") == 0) { if (!pg_jint(j, &m->score)) return 0; got |= 4; }
+        else if (strcmp(key, "won") == 0) { if (!pg_jint(j, &m->won)) return 0; got |= 8; }
+        else if (strcmp(key, "sets_won") == 0) { if (!pg_jint(j, &m->sets_won)) return 0; got |= 16; }
+        else if (strcmp(key, "sets_lost") == 0) { if (!pg_jint(j, &m->sets_lost)) return 0; got |= 32; }
+        else if (strcmp(key, "points_for") == 0) { if (!pg_jint(j, &m->points_for)) return 0; got |= 64; }
+        else if (strcmp(key, "points_against") == 0) { if (!pg_jint(j, &m->points_against)) return 0; got |= 128; }
+        else if (strcmp(key, "rallies") == 0) { if (!pg_jint(j, &m->rallies)) return 0; }
+        else if (strcmp(key, "best_rally") == 0) { if (!pg_jint(j, &m->best_rally)) return 0; }
+        else if (strcmp(key, "ts") == 0) { if (!pg_jll(j, &m->ts)) return 0; got |= 256; }
+        else { j->err = 1; return 0; }
+        pg_jskip(j);
+        if (j->p < j->end && *j->p == ',') { j->p++; continue; }
+        break;
+    }
+    if (!pg_jeat(j, '}')) return 0;
+    if ((got & 511) != 511) { j->err = 1; return 0; }
+    if (!pg_lb_name_ok(m->name) || !pg_lb_country_ok(m->country)) { j->err = 1; return 0; }
+    if (m->score < 0 || m->sets_won < 0 || m->sets_lost < 0 || m->points_for < 0 || m->points_against < 0 || m->rallies < 0 || m->best_rally < 0) { j->err = 1; return 0; }
+    return 1;
+}
+
+static int pg_jmatches(PgJs *j, PgLbMatch *arr, int *n) {
+    *n = 0;
+    if (!pg_jeat(j, '[')) return 0;
+    pg_jskip(j);
+    if (j->p < j->end && *j->p == ']') { j->p++; return 1; }
+    while (!j->err) {
+        PgLbMatch m;
+        if (!pg_jmatch(j, &m)) return 0;
+        if (*n < PG_LB_HIST_CAP) arr[(*n)++] = m;
+        pg_jskip(j);
+        if (j->p < j->end && *j->p == ',') { j->p++; continue; }
+        break;
+    }
+    return pg_jeat(j, ']');
 }
 
 static int pg_jslots(PgJs *j, PgLbSlot *arr, int *n) {
@@ -794,28 +906,38 @@ static int pg_jslots(PgJs *j, PgLbSlot *arr, int *n) {
     return pg_jeat(j, ']');
 }
 
-int pg_lb_import(PgGame *g, const char *text) {
+typedef struct PgLbParsed {
+    char name[PG_LB_NAME];
+    char cc[8];
+    int cci;
+    PgLbSlot local[PG_LB_CAP];
+    int local_n;
+    PgLbSlot remote[PG_LB_CAP];
+    int remote_n;
+    PgLbMatch hist[PG_LB_HIST_CAP];
+    int hist_n;
+} PgLbParsed;
+
+static int pg_lb_parse_doc(const char *text, PgLbParsed *out) {
     PgJs j;
-    char name[PG_LB_NAME], cc[8], key[32];
-    PgLbSlot local[PG_LB_CAP], remote[PG_LB_CAP];
-    int local_n = 0, remote_n = 0, ver = -1, got = 0, cci;
-    if (!g) return -1;
-    if (!text) return -1;
+    char key[32];
+    int ver = -1, got = 0;
+    if (!text || !out) return -1;
+    memset(out, 0, sizeof(*out));
     memset(&j, 0, sizeof(j));
     j.p = text;
     j.end = text + strlen(text);
-    memset(name, 0, sizeof(name));
-    memset(cc, 0, sizeof(cc));
     if (!pg_jeat(&j, '{')) return -1;
     pg_jskip(&j);
     if (j.p < j.end && *j.p == '}') return -1;
     while (!j.err) {
         if (!pg_jkey(&j, key, (int)sizeof(key))) return -1;
         if (strcmp(key, "v") == 0) { if (!pg_jint(&j, &ver)) return -1; got |= 1; }
-        else if (strcmp(key, "name") == 0) { if (!pg_jstr(&j, name, (int)sizeof(name))) return -1; got |= 2; }
-        else if (strcmp(key, "country") == 0) { if (!pg_jstr(&j, cc, (int)sizeof(cc))) return -1; got |= 4; }
-        else if (strcmp(key, "local") == 0) { if (!pg_jslots(&j, local, &local_n)) return -1; got |= 8; }
-        else if (strcmp(key, "remote") == 0) { if (!pg_jslots(&j, remote, &remote_n)) return -1; got |= 16; }
+        else if (strcmp(key, "name") == 0) { if (!pg_jstr(&j, out->name, (int)sizeof(out->name))) return -1; got |= 2; }
+        else if (strcmp(key, "country") == 0) { if (!pg_jstr(&j, out->cc, (int)sizeof(out->cc))) return -1; got |= 4; }
+        else if (strcmp(key, "local") == 0) { if (!pg_jslots(&j, out->local, &out->local_n)) return -1; got |= 8; }
+        else if (strcmp(key, "remote") == 0) { if (!pg_jslots(&j, out->remote, &out->remote_n)) return -1; got |= 16; }
+        else if (strcmp(key, "matches") == 0) { if (!pg_jmatches(&j, out->hist, &out->hist_n)) return -1; }
         else return -1;
         pg_jskip(&j);
         if (j.p < j.end && *j.p == ',') { j.p++; continue; }
@@ -825,17 +947,93 @@ int pg_lb_import(PgGame *g, const char *text) {
     pg_jskip(&j);
     if (j.p != j.end) return -1;
     if (got != 31 || ver != 1) return -1;
-    if (!pg_lb_name_ok(name) || !pg_lb_country_ok(cc)) return -1;
-    cci = pg_lb_cc_index(cc);
-    if (cci < 0) return -1;
-    pg_lb_sort(local, local_n);
-    snprintf(g->lb_name, sizeof(g->lb_name), "%s", name);
-    pg_lb_set_cc(g, cci);
-    memcpy(g->lb_local, local, sizeof(local));
-    g->lb_local_n = local_n;
-    memcpy(g->lb_remote, remote, sizeof(remote));
-    g->lb_remote_n = remote_n;
+    if (!pg_lb_name_ok(out->name) || !pg_lb_country_ok(out->cc)) return -1;
+    out->cci = pg_lb_cc_index(out->cc);
+    if (out->cci < 0) return -1;
+    pg_lb_sort(out->local, out->local_n);
+    return 0;
+}
+
+int pg_lb_import(PgGame *g, const char *text) {
+    PgLbParsed d;
+    if (!g || pg_lb_parse_doc(text, &d) < 0) return -1;
+    snprintf(g->lb_name, sizeof(g->lb_name), "%s", d.name);
+    pg_lb_set_cc(g, d.cci);
+    memcpy(g->lb_local, d.local, sizeof(d.local));
+    g->lb_local_n = d.local_n;
+    memcpy(g->lb_remote, d.remote, sizeof(d.remote));
+    g->lb_remote_n = d.remote_n;
+    memcpy(g->lb_hist, d.hist, sizeof(d.hist));
+    g->lb_hist_n = d.hist_n;
     g->lb_dirty = 0;
+    return 0;
+}
+
+static void pg_lb_sort_hist(PgLbMatch *arr, int n) {
+    int i, j;
+    for (i = 0; i < n; i++) {
+        for (j = i + 1; j < n; j++) {
+            if (arr[j].ts > arr[i].ts) {
+                PgLbMatch tmp = arr[i];
+                arr[i] = arr[j];
+                arr[j] = tmp;
+            }
+        }
+    }
+}
+
+int pg_lb_merge_import(PgGame *g, const char *text) {
+    PgLbParsed d;
+    int i, k;
+    if (!g || pg_lb_parse_doc(text, &d) < 0) return -1;
+    for (i = 0; i < d.local_n; i++) {
+        const PgLbSlot *in = &d.local[i];
+        int found = -1;
+        for (k = 0; k < g->lb_local_n; k++) {
+            if (pg_lb_same(g->lb_local[k].name, in->name) &&
+                pg_lb_same(g->lb_local[k].country, in->country)) {
+                found = k;
+                break;
+            }
+        }
+        if (found >= 0) {
+            PgLbSlot *s = &g->lb_local[found];
+            s->wins += in->wins;
+            s->losses += in->losses;
+            s->played += in->played;
+            s->sets += in->sets;
+            if (in->score > s->score) s->score = in->score;
+            if (in->best_rally > s->best_rally) s->best_rally = in->best_rally;
+            g->lb_dirty = 1;
+        } else if (g->lb_local_n < PG_LB_CAP) {
+            g->lb_local[g->lb_local_n++] = *in;
+            g->lb_dirty = 1;
+        } else if (pg_lb_cmp(in, &g->lb_local[g->lb_local_n - 1]) < 0) {
+            g->lb_local[g->lb_local_n - 1] = *in;
+            g->lb_dirty = 1;
+        }
+        pg_lb_sort(g->lb_local, g->lb_local_n);
+    }
+    for (i = 0; i < d.hist_n; i++) {
+        const PgLbMatch *m = &d.hist[i];
+        int dup = 0;
+        for (k = 0; k < g->lb_hist_n; k++) {
+            if (g->lb_hist[k].ts == m->ts && g->lb_hist[k].score == m->score &&
+                pg_lb_same(g->lb_hist[k].name, m->name)) {
+                dup = 1;
+                break;
+            }
+        }
+        if (dup) continue;
+        if (g->lb_hist_n < PG_LB_HIST_CAP) {
+            g->lb_hist[g->lb_hist_n++] = *m;
+            g->lb_dirty = 1;
+        } else if (m->ts > g->lb_hist[g->lb_hist_n - 1].ts) {
+            g->lb_hist[g->lb_hist_n - 1] = *m;
+            g->lb_dirty = 1;
+        }
+        pg_lb_sort_hist(g->lb_hist, g->lb_hist_n);
+    }
     return 0;
 }
 

@@ -126,6 +126,9 @@ struct PgGame {
     int rally;
     float ball_spin[2];
     float ball_roll; /* coque : interpolé pendant le ralenti */
+    int smash_ms[2]; /* fenêtre Coup Smash armée (ms restants), par côté */
+    int smash_cd[2]; /* recharge Coup Smash (ms restants), par côté */
+    float smash_fx;  /* éclat visuel Coup Smash (0..1) */
     uint16_t bind[PG_ACT_COUNT][PG_BIND_SLOTS];
     int bind_capture;
     int ptr_on;          /* souris : cible active */
@@ -274,6 +277,7 @@ struct PgGame {
     char lb_err[48];
     int lb_dirty;
     int lb_pf, lb_pa, lb_sw, lb_sl, lb_sent;
+    int lb_rallies, lb_best_rally;
     double lb_t0;
     int lb_pending;
     PgLbSubmit lb_pend;
@@ -281,6 +285,8 @@ struct PgGame {
     int lb_local_n;
     PgLbSlot lb_remote[PG_LB_CAP];
     int lb_remote_n;
+    PgLbMatch lb_hist[PG_LB_HIST_CAP];
+    int lb_hist_n;
 };
 
 void pg_lb_init(PgGame *g);

@@ -61,8 +61,11 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
 
     int seatN = pg_stand_seat_count();
     /* Budget puce intégrée : un pas régulier, moins de pièces au palier Léger. */
+    int crowdOpt = pg_opt_get(game, PG_OPT_CROWD);
     int stride = (gfx >= PG_GFX_HARD) ? 7 : ((gfx == PG_GFX_MEDIUM) ? 11 : 16);
     int drawCap = (gfx >= PG_GFX_HARD) ? 280 : ((gfx == PG_GFX_MEDIUM) ? 180 : 120);
+    if (crowdOpt == PG_CROWD_OFF) { drawCap = 0; }
+    else if (crowdOpt == PG_CROWD_REDUCED) { drawCap = (drawCap + 1) / 2; stride *= 2; }
     int drawn = 0;
     for (int si = 0; si < seatN && drawn < drawCap; si += stride) {
         PgStandSeat seat = {};

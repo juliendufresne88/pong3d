@@ -29,9 +29,11 @@ typedef struct {
 
 struct PgLinuxRenderer {
     int w, h;
-    GLuint prog, hud_prog, vao, vbo, hud_vao, hud_vbo, glyph_tex, hud_tex;
+    GLuint prog, hud_prog, flag_prog, vao, vbo, hud_vao, hud_vbo, flag_vao, flag_vbo, glyph_tex, hud_tex, flag_tex;
     GLint u_mvp, u_model, u_color, u_light_dir, u_light_col, u_ambient, u_glow, u_eye;
     GLint h_tex, h_use_tex;
+    GLint f_vp, f_tex;
+    float live_fps;
     Vtx verts[MAX_VERTS];
     int nverts;
     HudV hud[MAX_HUD];
@@ -180,6 +182,21 @@ static const char *HVS =
     "  gl_Position = vec4(p, 0.0, 1.0);\n"
     "  vUV = aUV; vCol = aCol;\n"
     "}\n";
+
+static const char *FVS =
+    "#version 330 core\n"
+    "layout(location=0) in vec3 aPos;\n"
+    "layout(location=1) in vec2 aUV;\n"
+    "uniform mat4 uVP;\n"
+    "out vec2 vUV;\n"
+    "void main(){ gl_Position = uVP * vec4(aPos, 1.0); vUV = aUV; }\n";
+
+static const char *FFS =
+    "#version 330 core\n"
+    "in vec2 vUV;\n"
+    "uniform sampler2D uTex;\n"
+    "out vec4 Frag;\n"
+    "void main(){ vec4 c = texture(uTex, vUV); if (c.a < 0.05) discard; Frag = c; }\n";
 
 static const char *HFS =
     "#version 330 core\n"
@@ -343,24 +360,35 @@ static void draw_sphere_rot(PgLinuxRenderer *r, float x, float y, float z, float
     draw_mesh(r, g_sph, g_sph_n, m, rgba, glow);
 }
 
-static void draw_pingpong_ball(PgLinuxRenderer *r, float x, float y, float z, float rad, float dt,
+static void draw_pingpong_ball(PgLinuxRenderer *r, const PgGame *g, float x, float y, float z, float rad, float dt,
                                const float vel[3], const float spin[2], int arena) {
     float tint[3], white[4] = {0.96f, 0.96f, 0.94f, 1};
     float mark[4] = {0.86f, 0.18f, 0.16f, 1};
-    pg_ball_country_tint(arena, tint);
-    white[0] = white[0] * 0.42f + tint[0] * 0.58f;
-    white[1] = white[1] * 0.42f + tint[1] * 0.58f;
-    white[2] = white[2] * 0.42f + tint[2] * 0.58f;
-    mark[0] = mark[0] * 0.22f + tint[0] * 0.78f;
-    mark[1] = mark[1] * 0.22f + tint[1] * 0.78f;
-    mark[2] = mark[2] * 0.22f + tint[2] * 0.78f;
+    int bcol = pg_opt_get(g, PG_OPT_BALL_COLOR);
+    int bloom = pg_opt_get(g, PG_OPT_BLOOM);
+    float b_glow = (bloom == PG_BLOOM_OFF) ? 0.0f : (bloom == PG_BLOOM_SPECTACLE ? 0.35f : (bloom == PG_BLOOM_NORMAL ? 0.18f : 0.08f));
+    if (bcol != PG_BALLCOL_AUTO) {
+        pg_ball_color_rgb(g, tint);
+        white[0] = tint[0]; white[1] = tint[1]; white[2] = tint[2];
+        mark[0] = tint[0] * 0.75f + 0.25f;
+        mark[1] = tint[1] * 0.75f + 0.25f;
+        mark[2] = tint[2] * 0.75f + 0.25f;
+    } else {
+        pg_ball_country_tint(arena, tint);
+        white[0] = white[0] * 0.42f + tint[0] * 0.58f;
+        white[1] = white[1] * 0.42f + tint[1] * 0.58f;
+        white[2] = white[2] * 0.42f + tint[2] * 0.58f;
+        mark[0] = mark[0] * 0.22f + tint[0] * 0.78f;
+        mark[1] = mark[1] * 0.22f + tint[1] * 0.78f;
+        mark[2] = mark[2] * 0.22f + tint[2] * 0.78f;
+    }
     float inv = 1.0f / fmaxf(rad, 0.05f);
     int k;
     static const float axes[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     r->ball_rx += (spin[1] * 2.8f + vel[2] * inv * 0.55f) * dt;
     r->ball_ry += (spin[0] * 3.0f + vel[0] * inv * 0.45f) * dt;
     r->ball_rz += (-vel[0] * inv * 0.45f + spin[0] * 1.1f) * dt;
-    draw_sphere_rot(r, x, y, z, rad * 2, rad * 2, rad * 2, r->ball_rx, r->ball_ry, r->ball_rz, white, 0.0f);
+    draw_sphere_rot(r, x, y, z, rad * 2, rad * 2, rad * 2, r->ball_rx, r->ball_ry, r->ball_rz, white, b_glow);
     draw_sphere_rot(r, x, y, z, rad * 0.22f, rad * 2.08f, rad * 2.08f, r->ball_rx, r->ball_ry, r->ball_rz, mark, 0.0f);
     draw_sphere_rot(r, x, y, z, rad * 2.08f, rad * 0.16f, rad * 2.08f, r->ball_rx, r->ball_ry, r->ball_rz, mark, 0.0f);
     for (k = 0; k < 6; k++) {
@@ -765,11 +793,14 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
         else
             draw_box(r, box.x, box.y, box.z, box.sx, box.sy, box.sz, wood, 0.0f);
     }
-    nseat = pg_stand_seat_count();
-    for (i = 0; i < nseat; i++) {
-        float rgba[4];
-        float bob;
-        int skip = (gfx == PG_GFX_LIGHT) ? 3 : (gfx == PG_GFX_MEDIUM ? 2 : 1);
+    {
+        int crowd_opt = pg_opt_get(g, PG_OPT_CROWD);
+        nseat = (crowd_opt == PG_CROWD_OFF) ? 0 : pg_stand_seat_count();
+        for (i = 0; i < nseat; i++) {
+            float rgba[4];
+            float bob;
+            int skip = (gfx == PG_GFX_LIGHT) ? 3 : (gfx == PG_GFX_MEDIUM ? 2 : 1);
+            if (crowd_opt == PG_CROWD_REDUCED) skip *= 2;
         if ((i % skip) != 0) continue;
         if (!pg_stand_seat(i, &seat)) continue;
         bob = 0.04f * sinf(beat * 6.2831853f + (float)i * 0.37f);
@@ -779,7 +810,67 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
         rgba[3] = 1.0f;
         draw_box(r, seat.foot_x, seat.foot_y + 0.55f + bob, seat.foot_z, 0.28f, 0.70f, 0.22f, rgba, 0.0f);
         draw_sphere(r, seat.foot_x, seat.foot_y + 1.05f + bob, seat.foot_z, 0.13f, rgba, 0.0f);
+        }
     }
+}
+
+static void draw_board_flags(PgLinuxRenderer *r, float cl, float cw, int arena) {
+    float verts[2 * 10 * 6 * 5];
+    int nv = 0, side, bay;
+    int bays = 10;
+    float z_span = cl * 0.92f;
+    float bay_len = z_span / (float)bays;
+    float y0 = 0.24f, y1 = 0.92f;
+    if (!r->flag_prog || !r->flag_tex || pg_flag_count() <= 0) return;
+    for (side = 0; side < 2; side++) {
+        float x = (side == 0) ? (-cw * 0.5f + 0.035f) : (cw * 0.5f - 0.035f);
+        for (bay = 0; bay < bays; bay++) {
+            int fi = pg_flag_index_for_slot((unsigned)(arena * 31 + side * 13 + 7), bay);
+            float uv[4];
+            float zc = -z_span * 0.5f + ((float)bay + 0.5f) * bay_len;
+            float fh = (y1 - y0) * 0.88f;
+            float aspect = pg_flag_aspect(fi);
+            float fw = fh * (aspect > 0.2f ? aspect : 1.5f);
+            float max_w = bay_len * 0.88f;
+            float za, zb, ya, yb;
+            float *p;
+            if (!pg_flag_uv(fi, uv)) continue;
+            if (fw > max_w) { fw = max_w; fh = fw / (aspect > 0.2f ? aspect : 1.5f); }
+            za = zc - fw * 0.5f; zb = zc + fw * 0.5f;
+            ya = (y0 + y1) * 0.5f - fh * 0.5f; yb = (y0 + y1) * 0.5f + fh * 0.5f;
+            p = verts + nv * 5;
+            if (side == 0) {
+                /* face +X */
+                p[0]=x; p[1]=ya; p[2]=za; p[3]=uv[0]; p[4]=uv[3]; p+=5;
+                p[0]=x; p[1]=ya; p[2]=zb; p[3]=uv[2]; p[4]=uv[3]; p+=5;
+                p[0]=x; p[1]=yb; p[2]=zb; p[3]=uv[2]; p[4]=uv[1]; p+=5;
+                p[0]=x; p[1]=ya; p[2]=za; p[3]=uv[0]; p[4]=uv[3]; p+=5;
+                p[0]=x; p[1]=yb; p[2]=zb; p[3]=uv[2]; p[4]=uv[1]; p+=5;
+                p[0]=x; p[1]=yb; p[2]=za; p[3]=uv[0]; p[4]=uv[1];
+            } else {
+                /* face -X */
+                p[0]=x; p[1]=ya; p[2]=zb; p[3]=uv[0]; p[4]=uv[3]; p+=5;
+                p[0]=x; p[1]=ya; p[2]=za; p[3]=uv[2]; p[4]=uv[3]; p+=5;
+                p[0]=x; p[1]=yb; p[2]=za; p[3]=uv[2]; p[4]=uv[1]; p+=5;
+                p[0]=x; p[1]=ya; p[2]=zb; p[3]=uv[0]; p[4]=uv[3]; p+=5;
+                p[0]=x; p[1]=yb; p[2]=za; p[3]=uv[2]; p[4]=uv[1]; p+=5;
+                p[0]=x; p[1]=yb; p[2]=zb; p[3]=uv[0]; p[4]=uv[1];
+            }
+            nv += 6;
+        }
+    }
+    if (nv <= 0) return;
+    glDisable(GL_CULL_FACE);
+    glUseProgram(r->flag_prog);
+    glUniformMatrix4fv(r->f_vp, 1, GL_FALSE, r->vp);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, r->flag_tex);
+    glBindVertexArray(r->flag_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, r->flag_vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(nv * 5 * sizeof(float)), verts, GL_DYNAMIC_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, nv);
+    glEnable(GL_CULL_FACE);
+    glUseProgram(r->prog);
 }
 
 static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
@@ -891,6 +982,7 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
     draw_arena_wear(r, cw, cl, pg_arena_wear(table_arena(g, &v)));
 
     draw_stands(r, g, beat);
+    draw_board_flags(r, cl, cw, pg_arena_current(g));
 
     pg_paddle_get(g, PG_SIDE_LEFT, pos, size);
     c0 = pg_char_get(pg_char_id(g, PG_SIDE_LEFT));
@@ -940,7 +1032,7 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
         pg_replay_active(g)) {
         {
             float spin[2] = {v.ball_spin[0], v.ball_spin[1]};
-            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin, pg_arena_current(g));
+            draw_pingpong_ball(r, g, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin, pg_arena_current(g));
         }
         (void)ballc;
         if (pg_opt_get(g, PG_OPT_TRAIL)) {
@@ -977,7 +1069,7 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
         pg_ball_get(g, bpos, bvel, &brad);
         {
             float spin[2] = {v.ball_spin[0], v.ball_spin[1]};
-            draw_pingpong_ball(r, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin, pg_arena_current(g));
+            draw_pingpong_ball(r, g, bpos[0], bpos[1], bpos[2], brad, dt, bvel, spin, pg_arena_current(g));
         }
     }
 
@@ -1087,6 +1179,14 @@ static void draw_hud(PgLinuxRenderer *r, PgGame *g) {
                 menu_body(r, 20, 74, 18.0f, tension, 1.0f, 0.82f, 0.35f, 1);
             if (culture && culture[0])
                 menu_body(r, 20, 96, 16.0f, culture, 0.75f, 0.80f, 0.90f, 1);
+            if (pg_opt_get(g, PG_OPT_SHOW_FPS)) {
+                char ftxt[64];
+                int fps_i = (int)(r->live_fps + 0.5f);
+                int ping = pg_net_ping_ms(g);
+                if (ping > 0) snprintf(ftxt, sizeof(ftxt), "%d FPS  ·  %d ms", fps_i, ping);
+                else snprintf(ftxt, sizeof(ftxt), "%d FPS", fps_i);
+                menu_body(r, (float)r->w - 170.0f, 18.0f, 16.0f, ftxt, 0.78f, 0.96f, 1.0f, 0.95f);
+            }
         }
     }
 
@@ -1380,6 +1480,33 @@ PgLinuxRenderer *pg_linux_renderer_create(int w, int h) {
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(HudV), (void *)(4 * sizeof(float)));
     make_glyph_atlas(r);
+    r->flag_prog = link_prog(FVS, FFS);
+    if (r->flag_prog) {
+        int fw = 0, fh = 0;
+        const unsigned char *rgba = NULL;
+        r->f_vp = glGetUniformLocation(r->flag_prog, "uVP");
+        r->f_tex = glGetUniformLocation(r->flag_prog, "uTex");
+        glUseProgram(r->flag_prog);
+        glUniform1i(r->f_tex, 0);
+        glGenVertexArrays(1, &r->flag_vao);
+        glBindVertexArray(r->flag_vao);
+        glGenBuffers(1, &r->flag_vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, r->flag_vbo);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void *)0);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void *)(3 * sizeof(float)));
+        if (pg_flag_atlas(&fw, &fh, &rgba) && rgba && fw > 0 && fh > 0) {
+            glGenTextures(1, &r->flag_tex);
+            glBindTexture(GL_TEXTURE_2D, r->flag_tex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, fw, fh, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+            pg_flag_copy_free(rgba);
+        }
+    }
     pg_font_init();
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
@@ -1397,6 +1524,10 @@ void pg_linux_renderer_destroy(PgLinuxRenderer *r) {
     if (r->prog) glDeleteProgram(r->prog);
     if (r->hud_prog) glDeleteProgram(r->hud_prog);
     if (r->glyph_tex) glDeleteTextures(1, &r->glyph_tex);
+    if (r->flag_tex) glDeleteTextures(1, &r->flag_tex);
+    if (r->flag_vbo) glDeleteBuffers(1, &r->flag_vbo);
+    if (r->flag_vao) glDeleteVertexArrays(1, &r->flag_vao);
+    if (r->flag_prog) glDeleteProgram(r->flag_prog);
     pg_font_shutdown();
     free(r);
 }
@@ -1406,6 +1537,10 @@ void pg_linux_renderer_resize(PgLinuxRenderer *r, int w, int h) {
     r->w = w > 1 ? w : 1;
     r->h = h > 1 ? h : 1;
     glViewport(0, 0, r->w, r->h);
+}
+
+void pg_linux_renderer_set_fps(PgLinuxRenderer *r, float fps) {
+    if (r) r->live_fps = fps;
 }
 
 void pg_linux_renderer_set_note(PgLinuxRenderer *r, const char *note) {

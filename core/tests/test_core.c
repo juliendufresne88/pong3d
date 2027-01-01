@@ -3726,7 +3726,7 @@ static void test_gfx_option(void) {
     PgGame *g = new_game(91), *h = new_game(92);
     char buf[8192];
     int i, row = -1;
-    CHECK(PG_OPT_COUNT <= 32);
+    CHECK(PG_OPT_COUNT <= 64);
     CHECK(pg_opt_default(PG_OPT_GFX) == PG_GFX_HARD && pg_opt_get(g, PG_OPT_GFX) == PG_GFX_HARD);
     CHECK(pg_opt_get(NULL, PG_OPT_GFX) == PG_GFX_HARD);
     CHECK(strcmp(pg_opt_name(PG_OPT_GFX), "Graphismes") == 0);
@@ -5977,7 +5977,7 @@ static void test_intro_replay(void) {
         if (pg_menu_kind(g, i) == PG_ITEM_REPLAY) found = i;
         if (pg_menu_kind(g, i) == PG_ITEM_PAGE && pg_menu_arg(g, i) == PG_PAGE_BOARD) board = i;
     }
-    CHECK(found < 0);
+    CHECK(found > 0);
     CHECK(board > 0);
     CHECK(strcmp(pg_menu_label(g, board), "Classement") == 0);
     CHECK(pg_menu_kind(g, pg_menu_count(g) - 1) == PG_ITEM_QUIT);
@@ -6714,7 +6714,7 @@ static void test_leaderboard(void) {
             if (pg_menu_kind(g, k) == PG_ITEM_REPLAY) replay = k;
             if (pg_menu_kind(g, k) == PG_ITEM_PAGE && pg_menu_arg(g, k) == PG_PAGE_BOARD) board = k;
         }
-        CHECK(replay < 0 && board > 0);
+        CHECK(replay > 0 && board > 0);
         nav_to(g, board);
         press(g, PG_KEY_OK);
         CHECK(pg_menu_page(g) == PG_PAGE_BOARD);
@@ -6746,6 +6746,249 @@ static void test_leaderboard(void) {
     (void)score;
     pg_game_destroy(g);
     pg_game_destroy(h);
+}
+
+
+/* Retour des fonctions du 5 décembre : options, migration, Smash, ralenti, intro, classement, drapeaux. */
+static void test_retour_5_decembre(void) {
+    /* 1) Valeurs par défaut et migration des anciennes préférences (v=2 sans o27..o32). */
+    {
+        PgGame *g = new_game(512), *h = new_game(513);
+        char buf[8192];
+        float rgb[3];
+        CHECK(PG_OPT_COUNT == 33);
+        CHECK(pg_opt_get(g, PG_OPT_BALL_COLOR) == 0);
+        CHECK(pg_opt_get(g, PG_OPT_REPLAY) == 1);
+        CHECK(pg_opt_get(g, PG_OPT_BLOOM) == 1);
+        CHECK(pg_opt_get(g, PG_OPT_CROWD) == PG_CROWD_FULL);
+        CHECK(pg_opt_get(g, PG_OPT_SHOW_FPS) == 0);
+        CHECK(pg_opt_get(g, PG_OPT_SMASH) == 0);
+
+        pg_opt_set(g, PG_OPT_BALL_COLOR, 1);
+        pg_ball_color_rgb(g, rgb);
+        CHECK(rgb[0] > 0.9f && rgb[1] > 0.9f && rgb[2] > 0.9f);
+        pg_opt_set(g, PG_OPT_BALL_COLOR, 2);
+        pg_ball_color_rgb(g, rgb);
+        CHECK(rgb[0] > 0.9f && rgb[1] > 0.9f && rgb[2] < 0.2f);
+        pg_opt_set(g, PG_OPT_BALL_COLOR, 3);
+        pg_ball_color_rgb(g, rgb);
+        CHECK(rgb[0] > 0.9f && rgb[1] < 0.6f && rgb[2] < 0.2f);
+        pg_opt_set(g, PG_OPT_BALL_COLOR, 4);
+        pg_ball_color_rgb(g, rgb);
+        CHECK(rgb[2] > 0.9f && rgb[0] < 0.4f);
+        pg_opt_set(g, PG_OPT_BALL_COLOR, 0);
+
+        /* Anciennes préférences (indices 0..26 seulement) : les 6 nouvelles gardent leurs défauts. */
+        CHECK(pg_prefs_load(g, "v=2;o0=1;o1=2;o26=1;") > 0);
+        CHECK(pg_opt_get(g, PG_OPT_BALL_COLOR) == 0);
+        CHECK(pg_opt_get(g, PG_OPT_REPLAY) == 1);
+        CHECK(pg_opt_get(g, PG_OPT_BLOOM) == 1);
+        CHECK(pg_opt_get(g, PG_OPT_CROWD) == PG_CROWD_FULL);
+        CHECK(pg_opt_get(g, PG_OPT_SHOW_FPS) == 0);
+        CHECK(pg_opt_get(g, PG_OPT_SMASH) == 0);
+
+        /* Sauvegarde / chargement des nouvelles options. */
+        CHECK(pg_opt_set(g, PG_OPT_BALL_COLOR, 3) == 1);
+        CHECK(pg_opt_set(g, PG_OPT_REPLAY, 0) == 1);
+        CHECK(pg_opt_set(g, PG_OPT_BLOOM, 0) == 1);
+        CHECK(pg_opt_set(g, PG_OPT_CROWD, PG_CROWD_OFF) == 1);
+        CHECK(pg_opt_set(g, PG_OPT_SHOW_FPS, 1) == 1);
+        CHECK(pg_opt_set(g, PG_OPT_SMASH, 1) == 1);
+        CHECK(pg_prefs_save(g, buf, (int)sizeof(buf)) > 0);
+        CHECK(pg_prefs_load(h, buf) > 0);
+        CHECK(pg_opt_get(h, PG_OPT_BALL_COLOR) == 3);
+        CHECK(pg_opt_get(h, PG_OPT_REPLAY) == 0);
+        CHECK(pg_opt_get(h, PG_OPT_BLOOM) == 0);
+        CHECK(pg_opt_get(h, PG_OPT_CROWD) == PG_CROWD_OFF);
+        CHECK(pg_opt_get(h, PG_OPT_SHOW_FPS) == 1);
+        CHECK(pg_opt_get(h, PG_OPT_SMASH) == 1);
+
+        /* Paquet réseau PgNetWelcome avec les 33 options + arena (#79). */
+        {
+            PgNetWelcome w, u;
+            uint8_t pkt[256];
+            int n, i;
+            memset(&w, 0, sizeof(w));
+            memset(&u, 0, sizeof(u));
+            w.seed = 0x12345678u;
+            w.side = 1;
+            w.char_id = 3;
+            w.paddle_model = 2;
+            w.ok = 1;
+            w.arena = 11;
+            for (i = 0; i < PG_OPT_COUNT; i++) w.opt[i] = pg_opt_get(g, i);
+            n = pg_net_pack_welcome(pkt, (int)sizeof(pkt), &w);
+            CHECK(n > 0 && n <= (int)sizeof(pkt));
+            CHECK(pg_net_unpack_welcome(pkt, n, &u) == 1);
+            CHECK(u.arena == 11);
+            CHECK(u.opt[PG_OPT_BALL_COLOR] == 3);
+            CHECK(u.opt[PG_OPT_REPLAY] == 0);
+            CHECK(u.opt[PG_OPT_SMASH] == 1);
+        }
+        pg_game_destroy(g);
+        pg_game_destroy(h);
+    }
+
+    /* 2) Revoir l'intro depuis le menu principal. */
+    {
+        PgGame *g = new_game(514);
+        int i, idx = -1;
+        for (i = 0; i < pg_menu_count(g); i++) {
+            if (pg_menu_kind(g, i) == PG_ITEM_REPLAY) { idx = i; break; }
+        }
+        CHECK(idx > 0);
+        CHECK(strcmp(pg_menu_label(g, idx), "Revoir l'intro") == 0);
+        nav_to(g, idx);
+        press(g, PG_KEY_OK);
+        CHECK(phase_of(g) == PG_PHASE_INTRO);
+        pg_game_destroy(g);
+    }
+
+    /* 3) Coup Smash : armement, boost x1.18, événement b>0, recharge, et inactif si option=0. */
+    {
+        PgGame *g = game_in_play(515);
+        float p0[3], v0[3], bp[3], v_norm[3], v_smash[3], pp[3], ps[3], rad, sp_norm, sp_smash;
+        int got_smash_evt = 0;
+
+        /* Option désactivée par défaut : PG_KEY_SMASH n'arme rien. */
+        step(g, PG_KEY_SMASH, 16);
+        step(g, 0, 16);
+        CHECK(pg_smash_armed(g, PG_SIDE_LEFT) == 0);
+
+        /* Activer Smash et comparer la vitesse de rebond avec et sans Smash. */
+        pg_opt_set(g, PG_OPT_SMASH, 1);
+        {
+            int k;
+            for (k = 0; k < 20 && g->serve_ms > 0; k++) step(g, 0, 100);
+        }
+        pg_paddle_get(g, PG_SIDE_LEFT, pp, ps);
+        p0[0] = pp[0]; p0[1] = pp[1]; p0[2] = pp[2] + 0.65f;
+        v0[0] = 0.0f;  v0[1] = 0.0f;  v0[2] = -14.0f;
+        pg_ball_set(g, p0, v0);
+        while (pg_poll_event(g)) {}
+        step(g, 0, 64);
+        pg_ball_get(g, bp, v_norm, &rad);
+        sp_norm = sqrtf(v_norm[0]*v_norm[0] + v_norm[1]*v_norm[1] + v_norm[2]*v_norm[2]);
+
+        /* Même rebond avec Smash armé */
+        pg_ball_set(g, p0, v0);
+        while (pg_poll_event(g)) {}
+        step(g, 0, 16);
+        pg_ball_set(g, p0, v0);
+        step(g, PG_KEY_SMASH, 16);
+        CHECK(pg_smash_armed(g, PG_SIDE_LEFT) == 1 || pg_smash_fx(g) > 0.0f);
+        step(g, 0, 64);
+        pg_ball_get(g, bp, v_smash, &rad);
+        sp_smash = sqrtf(v_smash[0]*v_smash[0] + v_smash[1]*v_smash[1] + v_smash[2]*v_smash[2]);
+        while (pg_poll_event(g)) {
+            if (pg_event_type(g) == PG_EVT_HIT && pg_event_a(g) == PG_SIDE_LEFT && pg_event_b(g) > 0)
+                got_smash_evt = 1;
+        }
+        CHECK(got_smash_evt == 1);
+        CHECK(sp_smash > sp_norm * 1.10f);
+        CHECK(pg_smash_fx(g) > 0.0f);
+        /* En recharge pendant 750 ms : ne peut pas réarmer tout de suite */
+        step(g, PG_KEY_SMASH, 16);
+        CHECK(pg_smash_armed(g, PG_SIDE_LEFT) == 0);
+        pg_game_destroy(g);
+    }
+
+    /* 4) Ralentis 3 s désactivables. */
+    {
+        PgGame *g = game_in_play(516);
+        float pos[3] = {0.0f, 1.0f, 20.0f}, vel[3] = {0.0f, 0.0f, 30.0f};
+        int i;
+        pg_opt_set(g, PG_OPT_REPLAY, 0);
+        for (i = 0; i < 60; i++) step(g, 0, 16);
+        /* Provoquer un but : aucun ralenti ne doit démarrer. */
+        pg_ball_set(g, pos, vel);
+        step(g, 0, 16);
+        CHECK(pg_replay_active(g) == 0);
+        pg_game_destroy(g);
+    }
+
+    /* 5) Chargeur de l'ancien classement (matches + best_rally) et fusion avec actuel. */
+    {
+        PgGame *g = new_game(517), *h = new_game(518);
+        char expbuf[16384];
+        const char *bak_json =
+            "{\"v\":1,\"name\":\"Julien Dufresne\",\"country\":\"CAN\","
+            "\"local\":["
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1450,\"wins\":9,\"losses\":3,\"played\":12,\"sets\":18,\"best_rally\":14},"
+            "{\"name\":\"JULIEN\",\"country\":\"ECU\",\"score\":900,\"wins\":2,\"losses\":1,\"played\":3,\"sets\":4,\"best_rally\":7},"
+            "{\"name\":\"Pascale\",\"country\":\"QUE\",\"score\":820,\"wins\":3,\"losses\":2,\"played\":5,\"sets\":6},"
+            "{\"name\":\"Bob\",\"country\":\"USA\",\"score\":610,\"wins\":1,\"losses\":2,\"played\":3,\"sets\":2},"
+            "{\"name\":\"Test\",\"country\":\"FRA\",\"score\":400,\"wins\":1,\"losses\":0,\"played\":1,\"sets\":2}"
+            "],\"remote\":[],"
+            "\"matches\":["
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1450,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":10,\"rallies\":34,\"best_rally\":14,\"ts\":1764960012000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1300,\"won\":1,\"sets_won\":2,\"sets_lost\":1,\"points_for\":30,\"points_against\":24,\"rallies\":40,\"best_rally\":11,\"ts\":1764960011000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1200,\"won\":0,\"sets_won\":1,\"sets_lost\":2,\"points_for\":20,\"points_against\":28,\"rallies\":25,\"best_rally\":9,\"ts\":1764960010000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1190,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":12,\"rallies\":20,\"best_rally\":8,\"ts\":1764960009000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1180,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":13,\"rallies\":20,\"best_rally\":8,\"ts\":1764960008000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1170,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":14,\"rallies\":20,\"best_rally\":8,\"ts\":1764960007000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1160,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":15,\"rallies\":20,\"best_rally\":8,\"ts\":1764960006000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1150,\"won\":0,\"sets_won\":0,\"sets_lost\":2,\"points_for\":10,\"points_against\":22,\"rallies\":20,\"best_rally\":8,\"ts\":1764960005000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1140,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":16,\"rallies\":20,\"best_rally\":8,\"ts\":1764960004000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1130,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":17,\"rallies\":20,\"best_rally\":8,\"ts\":1764960003000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1120,\"won\":1,\"sets_won\":2,\"sets_lost\":0,\"points_for\":22,\"points_against\":18,\"rallies\":20,\"best_rally\":8,\"ts\":1764960002000},"
+            "{\"name\":\"Julien Dufresne\",\"country\":\"CAN\",\"score\":1110,\"won\":0,\"sets_won\":1,\"sets_lost\":2,\"points_for\":19,\"points_against\":25,\"rallies\":20,\"best_rally\":8,\"ts\":1764960001000}"
+            "]}";
+        const char *cur_json =
+            "{\"v\":1,\"name\":\"Julien\",\"country\":\"QUE\","
+            "\"local\":["
+            "{\"name\":\"Julien\",\"country\":\"QUE\",\"score\":1050,\"wins\":2,\"losses\":0,\"played\":2,\"sets\":4},"
+            "{\"name\":\"CC\",\"country\":\"CAN\",\"score\":700,\"wins\":1,\"losses\":1,\"played\":2,\"sets\":2}"
+            "],\"remote\":[]}";
+        PgLbMatch m;
+        int i, has_recent = 0;
+
+        CHECK(pg_lb_import(g, bak_json) == 0);
+        CHECK(pg_lb_local_count(g) == 5);
+        CHECK(pg_lb_hist_count(g) == 12);
+        CHECK(pg_lb_hist_at(g, 0, &m) == 1 && m.score == 1450 && m.best_rally == 14);
+
+        /* Fusion avec les 2 entrées actuelles : 7 entrées (JULIEN ECU != Julien QUE) + 12 parties. */
+        CHECK(pg_lb_merge_import(g, cur_json) == 0);
+        CHECK(pg_lb_local_count(g) == 7);
+        CHECK(pg_lb_hist_count(g) == 12);
+
+        /* Export / ré-import sans perte. */
+        CHECK(pg_lb_export(g, expbuf, (int)sizeof(expbuf)) > 0);
+        CHECK(pg_lb_import(h, expbuf) == 0);
+        CHECK(pg_lb_local_count(h) == 7);
+        CHECK(pg_lb_hist_count(h) == 12);
+
+        /* Menu Classement affiche « Dernières parties » et les matchs. */
+        for (i = 0; i < pg_menu_count(h); i++) {
+            if (pg_menu_kind(h, i) == PG_ITEM_PAGE && pg_menu_arg(h, i) == PG_PAGE_BOARD) {
+                nav_to(h, i);
+                press(h, PG_KEY_OK);
+                break;
+            }
+        }
+        CHECK(pg_menu_page(h) == PG_PAGE_BOARD);
+        for (i = 0; i < pg_menu_count(h); i++) {
+            if (strstr(pg_menu_label(h, i), "Dernières parties") != NULL) has_recent = 1;
+        }
+        CHECK(has_recent == 1);
+        pg_game_destroy(g);
+        pg_game_destroy(h);
+    }
+
+    /* 6) Atlas des drapeaux officiels détaillés des bandes. */
+    {
+        int w = 0, h = 0, n = pg_flag_count(), fi;
+        const unsigned char *rgba = NULL;
+        CHECK(n > 0);
+        CHECK(pg_flag_atlas(&w, &h, &rgba) == 1 && rgba != NULL && w > 0 && h > 0);
+        for (fi = 0; fi < n; fi++) {
+            float uv[4] = {0, 0, 0, 0};
+            CHECK(pg_flag_uv(fi, uv) == 1);
+            CHECK(uv[2] > uv[0] && uv[3] > uv[1]);
+        }
+        pg_flag_copy_free(rgba);
+    }
 }
 
 int main(void) {
@@ -6851,6 +7094,7 @@ int main(void) {
     test_pr9_port();
     test_corner_parity();
     test_lan_arena_wear();
+    test_retour_5_decembre();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);
         return 1;

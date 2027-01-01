@@ -60,7 +60,9 @@ enum {
     PG_KEY_OK = 1u << 10,
     PG_KEY_QUITMENU = 1u << 11,
     /* Posé par le client quand N'IMPORTE QUELLE touche est enfoncée : sert à sauter l'intro. */
-    PG_KEY_ANY = 1u << 12
+    PG_KEY_ANY = 1u << 12,
+    /* Coup Smash (Espace / clic / R2 en jeu lorsque l'option PG_OPT_SMASH est active). */
+    PG_KEY_SMASH = 1u << 13
 };
 
 enum {
@@ -424,15 +426,27 @@ enum {
     PG_OPT_CAMEO_LUCHADOR,
     PG_OPT_OZZY_SMOKE,  /* 0 / 1 : fumée cartoonesque de l'arbitre */
     PG_OPT_GFX,         /* PG_GFX_* : Léger / Moyen / Hard as Fuck (local, jamais imposé par l'hôte Netplay) */
+    PG_OPT_BALL_COLOR,  /* PG_BALLCOL_* : Auto / Blanc / Jaune fluo / Orange vif / Cyan (local) */
+    PG_OPT_REPLAY,      /* 0 / 1 : ralentis de 3 s sur les points (défaut 1) */
+    PG_OPT_BLOOM,       /* PG_BLOOM_* : Désactivé / Doux / Normal / Spectacle (local) */
+    PG_OPT_CROWD,       /* PG_CROWD_* : Complète / Réduite / Désactivée (local) */
+    PG_OPT_SHOW_FPS,    /* 0 / 1 : afficher FPS et Ping dans le HUD (local) */
+    PG_OPT_SMASH,       /* 0 / 1 : coup Smash (défaut 0, jeu classique inchangé) */
     PG_OPT_COUNT
 };
 enum { PG_GFX_LIGHT = 0, PG_GFX_MEDIUM = 1, PG_GFX_HARD = 2 };
+enum { PG_BALLCOL_AUTO = 0, PG_BALLCOL_WHITE = 1, PG_BALLCOL_YELLOW = 2, PG_BALLCOL_ORANGE = 3, PG_BALLCOL_CYAN = 4 };
+enum { PG_BLOOM_OFF = 0, PG_BLOOM_SOFT = 1, PG_BLOOM_NORMAL = 2, PG_BLOOM_SPECTACLE = 3 };
+enum { PG_CROWD_FULL = 0, PG_CROWD_REDUCED = 1, PG_CROWD_OFF = 2 };
 int pg_opt_get(const PgGame *g, int opt);
 int pg_opt_set(PgGame *g, int opt, int value);   /* 1 si la valeur est permise (et appliquée) */
 int pg_opt_step(PgGame *g, int opt, int dir);    /* valeur suivante / précédente ; renvoie la nouvelle */
 int pg_opt_default(int opt);
 const char *pg_opt_name(int opt);
 const char *pg_opt_text(int opt, int value);     /* "" si valeur non permise */
+void pg_ball_color_rgb(const PgGame *g, float out[3]); /* couleur RGB de la balle (Auto haute visibilité ou teinte choisie) */
+float pg_smash_fx(const PgGame *g);              /* 0..1 après un coup Smash réussi */
+int pg_smash_armed(const PgGame *g, int side);   /* 1 si la fenêtre Smash du camp est armée */
 
 /* Règles et séries */
 int pg_rules_target(const PgGame *g);
@@ -523,12 +537,21 @@ enum { PG_ITEM_PLAY = 0, PG_ITEM_PAGE, PG_ITEM_OPTION, PG_ITEM_BIND, PG_ITEM_RES
  * Division entière. Joueur nommé = camp humain en solo, joueur 1 à deux.
  * Fichier JSON version 1. Un texte corrompu est refusé : la mémoire ne bouge pas. */
 #define PG_LB_CAP 10
+#define PG_LB_HIST_CAP 24
 typedef struct PgLbSlot {
     char name[40];
     char country[8];
     int score;
     int wins, losses, played, sets;
+    int best_rally;
 } PgLbSlot;
+typedef struct PgLbMatch {
+    char name[40];
+    char country[8];
+    int score, won, sets_won, sets_lost, points_for, points_against;
+    int rallies, best_rally;
+    long long ts;
+} PgLbMatch;
 typedef struct PgLbSubmit {
     char name[40];
     char country[8];
@@ -573,8 +596,11 @@ int pg_lb_ident_activate(PgGame *g, int what);
 int pg_lb_canonical(const PgLbSubmit *s, char *buf, int cap);
 int pg_lb_hmac_hex(const char *key, const char *msg, char *hex, int cap);
 int pg_lb_pack(const PgLbSubmit *s, const char *key, char *json, int jcap, char *hex, int hcap);
+int pg_lb_hist_count(const PgGame *g);
+int pg_lb_hist_at(const PgGame *g, int i, PgLbMatch *out);
 int pg_lb_export(const PgGame *g, char *buf, int cap);
 int pg_lb_import(PgGame *g, const char *text);
+int pg_lb_merge_import(PgGame *g, const char *text);
 int pg_lb_sha256_selftest(void);
 int pg_menu_page(const PgGame *g);
 const char *pg_menu_page_title(int page);
@@ -784,7 +810,7 @@ typedef struct PgNetSnap {
 typedef struct PgNetWelcome {
     uint32_t seed;
     int side, char_id, paddle_model, ok;
-    int opt[32];
+    int opt[64];
     int arena;           /* -1 : absent (vieux paquet) ; sinon salle de l'hôte */
 } PgNetWelcome;
 uint32_t pg_net_feat_local(void);
@@ -948,6 +974,21 @@ const char *pg_noc_code(int i);
 const char *pg_noc_name(int i);
 int pg_noc_colors(int i, unsigned out[3]); /* renvoie 2 ou 3 */
 int pg_noc_pick(unsigned *state, int prev); /* jamais prev deux fois de suite */
+
+/* Atlas des drapeaux, même ordre que pg_noc_* . RGBA8, proportions du fichier officiel. */
+int pg_flag_count(void);
+float pg_flag_aspect(int i);                              /* largeur / hauteur, 0 si invalide */
+int pg_flag_uv(int i, float uv[4]);                       /* u0, v0, u1, v1 ; v0 = haut de l'image */
+int pg_flag_index_for_slot(unsigned seed, int slot);      /* permutation : slot, slot+1, … couvrent tout */
+int pg_flag_size(int i, int *w, int *h);
+int pg_flag_pixel(int i, int x, int y, unsigned char rgba[4]);
+/* Copie l'atlas RGBA8. *rgba reçoit un tampon alloué, à libérer avec pg_flag_copy_free.
+ * Le pointeur n'est pas l'atlas interne : il reste valide après le retour, sans verrou. */
+int pg_flag_atlas(int *w, int *h, const unsigned char **rgba);
+void pg_flag_copy_free(const unsigned char *copy);
+void pg_flag_atlas_release(void); /* libère les pixels CPU internes ; UV et dimensions restent valides */
+/* 1 si ce siège porte un drapeau de foule, même règle que le Mac. Écrit l'index 0..108. */
+int pg_crowd_seat_flag(unsigned seed, int seat_index, int *noc);
 
 /* ---------- Soutien de la foule (crowdSupport) ---------- */
 enum { PG_DISC_PINGPONG = 0, PG_DISC_TENNIS, PG_DISC_PADEL, PG_DISC_PLAGE, PG_DISC_BADMINTON, PG_DISC_COUNT };

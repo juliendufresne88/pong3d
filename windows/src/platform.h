@@ -28,6 +28,7 @@ void pg_win_renderer_resize(PgWinRenderer *r, int w, int h);
 void pg_win_renderer_set_vsync(PgWinRenderer *r, int vsync);
 /* Note affichée sous le menu (réseau). NULL pour l'effacer. */
 void pg_win_renderer_set_note(PgWinRenderer *r, const char *note);
+void pg_win_renderer_set_fps(PgWinRenderer *r, float fps);
 void pg_win_renderer_set_quit(PgWinRenderer *r, int open, int sel);
 void pg_win_renderer_set_tour(PgWinRenderer *r, int open);
 void pg_win_renderer_set_version(PgWinRenderer *r, const char *version);

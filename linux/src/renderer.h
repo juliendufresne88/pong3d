@@ -15,6 +15,7 @@ const char *pg_linux_renderer_last_error(void);
 void pg_linux_renderer_destroy(PgLinuxRenderer *r);
 void pg_linux_renderer_resize(PgLinuxRenderer *r, int w, int h);
 void pg_linux_renderer_set_note(PgLinuxRenderer *r, const char *note);
+void pg_linux_renderer_set_fps(PgLinuxRenderer *r, float fps);
 void pg_linux_renderer_set_quit(PgLinuxRenderer *r, int open, int sel);
 void pg_linux_renderer_burst(PgLinuxRenderer *r, float x, float y, float z,
                              float cr, float cg, float cb, float power);

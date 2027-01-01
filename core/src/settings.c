@@ -49,6 +49,18 @@ static const PgOptDef kOpt[PG_OPT_COUNT] = {
     /* OZZY SMOK */ {"Fumée d'Ozzy", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
     /* GFX       */ {"Graphismes", 3, {PG_GFX_LIGHT, PG_GFX_MEDIUM, PG_GFX_HARD},
                      {"Léger", "Moyen", "Hard as Fuck"}, PG_GFX_HARD, 1},
+    /* BALL_COL  */ {"Couleur de la balle", 5,
+                     {PG_BALLCOL_AUTO, PG_BALLCOL_WHITE, PG_BALLCOL_YELLOW, PG_BALLCOL_ORANGE, PG_BALLCOL_CYAN},
+                     {"Auto", "Blanc", "Jaune fluo", "Orange vif", "Cyan"}, PG_BALLCOL_AUTO, 0},
+    /* REPLAY    */ {"Ralentis 3 s", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
+    /* BLOOM     */ {"Éclat HDR / Bloom", 4,
+                     {PG_BLOOM_OFF, PG_BLOOM_SOFT, PG_BLOOM_NORMAL, PG_BLOOM_SPECTACLE},
+                     {"Désactivé", "Doux", "Normal", "Spectacle"}, PG_BLOOM_SOFT, 1},
+    /* CROWD     */ {"Foule dans les gradins", 3,
+                     {PG_CROWD_FULL, PG_CROWD_REDUCED, PG_CROWD_OFF},
+                     {"Complète", "Réduite", "Désactivée"}, PG_CROWD_FULL, 0},
+    /* SHOW_FPS  */ {"Afficher FPS / Ping", 2, {0, 1}, {"Non", "Oui"}, 0, 0},
+    /* SMASH     */ {"Coup Smash", 2, {0, 1}, {"Non", "Oui"}, 0, 0},
 };
 
 static int pg_opt_index(int opt, int value) {
@@ -170,6 +182,10 @@ float pg_paddle_coast_tau(void) { return kPaddleCoastTau; }
 
 void pg_rally_point(PgGame *g) {
     if (!g) return;
+    if (g->rally > 0) {
+        g->lb_rallies += g->rally;
+        if (g->rally > g->lb_best_rally) g->lb_best_rally = g->rally;
+    }
     if (g->rally > g->stats[PG_STAT_BEST_RALLY]) {
         g->stats[PG_STAT_BEST_RALLY] = g->rally;
         g->prefs_dirty = 1;
@@ -430,3 +446,37 @@ const char *pg_paddle_model_stats(int model) {
     return kPaddleStats[model];
 }
 
+
+void pg_ball_color_rgb(const PgGame *g, float out[3]) {
+    int col;
+    if (!out) return;
+    col = pg_opt_get(g, PG_OPT_BALL_COLOR);
+    switch (col) {
+    case PG_BALLCOL_WHITE:
+        out[0] = 1.00f; out[1] = 1.00f; out[2] = 1.00f;
+        return;
+    case PG_BALLCOL_YELLOW:
+        out[0] = 1.00f; out[1] = 0.96f; out[2] = 0.12f;
+        return;
+    case PG_BALLCOL_ORANGE:
+        out[0] = 1.00f; out[1] = 0.42f; out[2] = 0.06f;
+        return;
+    case PG_BALLCOL_CYAN:
+        out[0] = 0.10f; out[1] = 0.96f; out[2] = 1.00f;
+        return;
+    default: {
+        int arena = g ? pg_arena_current(g) : -1;
+        int world = pg_opt_get(g, PG_OPT_WORLD);
+        if (arena == 18 || arena == 8 || arena == 13 || arena == 14 || arena == 21 || world == PG_WORLD_PLAGE) {
+            out[0] = 1.00f; out[1] = 0.48f; out[2] = 0.08f;
+            return;
+        }
+        {
+            PgPalette pal;
+            pg_world_palette(world, &pal);
+            out[0] = pal.ball[0]; out[1] = pal.ball[1]; out[2] = pal.ball[2];
+        }
+        return;
+    }
+    }
+}
