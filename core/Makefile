@@ -48,7 +48,7 @@ build/test_corner_physx: tests/test_corner_physx.c $(SRCS) include/pong3d.h
 test-nibbles: build/test_nibbles
 	./build/test_nibbles
 
-build/test_nibbles: tests/test_nibbles.c $(SRCS) include/pg_nibbles.h include/pg_nibbles_guides.h
+build/test_nibbles: tests/test_nibbles.c $(SRCS) include/pg_nibbles.h include/pg_nibbles_guides.h include/pong3d.h include/pg_joual.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tests/test_nibbles.c $(SRCS) $(LDFLAGS)
 

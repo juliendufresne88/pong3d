@@ -3,6 +3,7 @@
 #include "pg_audio_fs.h"
 
 #include <math.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,12 +23,15 @@ typedef struct {
     float *mono;
     int frames;
     int src_rate;
-    double pos;
+    _Atomic double pos; /* écrit seulement par pg_clip_mix */
 } PgClip;
 
 static PgClip g_clips[PG_CLIP_MAX];
 static int g_nclips;
-static int g_booted;
+static atomic_int g_booted;
+static int g_intro_on;
+/* Demande de retour au début : le fil principal la pose, le mix la consomme. */
+static atomic_int g_intro_rewind;
 
 static int ends_with(const char *s, const char *suf) {
     size_t n, m;
@@ -129,21 +133,22 @@ static int load_clip_file(const char *dir, const char *file, PgClip *c) {
 }
 
 static float clip_next(PgClip *c, int out_rate) {
-    double step;
+    double step, pos;
     int i0, i1;
     float f, s;
     if (!c->mono || c->frames <= 0) return 0.0f;
-    if (c->pos >= (double)c->frames) {
+    pos = atomic_load(&c->pos);
+    if (pos >= (double)c->frames) {
         if (!c->loop) return 0.0f;
-        c->pos = fmod(c->pos, (double)c->frames);
+        pos = fmod(pos, (double)c->frames);
     }
-    i0 = (int)c->pos;
+    i0 = (int)pos;
     i1 = i0 + 1;
     if (i1 >= c->frames) i1 = c->loop ? 0 : i0;
-    f = (float)(c->pos - (double)i0);
+    f = (float)(pos - (double)i0);
     s = c->mono[i0] * (1.0f - f) + c->mono[i1] * f;
     step = (c->src_rate > 1000 ? (double)c->src_rate : (double)out_rate) / (double)(out_rate > 1000 ? out_rate : 48000);
-    c->pos += step;
+    atomic_store(&c->pos, pos + step);
     return s;
 }
 
@@ -163,12 +168,17 @@ static int bus_active(const char *bus, const PgGame *g) {
 int pg_clip_boot(void) {
     char manifest[256], dir[256], line[256];
     FILE *f;
-    if (g_booted) return g_nclips;
-    g_booted = 1;
-    if (!find_manifest(manifest, (int)sizeof(manifest))) return 0;
+    if (atomic_load(&g_booted)) return g_nclips;
+    if (!find_manifest(manifest, (int)sizeof(manifest))) {
+        atomic_store(&g_booted, 1);
+        return 0;
+    }
     clip_dir(manifest, dir, (int)sizeof(dir));
     f = fopen(manifest, "r");
-    if (!f) return 0;
+    if (!f) {
+        atomic_store(&g_booted, 1);
+        return 0;
+    }
     while (fgets(line, (int)sizeof(line), f) && g_nclips < PG_CLIP_MAX) {
         char name[32], file[64], bus[16];
         float gain = 1.0f;
@@ -185,7 +195,20 @@ int pg_clip_boot(void) {
         if (load_clip_file(dir, file, c)) g_nclips++;
     }
     fclose(f);
+    atomic_store(&g_booted, 1);
     return g_nclips;
+}
+
+void pg_clip_intro_rewind(void) {
+    atomic_store(&g_intro_rewind, 1);
+}
+
+static void clip_apply_intro_rewind(void) {
+    int i;
+    if (!atomic_exchange(&g_intro_rewind, 0)) return;
+    for (i = 0; i < g_nclips; i++) {
+        if (strcmp(g_clips[i].bus, "intro") == 0) atomic_store(&g_clips[i].pos, 0.0);
+    }
 }
 
 void pg_clip_shutdown(void) {
@@ -195,7 +218,9 @@ void pg_clip_shutdown(void) {
         g_clips[i].mono = NULL;
     }
     g_nclips = 0;
-    g_booted = 0;
+    atomic_store(&g_booted, 0);
+    g_intro_on = 0;
+    atomic_store(&g_intro_rewind, 0);
 }
 
 int pg_clip_count(void) { return g_nclips; }
@@ -205,7 +230,7 @@ int pg_clip_intro_playing(void) {
     for (i = 0; i < g_nclips; i++) {
         if (strcmp(g_clips[i].bus, "intro") == 0 && g_clips[i].mono && g_clips[i].frames > 0) {
             if (g_clips[i].loop) return 1;
-            return g_clips[i].pos < (double)g_clips[i].frames;
+            return atomic_load(&g_clips[i].pos) < (double)g_clips[i].frames;
         }
     }
     return 0;
@@ -213,8 +238,19 @@ int pg_clip_intro_playing(void) {
 
 void pg_clip_mix(float *stereo, int frames, int rate, const PgGame *g) {
     int i, k;
+    int intro_now;
+    PgView v;
     if (!stereo || frames <= 0 || !g) return;
-    if (!g_booted) pg_clip_boot();
+    /* Le callback audio ne charge aucun fichier : silence tant que boot n'a pas eu lieu. */
+    if (!atomic_load(&g_booted)) return;
+    pg_view(g, &v);
+    intro_now = v.phase == PG_PHASE_INTRO;
+    /* pg_clip ne remet pas pos à zéro tout seul : sans ça, un second
+     * passage en intro dans la même session reprend en fin de piste.
+     * Seul le mix écrit pos : le fil principal ne pose que le drapeau. */
+    if (intro_now && !g_intro_on) atomic_store(&g_intro_rewind, 1);
+    g_intro_on = intro_now;
+    clip_apply_intro_rewind();
     for (i = 0; i < frames; i++) {
         for (k = 0; k < g_nclips; k++) {
             float s;

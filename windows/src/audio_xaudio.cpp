@@ -22,6 +22,7 @@
 #include "pong3d.h"
 #include "pg_clip.h"
 #include "pg_sfx.h"
+#include "pg_limiter.h"
 
 #if defined(_MSC_VER)
 #pragma comment(lib, "xaudio2.lib")
@@ -199,6 +200,7 @@ void submit_one(void) {
     pg_clip_mix(buf, kFrames, kRate, g_audio.game);
     pg_sfx_mix(buf, kFrames, kRate, g_audio.game);
     pg_dust_hiss_mix(g_audio.game, buf, kFrames, kRate);
+    pg_limiter_mix(buf, kFrames);
 
     std::memset(&xb, 0, sizeof(xb));
     xb.AudioBytes = (UINT32)(kFrames * kChannels * (int)sizeof(float));

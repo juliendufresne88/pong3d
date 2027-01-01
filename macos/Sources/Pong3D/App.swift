@@ -45,6 +45,7 @@ final class SpeakerAudio: @unchecked Sendable {
         guard let queue else { return }
         /* Le cœur garde son bus musique. Le directeur Swift n'ajoute que l'intro. */
         let prime = frames * 3
+        director.bindGame(game)
         pg_audio_render(game, Int32(rate), Int32(prime))
         director.render(game: game, rate: rate, frames: prime)
         for _ in 0..<3 {
@@ -935,6 +936,7 @@ final class GameView: MTKView {
                 latchLogoKeys = true
             }
         }
+        audio.director.bindGame(game)
         pg_game_tick(game, tickKeys, Int32(ms))
         if latchLogoKeys { pg_keys_latch(game, mask() | pad) }
         var after = PgView()
