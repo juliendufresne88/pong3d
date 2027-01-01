@@ -233,7 +233,7 @@ const char *kFlagHlsl =
     "  float4 t = atlas.Sample(smp, i.uv);\n"
     "  if (t.a < 0.02) discard;\n"
     "  float dist = length(i.wp - camera.xyz);\n"
-    "  float fk = saturate(1.0 - exp(-dist * fog.w));\n"
+    "  float fk = saturate(1.0 - exp(-fog.w * max(dist - 6.0, 0.0)));\n"
     "  float3 col = lerp(t.rgb, fog.rgb, fk);\n"
     "  return float4(col, t.a);\n"
     "}\n";
@@ -1059,6 +1059,7 @@ static void flush_flags(PgWinRenderer *r) {
     if (L) {
         std::memcpy(cb.camera, L->camera, sizeof(cb.camera));
         std::memcpy(cb.fog, L->fog, sizeof(cb.fog));
+        cb.fog[3] = 0.031f; /* densité Mac des drapeaux ; le décor garde L.fog */
     }
     r->ctx->UpdateSubresource(r->flagCB, 0, nullptr, &cb, 0, 0);
 

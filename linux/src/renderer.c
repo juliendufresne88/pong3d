@@ -30,7 +30,8 @@ typedef struct {
 struct PgLinuxRenderer {
     int w, h;
     GLuint prog, hud_prog, flag_prog, vao, vbo, hud_vao, hud_vbo, flag_vao, flag_vbo, flag_inst_vbo, glyph_tex, hud_tex, flag_tex;
-    GLint f_mvp, f_eye, f_atlas;
+    GLint f_mvp, f_eye, f_fog, f_atlas;
+    float flag_fog[4];
     int flag_ready;
     int flag_n, flag_cap;
     float *flag_inst;
@@ -230,12 +231,14 @@ static const char *FFS =
     "in vec3 vW;\n"
     "uniform sampler2D uAtlas;\n"
     "uniform vec3 uEye;\n"
+    "uniform vec4 uFog;\n"
     "out vec4 Frag;\n"
     "void main(){\n"
     "  vec4 t = texture(uAtlas, vUV);\n"
     "  if (t.a < 0.02) discard;\n"
-    "  float fog = clamp((length(uEye - vW) - 18.0) / 70.0, 0.0, 0.55);\n"
-    "  vec3 col = mix(t.rgb, vec3(0.04, 0.05, 0.10), fog);\n"
+    "  float dist = length(uEye - vW);\n"
+    "  float f = clamp(1.0 - exp(-uFog.w * max(dist - 6.0, 0.0)), 0.0, 1.0);\n"
+    "  vec3 col = mix(t.rgb, uFog.rgb, f);\n"
     "  Frag = vec4(col, t.a);\n"
     "}\n";
 
@@ -824,6 +827,7 @@ static void draw_flag_quad(PgLinuxRenderer *r, float x, float y, float z,
 
 static void flush_flags(PgLinuxRenderer *r) {
     GLboolean cull_was, blend_was;
+    GLint blend_src = GL_ONE, blend_dst = GL_ZERO;
     if (!r || r->flag_n <= 0 || !r->flag_prog || !r->flag_inst) {
         if (r) r->flag_n = 0;
         return;
@@ -831,11 +835,14 @@ static void flush_flags(PgLinuxRenderer *r) {
     glUseProgram(r->flag_prog);
     glUniformMatrix4fv(r->f_mvp, 1, GL_FALSE, r->vp);
     glUniform3f(r->f_eye, r->eye[0], r->eye[1], r->eye[2]);
+    glUniform4f(r->f_fog, r->flag_fog[0], r->flag_fog[1], r->flag_fog[2], r->flag_fog[3]);
     glUniform1i(r->f_atlas, 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, r->flag_tex);
     cull_was = glIsEnabled(GL_CULL_FACE);
     blend_was = glIsEnabled(GL_BLEND);
+    glGetIntegerv(GL_BLEND_SRC_RGB, &blend_src);
+    glGetIntegerv(GL_BLEND_DST_RGB, &blend_dst);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -848,6 +855,7 @@ static void flush_flags(PgLinuxRenderer *r) {
     else glDisable(GL_CULL_FACE);
     if (blend_was) glEnable(GL_BLEND);
     else glDisable(GL_BLEND);
+    glBlendFunc((GLenum)blend_src, (GLenum)blend_dst);
     glUseProgram(r->prog);
     glBindVertexArray(r->vao);
     r->flag_n = 0;
@@ -959,6 +967,24 @@ static void draw_wire_players(PgLinuxRenderer *r, PgGame *g) {
     glDisable(GL_BLEND);
 }
 
+/* Même échelle que SectionFoule : enfant 0,62, grand 1,12, sinon 1. */
+static float crowd_mac_scale(unsigned seed, const PgStandSeat *seat) {
+    uint32_t h0, x;
+    float u0;
+    if (!seat) return 1.f;
+    h0 = seed + (uint32_t)(seat->global_row * 4096 + seat->slot * 17 + seat->section * 257) * 0x9E3779B9u;
+    x = h0;
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    u0 = (float)(x & 0x00FFFFFFu) / (float)0x01000000u;
+    if (u0 < 0.10f) return 0.62f;
+    if (u0 < 0.32f) return 1.12f;
+    return 1.f;
+}
+
 static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
     int i, nbox, nseat, gfx;
     PgStandBox box;
@@ -977,13 +1003,16 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
     nseat = pg_stand_seat_count();
     {
         unsigned seed = (unsigned)pg_arena_seed(pg_arena_current(g));
-        for (i = 0; i < nseat; i++) {
+        int crowd_cap = (gfx <= PG_GFX_LIGHT) ? 700 : (gfx == PG_GFX_MEDIUM ? 1400 : 12000);
+        int stride = nseat / (crowd_cap / 14);
+        int drawn = 0;
+        if (stride < 1) stride = 1;
+        for (i = 0; i < nseat && drawn < crowd_cap; i += stride) {
             float rgba[4];
             float bob;
-            int skip = (gfx == PG_GFX_LIGHT) ? 3 : (gfx == PG_GFX_MEDIUM ? 2 : 1);
             int noc = -1;
-            if ((i % skip) != 0) continue;
             if (!pg_stand_seat(i, &seat)) continue;
+            drawn++;
             bob = 0.04f * sinf(beat * 6.2831853f + (float)i * 0.37f);
             rgba[0] = 0.25f + 0.55f * ((i * 37) % 100) / 100.0f;
             rgba[1] = 0.20f + 0.50f * ((i * 53) % 100) / 100.0f;
@@ -994,12 +1023,14 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
             /* Comme sur Mac : le drapeau n'existe que si le corps de ce siège est dessiné. */
             if (pg_crowd_seat_flag(seed, seat.index, &noc)) {
                 float aspect = pg_flag_aspect(noc);
-                float fh = 0.18f, fw;
+                float scale = crowd_mac_scale(seed, &seat);
+                float fh = 0.18f * scale, fw;
+                float anchor = 0.16f * scale;
                 float pole[4] = {0.55f, 0.55f, 0.58f, 1.f};
                 if (aspect < 0.05f) aspect = 1.5f;
                 fw = fh * aspect;
-                draw_box(r, seat.foot_x + 0.20f, seat.foot_y + 0.78f + bob, seat.foot_z + 0.04f, 0.025f, 0.42f, 0.025f, pole, 0.f);
-                draw_flag_quad(r, seat.foot_x + 0.22f + fw * 0.5f, seat.foot_y + 0.94f + bob, seat.foot_z + 0.04f,
+                draw_box(r, seat.foot_x + anchor, seat.foot_y + 0.78f + bob, seat.foot_z + 0.04f, 0.025f, 0.42f * scale, 0.025f, pole, 0.f);
+                draw_flag_quad(r, seat.foot_x + anchor + fw * 0.5f, seat.foot_y + 0.94f + bob, seat.foot_z + 0.04f,
                                fw, fh, 0.012f, noc);
             }
         }
@@ -1020,6 +1051,10 @@ static void draw_world(PgLinuxRenderer *r, PgGame *g, float dt) {
 
     pg_view(g, &v);
     pg_world_palette(v.world, &pal);
+    r->flag_fog[0] = pal.fog[0];
+    r->flag_fog[1] = pal.fog[1];
+    r->flag_fog[2] = pal.fog[2];
+    r->flag_fog[3] = 0.031f;
     pg_scene_court(g, &cl, &cw, &ch);
     pg_scene_light(g, light_dir, light_col, &ambient);
     nbox = pg_scene_boxes(g, boxes, 24);
@@ -1543,7 +1578,12 @@ PgLinuxRenderer *pg_linux_renderer_create(int w, int h) {
         int ai;
         r->f_mvp = glGetUniformLocation(r->flag_prog, "uMVP");
         r->f_eye = glGetUniformLocation(r->flag_prog, "uEye");
+        r->f_fog = glGetUniformLocation(r->flag_prog, "uFog");
         r->f_atlas = glGetUniformLocation(r->flag_prog, "uAtlas");
+        r->flag_fog[0] = 0.04f;
+        r->flag_fog[1] = 0.05f;
+        r->flag_fog[2] = 0.10f;
+        r->flag_fog[3] = 0.031f;
         glGenVertexArrays(1, &r->flag_vao);
         glBindVertexArray(r->flag_vao);
         glGenBuffers(1, &r->flag_vbo);

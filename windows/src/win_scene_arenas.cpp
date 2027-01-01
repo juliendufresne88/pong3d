@@ -38,10 +38,9 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
     {
         unsigned seed = pg_arena_seed(pg_arena_current(game));
         int panel = 0;
-        auto rink_along = [](float sign, float plane, float thick, float proud) {
-            float face = sign * plane - sign * proud;
-            return face + sign * thick * 0.5f;
-        };
+        /* Bandes Windows : centre à ±(hw+0,22), épaisseur 0,12. Face intérieure vers le jeu. */
+        const float sideFace = hw + 0.16f;
+        const float endFace = hl + 0.30f;
         auto mount = [&](float x, float y, float z, int wide_on_x, float max_w, float max_h) {
             int noc = pg_flag_index_for_slot(seed, panel++);
             float aspect = pg_flag_aspect(noc);
@@ -74,7 +73,7 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
                     float face_y0 = PG_RINK_KICK_H + 0.045f;
                     float face_y1 = PG_RINK_BOARD_H - 0.035f;
                     float yc = (face_y0 + face_y1) * 0.5f;
-                    mount(rink_along((float)s, hw, 0.012f, 0.016f), yc, zc, 0,
+                    mount((float)s * (sideFace - 0.006f), yc, zc, 0,
                           zs * 0.90f, (face_y1 - face_y0) * 0.90f);
                 }
                 z0 = z1;
@@ -82,7 +81,6 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
         }
         for (int s = -1; s <= 1; s += 2) {
             float x0 = -hw;
-            float plane = hl + 0.34f;
             while (x0 < hw - 0.02f) {
                 float x1 = (hw < x0 + PG_RINK_POST_GAP) ? hw : (x0 + PG_RINK_POST_GAP);
                 float a = x0 + PG_RINK_POST_W * 0.5f + 0.025f;
@@ -93,7 +91,7 @@ void win_draw_arenas(const WinSceneApi *api, PgGame *game, const PgView *view, c
                     float y0 = PG_RINK_KICK_H + 0.045f;
                     float y1 = PG_RINK_BOARD_H - 0.035f;
                     float yc = (y0 + y1) * 0.5f;
-                    mount(xc, yc, rink_along((float)s, plane, 0.012f, 0.016f), 1,
+                    mount(xc, yc, (float)s * (endFace - 0.006f), 1,
                           xs * 0.90f, (y1 - y0) * 0.90f);
                 }
                 x0 = x1;

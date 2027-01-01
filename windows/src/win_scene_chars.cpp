@@ -60,11 +60,15 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
     unsigned seed = pg_arena_seed(arenaIdx);
 
     int seatN = pg_stand_seat_count();
-    /* Même pas que Linux : Hard garde tous les sièges, Léger un sur trois. */
-    int skip = (gfx == PG_GFX_LIGHT) ? 3 : ((gfx == PG_GFX_MEDIUM) ? 2 : 1);
-    for (int si = 0; si < seatN; si += skip) {
+    /* Même pas que le Mac : stride = sièges / (plafond / 14). Hard : 1 siège sur 2. */
+    int crowdCap = (gfx <= PG_GFX_LIGHT) ? 700 : ((gfx == PG_GFX_MEDIUM) ? 1400 : 12000);
+    int stride = seatN / (crowdCap / 14);
+    int drawn = 0;
+    if (stride < 1) stride = 1;
+    for (int si = 0; si < seatN && drawn < crowdCap; si += stride) {
         PgStandSeat seat = {};
         if (!pg_stand_seat(si, &seat)) continue;
+        drawn++;
         const PgFaceGPU *face = (si < g_faceN) ? &g_faceCache[si] : nullptr;
         int fanL = pg_crowd_fan_side(seed, si, crowd.base_l);
         const float *shirt = fanL ? pal->paddle_l : pal->paddle_r;
@@ -106,7 +110,7 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
             }
         }
 
-        if (!farLod && seat.lod <= 1 && (si % (skip * 2) == 0)) {
+        if (!farLod && seat.lod <= 1 && (si % (stride * 2) == 0)) {
             PgCrowdDrink dr = {};
             pg_crowd_drink(seed, seat.global_row, 0, seat.slot, 0, &dr);
             if (dr.kind != PG_DRINK_NONE) {
@@ -134,9 +138,20 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
                 float eye[3], tgt[3], up[3], fov = 50.f;
                 float fx, fy, fz, yaw;
                 if (aspect < 0.05f) aspect = 1.5f;
-                float fh = 0.18f, fw = fh * aspect;
-                w_cyl(api, sx + 0.20f, sy + 0.78f + bob, sz + 0.04f, 0.025f, 0.42f, 0.55f, 0.55f, 0.58f);
-                fx = sx + 0.22f + fw * 0.5f;
+                float scale = 1.f;
+                {
+                    unsigned h0 = seed + (unsigned)(seat.global_row * 4096 + seat.slot * 17 + seat.section * 257) * 0x9E3779B9u;
+                    unsigned x = h0;
+                    float u0;
+                    x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16;
+                    u0 = (float)(x & 0x00FFFFFFu) / (float)0x01000000u;
+                    if (u0 < 0.10f) scale = 0.62f;
+                    else if (u0 < 0.32f) scale = 1.12f;
+                }
+                float fh = 0.18f * scale, fw = fh * aspect;
+                float anchor = 0.16f * scale;
+                w_cyl(api, sx + anchor, sy + 0.78f + bob, sz + 0.04f, 0.025f, 0.42f * scale, 0.55f, 0.55f, 0.58f);
+                fx = sx + anchor + fw * 0.5f;
                 fy = sy + 0.94f + bob;
                 fz = sz + 0.04f;
                 pg_scene_camera(game, eye, tgt, up, &fov);
