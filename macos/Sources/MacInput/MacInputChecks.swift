@@ -76,6 +76,30 @@ public enum MacInputChecks {
         check(agree.directions == GameKey.p1Right, "menu : sticks d'accord")
         check(agree.label == "DualSense · DualSense", "libellé DualSense")
 
+        check(MacKeyboard.fixed[49] == GameKey.ok, "hors partie, Espace valide")
+        do {
+            var a = dev("A", 1, 0, slot: 0)
+            var b = dev("B", -1, 0, [.a], slot: 1)
+            b.smash = true
+            var bits = MacPad.smashBits(devices: [b, a])
+            check(MacPad.smashPlayers(bits: bits, localTwo: true) == 2, "Smash de la deuxième manette : J2")
+            check(MacPad.smashPlayers(bits: bits, localTwo: false) == 1, "solo et LAN : joueur local")
+            let play = MacPad.actions(devices: [a, b], twoPlayers: true, inPlay: true, shouldersTurnPages: false)
+            check(play.directions == GameKey.p1Right | GameKey.p2Left, "deux manettes : mouvements séparés")
+            let f = MacPad.separatedFaces(devices: [a, b], localTwo: true, inPlay: true)
+            check(f.p2A && (f.face & PadButtons.a.rawValue) == 0, "A de la deuxième manette séparé")
+            let menu = MacPad.separatedFaces(devices: [a, b], localTwo: true, inPlay: false)
+            check(!menu.p2A && (menu.face & PadButtons.a.rawValue) != 0, "A de la deuxième manette valide les menus")
+            a.smash = true
+            bits = MacPad.smashBits(devices: [a, b])
+            check(MacPad.smashPlayers(bits: bits, localTwo: true) == 3, "Smash simultané des deux manettes")
+            b.smash = false
+            bits = MacPad.smashBits(devices: [a, b])
+            check(MacPad.smashPlayers(bits: bits, localTwo: true) == 1, "Smash de la première manette : J1")
+            let single = MacPad.smashBits(devices: [a])
+            check(MacPad.smashPlayers(bits: single, localTwo: true) == 1, "une seule manette : J1")
+        }
+
         let onlySecond = MacPad.actions(
             devices: [dev("DualSense Edge", -1, 0, index: 2, slot: 4)],
             twoPlayers: true, inPlay: true, shouldersTurnPages: false

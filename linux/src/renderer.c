@@ -1098,11 +1098,12 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
         int intro;
         pg_view(g, &crowd_view);
         intro = crowd_view.phase == PG_PHASE_INTRO;
-        if (intro) gfx = PG_GFX_HARD; /* intro : budget plein et détail Hard, comme sur Mac */
+        int level = gfx;
+        if (intro) gfx = PG_GFX_HARD; /* intro : détail Hard, budget du palier courant */
         int full = (gfx >= PG_GFX_HARD);
         int stride;
         int crowd_opt = pg_opt_get(g, PG_OPT_CROWD);
-        int crowd_cap = pg_vis_crowd_cap(gfx, intro, crowd_opt);
+        int crowd_cap = pg_vis_crowd_cap(level, intro, crowd_opt);
         stride = crowd_cap > 0 ? nseat / (crowd_cap / 14) : 1;
         int drawn = 0;
         if (stride < 1) stride = 1;

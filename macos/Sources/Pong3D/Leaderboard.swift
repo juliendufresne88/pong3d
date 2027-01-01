@@ -61,8 +61,9 @@ final class LeaderboardNet: @unchecked Sendable {
     func save(_ game: UnsafeMutablePointer<PgGame>) {
         guard !saveBlocked, pg_lb_dirty(game) != 0 else { return }
         var n: Int32 = 0
-        guard let buf = pg_lb_export_alloc(game, &n), n > 0 else { return }
-        defer { free(buf) }
+        guard let buf = pg_lb_export_alloc(game, &n) else { return }
+        defer { pg_lb_export_free(buf) }
+        guard n > 0 else { return }
         let url = Self.fileURL
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let data = Data(bytes: buf, count: Int(n))

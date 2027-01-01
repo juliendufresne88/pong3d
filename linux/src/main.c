@@ -90,6 +90,7 @@ static void prefs_load(PgGame *g) {
 }
 
 #include "atomic_save.h"
+#include "pad_input.h"
 
 static void prefs_save(PgGame *g) {
     if (!pg_prefs_dirty(g) && !pg_lb_dirty(g)) return;
@@ -113,7 +114,7 @@ static void prefs_save(PgGame *g) {
         char *buf = pg_lb_export_alloc(g, &n);
         if (buf) {
             if (write_local_file(g_lb, buf, n)) pg_lb_clear_dirty(g);
-            free(buf);
+            pg_lb_export_free(buf);
         }
     }
 }
@@ -376,37 +377,7 @@ int main(int argc, char **argv) {
             keys = pg_bind_mask(g_game, held, nheld);
         }
 
-        if (SDL_NumJoysticks() > 0) {
-            SDL_GameController *pad = NULL;
-            int ji;
-            for (ji = 0; ji < SDL_NumJoysticks(); ji++) {
-                if (SDL_IsGameController(ji)) {
-                    pad = SDL_GameControllerOpen(ji);
-                    break;
-                }
-            }
-            if (pad) {
-                float sx = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
-                float sy = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
-                unsigned btn = 0;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_UP) || sy < -PG_PAD_DEADZONE)
-                    btn |= PG_PAD_UP;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN) || sy > PG_PAD_DEADZONE)
-                    btn |= PG_PAD_DOWN;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT) || sx < -PG_PAD_DEADZONE)
-                    btn |= PG_PAD_LEFT;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || sx > PG_PAD_DEADZONE)
-                    btn |= PG_PAD_RIGHT;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A)) btn |= PG_PAD_A;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B)) btn |= PG_PAD_B;
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START)) btn |= PG_PAD_MENU;
-                keys |= pg_pad_mask(g_game, sx, sy, btn);
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_X) ||
-                    SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 10000)
-                    keys |= PG_KEY_SMASH;
-                SDL_GameControllerClose(pad);
-            }
-        }
+        keys |= pg_linux_pad_keys(g_game);
 
         SDL_GetMouseState(&mx, &my);
         pg_view(g_game, &view);

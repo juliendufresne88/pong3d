@@ -207,7 +207,7 @@ int main(int argc, char **argv) {
         static const char *const returned[] = {
             "pg_ball_color_rgb", "pg_smash_fx", "pg_smash_armed",
             "pg_lb_hist_count", "pg_lb_hist_at", "pg_lb_merge_import",
-            "pg_lb_load_file", "pg_lb_export_alloc"
+            "pg_lb_load_file", "pg_lb_export_alloc", "pg_lb_export_free"
         };
         size_t k;
         for (k = 0; k < sizeof(returned) / sizeof(returned[0]); k++)
@@ -259,6 +259,19 @@ int main(int argc, char **argv) {
     if (radius <= 0.0f) fail("rayon de balle invalide après les ticks");
     if (debug_check(g) != 0) fail("pg_debug_check a signalé un état incohérent");
     if (v.court_len <= 0.0f || v.court_wid <= 0.0f) fail("dimensions de terrain invalides");
+    {
+        typedef char *(*fn_lb_export)(const PgGame *, int *);
+        typedef void (*fn_lb_free)(char *);
+        fn_lb_export lb_export = (fn_lb_export)need(lib, "pg_lb_export_alloc");
+        fn_lb_free lb_free = (fn_lb_free)need(lib, "pg_lb_export_free");
+        if (lb_export && lb_free) {
+            int len = 0;
+            char *json = lb_export(g, &len);
+            if (!json || len <= 0 || (int)strlen(json) != len) fail("export du classement invalide");
+            lb_free(json);
+            lb_free(NULL);
+        }
+    }
     game_destroy(g);
 
     if (noc_count() <= 0) fail("pg_noc_count doit être positif");

@@ -84,7 +84,7 @@ $(BUILD)/renderer.o: $(LINUX)/src/renderer.c $(ROOT)/core/src/pg_visual_parity.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/main.o: $(LINUX)/src/main.c $(LINUX)/src/atomic_save.h $(LINUX)/src/keys.h $(LINUX)/src/renderer.h
+$(BUILD)/main.o: $(LINUX)/src/main.c $(LINUX)/src/atomic_save.h $(LINUX)/src/pad_input.h $(ROOT)/core/src/pg_pad_players.h $(LINUX)/src/keys.h $(LINUX)/src/renderer.h
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 

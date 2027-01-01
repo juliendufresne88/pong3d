@@ -1241,6 +1241,10 @@ char *pg_lb_export_alloc(const PgGame *g, int *len) {
     return NULL;
 }
 
+void pg_lb_export_free(char *buf) {
+    free(buf);
+}
+
 int pg_lb_sha256_selftest(void) {
     uint8_t out[32];
     static const char *hex = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";

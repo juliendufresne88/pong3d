@@ -5,6 +5,7 @@
  * (vitesses, effets) : ils vérifient des invariants et des contrats. */
 #include "../src/internal.h"
 #include "../src/pg_visual_parity.h"
+#include "../src/pg_pad_players.h"
 #include "pg_commentateur.h"
 #include "pg_joual.h"
 #include "pg_nibbles.h"
@@ -7852,15 +7853,74 @@ static void test_visual_parity(void) {
     for (gfx = PG_GFX_LIGHT; gfx <= PG_GFX_HARD; gfx++) {
         for (intro = 0; intro <= 1; intro++) {
             CHECK(pg_vis_crowd_cap(gfx, intro, PG_CROWD_OFF) == 0);
-            if (intro) {
-                CHECK(pg_vis_crowd_cap(gfx, intro, PG_CROWD_FULL) == 12000);
-                CHECK(pg_vis_crowd_cap(gfx, intro, PG_CROWD_REDUCED) == 6000);
-            }
         }
     }
+    CHECK(pg_vis_crowd_cap(PG_GFX_LIGHT, 1, PG_CROWD_FULL) == 900);
+    CHECK(pg_vis_crowd_cap(PG_GFX_LIGHT, 1, PG_CROWD_REDUCED) == 450);
+    CHECK(pg_vis_crowd_cap(PG_GFX_MEDIUM, 1, PG_CROWD_FULL) == 2500);
+    CHECK(pg_vis_crowd_cap(PG_GFX_MEDIUM, 1, PG_CROWD_REDUCED) == 1250);
+    CHECK(pg_vis_crowd_cap(PG_GFX_HARD, 1, PG_CROWD_FULL) == 65280);
+    CHECK(pg_vis_crowd_cap(PG_GFX_HARD, 1, PG_CROWD_REDUCED) == 32640);
     CHECK(pg_vis_crowd_cap(PG_GFX_LIGHT, 0, PG_CROWD_FULL) == 700);
     CHECK(pg_vis_crowd_cap(PG_GFX_MEDIUM, 0, PG_CROWD_FULL) == 1400);
     CHECK(pg_vis_crowd_cap(PG_GFX_HARD, 0, PG_CROWD_FULL) == 12000);
+}
+
+static void test_two_gamepads(void) {
+    PgGame *g = new_game(302);
+    int mode;
+    CHECK(pg_opt_set(g, PG_OPT_PLAYERS, 2));
+    g->players = 2;
+    CHECK(pg_opt_set(g, PG_OPT_SMASH, 1));
+    for (mode = 0; mode < 3; mode++) {
+        uint32_t k1, k2;
+        pg_debug_begin_play(g);
+        g->players = 2;
+        g->phase = PG_PHASE_PLAY;
+        g->net_role = mode == 0 ? PG_NET_OFF : (mode == 1 ? PG_NET_HOST : PG_NET_CLIENT);
+        smash_neutral(g);
+        k1 = pg_pad_slot_mask(g, 0, -1.0f, 0.0f, 0, mode == 1);
+        k2 = pg_pad_slot_mask(g, 1, 1.0f, 0.0f, 0, 1);
+        if (mode == 0) {
+            CHECK(k1 == (PG_KEY_P1_LEFT | PG_KEY_ANY));
+            CHECK(k2 == (PG_KEY_P2_RIGHT | PG_KEY_ANY | PG_KEY_P2_SMASH));
+            g->keys_prev = 0;
+            g->ball_vel[2] = 2.0f;
+            pg_game_tick(g, k1 | k2, 1);
+            CHECK(!pg_smash_armed(g, PG_SIDE_LEFT));
+            CHECK(pg_smash_armed(g, PG_SIDE_RIGHT));
+
+            k2 = pg_pad_slot_mask(g, 1, 0.0f, 0.0f, PG_PAD_A, 0);
+            CHECK((k2 & PG_KEY_P2_SMASH) != 0 && (k2 & PG_KEY_OK) == 0);
+        } else {
+            /* En LAN, la première manette reste celle du joueur local. */
+            CHECK(k1 == (pg_pad_mask(g, -1.0f, 0.0f, 0) | (mode == 1 ? PG_KEY_SMASH : 0)));
+            CHECK(!pg_pad_local_two(g));
+        }
+    }
+    g->net_role = PG_NET_OFF;
+    g->phase = PG_PHASE_TITLE;
+    CHECK(pg_pad_slot_mask(g, 1, 0.0f, 0.0f, PG_PAD_A | PG_PAD_DOWN, 0) ==
+          (PG_KEY_OK | PG_KEY_P1_DOWN | PG_KEY_ANY));
+
+    CHECK(pg_opt_set(g, PG_OPT_PLAYERS, 1));
+    g->players = 1;
+    pg_debug_begin_play(g);
+    CHECK(!pg_pad_local_two(g));
+    CHECK(pg_pad_slot_mask(g, 0, 1.0f, 0.0f, 0, 1) ==
+          (PG_KEY_P1_RIGHT | PG_KEY_ANY | PG_KEY_SMASH));
+
+    g->phase = PG_PHASE_TITLE;
+    g->menu_page = PG_PAGE_RULES;
+    {
+        int i, found = 0;
+        for (i = 0; i < pg_menu_count(g); i++)
+            if (strcmp(pg_menu_label(g, i), "Smash : J1 Espace, clic, X ou R2 ; J2 Entrée ou 2e manette") == 0)
+                found++;
+        CHECK(found == 1);
+    }
+
+    pg_game_destroy(g);
 }
 
 static void test_classic_smash_physics(void) {
@@ -7954,12 +8014,12 @@ static void test_lb_merge_and_backups(void) {
     after = pg_lb_export_alloc(g, NULL);
     CHECK(before && after && strcmp(before, after) == 0);
     CHECK(!pg_lb_dirty(g));
-    free(before); free(after);
+    pg_lb_export_free(before); pg_lb_export_free(after);
     before = pg_lb_export_alloc(g, NULL);
     CHECK(pg_lb_load_file(g, path) == 0);
     after = pg_lb_export_alloc(g, NULL);
     CHECK(before && after && strcmp(before, after) == 0);
-    free(before); free(after);
+    pg_lb_export_free(before); pg_lb_export_free(after);
     CHECK(pg_lb_merge_import(g, "invalide") != 0);
 
     /* Trois corruptions successives : la sauvegarde et chaque ancienne copie restent intactes. */
@@ -7998,7 +8058,7 @@ static void test_lb_merge_and_backups(void) {
     }
 
 done:
-    free(one); free(two);
+    pg_lb_export_free(one); pg_lb_export_free(two);
     d = opendir(dir);
     while (d && (e = readdir(d)) != NULL) {
         if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) {
@@ -8017,6 +8077,7 @@ int main(void) {
     test_classic_smash_physics();
     test_local_two_player_smash();
     test_visual_parity();
+    test_two_gamepads();
     test_lb_merge_and_backups();
     test_strings();
     test_utf8();

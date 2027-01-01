@@ -148,7 +148,7 @@ final class GameView: MTKView {
     var mouseFresh = false
     var mouseInside = false
     var pendingClick = false
-    var smashPadPressed = false
+    var smashPadBits: UInt32 = 0
     var hudFpsFrames = 0
     var hudFpsStamp = CACurrentMediaTime()
     /* Captures / tests : actions injectées une par une (une image sur deux, pour de vrais fronts). */
@@ -242,7 +242,6 @@ final class GameView: MTKView {
             if gp.dpad.left.isPressed { buttons.insert(.left) }
             if gp.dpad.right.isPressed { buttons.insert(.right) }
             if gp.buttonA.isPressed { buttons.insert(.a) }
-            if gp.rightTrigger.value > 0.35 || gp.buttonX.isPressed { smashPadPressed = true }
             if gp.buttonB.isPressed { buttons.insert(.b) }
             if gp.buttonMenu.isPressed { buttons.insert(.menu) }
             if gp.leftShoulder.isPressed { buttons.insert(.shoulderL) }
@@ -265,7 +264,7 @@ final class GameView: MTKView {
                 right: RadialStick(x: gp.rightThumbstick.xAxis.value, y: gp.rightThumbstick.yAxis.value),
                 profile: profile
             )
-            return PadDeviceSample(
+            var sample = PadDeviceSample(
                 vendorName: vendor,
                 productCategory: c.productCategory,
                 stick: stick,
@@ -273,6 +272,8 @@ final class GameView: MTKView {
                 playerIndex: index,
                 slotHint: slot
             )
+            sample.smash = gp.rightTrigger.value > 0.35 || gp.buttonX.isPressed
+            return sample
         }
     }
 
@@ -282,8 +283,10 @@ final class GameView: MTKView {
         var bv = PgView()
         pg_view(game, &bv)
         let pages = bv.phase == PG_PHASE_ARENA || (bv.phase == PG_PHASE_TITLE && pg_menu_page(game) == Int32(PG_PAGE_ARENA))
+        let devices = readControllers()
+        smashPadBits = MacPad.smashBits(devices: devices)
         let action = MacPad.actions(
-            devices: readControllers(),
+            devices: devices,
             twoPlayers: pg_players(game) == 2,
             inPlay: bv.phase == PG_PHASE_PLAY,
             shouldersTurnPages: pages
@@ -292,8 +295,14 @@ final class GameView: MTKView {
         padNeutral = action.neutral
         if !inputFocused || pg_bind_capturing(game) >= 0 { return 0 }
         if resumeGuard.blocks(neutral: action.neutral) { return 0 }
-        let face = pg_pad_mask(game, 0, 0, action.face)
+        let localTwo = pg_players(game) == 2 && pg_net_role(game) == Int32(PG_NET_OFF)
+        let faces = MacPad.separatedFaces(devices: devices, localTwo: localTwo, inPlay: bv.phase == PG_PHASE_PLAY)
+        let face = pg_pad_mask(game, 0, 0, faces.face)
         var m = action.directions | face
+        if faces.p2A {
+            m |= UInt32(PG_KEY_ANY)
+            if pg_opt_get(game, Int32(PG_OPT_SMASH)) != 0 { m |= UInt32(PG_KEY_P2_SMASH) }
+        }
         if action.directions != 0 { m |= UInt32(PG_KEY_ANY) }
         return m
     }
@@ -434,10 +443,13 @@ final class GameView: MTKView {
             if menuRow(at: mousePix) == 1003 { m |= UInt32(PG_KEY_BACK) | UInt32(PG_KEY_ANY) }   /* briefing : ‹ Retour */
             else { m |= UInt32(PG_KEY_OK) | UInt32(PG_KEY_ANY) } /* intro, briefing, plongée, fin de manche */
         }
-        if bv.phase == PG_PHASE_PLAY && smashPadPressed {
-            m |= UInt32(PG_KEY_SMASH)
+        if bv.phase == PG_PHASE_PLAY {
+            let localTwo = pg_players(game) == 2 && pg_net_role(game) == Int32(PG_NET_OFF)
+            let players = MacPad.smashPlayers(bits: smashPadBits, localTwo: localTwo)
+            if players & 1 != 0 { m |= UInt32(PG_KEY_SMASH) }
+            if players & 2 != 0 { m |= UInt32(PG_KEY_P2_SMASH) }
         }
-        smashPadPressed = false
+        smashPadBits = 0
         renderer.hotRow = (mouseInside && bv.phase != PG_PHASE_PLAY) ? (menuRow(at: mousePix) ?? -1) : -1
         let recent = CACurrentMediaTime() - mouseMovedAt < 3.0
         if bv.phase == PG_PHASE_PLAY && mouseInside && recent, let p = pointerTarget(bv) {
@@ -475,11 +487,7 @@ final class GameView: MTKView {
         /* Hors partie, navigation fixe et identique partout, quelles que soient les liaisons :
          * flèches = directions, Entrée = valider, Échap = retour. Ainsi une flèche assignée
          * à un contrôle (écran Contrôles) n'empêche jamais de naviguer dans les menus. */
-        let fixed: [UInt16: UInt32] = [
-            123: UInt32(PG_KEY_P1_LEFT), 124: UInt32(PG_KEY_P1_RIGHT),
-            125: UInt32(PG_KEY_P1_DOWN), 126: UInt32(PG_KEY_P1_UP),
-            36: UInt32(PG_KEY_OK), 76: UInt32(PG_KEY_OK), 49: UInt32(PG_KEY_SMASH), 53: UInt32(PG_KEY_BACK),
-        ]
+        let fixed: [UInt16: UInt32] = MacKeyboard.fixed
         let xSkip = skipsWithX()
         let other = keys.filter { fixed[$0] == nil && !(xSkip && $0 == 7) }
         var m = other.withUnsafeBufferPointer { pg_bind_mask(game, $0.baseAddress, Int32($0.count)) }

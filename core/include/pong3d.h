@@ -609,8 +609,9 @@ PG_API int pg_lb_merge_import(PgGame *g, const char *text);
  * Un fichier illisible est renommé <path>.bad-AAAAMMJJ-HHMMSS (suffixe unique).
  * 0 : chargé ou absent ; 1 : fichier illisible mis de côté ; -1 : ne pas écraser le fichier actuel. */
 PG_API int pg_lb_load_file(PgGame *g, const char *path);
-/* Export dynamique : l'appelant libère avec free(). NULL en cas d'échec. */
+/* Export dynamique : l'appelant libère avec pg_lb_export_free(). NULL en cas d'échec. */
 PG_API char *pg_lb_export_alloc(const PgGame *g, int *len);
+PG_API void pg_lb_export_free(char *buf);
 PG_API int pg_lb_sha256_selftest(void);
 PG_API int pg_menu_page(const PgGame *g);
 PG_API const char *pg_menu_page_title(int page);

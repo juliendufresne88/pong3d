@@ -408,7 +408,7 @@ extern "C" void win_lb_save(PgGame *game) {
     char *buf = pg_lb_export_alloc(game, &n);
     if (!buf) return;
     if (write_file_utf8(g_file, buf, n)) pg_lb_clear_dirty(game);
-    std::free(buf);
+    pg_lb_export_free(buf);
 }
 
 extern "C" void win_lb_service(PgGame *game) {

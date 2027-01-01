@@ -56,6 +56,10 @@ test: build/test_core build/test_nibbles build/test_creatif dll_smoke build/test
 	./build/test_creatif
 	./build/dll_smoke $(SHARED_LIB)
 ifeq ($(shell uname -s),Linux)
+ifneq ($(shell pkg-config --exists sdl2 && echo yes 2>/dev/null),)
+	$(MAKE) build/test_linux_pads
+	SDL_VIDEODRIVER=dummy ./build/test_linux_pads
+endif
 ifneq ($(wildcard $(PHYSX_LIB)/libPhysX_static_64.a),)
 	$(MAKE) build/test_corner_physx
 	./build/test_corner_physx
@@ -95,7 +99,7 @@ build/dll_smoke: tests/dll_smoke.c $(PUBLIC_HEADERS)
 	mkdir -p build
 	$(CC) -std=c11 -Wall -Wextra -Werror -O2 -Iinclude -o $@ tests/dll_smoke.c $(SMOKE_LIBS) $(SMOKE_RPATH)
 
-build/test_core: tests/test_core.c src/pg_visual_parity.h $(SRCS) include/pong3d.h include/pg_nibbles_guides.h include/pg_player_rig.h include/pg_succes.h
+build/test_core: tests/test_core.c src/pg_visual_parity.h src/pg_pad_players.h $(SRCS) include/pong3d.h include/pg_nibbles_guides.h include/pg_player_rig.h include/pg_succes.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tests/test_core.c $(SRCS) $(LDFLAGS)
 
@@ -124,3 +128,7 @@ clean:
 build/test_atomic_save: ../linux/tests/test_atomic_save.c ../linux/src/atomic_save.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -o $@ ../linux/tests/test_atomic_save.c
+
+build/test_linux_pads: ../linux/tests/test_pads.c ../linux/src/pad_input.h src/pg_pad_players.h src/internal.h $(SRCS) include/pong3d.h
+	mkdir -p build
+	$(CC) $(CFLAGS) $$(pkg-config --cflags sdl2) -o $@ ../linux/tests/test_pads.c $(SRCS) $(LDFLAGS) $$(pkg-config --libs sdl2)

@@ -30,6 +30,7 @@ if [ -n "$lvp" ]; then export VK_ICD_FILENAMES="$lvp"; fi
 
 x86_64-w64-mingw32-g++ -std=c++17 -Wall -Wextra -Werror -static -o "$OUT/test_atomic_save.exe" windows/tests/test_atomic_save.cpp
 timeout 60 xvfb-run -a wine "$OUT/test_atomic_save.exe"
+bash windows/test-pads.sh "$OUT"
 
 WINSHOT='Z:\tmp\pong3d-smoke\shot.bmp'
 if [ "$OUT" != "/tmp/pong3d-smoke" ]; then

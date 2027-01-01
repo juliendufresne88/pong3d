@@ -16,6 +16,17 @@ public enum GameKey {
     public static let p2Up: UInt32 = 1 << 6
     public static let p2Down: UInt32 = 1 << 7
     public static let any: UInt32 = 1 << 12
+    public static let back: UInt32 = 1 << 9
+    public static let ok: UInt32 = 1 << 10
+}
+
+public enum MacKeyboard {
+    /// Navigation fixe hors partie. L'espace valide les menus ; en partie, il sert au Smash.
+    public static let fixed: [UInt16: UInt32] = [
+        123: GameKey.p1Left, 124: GameKey.p1Right,
+        125: GameKey.p1Down, 126: GameKey.p1Up,
+        36: GameKey.ok, 76: GameKey.ok, 49: GameKey.ok, 53: GameKey.back,
+    ]
 }
 
 /// Zone morte radiale. Le DualSense Edge recentre plus serré qu'une DualSense :
@@ -96,6 +107,7 @@ public struct PadDeviceSample: Equatable, Sendable {
     public var playerIndex: Int?
     /// Ordre de branchement stable (0 = la plus ancienne encore présente).
     public var slotHint: Int
+    public var smash: Bool = false
 
     public init(vendorName: String, productCategory: String, stick: RadialStick, buttons: PadButtons, playerIndex: Int?, slotHint: Int) {
         self.vendorName = vendorName
@@ -117,6 +129,31 @@ public struct PadAction: Equatable, Sendable {
 }
 
 public enum MacPad {
+    /// Bits : 1 = Smash de la première manette, 2 = Smash de la deuxième, 4 = Smash d'une manette quelconque.
+    public static func smashBits(devices: [PadDeviceSample]) -> UInt32 {
+        let (p1, p2) = assign(devices)
+        var bits: UInt32 = 0
+        if p1?.smash == true { bits |= 1 }
+        if p2?.smash == true { bits |= 2 }
+        if devices.contains(where: { $0.smash }) { bits |= 4 }
+        return bits
+    }
+
+    /// Touches Smash : 1 = joueur local ou joueur 1, 2 = joueur 2 local.
+    public static func smashPlayers(bits: UInt32, localTwo: Bool) -> UInt32 {
+        if localTwo { return bits & 3 }
+        return bits & 4 != 0 ? 1 : 0
+    }
+
+    /// Boutons A/B/Menu. En local à deux pendant le jeu, A de la deuxième manette est séparé.
+    public static func separatedFaces(devices: [PadDeviceSample], localTwo: Bool, inPlay: Bool) -> (face: UInt32, p2A: Bool) {
+        let (p1, p2) = assign(devices)
+        var f2 = p2?.buttons.faceRaw ?? 0
+        let separate = localTwo && inPlay && (f2 & PadButtons.a.rawValue) != 0
+        if separate { f2 &= ~PadButtons.a.rawValue }
+        return ((p1?.buttons.faceRaw ?? 0) | f2, separate)
+    }
+
     /// Un axe secondaire ne s'active que s'il vaut au moins cette part de l'axe dominant
     /// (environ 22°). Un stick presque horizontal ne rajoute pas une verticale.
     public static let axisSlant: Float = 0.40

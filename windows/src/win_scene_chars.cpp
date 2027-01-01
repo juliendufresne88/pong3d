@@ -61,10 +61,10 @@ void win_draw_chars_and_crowd(const WinSceneApi *api, PgGame *game, const PgView
     unsigned seed = pg_arena_seed(arenaIdx);
 
     int seatN = pg_stand_seat_count();
-    if (view->phase == PG_PHASE_INTRO) gfx = PG_GFX_HARD; /* intro : budget plein et détail Hard, comme sur Mac */
     /* Même pas que le Mac : stride = sièges / (plafond / 14). Hard : 1 siège sur 2. */
     int crowdOpt = pg_opt_get(game, PG_OPT_CROWD);
     int crowdCap = pg_vis_crowd_cap(gfx, view->phase == PG_PHASE_INTRO, crowdOpt);
+    if (view->phase == PG_PHASE_INTRO) gfx = PG_GFX_HARD; /* intro : détail Hard, budget du palier courant */
     int stride = crowdCap > 0 ? seatN / (crowdCap / 14) : 1;
     int drawn = 0;
     if (stride < 1) stride = 1;

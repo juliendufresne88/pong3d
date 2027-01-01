@@ -52,7 +52,15 @@ static inline void pg_vis_trail_rgb(int arena, int index, float out[3]) {
 static inline int pg_vis_crowd_cap(int gfx, int intro, int crowd_opt) {
     int cap;
     if (crowd_opt == PG_CROWD_OFF) return 0;
-    if (intro) gfx = PG_GFX_HARD;
+    if (intro) {
+        /* Détail Hard pendant l'intro, mais budget du palier graphique courant. */
+        cap = gfx <= PG_GFX_LIGHT ? 900 : (gfx == PG_GFX_MEDIUM ? 2500 : 65280);
+        if (crowd_opt == PG_CROWD_REDUCED) {
+            cap /= 2;
+            if (cap < 240) cap = 240;
+        }
+        return cap;
+    }
     cap = gfx <= PG_GFX_LIGHT ? 700 : (gfx == PG_GFX_MEDIUM ? 1400 : 12000);
     if (crowd_opt == PG_CROWD_REDUCED) cap /= 2;
     return cap;
