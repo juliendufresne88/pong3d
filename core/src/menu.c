@@ -95,7 +95,7 @@ static const PgItem kMode[] = {
 };
 static const PgItem kRules[] = {
     {PG_ITEM_OPTION, PG_OPT_POINTS, 0}, {PG_ITEM_OPTION, PG_OPT_WINBY2, 0}, {PG_ITEM_OPTION, PG_OPT_BALLSPEED, 0},
-    {PG_ITEM_OPTION, PG_OPT_PADDLE, 0}, {PG_ITEM_OPTION, PG_OPT_SPIN, 0}, {PG_ITEM_BACK, 0, "Retour"},
+    {PG_ITEM_OPTION, PG_OPT_PADDLE, 0}, {PG_ITEM_OPTION, PG_OPT_BALL_PHYSICS, 0}, {PG_ITEM_OPTION, PG_OPT_SPIN, 0}, {PG_ITEM_BACK, 0, "Retour"},
 };
 static const PgItem kWorlds[] = {
     {PG_ITEM_WORLD, 0, 0}, {PG_ITEM_WORLD, 1, 0}, {PG_ITEM_WORLD, 2, 0}, {PG_ITEM_WORLD, 3, 0}, {PG_ITEM_WORLD, 4, 0},
