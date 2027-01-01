@@ -910,12 +910,12 @@ static void enqueue_board_flags(PgLinuxRenderer *r, const PgGame *g, float cw, f
                 float face_y0 = kick_h + 0.045f;
                 float face_y1 = board_h - 0.035f;
                 float yc = (face_y0 + face_y1) * 0.5f;
-                /* Bandes Linux : centre à ±half_w. La caméra voit la face extérieure ;
-                 * la face intérieure est cachée par la bande opaque. */
+                /* Bandes Linux centrées à ±half_w. Face intérieure vers le jeu,
+                 * comme le Mac et Windows : le drapeau est posé dessus, côté terrain,
+                 * sans entrer dans l'aire de jeu. */
                 {
-                    float outer = half_w + PG_RINK_BOARD_T * 0.5f;
-                    float fx = (float)sign * (outer + 0.008f);
-                    enqueue_board_flag(r, seed, &panel, fx, yc, zc, 0,
+                    float inner = half_w - PG_RINK_BOARD_T * 0.5f;
+                    enqueue_board_flag(r, seed, &panel, (float)sign * (inner - 0.006f), yc, zc, 0,
                                        zs * 0.90f, (face_y1 - face_y0) * 0.90f);
                 }
             }
@@ -987,14 +987,31 @@ static float crowd_mac_scale(unsigned seed, const PgStandSeat *seat) {
     x ^= x >> 16;
     u0 = (float)(x & 0x00FFFFFFu) / (float)0x01000000u;
     if (u0 < 0.10f) return 0.62f;
-    if (u0 < 0.32f) return 1.12f;
+    if (u0 >= 0.22f && u0 < 0.32f) return 1.12f;
     return 1.f;
 }
 
-/* Pose Mac debout : headY = hanche + torse + rayon de tête. */
-static float crowd_mac_head_y(float foot_y, float s, float bob) {
-    float hip = foot_y + 0.32f * s + bob;
-    return hip + 0.36f * s + 0.11f * s * 0.95f;
+/* Même u0 que SectionFoule : assis 0,10..0,22, trapu 0,32..0,42. */
+static float crowd_mac_u0(unsigned seed, const PgStandSeat *seat) {
+    uint32_t h0, x;
+    if (!seat) return 1.f;
+    h0 = seed + (uint32_t)(seat->global_row * 4096 + seat->slot * 17 + seat->section * 257) * 0x9E3779B9u;
+    x = h0;
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return (float)(x & 0x00FFFFFFu) / (float)0x01000000u;
+}
+
+/* Pose Mac : assis et trapus ont une tête plus basse. */
+static float crowd_mac_head_y(float foot_y, float s, float bob, float u0) {
+    int sitting = (u0 >= 0.10f && u0 < 0.22f);
+    float leg = sitting ? 0.22f * s : 0.32f * s;
+    float torso = sitting ? 0.30f * s : ((u0 >= 0.32f && u0 < 0.42f) ? 0.38f * s : 0.36f * s);
+    float hip = foot_y + (sitting ? 0.14f * s : leg) + bob;
+    return hip + torso + 0.11f * s * 0.95f;
 }
 
 static void draw_foule_plain(PgLinuxRenderer *r, float x, float y, float z, float sx, float sy, float sz,
@@ -1065,13 +1082,14 @@ static void draw_stands(PgLinuxRenderer *r, const PgGame *g, float beat) {
             /* Comme sur Mac : le drapeau n'existe que si le corps de ce siège est dessiné. */
             if (pg_crowd_seat_drawn_flag(seed, arena, seat.index, full, &noc, &foule_id, &big, &scale_one)) {
                 float scale = scale_one ? 1.f : crowd_mac_scale(seed, &seat);
-                float head = crowd_mac_head_y(seat.foot_y, scale, bob);
+                float head = crowd_mac_head_y(seat.foot_y, scale, bob, crowd_mac_u0(seed, &seat));
                 float fh = (big ? 0.26f : 0.18f) * fmaxf(scale, 0.7f), fw;
                 float anchor = 0.16f * scale;
                 float pole[4] = {0.55f, 0.55f, 0.58f, 1.f};
-                float aspect = (noc >= 0) ? pg_flag_aspect(noc) : 1.5f;
+                /* Géorgie, Malte, Uruguay : le Mac dessine 0,36 × 0,26, pas le rapport 1,5. */
+                float aspect = (noc >= 0) ? pg_flag_aspect(noc) : (0.36f / 0.26f);
                 float fx, fy, fz;
-                if (aspect < 0.05f) aspect = 1.5f;
+                if (aspect < 0.05f) aspect = 0.36f / 0.26f;
                 fw = fh * aspect;
                 if (foule_id != 0) {
                     fx = seat.foot_x + anchor;
