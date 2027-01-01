@@ -3150,6 +3150,7 @@ static void test_v2_spin(void) {
     PgGame *g = new_game(26);
     int k;
     float vx0;
+    pg_opt_set(g, PG_OPT_BALL_PHYSICS, 1);
     pg_debug_begin_play(g);
     g->ball[0] = 0.0f; g->ball[1] = 2.0f; g->ball[2] = 0.0f;
     g->ball_vel[0] = 0.0f; g->ball_vel[1] = 0.0f; g->ball_vel[2] = 4.0f;
@@ -3440,7 +3441,7 @@ static int facile_rally_streak(uint32_t seed) {
     for (n = 0; n < 8; n++) {
         float pos[3], vel[3];
         pos[0] = xs[n]; pos[1] = ys[n]; pos[2] = -5.0f;
-        vel[0] = vxs[n]; vel[1] = 2.4f; vel[2] = 8.0f; /* départ relevé : la gravité fait retomber la balle */
+        vel[0] = vxs[n]; vel[1] = 0.3f; vel[2] = 8.0f;
         pg_ball_set(g, pos, vel);
         g->ball_spin[0] = g->ball_spin[1] = 0.0f;
         for (guard = 0; guard < 400 && g->ball_vel[2] >= 0.0f && g->score_l == 0; guard++)
@@ -5341,7 +5342,7 @@ static void test_lan_arena_wear(void) {
     memset(&w, 0, sizeof(w));
     w.ok = 1; w.side = 1; w.arena = -1;
     n = pg_net_pack_welcome(buf, 512, &w);
-    CHECK(n == 8 + 12 + PG_OPT_COUNT * 2);
+    CHECK(n == 8 + 12 + PG_OPT_BALL_PHYSICS * 2);
     CHECK(pg_net_unpack_welcome(buf, n, &back) && back.arena == -1);
     arena_before = old->arena_sel;
     pg_net_set_role(old, PG_NET_CLIENT);
@@ -5359,7 +5360,7 @@ static void test_lan_arena_wear(void) {
     memset(&w, 0, sizeof(w));
     w.ok = 1; w.side = 1; w.arena = pg_arena_current(host);
     n = pg_net_pack_welcome(buf, 512, &w);
-    CHECK(n == 8 + 12 + PG_OPT_COUNT * 2 + 2);
+    CHECK(n == 8 + 12 + PG_OPT_BALL_PHYSICS * 2 + 2);
     CHECK(pg_net_unpack_welcome(buf, n, &back) && back.arena == 18);
     pg_net_set_role(cli, PG_NET_CLIENT);
     pg_arena_set_choice(cli, 0);
@@ -6756,7 +6757,7 @@ static void test_retour_5_decembre(void) {
         PgGame *g = new_game(512), *h = new_game(513);
         char buf[8192];
         float rgb[3];
-        CHECK(PG_OPT_COUNT == 33);
+        CHECK(PG_OPT_COUNT == 34);
         CHECK(pg_opt_get(g, PG_OPT_BALL_COLOR) == 0);
         CHECK(pg_opt_get(g, PG_OPT_REPLAY) == 1);
         CHECK(pg_opt_get(g, PG_OPT_BLOOM) == 1);
@@ -6821,9 +6822,8 @@ static void test_retour_5_decembre(void) {
             CHECK(n > 0 && n <= (int)sizeof(pkt));
             CHECK(pg_net_unpack_welcome(pkt, n, &u) == 1);
             CHECK(u.arena == 11);
-            CHECK(u.opt[PG_OPT_BALL_COLOR] == 3);
-            CHECK(u.opt[PG_OPT_REPLAY] == 0);
-            CHECK(u.opt[PG_OPT_SMASH] == 1);
+            CHECK(u.opt[PG_OPT_POINTS] == pg_opt_get(g, PG_OPT_POINTS));
+            CHECK(u.opt[PG_OPT_GFX] == pg_opt_get(g, PG_OPT_GFX));
         }
         pg_game_destroy(g);
         pg_game_destroy(h);
@@ -6887,6 +6887,8 @@ static void test_retour_5_decembre(void) {
         CHECK(got_smash_evt == 1);
         CHECK(sp_smash > sp_norm * 1.10f);
         CHECK(pg_smash_fx(g) > 0.0f);
+        CHECK(pg_opt_get(g, PG_OPT_BALL_PHYSICS) == 0);
+        CHECK(g->ball_spin[0] == 0.0f && g->ball_spin[1] == 0.0f);
         /* En recharge pendant 750 ms : ne peut pas réarmer tout de suite */
         step(g, PG_KEY_SMASH, 16);
         CHECK(pg_smash_armed(g, PG_SIDE_LEFT) == 0);
@@ -6991,6 +6993,302 @@ static void test_retour_5_decembre(void) {
     }
 }
 
+static float classic_speed(const PgGame *g) {
+    return sqrtf(g->ball_vel[0] * g->ball_vel[0] + g->ball_vel[1] * g->ball_vel[1] +
+                 g->ball_vel[2] * g->ball_vel[2]);
+}
+
+static void classic_paddle(PgGame *g, float dx, float dy, float speed) {
+    float z = g->paddle_r[2] - g->paddle_size[2] * 0.5f - g->ball_radius - 0.01f;
+    g->paddle_r[0] = 0.0f;
+    g->paddle_r[1] = 3.0f;
+    g->paddle_vel_r[0] = g->paddle_vel_r[1] = 0.0f;
+    put_ball(g, dx, 3.0f + dy, z, 0.0f, 0.0f, speed);
+    pg_physics_tick(g, 4);
+}
+
+static void test_classic_ball_physics(void) {
+    PgGame *g = new_game(271), *h = new_game(272);
+    char prefs[8192];
+    float before, expected;
+    int model, level, k;
+
+    CHECK(pg_opt_default(PG_OPT_BALL_PHYSICS) == 0);
+    CHECK(pg_opt_get(g, PG_OPT_BALL_PHYSICS) == 0);
+    /* Anciennes préférences sans la nouvelle option : Pong classique. */
+    pg_prefs_load(g, "v=2;o9=1;");
+    CHECK(pg_opt_get(g, PG_OPT_BALL_PHYSICS) == 0);
+    CHECK(!pg_opt_set(g, PG_OPT_BALL_PHYSICS, 2));
+
+    for (model = 0; model < 6; model++) {
+        pg_debug_begin_play(g);
+        pg_opt_set(g, PG_OPT_PADDLE_MODEL, model);
+        put_ball(g, 0.0f, 3.0f, 0.0f, 2.0f, 1.0f, 8.0f);
+        g->ball_spin[0] = 5.0f;
+        g->ball_spin[1] = 2.0f;
+        pg_physics_tick(g, 800);
+        NEAR(g->ball[0], 1.6f, 0.002f);
+        NEAR(g->ball[1], 3.8f, 0.002f);
+        NEAR(g->ball[2], 6.4f, 0.002f);
+        NEAR(g->ball_vel[0], 2.0f, 1e-5f);
+        NEAR(g->ball_vel[1], 1.0f, 1e-5f);
+        NEAR(g->ball_vel[2], 8.0f, 1e-5f);
+    }
+
+    pg_debug_begin_play(g);
+    pg_phys_arm_serve(g, PG_SIDE_RIGHT);
+    pg_physics_tick(g, g->serve_ms);
+    CHECK(fabsf(g->ball_vel[1]) <= 1.0f + 1e-5f);
+    NEAR(g->ball_vel[2], 8.0f, 1e-5f);
+
+    /* Quatre parois : inversion exacte de la composante normale. */
+    for (k = 0; k < 4; k++) {
+        float x = 0.0f, y = 3.0f, vx = 1.0f, vy = 0.0f;
+        if (k == 0) { x = g->court_wid * 0.5f - g->ball_radius - 0.05f; vx = 5.0f; }
+        if (k == 1) { x = -g->court_wid * 0.5f + g->ball_radius + 0.05f; vx = -5.0f; }
+        if (k == 2) { y = g->ball_radius + 0.05f; vy = -5.0f; }
+        if (k == 3) { y = g->court_ht - g->ball_radius - 0.05f; vy = 5.0f; }
+        put_ball(g, x, y, 0.0f, vx, vy, 4.0f);
+        pg_physics_tick(g, 20);
+        NEAR(g->ball_vel[0], k < 2 ? -vx : vx, 1e-5f);
+        NEAR(g->ball_vel[1], k >= 2 ? -vy : vy, 1e-5f);
+        NEAR(g->ball_vel[2], 4.0f, 1e-5f);
+    }
+
+    for (level = 0; level < 3; level++) {
+        pg_opt_set(g, PG_OPT_BALLSPEED, level);
+        pg_debug_begin_play(g);
+        before = pg_rules_serve_speed(g);
+        classic_paddle(g, 0.0f, 0.0f, before);
+        expected = before * pg_rules_speedup(g);
+        NEAR(classic_speed(g), expected, 0.002f);
+        NEAR(g->ball_vel[0], 0.0f, 1e-5f);
+        NEAR(g->ball_vel[1], 0.0f, 1e-5f);
+        CHECK(g->ball_vel[2] < 0.0f);
+
+        classic_paddle(g, 0.3f, 0.0f, before);
+        before = g->ball_vel[0];
+        CHECK(before > 0.0f);
+        classic_paddle(g, 0.9f, 0.3f, pg_rules_serve_speed(g));
+        CHECK(g->ball_vel[0] > before && g->ball_vel[1] > 0.0f);
+        classic_paddle(g, -0.9f, -0.3f, pg_rules_serve_speed(g));
+        CHECK(g->ball_vel[0] < 0.0f && g->ball_vel[1] < 0.0f);
+
+        classic_paddle(g, 0.0f, 0.0f, pg_rules_max_speed(g));
+        NEAR(classic_speed(g), pg_rules_max_speed(g), 0.002f);
+    }
+
+    /* Le mode ping-pong reste disponible et persistant. */
+    pg_opt_set(g, PG_OPT_BALLSPEED, 1);
+    CHECK(pg_opt_set(g, PG_OPT_BALL_PHYSICS, 1));
+    pg_debug_begin_play(g);
+    put_ball(g, 0.0f, 3.0f, 0.0f, 0.0f, 0.0f, 8.0f);
+    pg_physics_tick(g, 200);
+    NEAR(g->ball_vel[1], -PG_BALL_GRAVITY * 0.2f, 0.002f);
+    CHECK(g->ball[1] < 3.0f);
+
+    put_ball(g, g->court_wid * 0.5f - g->ball_radius - 0.01f, 3.0f, 0.0f, 5.0f, 0.0f, 4.0f);
+    pg_physics_tick(g, 4);
+    NEAR(g->ball_vel[0], -5.0f * PG_BALL_RESTITUTION, 0.001f);
+
+    CHECK(pg_prefs_save(g, prefs, (int)sizeof(prefs)) > 0);
+    CHECK(pg_prefs_load(h, prefs) > 0);
+    CHECK(pg_opt_get(h, PG_OPT_BALL_PHYSICS) == 1);
+
+    CHECK(pg_opt_set(g, PG_OPT_BALL_PHYSICS, 0));
+    put_ball(g, 0.0f, 3.0f, 0.0f, 0.0f, 0.0f, 8.0f);
+    pg_physics_tick(g, 200);
+    NEAR(g->ball[1], 3.0f, 1e-5f);
+
+    /* LAN : le client suit le mode de l'hôte sans modifier ses préférences. */
+    {
+        PgGame *host = new_game(273), *cli = new_game(274);
+        PgNetSnap snap, back;
+        uint8_t pkt[512];
+        int mode, n;
+        pg_net_set_role(host, PG_NET_HOST);
+        pg_net_set_role(cli, PG_NET_CLIENT);
+        pg_net_set_peer_feat(host, pg_net_feat_local());
+        pg_prefs_clear_dirty(cli);
+        for (mode = 1; mode >= 0; mode--) {
+            pg_opt_set(host, PG_OPT_BALL_PHYSICS, mode);
+            pg_net_capture_snap(host, &snap);
+            n = pg_net_pack_snap(pkt, (int)sizeof(pkt), &snap);
+            CHECK(n > 0 && pg_net_unpack_snap(pkt, n, &back));
+            CHECK(back.ball_physics == mode && (back.ball_features & PG_NET_FEAT_BALLPHYS));
+            pg_net_apply_snap(cli, &back);
+            CHECK(pg_ball_pingpong(cli) == mode);
+            CHECK(pg_opt_get(cli, PG_OPT_BALL_PHYSICS) == mode);
+            CHECK(cli->opt[PG_OPT_BALL_PHYSICS] == 0);
+
+            pg_debug_begin_play(cli);
+            put_ball(cli, 0.0f, 3.0f, 0.0f, 0.0f, 0.0f, 8.0f);
+            cli->serve_ms = 0;
+            pg_physics_tick(cli, 200);
+            if (mode) CHECK(cli->ball[1] < 2.95f);
+            else NEAR(cli->ball[1], 3.0f, 1e-5f);
+        }
+        snap.ball_physics = 1;
+        pg_net_apply_snap(cli, &snap);
+        CHECK(pg_ball_pingpong(cli));
+        CHECK(pg_prefs_save(cli, prefs, (int)sizeof(prefs)) > 0);
+        pg_prefs_load(h, prefs);
+        CHECK(h->opt[PG_OPT_BALL_PHYSICS] == 0);
+
+        /* Deux nouvelles versions : l'octet 0 signifie Pong classique. */
+        n = pg_net_pack_snap(pkt, (int)sizeof(pkt), &snap);
+        CHECK(n > 0);
+        pkt[8 + 4 + 4 + 8 * 4 + 6 * 4 + 4 * 4 + 6 * 2 + 6] = 0;
+        CHECK(pg_net_unpack_snap(pkt, n, &back) && back.ball_physics == 0);
+        pg_net_apply_snap(cli, &back);
+        CHECK(!pg_ball_pingpong(cli));
+
+        {
+            PgNetWelcome w, wb;
+            for (mode = 0; mode < 2; mode++) {
+                memset(&w, 0, sizeof(w));
+                w.ok = 1;
+                w.arena = mode ? 5 : -1;
+                w.opt[PG_OPT_GFX] = PG_GFX_LIGHT + 1;
+                n = pg_net_pack_welcome(pkt, (int)sizeof(pkt), &w);
+                CHECK(n == 8 + 12 + 27 * 2 + (mode ? 2 : 0));
+                CHECK(pg_net_unpack_welcome(pkt, n, &wb));
+                CHECK(wb.arena == w.arena);
+                CHECK(wb.opt[PG_OPT_GFX] == w.opt[PG_OPT_GFX]);
+            }
+        }
+
+        pg_net_apply_snap(cli, &snap);
+        pg_net_set_role(cli, PG_NET_OFF);
+        CHECK(!pg_ball_pingpong(cli));
+        pg_net_set_role(cli, PG_NET_CLIENT);
+        CHECK(!pg_ball_pingpong(cli));
+        pg_game_destroy(host);
+        pg_game_destroy(cli);
+    }
+
+    pg_game_destroy(g);
+    pg_game_destroy(h);
+}
+
+static void check_lan_ball_motion(PgGame *g, int pingpong) {
+    pg_debug_begin_play(g);
+    put_ball(g, 0.0f, 3.0f, 0.0f, 0.0f, 0.0f, 8.0f);
+    g->serve_ms = 0;
+    CHECK(pg_ball_pingpong(g) == pingpong);
+    pg_physics_tick(g, 200);
+    if (pingpong) CHECK(g->ball[1] < 2.95f);
+    else NEAR(g->ball[1], 3.0f, 1e-5f);
+}
+
+/* 0 : nouvel hôte et ancien client ; 1 : ancien hôte et nouveau client ;
+ * 2 : deux nouvelles versions. Les anciens pairs sont ceux de main avant #89. */
+static void test_lan_ball_physics_negotiation(void) {
+    const int off = 8 + 4 + 4 + 8 * 4 + 6 * 4 + 4 * 4 + 6 * 2;
+    int scenario, mode, legacy;
+    for (scenario = 0; scenario < 3; scenario++) {
+        for (mode = 0; mode < 2; mode++) {
+            for (legacy = 0; legacy < 2; legacy++) {
+                PgGame *host = new_game(280), *cli = new_game(281), *saved = new_game(282);
+                PgNetSnap snap, back;
+                PgNetWelcome w, wb;
+                char prefs[8192];
+                uint8_t pkt[512];
+                uint32_t hello_feat = 0, old_feat = PG_NET_FEAT_V1 | (legacy ? PG_NET_FEAT_ARENA : 0);
+                int n, expected;
+                if (scenario == 2 && legacy) {
+                    pg_game_destroy(host); pg_game_destroy(cli); pg_game_destroy(saved);
+                    continue;
+                }
+                pg_opt_set(host, PG_OPT_BALL_PHYSICS, mode);
+                pg_opt_set(cli, PG_OPT_BALL_PHYSICS, scenario == 2 ? 1 - mode : mode);
+                pg_net_set_role(host, PG_NET_HOST);
+                pg_net_set_role(cli, PG_NET_CLIENT);
+                CHECK(pg_opt_get(host, PG_OPT_BALL_PHYSICS) == mode); /* en attente */
+                pg_succes_reset();
+
+                n = pg_net_pack_hello(pkt, (int)sizeof(pkt),
+                                      scenario == 0 ? old_feat : pg_net_feat_local());
+                CHECK(n > 0 && pg_net_unpack_hello(pkt, n, &hello_feat));
+                CHECK(((hello_feat & PG_NET_FEAT_BALLPHYS) != 0) == (scenario != 0));
+                if (scenario != 1) pg_net_set_peer_feat(host, hello_feat);
+                pg_net_set_peer(host, 1);
+
+                memset(&w, 0, sizeof(w));
+                w.ok = 1;
+                w.side = PG_SIDE_RIGHT;
+                w.arena = -1;
+                n = pg_net_pack_welcome(pkt, (int)sizeof(pkt), &w);
+                CHECK(n == 8 + 12 + 27 * 2);
+                CHECK(n > 0 && pg_net_unpack_welcome(pkt, n, &wb) && wb.ok);
+                pg_net_apply_welcome(cli, &wb);
+                CHECK(pg_net_peer_ok(host) && pg_net_peer_ok(cli)); /* connexion acceptée */
+
+                pg_debug_begin_play(host);
+                pg_net_capture_snap(host, &snap);
+                if (scenario == 1) {
+                    /* L'ancien hôte laisse les deux octets réservés à zéro. */
+                    snap.ball_physics = 0;
+                    snap.ball_features = 0;
+                }
+                n = pg_net_pack_snap(pkt, (int)sizeof(pkt), &snap);
+                CHECK(n > off + 7);
+                if (scenario == 2) {
+                    CHECK(pkt[off + 6] == mode);
+                    CHECK(pkt[off + 7] == PG_NET_FEAT_BALLPHYS);
+                } else {
+                    CHECK(pkt[off + 6] == 0);
+                    CHECK(pkt[off + 7] == 0);
+                }
+                CHECK(pg_net_unpack_snap(pkt, n, &back));
+                if (scenario != 0) pg_net_apply_snap(cli, &back);
+
+                expected = scenario == 2 ? mode : 1;
+                if (scenario == 0) {
+                    CHECK(pg_opt_get(host, PG_OPT_BALL_PHYSICS) == 1);
+                    check_lan_ball_motion(host, 1);
+                } else if (scenario == 1) {
+                    CHECK(pg_opt_get(cli, PG_OPT_BALL_PHYSICS) == 1);
+                    check_lan_ball_motion(cli, 1);
+                } else {
+                    CHECK((pg_net_peer_feat(host) & PG_NET_FEAT_BALLPHYS) != 0);
+                    CHECK((pg_net_peer_feat(cli) & PG_NET_FEAT_BALLPHYS) != 0);
+                    CHECK(pg_opt_get(host, PG_OPT_BALL_PHYSICS) == mode);
+                    CHECK(pg_opt_get(cli, PG_OPT_BALL_PHYSICS) == mode);
+                    check_lan_ball_motion(host, expected);
+                    check_lan_ball_motion(cli, expected);
+                }
+
+                if (scenario != 2) {
+                    PgGame *current = scenario == 0 ? host : cli;
+                    pg_net_ball_notice(current);
+                    CHECK(strcmp(pg_succes_toast(), PG_LAN_LEGACY_MESSAGE) == 0);
+                    pg_succes_toast_tick(4.1f);
+                    CHECK(pg_succes_toast()[0] == 0);
+                    /* Les paquets répétés ne relancent pas le message. */
+                    if (scenario == 0) pg_net_set_peer_feat(host, hello_feat);
+                    else pg_net_apply_snap(cli, &back);
+                    CHECK(pg_succes_toast()[0] == 0);
+                    CHECK(pg_prefs_save(current, prefs, (int)sizeof(prefs)) > 0);
+                    pg_prefs_load(saved, prefs);
+                    CHECK(saved->opt[PG_OPT_BALL_PHYSICS] == mode);
+                } else {
+                    CHECK(pg_succes_toast()[0] == 0);
+                }
+
+                pg_net_set_role(host, PG_NET_OFF);
+                pg_net_set_role(cli, PG_NET_OFF);
+                CHECK(pg_opt_get(host, PG_OPT_BALL_PHYSICS) == mode);
+                CHECK(pg_opt_get(cli, PG_OPT_BALL_PHYSICS) == (scenario == 2 ? 1 - mode : mode));
+                pg_game_destroy(host);
+                pg_game_destroy(cli);
+                pg_game_destroy(saved);
+            }
+        }
+    }
+    pg_succes_reset();
+}
+
 int main(void) {
     test_strings();
     test_utf8();
@@ -7011,6 +7309,8 @@ int main(void) {
     test_paddles();
     test_ball_state();
     test_physics_movement();
+    test_classic_ball_physics();
+    test_lan_ball_physics_negotiation();
     test_physics_goal();
     test_serve_hold();
     test_physics_game_over();
@@ -7094,6 +7394,8 @@ int main(void) {
     test_pr9_port();
     test_corner_parity();
     test_lan_arena_wear();
+    test_classic_ball_physics();
+    test_lan_ball_physics_negotiation();
     test_retour_5_decembre();
     if (g_fail) {
         fprintf(stderr, "%d verification(s) en echec sur %d\n", g_fail, g_checks);

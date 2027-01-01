@@ -27,7 +27,7 @@ static const PgOptDef kOpt[PG_OPT_COUNT] = {
     /* WINBY2    */ {"Écart de 2 points", 2, {0, 1}, {"Non", "Oui"}, 0, 0},
     /* BALLSPEED */ {"Vitesse de la balle", 3, {0, 1, 2}, {"Lente", "Normale", "Rapide"}, 1, 0},
     /* PADDLE    */ {"Taille des raquettes", 3, {0, 1, 2}, {"Petite", "Normale", "Grande"}, 1, 0},
-    /* SPIN      */ {"Effets (balle brossée)", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
+    /* SPIN      */ {"Effets en vol (ping-pong)", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
     /* WORLD     */ {"Monde", 5, {0, 1, 2, 3, 4}, {"Néon", "Espace", "Plage tropicale", "Rétro arcade", "Disco"}, PG_WORLD_NEON, 0},
     /* MUSIC_VOL */ {"Volume de la musique", 11, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
                      {"0 %", "10 %", "20 %", "30 %", "40 %", "50 %", "60 %", "70 %", "80 %", "90 %", "100 %"}, 6, 1},
@@ -49,6 +49,7 @@ static const PgOptDef kOpt[PG_OPT_COUNT] = {
     /* OZZY SMOK */ {"Fumée d'Ozzy", 2, {0, 1}, {"Non", "Oui"}, 1, 0},
     /* GFX       */ {"Graphismes", 3, {PG_GFX_LIGHT, PG_GFX_MEDIUM, PG_GFX_HARD},
                      {"Léger", "Moyen", "Hard as Fuck"}, PG_GFX_HARD, 1},
+    /* BALL PHYS */ {"Physique de la balle", 2, {0, 1}, {"Pong classique", "Ping-pong (gravité)"}, 0, 0},
     /* BALL_COL  */ {"Couleur de la balle", 5,
                      {PG_BALLCOL_AUTO, PG_BALLCOL_WHITE, PG_BALLCOL_YELLOW, PG_BALLCOL_ORANGE, PG_BALLCOL_CYAN},
                      {"Auto", "Blanc", "Jaune fluo", "Orange vif", "Cyan"}, PG_BALLCOL_AUTO, 0},
@@ -83,6 +84,13 @@ int pg_opt_get(const PgGame *g, int opt) {
     if (opt < 0 || opt >= PG_OPT_COUNT) return 0;
     if (!g) return kOpt[opt].def;
     if (opt == PG_OPT_PLAYERS) return g->players;
+    if (opt == PG_OPT_BALL_PHYSICS &&
+        (g->net_role == PG_NET_HOST || g->net_role == PG_NET_CLIENT) &&
+        (g->net_ball_peer || g->net_peer_ok)) {
+        if (!(g->net_peer_feat & pg_net_feat_local() & PG_NET_FEAT_BALLPHYS))
+            return 1; /* adversaire en ancienne version : physique de cette version */
+        if (g->net_role == PG_NET_CLIENT) return g->net_ball_physics;
+    }
     return g->opt[opt];
 }
 
@@ -320,7 +328,8 @@ int pg_prefs_save(const PgGame *g, char *buf, int cap) {
     buf[0] = 0;
     if (!pg_put(buf, cap, &len, "v=%d;", 2, 0, 0, 0)) return -1;
     for (i = 0; i < PG_OPT_COUNT; i++)
-        if (!pg_put(buf, cap, &len, "o%d=%d;", i, pg_opt_get(g, i), 0, 0)) return -1;
+        if (!pg_put(buf, cap, &len, "o%d=%d;", i,
+                    i == PG_OPT_BALL_PHYSICS ? g->opt[i] : pg_opt_get(g, i), 0, 0)) return -1;
     for (i = 0; i < PG_ACT_COUNT; i++)
         if (!pg_put(buf, cap, &len, "b%d=%d,%d,%d;", i, g->bind[i][0], g->bind[i][1], g->bind[i][2])) return -1;
     for (i = 0; i < PG_STAT_COUNT; i++)

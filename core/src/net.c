@@ -82,28 +82,56 @@ int pg_net_unpack_hello(const uint8_t *p, int n, uint32_t *feat) {
     return 1;
 }
 
-uint32_t pg_net_feat_local(void) { return (uint32_t)(PG_NET_FEAT_V1 | PG_NET_FEAT_ARENA); }
+uint32_t pg_net_feat_local(void) { return (uint32_t)(PG_NET_FEAT_V1 | PG_NET_FEAT_ARENA | PG_NET_FEAT_BALLPHYS); }
+
+static int pg_ball_negotiated(const PgGame *g) {
+    return (g->net_peer_feat & pg_net_feat_local() & PG_NET_FEAT_BALLPHYS) != 0;
+}
+
+void pg_net_ball_notice(PgGame *g) {
+    int stage;
+    if (!g || (g->net_role != PG_NET_HOST && g->net_role != PG_NET_CLIENT)) return;
+    if (!g->net_ball_peer) return;
+    if (pg_ball_negotiated(g)) {
+        if (g->net_ball_notice) pg_lan_physics_notice(0);
+        g->net_ball_notice = 0;
+        return;
+    }
+    stage = g->phase == PG_PHASE_PLAY ? 2 : 1;
+    if (stage > g->net_ball_notice) {
+        pg_lan_physics_notice(1);
+        g->net_ball_notice = stage;
+    }
+}
 
 void pg_net_set_peer_feat(PgGame *g, uint32_t feat) {
-    if (g) g->net_peer_feat = feat;
+    if (!g) return;
+    g->net_peer_feat = feat;
+    if (g->net_role == PG_NET_HOST || g->net_role == PG_NET_CLIENT) {
+        g->net_ball_peer = 1;
+        pg_net_ball_notice(g);
+    }
 }
 
 uint32_t pg_net_peer_feat(const PgGame *g) { return g ? g->net_peer_feat : 0; }
 
+/* WELCOME conserve les 27 options d'origine, puis l'arène de #79.
+ * Le mode de physique voyage dans les snapshots. */
+#define PG_NET_WELCOME_OPTS 27
 int pg_net_pack_welcome(uint8_t *out, int cap, const PgNetWelcome *w) {
     int n, i, extra;
     if (!w) return -1;
     extra = (w->arena >= 0) ? 2 : 0;
-    n = pg_hdr(out, cap, PG_NET_WELCOME, 4 + 8 + PG_OPT_COUNT * 2 + extra);
+    n = pg_hdr(out, cap, PG_NET_WELCOME, 4 + 8 + PG_NET_WELCOME_OPTS * 2 + extra);
     if (n < 0) return -1;
     pg_u32(out + 8, w->seed);
     out[12] = (uint8_t)w->side;
     out[13] = (uint8_t)w->char_id;
     out[14] = (uint8_t)w->paddle_model;
     out[15] = (uint8_t)w->ok;
-    for (i = 0; i < PG_OPT_COUNT && i < 64; i++)
+    for (i = 0; i < PG_NET_WELCOME_OPTS && i < 64; i++)
         pg_u16(out + 16 + i * 2, (uint16_t)w->opt[i]);
-    if (extra) pg_u16(out + 16 + PG_OPT_COUNT * 2, (uint16_t)w->arena);
+    if (extra) pg_u16(out + 16 + PG_NET_WELCOME_OPTS * 2, (uint16_t)w->arena);
     return n;
 }
 int pg_net_unpack_welcome(const uint8_t *p, int n, PgNetWelcome *w) {
@@ -116,11 +144,11 @@ int pg_net_unpack_welcome(const uint8_t *p, int n, PgNetWelcome *w) {
     w->paddle_model = p[14];
     w->ok = p[15];
     w->arena = -1;
-    for (i = 0; i < PG_OPT_COUNT && i < 64 && 16 + i * 2 + 2 <= n; i++)
+    for (i = 0; i < PG_NET_WELCOME_OPTS && i < 64 && 16 + i * 2 + 2 <= n; i++)
         w->opt[i] = (int)pg_ri16(p + 16 + i * 2);
-    /* v1 : en-tête 8 + charge 12 + PG_OPT_COUNT*2. La salle n'existe que si le paquet est plus long. */
-    if ((int)pg_ru16(p + 6) >= 8 + 12 + PG_OPT_COUNT * 2 + 2)
-        w->arena = (int)pg_ri16(p + 16 + PG_OPT_COUNT * 2);
+    /* v1 : en-tête 8 + charge 12 + PG_NET_WELCOME_OPTS*2. La salle n'existe que si le paquet est plus long. */
+    if ((int)pg_ru16(p + 6) >= 8 + 12 + PG_NET_WELCOME_OPTS * 2 + 2)
+        w->arena = (int)pg_ri16(p + 16 + PG_NET_WELCOME_OPTS * 2);
     return 1;
 }
 
@@ -178,7 +206,7 @@ int pg_net_pack_snap(uint8_t *out, int cap, const PgNetSnap *s) {
     pg_i16(q, (int16_t)s->rally); q += 2;
     q[0] = (uint8_t)s->char_l; q[1] = (uint8_t)s->char_r;
     q[2] = (uint8_t)s->paddle_model; q[3] = (uint8_t)s->events;
-    q[4] = (uint8_t)s->series_done; q[5] = s->serve_units; q[6] = 0; q[7] = 0;
+    q[4] = (uint8_t)s->series_done; q[5] = s->serve_units; q[6] = s->ball_physics; q[7] = s->ball_features;
     if (s->ext) {
         int iwear;
         if (cap < n + 12) return -1;
@@ -225,6 +253,8 @@ int pg_net_unpack_snap(const uint8_t *p, int n, PgNetSnap *s) {
         s->paddle_model = q[2]; s->events = q[3];
         s->series_done = q[4];
         s->serve_units = q[5];
+        s->ball_physics = q[6];
+        s->ball_features = q[7];
     }
     s->ext = 0;
     s->arena = -1;
@@ -367,6 +397,10 @@ void pg_net_capture_snap(const PgGame *g, PgNetSnap *s) {
     s->score_l = (int16_t)g->score_l; s->score_r = (int16_t)g->score_r;
     s->games_l = (int16_t)g->games_l; s->games_r = (int16_t)g->games_r;
     s->phase = (int16_t)g->phase; s->rally = (int16_t)g->rally;
+    if (g->net_role == PG_NET_HOST && pg_ball_negotiated(g)) {
+        s->ball_features = (uint8_t)PG_NET_FEAT_BALLPHYS;
+        s->ball_physics = (uint8_t)pg_ball_pingpong(g);
+    }
     s->char_l = (uint8_t)g->char_id[0]; s->char_r = (uint8_t)g->char_id[1];
     s->paddle_model = (uint8_t)pg_opt_get(g, PG_OPT_PADDLE_MODEL);
     s->events = (uint8_t)g->net_event_flags;
@@ -403,6 +437,17 @@ void pg_net_apply_snap(PgGame *g, const PgNetSnap *s) {
     if (s->paddle_model <= 5) pg_opt_set(g, PG_OPT_PADDLE_MODEL, s->paddle_model);
     g->series_done = s->series_done;
     g->serve_ms = (int)s->serve_units * 8;
+    if (g->net_role == PG_NET_CLIENT) {
+        g->net_ball_peer = 1;
+        if ((s->ball_features & pg_net_feat_local() & PG_NET_FEAT_BALLPHYS) != 0) {
+            g->net_peer_feat |= (uint32_t)PG_NET_FEAT_BALLPHYS;
+            g->net_ball_physics = s->ball_physics <= 1 ? s->ball_physics : 1;
+        } else {
+            g->net_peer_feat &= ~(uint32_t)PG_NET_FEAT_BALLPHYS;
+            g->net_ball_physics = 1;
+        }
+    }
+    if (g->net_role == PG_NET_CLIENT) pg_net_ball_notice(g);
     g->net_event_flags = s->events;
     g->net_tick = s->tick;
     if (s->ext && g->net_role == PG_NET_CLIENT) {
@@ -441,6 +486,13 @@ void pg_net_set_role(PgGame *g, int role) {
     if (!g) return;
     if ((role == PG_NET_HOST || role == PG_NET_CLIENT) && g->net_role == PG_NET_OFF)
         g->net_saved_players = g->players >= 1 ? g->players : 1;
+    if (g->net_role != role) {
+        if (g->net_ball_notice) pg_lan_physics_notice(0);
+        g->net_ball_physics = 0;
+        g->net_ball_peer = 0;
+        g->net_ball_notice = 0;
+        g->net_peer_feat &= ~(uint32_t)PG_NET_FEAT_BALLPHYS;
+    }
     g->net_role = role;
     /* Deux raquettes humaines : l'ordinateur ne joue pas à la place du distant. */
     if (role == PG_NET_HOST || role == PG_NET_CLIENT)
@@ -464,6 +516,15 @@ void pg_net_set_peer(PgGame *g, int ok) {
     g->net_peer_ok = ok ? 1 : 0;
     if (g->net_peer_ok && (g->net_role == PG_NET_HOST || g->net_role == PG_NET_CLIENT))
         g->players = 2;
+    if (g->net_role == PG_NET_HOST && g->net_peer_ok) {
+        g->net_ball_peer = 1;
+        pg_net_ball_notice(g);
+    } else if (!g->net_peer_ok) {
+        if (g->net_ball_notice) pg_lan_physics_notice(0);
+        g->net_ball_peer = 0;
+        g->net_ball_notice = 0;
+        g->net_ball_physics = 0;
+    }
 }
 
 static void pg_net_copy(char *dst, int cap, const char *text) {
@@ -618,6 +679,9 @@ int pg_net_loopback_test(int duration_ms, int latency_ms, int loss_pct, char *er
     pg_char_set(cli, PG_SIDE_RIGHT, 7);
     pg_net_set_role(host, PG_NET_HOST);
     pg_net_set_role(cli, PG_NET_CLIENT);
+    /* Garde les snapshots v1 de ce test, avec la physique négociée. */
+    pg_net_set_peer_feat(host, PG_NET_FEAT_V1 | PG_NET_FEAT_BALLPHYS);
+    pg_net_set_peer_feat(cli, PG_NET_FEAT_V1 | PG_NET_FEAT_BALLPHYS);
     pg_net_set_peer(host, 1);
     pg_net_set_peer(cli, 1);
     pg_match_start(host, 1);

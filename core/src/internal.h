@@ -188,6 +188,9 @@ struct PgGame {
     float net_remote_x, net_remote_y;
     int net_remote_ptr, net_event_flags, net_action;
     int net_lan_n, net_saved_players;
+    int net_ball_physics; /* mode reçu de l'hôte, non sauvegardé */
+    int net_ball_peer;    /* un adversaire LAN a été détecté */
+    int net_ball_notice;  /* 0 : aucun message ; 1 : connexion ; 2 : en jeu */
     char net_ip[64], net_code[24], net_join[64], net_pub[48], net_status[128];
     char net_lan_name[8][48];
     char net_lan_addr[8][64];
@@ -288,6 +291,13 @@ struct PgGame {
     PgLbMatch lb_hist[PG_LB_HIST_CAP];
     int lb_hist_n;
 };
+
+static inline int pg_ball_pingpong(const PgGame *g) {
+    return pg_opt_get(g, PG_OPT_BALL_PHYSICS) == 1;
+}
+#define PG_LAN_LEGACY_MESSAGE "Adversaire en ancienne version : physique ping-pong"
+void pg_lan_physics_notice(int show);
+void pg_net_ball_notice(PgGame *g);
 
 void pg_lb_init(PgGame *g);
 void pg_lb_note_game(PgGame *g, int winner);

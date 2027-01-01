@@ -64,9 +64,15 @@ static uint32_t be32(const unsigned char *p) {
 }
 
 static int chunk_crc_ok(const unsigned char *type, uint32_t len, const unsigned char *crc_bytes) {
-    uLong crc = crc32(0L, Z_NULL, 0);
-    crc = crc32(crc, type, (uInt)(4u + len));
-    return (uint32_t)crc == be32(crc_bytes);
+    uint32_t crc = 0xFFFFFFFFu;
+    size_t i, n = (size_t)len + 4u;
+    for (i = 0; i < n; i++) {
+        int b;
+        crc ^= type[i];
+        for (b = 0; b < 8; b++)
+            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)(-(int32_t)(crc & 1u)));
+    }
+    return (~crc) == be32(crc_bytes);
 }
 
 static int paeth(int a, int b, int c) {
