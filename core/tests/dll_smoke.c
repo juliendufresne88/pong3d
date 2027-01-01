@@ -203,6 +203,16 @@ int main(int argc, char **argv) {
     nib_action = (fn_nib_action)need(lib, "pg_nibbles_action");
     nib_tick = (fn_nib_tick)need(lib, "pg_nibbles_tick");
     build_id = (fn_build_id)need(lib, "pg_build_id");
+    {
+        static const char *const returned[] = {
+            "pg_ball_color_rgb", "pg_smash_fx", "pg_smash_armed",
+            "pg_lb_hist_count", "pg_lb_hist_at", "pg_lb_merge_import",
+            "pg_lb_load_file", "pg_lb_export_alloc"
+        };
+        size_t k;
+        for (k = 0; k < sizeof(returned) / sizeof(returned[0]); k++)
+            (void)need(lib, returned[k]);
+    }
     if (g_fails) {
         lib_close(lib);
         return 2;
