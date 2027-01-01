@@ -534,17 +534,25 @@ void add_hit(PgWinRenderer *r, int kind, int id, float x, float y, float w, floa
     r->hits.push_back(Hit{kind, id, x, y, w, h});
 }
 
+/* Avance 0,75 ; le glyphe dessiné occupe 0,78. La mesure suit le bord droit réel. */
+constexpr float kGlyphAdvance = 0.75f;
+constexpr float kGlyphDraw = 0.78f;
+
 float measure(const char *s, float size) {
-    float w = 0, line = 0;
+    float w = 0, pen = 0, line = 0;
     const char *p = s ? s : "";
     uint32_t cp;
     while ((cp = pg_utf8_next(&p)) != 0) {
+        float right;
         if (cp == '\n') {
             if (line > w) w = line;
+            pen = 0;
             line = 0;
             continue;
         }
-        line += size * 0.75f;
+        right = pen + size * (cp == ' ' ? kGlyphAdvance : kGlyphDraw);
+        if (right > line) line = right;
+        pen += size * kGlyphAdvance;
     }
     return line > w ? line : w;
 }
@@ -577,9 +585,9 @@ void text_at(PgWinRenderer *r, float x, float y, float size, const char *s, Rgba
             float v0 = (row * kAtlasCell + 4) / (float)kAtlasH;
             float u1 = (col * kAtlasCell + 54) / (float)kAtlasW;
             float v1 = (row * kAtlasCell + 60) / (float)kAtlasH;
-            quad(r, x, y, size * 0.78f, size * 1.02f, u0, v0, u1, v1, c);
+            quad(r, x, y, size * kGlyphDraw, size * 1.02f, u0, v0, u1, v1, c);
         }
-        x += size * 0.75f;
+        x += size * kGlyphAdvance;
     }
 }
 

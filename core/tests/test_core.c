@@ -2792,12 +2792,87 @@ static void test_full_solo_match_ends(void) {
     pg_game_destroy(g);
 }
 
+/* Avances Audiowide à 64 px, comme FontAtlas Mac et l'atlas Linux. */
+static float over_mac_adv(uint32_t cp) {
+    static const struct { uint32_t cp; float em; } kAdv[] = {
+        {0x0020, 0.325195f}, {0x0021, 0.260254f}, {0x0027, 0.212402f}, {0x002C, 0.225098f},
+        {0x002D, 0.571289f}, {0x002E, 0.205078f}, {0x0031, 0.354492f}, {0x0032, 0.752441f},
+        {0x0041, 0.834473f}, {0x0042, 0.809082f}, {0x0043, 0.747070f}, {0x0044, 0.823242f},
+        {0x0045, 0.755371f}, {0x004A, 0.734375f}, {0x004B, 0.813477f}, {0x004C, 0.736328f},
+        {0x004D, 0.962402f}, {0x004E, 0.847168f}, {0x004F, 0.860352f}, {0x0050, 0.806152f},
+        {0x0052, 0.827148f}, {0x0053, 0.778320f}, {0x0054, 0.726074f}, {0x0056, 0.772461f},
+        {0x0059, 0.781250f}, {0x0061, 0.653320f}, {0x0062, 0.690430f}, {0x0063, 0.616211f},
+        {0x0064, 0.700195f}, {0x0065, 0.653320f}, {0x0066, 0.550293f}, {0x0067, 0.690430f},
+        {0x0068, 0.703125f}, {0x0069, 0.250488f}, {0x006A, 0.250488f}, {0x006B, 0.691406f},
+        {0x006C, 0.313477f}, {0x006D, 0.873535f}, {0x006E, 0.696289f}, {0x006F, 0.682129f},
+        {0x0070, 0.690430f}, {0x0071, 0.690430f}, {0x0072, 0.545410f}, {0x0073, 0.599121f},
+        {0x0074, 0.563477f}, {0x0075, 0.696289f}, {0x0076, 0.675293f}, {0x0078, 0.695312f},
+        {0x0079, 0.703125f}, {0x007A, 0.601074f}, {0x00E0, 0.653320f}, {0x00E7, 0.616211f},
+        {0x00E8, 0.653320f}, {0x00E9, 0.653320f}, {0x00EA, 0.653320f}, {0x00FB, 0.696289f},
+        {0x0153, 1.115234f},
+    };
+    int i;
+    for (i = 0; i < (int)(sizeof(kAdv) / sizeof(kAdv[0])); i++)
+        if (kAdv[i].cp == cp) return kAdv[i].em;
+    return 1.12f;
+}
+
+static float over_mac_width(const char *s, float size) {
+    const char *p = s ? s : "";
+    float w = 0.f;
+    while (*p) {
+        uint32_t cp = pg_utf8_next(&p);
+        if (cp == 0) break;
+        w += over_mac_adv(cp) * size;
+    }
+    return w;
+}
+
+/* Même bord droit que Windows : avance 0,75, glyphe dessiné 0,78. */
+static float over_win_width(const char *s, float size) {
+    const char *p = s ? s : "";
+    float pen = 0.f, line = 0.f;
+    while (*p) {
+        uint32_t cp = pg_utf8_next(&p);
+        float right;
+        if (cp == 0) break;
+        right = pen + size * (cp == ' ' ? 0.75f : 0.78f);
+        if (right > line) line = right;
+        pen += size * 0.75f;
+    }
+    return line;
+}
+
+static void check_over_rects(float W, float H, const char *s, float (*measure)(const char *, float)) {
+    PgOverLayout lay;
+    float size, tw, fitted, tw2, halo, left, right, top, bot;
+    pg_over_layout(W, H, &lay);
+    CHECK(lay.w >= 0.f && lay.h >= 0.f);
+    CHECK(lay.x >= -0.05f && lay.y >= -0.05f);
+    CHECK(lay.x + lay.w <= W + 0.05f);
+    CHECK(lay.y + lay.h <= H + 0.05f);
+    size = lay.title_size;
+    tw = measure(s, size);
+    fitted = pg_over_fit_title_size(size, tw, lay.title_max_w, lay.glow_k);
+    tw2 = measure(s, fitted);
+    halo = fitted * lay.glow_k;
+    left = W * 0.5f - tw2 * 0.5f - halo;
+    right = W * 0.5f + tw2 * 0.5f + halo;
+    top = lay.title_y + (lay.title_size - fitted) * 0.5f;
+    bot = top + fitted;
+    CHECK(left + 0.08f >= lay.x);
+    CHECK(right <= lay.x + lay.w + 0.08f);
+    CHECK(top + 0.08f >= lay.y);
+    CHECK(bot <= lay.y + lay.h + 0.08f);
+    CHECK(right - left <= lay.title_max_w + 0.08f);
+}
+
 static void test_over_title_in_frame(void) {
-    /* Le titre le plus long (et tous les autres) doit tenir dans le cadre Mac,
-     * halo compris, aux résolutions demandées et en fenêtre étroite. */
+    /* Le cadre et la boîte du titre, halo compris, avec la mesure des clients. */
     static const float kRes[][2] = {
         {960.f, 640.f}, {1280.f, 800.f}, {1440.f, 900.f}, {1920.f, 1080.f}, {2560.f, 1440.f},
         {640.f, 900.f}, {500.f, 800.f}, {800.f, 600.f}, {1280.f, 720.f},
+        {640.f, 480.f}, {3840.f, 2160.f},
     };
     const char *longest = "";
     int longest_n = -1;
@@ -2842,6 +2917,8 @@ static void test_over_title_in_frame(void) {
                 int n = pg_commentateur_variante_n(kind, joual);
                 for (i = 0; i < n; i++) {
                     const char *s = pg_commentateur_variante(kind, i, joual);
+                    check_over_rects(W, H, s, over_mac_width);
+                    check_over_rects(W, H, s, over_win_width);
                     w0 = pg_over_title_width_est(s, lay.title_size);
                     fitted = pg_over_fit_title_size(lay.title_size, w0, lay.title_max_w, lay.glow_k);
                     CHECK(fitted > 0.f && fitted <= lay.title_size + 0.001f);
@@ -2852,6 +2929,8 @@ static void test_over_title_in_frame(void) {
             }
         }
         /* Le plus long, mesuré à part, rentre encore après réduction. */
+        check_over_rects(W, H, longest, over_mac_width);
+        check_over_rects(W, H, longest, over_win_width);
         w0 = pg_over_title_width_est(longest, lay.title_size);
         fitted = pg_over_fit_title_size(lay.title_size, w0, lay.title_max_w, lay.glow_k);
         w1 = pg_over_title_width_est(longest, fitted);
@@ -2860,7 +2939,7 @@ static void test_over_title_in_frame(void) {
         if (w0 + 2.f * lay.title_size * lay.glow_k > lay.title_max_w)
             CHECK(fitted < lay.title_size - 0.01f);
         /* Déjà assez court : l'échelle d'origine est conservée. */
-        CHECK(pg_over_fit_title_size(40.f, 10.f, 80.f, 0.055f) == 40.f);
+        NEAR(pg_over_fit_title_size(40.f, 10.f, 80.f, 0.055f), 40.f, 0.001f);
     }
     {
         PgOverLayout tiny;
