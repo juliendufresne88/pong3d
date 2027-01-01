@@ -98,6 +98,8 @@ jobs:
           echo "c898db2ecc282ff8d943e9868d03dd6f1fc6069ddd40430341b211f93826b360  /tmp/innoextract-linux-amd64" | sha256sum -c
           chmod +x /tmp/innoextract-linux-amd64
           INNOEXTRACT=/tmp/innoextract-linux-amd64 bash windows/verify-setup.sh
+      - name: Refus de pong3d_core.dll
+        run: INNOEXTRACT=/tmp/innoextract-linux-amd64 bash windows/test-sdk-dll-exclu.sh
       - uses: actions/upload-artifact@v4
         with:
           name: pong3d-windows

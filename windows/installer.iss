@@ -41,6 +41,13 @@
 #ifnexist StageDir + "\assets\fonts\Audiowide-Regular.ttf"
   #error Stage incomplet : assets\fonts\Audiowide-Regular.ttf absent
 #endif
+; Pong3D.exe reste lié en statique : la DLL SDK n'entre pas dans l'installeur.
+#ifexist StageDir + "\pong3d_core.dll"
+  #error Stage refuse : pong3d_core.dll ne doit pas entrer dans l'installeur
+#endif
+#ifexist StageDir + "\libpong3d_core.dll"
+  #error Stage refuse : libpong3d_core.dll ne doit pas entrer dans l'installeur
+#endif
 
 #define HasNibblesExe 0
 #ifexist StageDir + "\" + MyNibblesExeName
@@ -90,7 +97,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 ; Tout le stage, y compris assets\audio au complet, à côté de Pong3D.exe.
-Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "pong3d_core.dll,libpong3d_core*"
 
 [Icons]
 Name: "{group}\Pong 3D"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\pong3d.ico"; Comment: "Pong 3D — Krackhead Productions"

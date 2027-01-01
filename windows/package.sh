@@ -64,16 +64,17 @@ for line in out.splitlines():
     print("DLL", found.name)
 PY
 
-if [ -e "$STAGE/pong3d_core.dll" ]; then
-    echo "paquet refusé : pong3d_core.dll ne doit pas entrer dans le zip tant que Pong3D.exe est lié en statique" >&2
-    exit 1
-fi
-
 printf '%s\n' "$VER" > "$STAGE/VERSION.txt"
 cp windows/README.md "$STAGE/LISEZMOI.md"
 if [ -f LICENCES.md ]; then cp LICENCES.md "$STAGE/LICENCES.md"; fi
 # Copie + verification communes avec pack-windows.sh, dont assets/audio au complet.
 bash windows/stage-assets.sh "$STAGE"
+
+# Contrôle après le staging : stage-assets.sh et les copies précédentes sont terminés.
+if [ "${PG_TEST_PLANT_SDK_DLL:-0}" = "1" ]; then
+    printf 'fake sdk dll\n' > "$STAGE/pong3d_core.dll"
+fi
+bash windows/refuse-sdk-dll.sh "$STAGE" "zip CI"
 
 if [ -e "$STAGE/installer.bat" ]; then
     echo "zip CI : installer.bat ne doit pas etre present" >&2
@@ -90,4 +91,5 @@ mkdir -p windows/dist
         exit 1
     fi
 )
+bash windows/refuse-sdk-dll.sh "windows/dist/Pong3D-${VER}.zip" "zip CI"
 echo "Archive : $(pwd)/windows/dist/Pong3D-${VER}.zip"

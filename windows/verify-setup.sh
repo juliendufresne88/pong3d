@@ -18,6 +18,7 @@ if [ ! -d "$STAGE" ]; then
     echo "stage absent : $STAGE" >&2
     exit 1
 fi
+bash windows/refuse-sdk-dll.sh "$STAGE" "stage de l'installeur"
 if [ ! -f "$SUM" ]; then
     echo "sha256 du setup absent : $SUM" >&2
     exit 1
@@ -36,6 +37,11 @@ APP="$OUT/app"
 if [ ! -d "$APP" ]; then
     echo "extraction innoextract sans dossier app" >&2
     cat /tmp/pong3d-innoextract.log >&2 || true
+    exit 1
+fi
+bash windows/refuse-sdk-dll.sh "$APP" "arbre installé"
+if "$INNOEXTRACT" -l "$SETUP" | grep -iE 'pong3d_core\.dll|libpong3d_core'; then
+    echo "installeur refusé : pong3d_core.dll / libpong3d_core est présent dans le setup" >&2
     exit 1
 fi
 
