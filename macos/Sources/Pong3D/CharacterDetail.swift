@@ -475,8 +475,8 @@ enum CharacterDetail {
 
     // MARK: Ozzy
 
-    /// Veste, tête et cheveux dans le repère local (nez +Z). Le bras de service se lève avec `tossU`.
-    static func ozzy(time: Float, tossing: Bool, tossU: Float) -> [Part] {
+    /// Veste, tête et cheveux dans le repère local (nez +Z). `raise` vient de `pg_ozzy_raise_at` (0…1).
+    static func ozzy(time: Float, tossing: Bool, raise: Float) -> [Part] {
         var p: [Part] = []
         let alb = Leather.albedo
         p.append(box(0, 0.72, 0, 0.64, 0.92, 0.36, alb, region: regLeather, slice: -1, rough: Leather.roughness))
@@ -494,9 +494,9 @@ enum CharacterDetail {
         p.append(box(0.05, head.y - 0.11, head.z + 0.25, 0.032, 0.028, 0.18, SIMD3(0.08, 0.06, 0.05), region: regSkin, slice: -1, rough: 0.35))
         p.append(box(0.05, head.y - 0.08, head.z + 0.35, 0.070, 0.095, 0.070, SIMD3(0.26, 0.12, 0.06), region: regSkin, slice: -1, rough: 0.42))
         p.append(box(0.05, head.y - 0.03, head.z + 0.35, 0.045, 0.022, 0.045, SIMD3(0.95, 0.35, 0.05), region: regSkin, slice: -1, rough: 0.30, glow: 0.9))
-        let raise: Float = tossing ? min(1, tossU / 0.38) : 0
+        let arm: Float = tossing ? min(1, max(0, raise)) : 0
         let shoulder = SIMD3<Float>(-0.06, 1.05, 0.28)
-        let dir = SIMD3<Float>(-0.15, -0.55 + 1.45 * raise, 0.35 + 0.2 * raise)
+        let dir = SIMD3<Float>(-0.15, -0.55 + 1.45 * arm, 0.35 + 0.2 * arm)
         let dn = len3(dir)
         let d = dn > 1e-4 ? dir / dn : SIMD3<Float>(0, 1, 0)
         for s in 0..<4 {

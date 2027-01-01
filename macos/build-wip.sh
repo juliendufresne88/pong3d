@@ -12,7 +12,7 @@ fi
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/fonts"
 cp .build/release/Pong3D "$APP/Contents/MacOS/Pong-3D"
 sed -e 's#<string>Pong 3D</string>#<string>Pong 3D WIP</string>#' macos/Info.plist > "$APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.crackheads.pong3d.wip" "$APP/Contents/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ca.krackhead.pong3d.wip" "$APP/Contents/Info.plist" 2>/dev/null || true
 cp assets/fonts/*.ttf assets/fonts/OFL-*.txt "$APP/Contents/Resources/fonts/"
 if [ -f assets/icon/AppIcon.icns ]; then cp assets/icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"; fi
 mkdir -p "$APP/Contents/Resources/text" "$APP/Contents/Resources/characters"

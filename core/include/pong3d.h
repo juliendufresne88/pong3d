@@ -25,7 +25,7 @@ extern "C" {
 #define PG_PADDLE_H   1.4f
 #define PG_PADDLE_T   0.28f
 #define PG_BALL_RADIUS 0.28f
-/* Après un point (pas au premier service, pas en fin de manche) : la balle
+/* Après pg_match_start et après un point (pas en fin de manche) : la balle
  * reste au centre, immobile, pendant ce délai. Trois temps égaux : 3, 2, 1. */
 #define PG_SERVE_HOLD_MS 2000
 
@@ -448,6 +448,24 @@ int pg_series_needed(const PgGame *g);
 int pg_series_over(const PgGame *g);
 void pg_match_start(PgGame *g, int new_series); /* lance une manche (nouvelle série si new_series) */
 
+/* Ozzy, l'arbitre (option PG_OPT_CAMEO_OZZY) : il met chaque balle en jeu, premier service compris.
+ * Pendant le délai de service, la balle visible est celle qu'il lance : elle part de sa main
+ * et se pose exactement sur la balle de service avant le GO (la vraie balle reste immobile).
+ * Distinct de l'easter egg texte OZZY de joual.c (#75) : ici c'est l'état de l'arbitre en jeu. */
+typedef struct PgOzzy {
+    float pos[3];   /* pieds, au bord du filet ; décalé hors de l'axe en caméra de côté */
+    float face[2];  /* direction (x, z) normalisée vers le centre de la table */
+    float raise;    /* 0 bras baissé … 1 bras levé */
+    float toss[3];  /* position de la balle lancée (valide si tossing) */
+    int tossing;    /* 1 : dessiner la balle en toss[] à la place de la vraie */
+} PgOzzy;
+/* 0 si Ozzy est désactivé (out mis à zéro). */
+int pg_ozzy_state(const PgGame *g, PgOzzy *out);
+/* Bras : 0 au départ, 1 dès 38 % du délai. u est la progression du service (0..1). */
+float pg_ozzy_raise_at(float u);
+/* Sifflet visible : pendant le lancer, et en fin de manche. oz vient d'un pg_ozzy_state réussi. */
+int pg_ozzy_whistle_on(const PgOzzy *oz, int phase);
+
 /* Mondes (couleurs, décor, musique) */
 typedef struct PgPalette {
     float bg_top[3], bg_bottom[3];
@@ -655,7 +673,8 @@ enum {
     PG_AUD_SERVE_2   = 4,
     PG_AUD_SERVE_1   = 5,
     PG_AUD_SERVE_GO  = 6,
-    PG_AUD_BRIEF     = 7  /* page de briefing, feuilletage d'arène */
+    PG_AUD_BRIEF     = 7, /* page de briefing, feuilletage d'arène */
+    PG_AUD_OZZY_WHISTLE = 8 /* sifflet d'arbitre : départ et fin de match */
 };
 void pg_audio_ui(PgGame *g, int kind);
 

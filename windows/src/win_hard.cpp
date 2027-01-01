@@ -125,16 +125,29 @@ extern "C" void win_draw_ozzy_cameo(const WinSceneApi *api, PgGame *game, const 
     int show = 0;
     int closeUp = 0;
     float ox = view->court_wid * 0.5f + 2.0f, oy = 1.2f, oz = 0.f;
+    float fx = -1.f, fz = 0.f;
+    PgOzzy ozst;
+    int haveOz = pg_ozzy_state(game, &ozst);
+    if (haveOz) {
+        ox = ozst.pos[0];
+        oy = ozst.pos[1];
+        oz = ozst.pos[2];
+        fx = ozst.face[0];
+        fz = ozst.face[1];
+    }
     if (view->phase == PG_PHASE_PLAY && view->serve_ms > 0) show = 1;
-    if (pg_opt_get(game, PG_OPT_CAMEO_OZZY)) show = 1;
+    if (haveOz || pg_opt_get(game, PG_OPT_CAMEO_OZZY)) show = 1;
     if (view->phase == PG_PHASE_INTRO && pg_intro_ozzy(view->intro_line)) {
         show = 1;
         closeUp = 1;
         ox = view->court_wid * 0.5f + 1.5f;
         oy = 0.f;
         oz = 0.2f;
+        fx = -1.f;
+        fz = 0.f;
     }
     if (!show) return;
+    /* Le clic Nibbles suit la même pose que le dessin. */
     win_nibbles_register_ozzy(ox, oy, oz, closeUp);
     if (view->phase == PG_PHASE_PLAY && view->serve_ms > 0) {
         /* La mise au jeu dessine déjà Ozzy dans win_scene_fx. */
@@ -144,6 +157,8 @@ extern "C" void win_draw_ozzy_cameo(const WinSceneApi *api, PgGame *game, const 
     float bob = sinf(t * 1.6f) * 0.04f;
     w_box(api, ox, oy + 0.72f + bob, oz, 0.64f, 0.92f, 0.36f, 0.08f, 0.08f, 0.10f);
     w_sphere(api, ox, oy + 1.42f + bob, oz, 0.20f, 0.82f, 0.66f, 0.54f);
-    w_box(api, ox - 0.25f, oy + 1.31f + bob, oz - 0.05f, 0.18f, 0.03f, 0.03f, 0.10f, 0.07f, 0.05f);
-    w_sphere(api, ox - 0.35f, oy + 1.39f + bob, oz - 0.05f, 0.04f, 0.95f, 0.35f, 0.05f, 1.f, 0.8f);
+    w_box(api, ox + fx * 0.25f, oy + 1.31f + bob, oz + fz * 0.25f, 0.18f, 0.03f, 0.03f, 0.10f, 0.07f, 0.05f);
+    w_sphere(api, ox + fx * 0.35f, oy + 1.39f + bob, oz + fz * 0.35f, 0.04f, 0.95f, 0.35f, 0.05f, 1.f, 0.8f);
+    if (haveOz && pg_ozzy_whistle_on(&ozst, view->phase))
+        w_box(api, ox + fx * 0.42f, oy + 1.28f + bob, oz + fz * 0.42f, 0.10f, 0.04f, 0.04f, 0.85f, 0.85f, 0.90f, 1.f, 0.55f);
 }

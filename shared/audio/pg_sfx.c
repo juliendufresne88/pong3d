@@ -372,6 +372,12 @@ void pg_sfx_ui(int kind) {
     if (kind == PG_AUD_MENU_OK) pg_sfx_play("commun/menu_selection", 0.70f);
     else if (kind == PG_AUD_MENU_BACK) pg_sfx_play("commun/menu_clic", 0.65f);
     else if (kind == PG_AUD_SERVE_GO) pg_sfx_play("pong3d/service", 0.80f);
+    else if (kind == PG_AUD_OZZY_WHISTLE) {
+        /* Pas de WAV dédié : le cœur synthétise déjà le sifflet. Un clip
+         * optionnel s'ajoute s'il est livré plus tard, sans remplacer le cœur. */
+        if (pg_sfx_have("pong3d/sifflet_ozzy"))
+            pg_sfx_play("pong3d/sifflet_ozzy", 0.55f);
+    }
 }
 
 void pg_sfx_nibbles(int kind) {

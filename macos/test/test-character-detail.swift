@@ -74,7 +74,7 @@ struct CharacterDetailTest {
         ], at: SIMD3(0, 0, 0), yaw: .pi / 2)
         check(abs(moved[0].x) < 1e-4 && abs(moved[0].z + 1) < 1e-4, "rotation yaw")
 
-        let oz = CharacterDetail.ozzy(time: 0.4, tossing: true, tossU: 0.5)
+        let oz = CharacterDetail.ozzy(time: 0.4, tossing: true, raise: 1)
         let jacket = oz.filter { $0.region == CharacterDetail.regLeather }
         check(jacket.contains { abs($0.rough - CharacterDetail.Leather.roughness) < 1e-4
                 && abs($0.rgb.x - CharacterDetail.Leather.albedo.x) < 1e-4

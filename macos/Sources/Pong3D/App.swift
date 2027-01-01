@@ -1,5 +1,6 @@
 import AVFoundation
 import AudioToolbox
+import BundleMigration
 import CPong3D
 import Cocoa
 import GameController
@@ -1428,6 +1429,8 @@ enum Pong3DMain {
 
     @MainActor
     static func start() {
+        /* Avant toute lecture de préférences : recopier l'ancien domaine, sans rien effacer. */
+        BundleMigration.migrateOnLaunch()
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
