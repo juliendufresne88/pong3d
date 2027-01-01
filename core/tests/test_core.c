@@ -4474,6 +4474,22 @@ static void test_flags(void) {
     pg_flag_copy_free(rgba);
     rgba = NULL;
     {
+        extern const unsigned char pg_flag_png[];
+        extern const unsigned int pg_flag_png_len;
+        extern int pg_flag_png_accepts(const unsigned char *png, unsigned len);
+        unsigned char *bad;
+        CHECK(pg_flag_png_len > 33);
+        CHECK(pg_flag_png_accepts(pg_flag_png, pg_flag_png_len) == 1);
+        bad = (unsigned char *)malloc(pg_flag_png_len);
+        CHECK(bad != NULL);
+        if (bad) {
+            memcpy(bad, pg_flag_png, pg_flag_png_len);
+            bad[29] ^= 0xff; /* CRC du chunk IHDR */
+            CHECK(pg_flag_png_accepts(bad, pg_flag_png_len) == 0);
+            free(bad);
+        }
+    }
+    {
         float bad[4];
         CHECK(pg_flag_uv(-1, bad) == 0);
     }
