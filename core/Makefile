@@ -19,7 +19,7 @@ SMOKE_RPATH := -Wl,-rpath,@loader_path -Wl,-rpath,@executable_path
 else ifeq ($(OS),Windows_NT)
 SHARED_LIB := build/pong3d_core.dll
 SHARED_EXPORT := build/pong3d_core.def
-SHARED_LDFLAGS := -shared -static-libgcc -lm -lz -Wl,$(SHARED_EXPORT)
+SHARED_LDFLAGS := -shared -static-libgcc -lm -Wl,-Bstatic -lz -Wl,-Bdynamic -Wl,$(SHARED_EXPORT)
 SMOKE_LIBS := -static-libgcc
 SMOKE_RPATH :=
 else

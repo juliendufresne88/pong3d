@@ -84,7 +84,22 @@ find_library(PG_LIBM m)
 if(PG_LIBM)
     target_link_libraries(pong3d_core PUBLIC ${PG_LIBM})
 endif()
-target_link_libraries(pong3d_core PUBLIC z)
+# flags.c décode l'atlas PNG. MinGW : lier libz.a pour que pong3d_core.dll
+# n'exige pas zlib1.dll à côté, comme Pong3D.exe.
+if(MINGW)
+    find_library(PG_CORE_ZLIB NAMES libz.a z zlib
+        PATHS /usr/x86_64-w64-mingw32/lib /usr/x86_64-w64-mingw32/lib64)
+    find_path(PG_CORE_ZLIB_INCLUDE zlib.h PATHS /usr/x86_64-w64-mingw32/include)
+    if(PG_CORE_ZLIB_INCLUDE)
+        target_include_directories(pong3d_core PRIVATE ${PG_CORE_ZLIB_INCLUDE})
+    endif()
+    if(NOT PG_CORE_ZLIB)
+        message(FATAL_ERROR "zlib introuvable : requis pour l'atlas des drapeaux")
+    endif()
+    target_link_libraries(pong3d_core PUBLIC ${PG_CORE_ZLIB})
+else()
+    target_link_libraries(pong3d_core PUBLIC z)
+endif()
 
 # dll_smoke charge la bibliothèque à l'exécution, sans lien d'import.
 add_executable(pong3d_dll_smoke tests/dll_smoke.c)
